@@ -1,0 +1,13 @@
+{
+  "app": { "name": "Hindsight OS" },
+  "home": {
+    "title": "Hindsight OS",
+    "subtitle": "A company of agents with Hindsight as its memory.",
+    "designLink": "Open the design showcase"
+  },
+  "theme": { "toggle": "Toggle theme" },
+  "design": {
+    "title": "Design showcase",
+    "subtitle": "Every primitive, in the current theme. Toggle the theme to check both."
+  }
+}

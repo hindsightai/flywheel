@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+/* Class-based dark mode: ThemeProvider toggles `.dark` on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind must scan the design system package for class names. */
+@source "../../../../packages/ui/src";
+
+@import "@hindsight-os/ui/tokens.css";
