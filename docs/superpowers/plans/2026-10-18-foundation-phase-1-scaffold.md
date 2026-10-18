@@ -3726,6 +3726,8 @@ git commit -m "docs: confirm local run instructions" || true
 
 - [ ] **Step 1: Create the workflow**
 
+`pnpm/action-setup` must not be given a `version` when `package.json` pins `packageManager`; the action refuses conflicting sources. The CI Postgres service has only the `hindsight_os` database and no extensions, which is enough for the phase 1 tests; when later phases need `vector` or `pgcrypto` in CI, add a `psql` step after the health check that applies `docker/init/01-databases.sql`.
+
 ```yaml
 name: ci
 
@@ -3734,9 +3736,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -3752,9 +3762,8 @@ jobs:
       HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
     steps:
       - uses: actions/checkout@v4
+      # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
