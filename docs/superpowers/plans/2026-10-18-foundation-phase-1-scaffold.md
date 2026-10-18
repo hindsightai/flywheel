@@ -83,6 +83,7 @@ hindsight-os/
     src/app/[locale]/dev/design/page.tsx   primitives showcase (light and dark)
     src/app/[locale]/page.test.tsx
     src/lib/theme-context.tsx, src/lib/theme-init-script.ts, src/lib/query-provider.tsx
+    src/components/theme-toggle.tsx
     src/i18n/config.ts, routing.ts, request.ts, navigation.ts
     src/messages/en.json
     src/proxy.ts                    next-intl locale proxy (Next 16 name for middleware)
@@ -948,7 +949,7 @@ export function createDb(url: string, options: { connectTimeoutSeconds?: number 
 - [ ] **Step 4: Run tests**
 
 Run: `pnpm --filter @hindsight-os/server test src/db`
-Expected: 2 tests pass (the second takes about 1 second).
+Expected: 2 tests pass (the second returns quickly on a refused connection, up to about 1 second).
 
 - [ ] **Step 5: Commit**
 
@@ -1236,7 +1237,9 @@ Expected: all tests pass (config 3, db 2, app 5); typecheck exits 0.
 
 - [ ] **Step 8: Boot it for real**
 
-Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1`
+Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1; pkill -f "tsx src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
+
+(The `pkill` matters: without job control, `kill %1` stops the pnpm wrapper but leaves the node child listening on 4800, which would break `pnpm dev` later.)
 Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"..."}` (Hindsight is not running yet), `"status":"degraded"`.
 
 - [ ] **Step 9: Commit**
@@ -2662,8 +2665,8 @@ Expected: all exit 0; token lint reports `ok (apps/web/src, packages/ui/src)`.
 
 - [ ] **Step 10: Run the app and check both themes**
 
-Run: `pnpm --filter @hindsight-os/web dev & sleep 8; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/dev/design; kill %1`
-Expected: `200` twice.
+Run: `pnpm --filter @hindsight-os/web dev & sleep 8; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/dev/design; kill %1; pkill -f "next dev"; sleep 1; lsof -nP -iTCP:3200 -sTCP:LISTEN || echo "3200 free"`
+Expected: `200` twice, then `3200 free`. A cold first compile can take longer than 8 seconds; if a curl prints `000`, wait a few seconds and repeat the two curls before killing.
 
 Open http://localhost:3200/dev/design in a browser. Verify: Inter renders (no serif fallback), cards are white on `#F3F5F9` in light mode, toggling the theme switches to the navy palette with blue-tinted hairline borders, the gradient appears only on the primary button, banner, active icon button, and avatars.
 
