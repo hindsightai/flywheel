@@ -10,8 +10,8 @@ const Down = z.object({
 export const PostgresHealth = z.discriminatedUnion("ok", [Up, Down]);
 
 export const HindsightHealth = z.discriminatedUnion("ok", [
-  Up.extend({ url: z.string().url() }),
-  Down.extend({ url: z.string().url() }),
+  Up.extend({ url: z.url() }),
+  Down.extend({ url: z.url() }),
 ]);
 
 export const HealthResponse = z.object({
