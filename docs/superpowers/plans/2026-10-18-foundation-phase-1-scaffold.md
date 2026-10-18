@@ -801,6 +801,7 @@ git commit -m "feat(hindsight-client): add health probe and HindsightError"
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Integration tests share the compose Postgres; run files one at a time.
   test: { globals: true, include: ["src/**/*.test.ts"], fileParallelism: false },
 });
 ```
@@ -829,6 +830,13 @@ describe("loadConfig", () => {
     expect(c.serverPort).toBe(5000);
     expect(c.hindsightApiKey).toBe("k");
     expect(c.hindsightUiUrl).toBe("http://localhost:3001");
+  });
+
+  it("treats empty-string values as unset", () => {
+    const c = loadConfig({ ...valid, HOS_HINDSIGHT_API_KEY: "", HOS_HINDSIGHT_UI_URL: "", HOS_SERVER_PORT: "" });
+    expect(c.hindsightApiKey).toBeUndefined();
+    expect(c.hindsightUiUrl).toBeUndefined();
+    expect(c.serverPort).toBe(4800);
   });
 
   it("throws a readable error listing every problem", () => {
@@ -880,7 +888,9 @@ export class ConfigError extends Error {
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  const result = EnvSchema.safeParse(env);
+  // .env files produce empty strings for blank lines like `HOS_HINDSIGHT_API_KEY=`; treat them as unset.
+  const cleaned = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v === "" ? undefined : v]));
+  const result = EnvSchema.safeParse(cleaned);
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  ${i.path.join(".") || "(root)"}: ${i.message}`);
     throw new ConfigError(`Invalid configuration. Fix these variables (see .env.example):\n${lines.join("\n")}`);
@@ -900,7 +910,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 - [ ] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
-Expected: 3 tests pass; typecheck exits 0.
+Expected: 4 tests pass; typecheck exits 0.
 
 - [ ] **Step 6: Commit**
 
@@ -1282,7 +1292,7 @@ main();
 - [ ] **Step 7: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
-Expected: all tests pass (config 3, db 2, app 5); typecheck exits 0.
+Expected: all tests pass (config 4, db 2, app 5); typecheck exits 0.
 
 - [ ] **Step 8: Boot it for real**
 
