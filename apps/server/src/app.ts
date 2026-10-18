@@ -1,15 +1,15 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Config } from "./config";
+import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
+import type { Logger } from "./log";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 
-export type AppDeps = HealthDeps;
-
-type Env = { Variables: { requestId: string } };
+export type AppDeps = HealthDeps & { log: Logger };
 
 export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
-  const app = new OpenAPIHono<Env>({
+  const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
         const fields = result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
@@ -19,8 +19,11 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
     },
   });
 
+  // Register before any route: every error body and response header carries the request id,
+  // and handlers reach the logger through `c.get("log")`.
   app.use("*", async (c, next) => {
     c.set("requestId", c.req.header("x-request-id") ?? randomUUID());
+    c.set("log", deps.log);
     await next();
     c.header("x-request-id", c.get("requestId"));
   });

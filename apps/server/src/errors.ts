@@ -1,11 +1,13 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
-import { HindsightError } from "@hindsight-os/hindsight-client";
+import { describeError, HindsightError } from "@hindsight-os/hindsight-client";
+import type { AppEnv } from "./env";
 
 export class DomainError extends Error {
-  constructor(readonly code: ApiErrorCode, readonly status: number, message: string, readonly details?: Record<string, unknown>) {
+  constructor(readonly code: ApiErrorCode, readonly status: ContentfulStatusCode, message: string, readonly details?: Record<string, unknown>) {
     super(message);
     this.name = "DomainError";
   }
@@ -20,14 +22,21 @@ export class ValidationError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("validation_failed", 400, message, details); }
 }
 
+/** HTTPExceptions raised by Hono itself (and by middleware) carry only a status; map it to our vocabulary. */
+const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
+  400: "validation_failed",
+  404: "not_found",
+  409: "conflict",
+};
+
 export function errorBody(code: ApiErrorCode, message: string, requestId: string, details?: Record<string, unknown>): ApiError {
   return { error: { code, message, requestId, ...(details ? { details } : {}) } };
 }
 
-export function toErrorResponse(err: unknown, c: Context): Response {
-  const requestId = c.get("requestId") as string;
+export function toErrorResponse(err: unknown, c: Context<AppEnv>): Response {
+  const requestId = c.get("requestId");
   if (err instanceof DomainError) {
-    return c.json(errorBody(err.code, err.message, requestId, err.details), err.status as 400);
+    return c.json(errorBody(err.code, err.message, requestId, err.details), err.status);
   }
   if (err instanceof ZodError) {
     const fields = err.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
@@ -36,12 +45,18 @@ export function toErrorResponse(err: unknown, c: Context): Response {
   if (err instanceof HindsightError) {
     const details: Record<string, unknown> = { operation: err.operation };
     if (err.bankId) details.bankId = err.bankId;
+    c.get("log").warn(err.message, { requestId, operation: err.operation, ...(err.bankId ? { bankId: err.bankId } : {}) });
     return c.json(errorBody("hindsight_unavailable", err.message, requestId, details), 502);
   }
   if (err instanceof HTTPException) {
-    const code: ApiErrorCode = err.status === 404 ? "not_found" : "internal";
-    return c.json(errorBody(code, err.message || "Request failed", requestId), err.status as 404);
+    const code = HTTP_CODES[err.status] ?? "internal";
+    return c.json(errorBody(code, err.message || "Request failed", requestId), err.status);
   }
-  console.error(`[${requestId}]`, err);
+  // Unknown failure: the detail (and stack) belong in the log, never in the response.
+  c.get("log").error("Unhandled error", {
+    requestId,
+    error: describeError(err),
+    ...(err instanceof Error && err.stack ? { stack: err.stack } : {}),
+  });
   return c.json(errorBody("internal", "Internal server error", requestId), 500);
 }

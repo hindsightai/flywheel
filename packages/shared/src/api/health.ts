@@ -14,10 +14,12 @@ export const HindsightHealth = z.discriminatedUnion("ok", [
   Down.extend({ url: z.url() }),
 ]);
 
-export const HealthResponse = z.object({
-  status: z.enum(["ok", "degraded"]),
-  postgres: PostgresHealth,
-  hindsight: HindsightHealth,
-});
+export const HealthResponse = z
+  .object({
+    status: z.enum(["ok", "degraded"]),
+    postgres: PostgresHealth,
+    hindsight: HindsightHealth,
+  })
+  .meta({ id: "HealthResponse" });
 
 export type HealthResponse = z.infer<typeof HealthResponse>;

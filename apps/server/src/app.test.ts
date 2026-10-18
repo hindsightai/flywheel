@@ -1,6 +1,10 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { HTTPException } from "hono/http-exception";
 import { createApp } from "./app";
 import type { Config } from "./config";
+import type { AppEnv } from "./env";
 import { NotFoundError } from "./errors";
+import type { Logger } from "./log";
 
 const config: Config = {
   serverPort: 0,
@@ -11,10 +15,13 @@ const config: Config = {
   logLevel: "error",
 };
 
+const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
 function deps(overrides: Partial<Parameters<typeof createApp>[0]["deps"]> = {}) {
   return {
     pingPostgres: async () => ({ ok: true as const, latencyMs: 2 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 9 }),
+    log: silentLog,
     ...overrides,
   };
 }
@@ -44,12 +51,46 @@ describe("app", () => {
     expect(body.hindsight).toEqual({ ok: false, url: "http://hs.test", latencyMs: 2000, error: "timed out" });
   });
 
-  it("serves the OpenAPI document", async () => {
+  it("GET /api/v1/health degrades (still 200) when a ping rejects", async () => {
+    const app = createApp({
+      config,
+      deps: deps({
+        pingHindsight: async () => {
+          throw new Error("ping exploded");
+        },
+      }),
+    });
+    const res = await app.request("/api/v1/health");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("degraded");
+    expect(body.hindsight.ok).toBe(false);
+    expect(body.hindsight.error).toContain("ping exploded");
+  });
+
+  it("maps a health payload that fails its own schema to 500 internal, not 400", async () => {
+    const app = createApp({
+      config,
+      deps: deps({ pingPostgres: async () => ({ ok: true as const, latencyMs: -1 }) }),
+    });
+    const res = await app.request("/api/v1/health");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error.code).toBe("internal");
+    expect(body.error.message).toBe("Internal server error");
+    expect(JSON.stringify(body)).not.toContain("fields");
+  });
+
+  it("serves the OpenAPI document with named component schemas", async () => {
     const app = createApp({ config, deps: deps() });
     const res = await app.request("/openapi.json");
     expect(res.status).toBe(200);
     const doc = await res.json();
     expect(doc.paths["/api/v1/health"]).toBeDefined();
+    expect(doc.components.schemas.HealthResponse).toBeDefined();
+    expect(doc.paths["/api/v1/health"].get.responses["200"].content["application/json"].schema).toEqual({
+      $ref: "#/components/schemas/HealthResponse",
+    });
   });
 
   it("maps unknown routes to the error shape", async () => {
@@ -63,9 +104,67 @@ describe("app", () => {
 
   it("maps thrown domain errors to the error shape", async () => {
     const app = createApp({ config, deps: deps() });
-    app.get("/boom", () => { throw new NotFoundError("Company not found"); });
+    app.get("/boom", () => {
+      throw new NotFoundError("Company not found");
+    });
     const res = await app.request("/boom");
     expect(res.status).toBe(404);
     expect((await res.json()).error.message).toBe("Company not found");
+  });
+
+  it("maps an HTTPException status to its error code", async () => {
+    const app = createApp({ config, deps: deps() });
+    app.get("/dupe", () => {
+      throw new HTTPException(409, { message: "dupe" });
+    });
+    const res = await app.request("/dupe");
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("conflict");
+    expect(body.error.message).toBe("dupe");
+  });
+
+  it("maps an unknown thrown error to 500 without leaking its message or stack", async () => {
+    const app = createApp({ config, deps: deps() });
+    app.get("/kaboom", () => {
+      throw new Error("kaboom");
+    });
+    const res = await app.request("/kaboom");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error.code).toBe("internal");
+    expect(body.error.message).toBe("Internal server error");
+    const raw = JSON.stringify(body);
+    expect(raw).not.toContain("kaboom");
+    expect(raw).not.toContain("stack");
+  });
+
+  it("echoes a caller-supplied request id in the header and the error body", async () => {
+    const app = createApp({ config, deps: deps() });
+    const res = await app.request("/api/v1/nope", { headers: { "x-request-id": "abc-123" } });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("x-request-id")).toBe("abc-123");
+    expect((await res.json()).error.requestId).toBe("abc-123");
+  });
+
+  it("applies the defaultHook to a mounted sub-router", async () => {
+    const app = createApp({ config, deps: deps() });
+    const sub = new OpenAPIHono<AppEnv>();
+    const countRoute = createRoute({
+      method: "get",
+      path: "/api/v1/count",
+      request: { query: z.object({ n: z.coerce.number() }) },
+      responses: {
+        200: { description: "A count", content: { "application/json": { schema: z.object({ n: z.number() }) } } },
+      },
+    });
+    sub.openapi(countRoute, (c) => c.json({ n: c.req.valid("query").n }, 200));
+    app.route("/", sub);
+
+    const res = await app.request("/api/v1/count?n=abc");
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.code).toBe("validation_failed");
+    expect(body.error.details.fields[0].path).toBe("n");
   });
 });
