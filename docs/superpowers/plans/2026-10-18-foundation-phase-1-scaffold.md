@@ -2646,10 +2646,13 @@ git commit -m "chore: add design token lint"
 ### Task 14: `apps/web` scaffold with theme, i18n, and the design showcase
 
 **Files:**
-- Create: `apps/web/package.json`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`, `next-env.d.ts` (generated), `src/app/globals.css`, `src/app/[locale]/layout.tsx`, `src/app/[locale]/page.tsx`, `src/app/[locale]/dev/design/page.tsx`, `src/lib/theme-context.tsx`, `src/lib/theme-init-script.ts`, `src/lib/query-provider.tsx`, `src/components/theme-toggle.tsx`, `src/i18n/config.ts`, `src/i18n/routing.ts`, `src/i18n/request.ts`, `src/i18n/navigation.ts`, `src/messages/en.json`, `src/proxy.ts`
-- Test: `apps/web/src/app/[locale]/page.test.tsx`
+- Create: `apps/web/package.json`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`, `src/app/globals.css`, `src/app/[locale]/layout.tsx`, `src/app/[locale]/page.tsx`, `src/app/[locale]/dev/design/page.tsx`, `src/lib/theme-context.tsx`, `src/lib/theme-init-script.ts`, `src/lib/query-provider.tsx`, `src/components/theme-toggle.tsx`, `src/components/themed-toaster.tsx`, `src/i18n/config.ts`, `src/i18n/routing.ts`, `src/i18n/request.ts`, `src/i18n/navigation.ts`, `src/messages/en.json`, `src/proxy.ts`
+- Modify: `.gitignore` (add `apps/web/next-env.d.ts` and `apps/web/.swc/`; Next regenerates `next-env.d.ts` and it churns between dev and build), `packages/ui/src/components/command.tsx` (sr-only title and description on `CommandDialog`), `packages/ui/src/components/slider.tsx` (forward `aria-label`/`aria-labelledby` to the thumb), `packages/ui/jest.setup.ts` (jsdom shims)
+- Test: `apps/web/src/app/[locale]/page.test.tsx`, `packages/ui/src/components/command.test.tsx`, `packages/ui/src/components/slider.test.tsx`
 
-- [ ] **Step 1: Create `apps/web/package.json`**
+The versions below are the reviewed ones. Patterns set here that later pages copy: every server page awaits `params`, calls `setRequestLocale`, and uses `getTranslations` so it prerenders; the document title comes from `generateMetadata`; `TooltipProvider` and the themed `Toaster` live in the layout; the theme toggle is CSS-gated (`dark:hidden` / `hidden dark:block`) so it is correct before hydration; `min-h-dvh`, not `min-h-screen`.
+
+- [ ] **Step 1: `apps/web/package.json`**
 
 ```json
 {
@@ -2692,7 +2695,7 @@ git commit -m "chore: add design token lint"
 }
 ```
 
-- [ ] **Step 2: Create `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`**
+- [ ] **Step 2: `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`**
 
 `next.config.ts`:
 ```ts
@@ -2741,7 +2744,7 @@ export default config;
 }
 ```
 
-- [ ] **Step 3: Create `jest.config.cjs` and `jest.setup.ts`**
+- [ ] **Step 3: `jest.config.cjs` and `jest.setup.ts`**
 
 `jest.config.cjs`:
 ```js
@@ -2764,7 +2767,7 @@ const config = {
 module.exports = createJestConfig(config);
 ```
 
-`jest.setup.ts`:
+`jest.setup.ts` (the jsdom shims are needed because Radix and cmdk touch `ResizeObserver`, pointer capture, `scrollIntoView`, and `DOMRect`; the same block goes into `packages/ui/jest.setup.ts`):
 ```ts
 import "@testing-library/jest-dom";
 import mockMessages from "./src/messages/en.json";
@@ -2774,21 +2777,33 @@ type Node = string | { [k: string]: Node };
 const mockGet = (obj: Node, path: string): Node | undefined =>
   path.split(".").reduce<Node | undefined>((cur, k) => (cur && typeof cur === "object" ? cur[k] : undefined), obj);
 
+const mockBuildT = (ns?: string) => {
+  const section = ns ? mockGet(mockMessages as Node, ns) : (mockMessages as Node);
+  const t = (key: string, values?: Record<string, string | number>) => {
+    let v = mockGet(section as Node, key);
+    if (typeof v !== "string") return key;
+    for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
+    return v;
+  };
+  t.rich = t;
+  return t;
+};
+
+// Deliberately partial next-intl mock; extend as pages use more of the API.
 jest.mock("next-intl", () => ({
-  useTranslations: (ns?: string) => {
-    const section = ns ? mockGet(mockMessages as Node, ns) : (mockMessages as Node);
-    const t = (key: string, values?: Record<string, string | number>) => {
-      let v = mockGet(section as Node, key);
-      if (typeof v !== "string") return key;
-      for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
-      return v;
-    };
-    t.rich = t;
-    return t;
-  },
+  useTranslations: (ns?: string) => mockBuildT(ns),
   useLocale: () => "en",
   NextIntlClientProvider: ({ children }: { children: React.ReactNode }) => children,
   hasLocale: () => true,
+}));
+
+// Deliberately partial next-intl mock; extend as pages use more of the API.
+jest.mock("next-intl/server", () => ({
+  // Accepts both `getTranslations("ns")` and `getTranslations({ locale, namespace })`.
+  getTranslations: async (arg?: string | { locale?: string; namespace?: string }) =>
+    mockBuildT(typeof arg === "string" ? arg : arg?.namespace),
+  setRequestLocale: () => {},
+  getLocale: async () => "en",
 }));
 
 jest.mock("@/i18n/navigation", () => ({
@@ -2805,9 +2820,60 @@ if (typeof window !== "undefined" && !window.matchMedia) {
   window.matchMedia = (query: string) =>
     ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }) as MediaQueryList;
 }
+
+// jsdom ships none of the layout/pointer APIs that Radix and cmdk call during render.
+if (typeof window !== "undefined" && !window.ResizeObserver) {
+  window.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+if (typeof Element !== "undefined") {
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+  Element.prototype.hasPointerCapture ??= function hasPointerCapture() {
+    return false;
+  };
+  Element.prototype.setPointerCapture ??= function setPointerCapture() {};
+  Element.prototype.releasePointerCapture ??= function releasePointerCapture() {};
+}
+
+if (typeof globalThis.DOMRect === "undefined") {
+  globalThis.DOMRect = class DOMRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    constructor(x = 0, y = 0, width = 0, height = 0) {
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+    }
+    get top() {
+      return this.height < 0 ? this.y + this.height : this.y;
+    }
+    get left() {
+      return this.width < 0 ? this.x + this.width : this.x;
+    }
+    get right() {
+      return this.width < 0 ? this.x : this.x + this.width;
+    }
+    get bottom() {
+      return this.height < 0 ? this.y : this.y + this.height;
+    }
+    toJSON() {
+      return { ...this };
+    }
+    static fromRect(rect?: DOMRectInit) {
+      return new DOMRect(rect?.x, rect?.y, rect?.width, rect?.height);
+    }
+  };
+}
 ```
 
-- [ ] **Step 4: Create the i18n files and messages**
+- [ ] **Step 4: i18n files, messages, and the proxy**
 
 `src/i18n/config.ts`:
 ```ts
@@ -2834,7 +2900,8 @@ export default getRequestConfig(async ({ requestLocale }) => {
   const requested = await requestLocale;
   const locale = hasLocale(routing.locales, requested) ? requested : routing.defaultLocale;
   const messages = (await import(`../messages/${locale}.json`)).default;
-  return { locale, messages };
+  // Pinned so server and client format dates identically regardless of host TZ.
+  return { locale, messages, timeZone: "UTC" };
 });
 ```
 
@@ -2846,7 +2913,7 @@ import { routing } from "./routing";
 export const { Link, redirect, usePathname, useRouter, getPathname } = createNavigation(routing);
 ```
 
-`src/proxy.ts` (Next 16 deprecates the `middleware` file name in favor of `proxy`; next-intl 4.12 supports it):
+`src/proxy.ts` (Next 16's name for the middleware file):
 ```ts
 import createMiddleware from "next-intl/middleware";
 import { routing } from "@/i18n/routing";
@@ -2875,7 +2942,7 @@ export const config = {
 }
 ```
 
-- [ ] **Step 5: Create `src/app/globals.css`**
+- [ ] **Step 5: `src/app/globals.css`**
 
 ```css
 @import "tailwindcss";
@@ -2889,7 +2956,7 @@ export const config = {
 @import "@hindsight-os/ui/tokens.css";
 ```
 
-- [ ] **Step 6: Create the theme, provider, and toggle files**
+- [ ] **Step 6: theme, providers, toggle, toaster**
 
 `src/lib/theme-init-script.ts`:
 ```ts
@@ -2969,36 +3036,58 @@ import { IconButton } from "@hindsight-os/ui";
 import { useTheme } from "@/lib/theme-context";
 
 export function ThemeToggle() {
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
   const t = useTranslations("theme");
+  // Both icons render; CSS picks one off the `.dark` class the init script already
+  // set, so there is no first-paint flip while the provider hydrates.
   return (
     <IconButton aria-label={t("toggle")} onClick={toggleTheme}>
-      {theme === "dark" ? <Sun /> : <Moon />}
+      <Sun className="hidden dark:block" />
+      <Moon className="dark:hidden" />
     </IconButton>
   );
 }
 ```
 
-- [ ] **Step 7: Create the layout and pages**
+`src/components/themed-toaster.tsx`:
+```tsx
+"use client";
+
+import { Toaster } from "sonner";
+import { useTheme } from "@/lib/theme-context";
+
+/** Sonner needs the theme passed explicitly; it does not read the `.dark` class. */
+export function ThemedToaster() {
+  const { theme } = useTheme();
+  return <Toaster theme={theme} richColors closeButton position="top-right" />;
+}
+```
+
+- [ ] **Step 7: layout and pages**
 
 `src/app/[locale]/layout.tsx`:
 ```tsx
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { NextIntlClientProvider, hasLocale } from "next-intl";
-import { setRequestLocale } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { Toaster } from "sonner";
+import { TooltipProvider } from "@hindsight-os/ui";
 import { routing } from "@/i18n/routing";
 import { ThemeProvider } from "@/lib/theme-context";
 import { THEME_INIT_SCRIPT } from "@/lib/theme-init-script";
 import { QueryProvider } from "@/lib/query-provider";
+import { ThemedToaster } from "@/components/themed-toaster";
 import "../globals.css";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono", display: "swap" });
 
-export const metadata: Metadata = { title: "Hindsight OS" };
+export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "app" });
+  return { title: t("name") };
+}
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -3015,8 +3104,10 @@ export default async function LocaleLayout({ children, params }: { children: Rea
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <QueryProvider>
           <ThemeProvider>
-            <NextIntlClientProvider>{children}</NextIntlClientProvider>
-            <Toaster richColors closeButton position="top-right" />
+            <TooltipProvider>
+              <NextIntlClientProvider>{children}</NextIntlClientProvider>
+            </TooltipProvider>
+            <ThemedToaster />
           </ThemeProvider>
         </QueryProvider>
       </body>
@@ -3027,15 +3118,18 @@ export default async function LocaleLayout({ children, params }: { children: Rea
 
 `src/app/[locale]/page.tsx`:
 ```tsx
-import { useTranslations } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-export default function HomePage() {
-  const t = useTranslations("home");
+export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
+  const t = await getTranslations("home");
+
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-[1024px] flex-col gap-6 px-6 py-16 xl:max-w-[1280px] 2xl:max-w-[1440px]">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[1024px] flex-col gap-6 px-6 py-16 xl:max-w-[1280px] 2xl:max-w-[1440px]">
       <div className="flex items-center justify-between">
         <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("title")}</h1>
         <ThemeToggle />
@@ -3051,84 +3145,467 @@ export default function HomePage() {
 }
 ```
 
-`src/app/[locale]/dev/design/page.tsx`:
+`src/app/[locale]/dev/design/page.tsx` (renders every primitive so it doubles as the integration smoke test):
 ```tsx
-import { Brain, FolderOpen, Link2 } from "lucide-react";
+"use client";
+
+import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { Brain, FolderOpen, Link2, Plus } from "lucide-react";
 import {
-  AnnouncementBanner, Avatar, Badge, Button, Card, CardContent, CardHeader, CardTitle, IconButton, Input, Label,
-  Skeleton, StatTile, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs, TabsContent, TabsList, TabsTrigger,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  AnnouncementBanner,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  IconButton,
+  Input,
+  Label,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+  Skeleton,
+  Slider,
+  StatTile,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@hindsight-os/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-export default function DesignShowcasePage() {
-  const t = useTranslations("design");
+/** A labelled slice of the showcase. Keeps each primitive group visually separated. */
+function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-10 xl:max-w-[1280px] 2xl:max-w-[1440px]">
-      <AnnouncementBanner title="Announcement" description="The only place the banner gradient appears." />
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("title")}</h1>
-          <p className="text-[13px] text-muted-foreground">{t("subtitle")}</p>
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description ? <CardDescription>{description}</CardDescription> : null}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">{children}</CardContent>
+    </Card>
+  );
+}
+
+function Row({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-3">{children}</div>;
+}
+
+function StatRow() {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <StatTile
+        label="Memories"
+        value={244200}
+        trend="+4.1%"
+        trendDirection="up"
+        icon={<Brain />}
+        iconBadgeClassName="bg-info/10 text-info"
+      />
+      <StatTile
+        label="Documents"
+        value={1180}
+        icon={<FolderOpen />}
+        iconBadgeClassName="bg-chart-observations/10 text-chart-observations"
+      />
+      <StatTile
+        label="Links"
+        value={53000}
+        trend="-2%"
+        trendDirection="down"
+        icon={<Link2 />}
+        iconBadgeClassName="bg-chart-semantic/10 text-chart-semantic"
+      />
+    </div>
+  );
+}
+
+function ButtonsAndBadges() {
+  return (
+    <Section title="Buttons and badges" description="Every button, badge, and avatar variant in the kit.">
+      <Row>
+        <Button>Default</Button>
+        <Button variant="secondary">Secondary</Button>
+        <Button variant="outline">Outline</Button>
+        <Button variant="ghost">Ghost</Button>
+        <Button variant="link">Link</Button>
+        <Button variant="destructive">Destructive</Button>
+        <Button variant="gradient">Primary action</Button>
+        <IconButton aria-label="Add item" variant="outline">
+          <Plus />
+        </IconButton>
+      </Row>
+      <Row>
+        <Badge>Default</Badge>
+        <Badge variant="success" dot>
+          Healthy
+        </Badge>
+        <Badge variant="warning" dot>
+          Degraded
+        </Badge>
+        <Badge variant="destructive">Failed</Badge>
+        <Badge variant="info">Indexing</Badge>
+        <Badge variant="neutral">Idle</Badge>
+        <Badge variant="outline">Draft</Badge>
+      </Row>
+      <Row>
+        <Avatar name="Ada Lovelace" size="xs" />
+        <Avatar name="Grace Hopper" size="sm" />
+        <Avatar name="Alan Turing" size="md" />
+        <Avatar name="Katherine Johnson" size="lg" />
+      </Row>
+    </Section>
+  );
+}
+
+function FormControls() {
+  const [sliderValue, setSliderValue] = useState<number[]>([40]);
+
+  return (
+    <Section title="Form controls" description="Inputs, selection, and loading states.">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="showcase-name">Agent name</Label>
+          <Input id="showcase-name" placeholder="Researcher" />
         </div>
-        <ThemeToggle />
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="showcase-model">Model</Label>
+          <Select>
+            <SelectTrigger id="showcase-model">
+              <SelectValue placeholder="Pick a model" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="opus">Opus</SelectItem>
+              <SelectItem value="sonnet">Sonnet</SelectItem>
+              <SelectItem value="haiku">Haiku</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <StatTile label="Memories" value={244200} icon={<Brain />} iconBadgeClassName="bg-info/10 text-info" trend="+4.1%" trendDirection="up" />
-        <StatTile label="Documents" value={1180} icon={<FolderOpen />} iconBadgeClassName="bg-chart-observations/10 text-chart-observations" />
-        <StatTile label="Links" value={53000} icon={<Link2 />} iconBadgeClassName="bg-chart-semantic/10 text-chart-semantic" trend="-2%" trendDirection="down" />
-      </section>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="showcase-brief">Brief</Label>
+        <Textarea id="showcase-brief" placeholder="What should this agent remember?" />
+      </div>
 
-      <Card>
-        <CardHeader><CardTitle className="text-[16px]">Buttons and badges</CardTitle></CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <Button variant="gradient">Primary action</Button>
-          <Button variant="outline">Secondary</Button>
-          <Button variant="secondary">Supporting</Button>
-          <Button variant="ghost">Ghost</Button>
-          <Button variant="destructive">Destructive</Button>
-          <IconButton aria-label="Example icon button"><Brain /></IconButton>
-          <Badge>Default</Badge>
-          <Badge variant="success" dot>Active</Badge>
-          <Badge variant="warning">Paused</Badge>
-          <Badge variant="destructive">Failed</Badge>
-          <Badge variant="info" dot>Running</Badge>
-          <Badge variant="outline">Outline</Badge>
-          <Avatar name="Chris Latimer" />
-          <Avatar name="Ada" size="sm" />
-        </CardContent>
-      </Card>
+      <Row>
+        <div className="flex items-center gap-2">
+          <Checkbox id="showcase-recall" />
+          <Label htmlFor="showcase-recall">Enable recall</Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch id="showcase-autorun" />
+          <Label htmlFor="showcase-autorun">Auto-run</Label>
+        </div>
+      </Row>
 
-      <Card>
-        <CardHeader><CardTitle className="text-[16px]">Form and tabs</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex max-w-sm flex-col gap-2">
-            <Label htmlFor="name">Agent name</Label>
-            <Input id="name" placeholder="Researcher" />
+      <RadioGroup defaultValue="semantic" className="flex gap-6">
+        <div className="flex items-center gap-2">
+          <RadioGroupItem value="semantic" id="showcase-semantic" />
+          <Label htmlFor="showcase-semantic">Semantic</Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <RadioGroupItem value="keyword" id="showcase-keyword" />
+          <Label htmlFor="showcase-keyword">Keyword</Label>
+        </div>
+      </RadioGroup>
+
+      <div className="flex flex-col gap-2">
+        {/* Radix names the thumb, not a form control, so the label is referenced by id. */}
+        <Label id="showcase-threshold-label">Relevance threshold</Label>
+        <Slider aria-labelledby="showcase-threshold-label" value={sliderValue} onValueChange={setSliderValue} max={100} step={1} />
+      </div>
+
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" className="pt-3 text-[13px] leading-[19px] text-muted-foreground">
+          The overview tab holds the summary surface.
+        </TabsContent>
+        <TabsContent value="activity" className="pt-3 text-[13px] leading-[19px] text-muted-foreground">
+          The activity tab holds the recent event stream.
+        </TabsContent>
+      </Tabs>
+
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-4 w-48" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+    </Section>
+  );
+}
+
+function Overlays() {
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  return (
+    <Section title="Overlays" description="Dialogs, sheets, menus, tooltips, and the command palette.">
+      <Row>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="outline">Open dialog</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Create a memory bank</DialogTitle>
+              <DialogDescription>Banks group memories so recall stays scoped to one domain.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline">Cancel</Button>
+              <Button>Create</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline">Open alert dialog</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this bank?</AlertDialogTitle>
+              <AlertDialogDescription>Every memory in the bank is removed. This cannot be undone.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction>Delete</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button variant="outline">Open sheet</Button>
+          </SheetTrigger>
+          <SheetContent>
+            <SheetHeader>
+              <SheetTitle>Run details</SheetTitle>
+              <SheetDescription>Side panels carry the detail view for a selected row.</SheetDescription>
+            </SheetHeader>
+          </SheetContent>
+        </Sheet>
+
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline">Open popover</Button>
+          </PopoverTrigger>
+          <PopoverContent className="text-[13px] leading-[19px]">
+            Popovers hold a small, focused control cluster.
+          </PopoverContent>
+        </Popover>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline">Open menu</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem>Rerun</DropdownMenuItem>
+            <DropdownMenuItem>Archive</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* TooltipProvider lives in the root layout. */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="outline">Hover for tooltip</Button>
+          </TooltipTrigger>
+          <TooltipContent>Tooltips explain an unlabelled control.</TooltipContent>
+        </Tooltip>
+
+        <Button variant="outline" onClick={() => setCommandOpen(true)}>
+          Open command palette
+        </Button>
+      </Row>
+
+      <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
+        <CommandInput placeholder="Search commands" />
+        <CommandList>
+          <CommandEmpty>No results.</CommandEmpty>
+          <CommandGroup heading="Navigate">
+            <CommandItem>Go to memories</CommandItem>
+            <CommandItem>Go to documents</CommandItem>
+            <CommandItem>Go to runs</CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
+    </Section>
+  );
+}
+
+function RunsTable() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Recent runs</CardTitle>
+        <CardDescription>The table primitive with status badges.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Agent</TableHead>
+              <TableHead>Title</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow>
+              <TableCell>Researcher</TableCell>
+              <TableCell>Summarize the Q3 retro</TableCell>
+              <TableCell>
+                <Badge variant="success" dot>
+                  Succeeded
+                </Badge>
+              </TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell>Indexer</TableCell>
+              <TableCell>Backfill the document store</TableCell>
+              <TableCell>
+                <Badge variant="warning">Running</Badge>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </CardContent>
+      <CardFooter className="text-[11px] text-muted-foreground">Showing 2 of 2 runs.</CardFooter>
+    </Card>
+  );
+}
+
+export default function DesignShowcasePage() {
+  const t = useTranslations("design");
+  const [outageVisible, setOutageVisible] = useState(true);
+
+  return (
+    <div className="min-h-dvh">
+      <AnnouncementBanner
+        title="Announcement"
+        description="The only place the banner gradient appears."
+      />
+      {outageVisible ? (
+        <AnnouncementBanner
+          tone="warning"
+          title="Hindsight unreachable"
+          description="The web shell shows this when the API reports Hindsight down."
+          onDismiss={() => setOutageVisible(false)}
+        />
+      ) : null}
+
+      <main className="mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-10 xl:max-w-[1280px] 2xl:max-w-[1440px]">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("title")}</h1>
+            <p className="text-[13px] leading-[19px] text-muted-foreground">{t("subtitle")}</p>
           </div>
-          <Tabs defaultValue="a">
-            <TabsList><TabsTrigger value="a">Thread</TabsTrigger><TabsTrigger value="b">Documents</TabsTrigger></TabsList>
-            <TabsContent value="a" className="text-[13px] text-muted-foreground">Thread content</TabsContent>
-            <TabsContent value="b" className="text-[13px] text-muted-foreground">Documents content</TabsContent>
-          </Tabs>
-          <Skeleton className="h-6 w-40" />
-        </CardContent>
-      </Card>
+          <ThemeToggle />
+        </div>
 
-      <Table>
-        <TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Title</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-        <TableBody>
-          <TableRow><TableCell>Producer</TableCell><TableCell>Channel lead</TableCell><TableCell><Badge variant="success" dot>Active</Badge></TableCell></TableRow>
-          <TableRow><TableCell>Researcher</TableCell><TableCell>Topics and facts</TableCell><TableCell><Badge variant="warning">Paused</Badge></TableCell></TableRow>
-        </TableBody>
-      </Table>
-    </main>
+        {/* The warning banner is dismissible, so the showcase needs a way back to it. */}
+        {outageVisible ? null : (
+          <div>
+            <Button variant="outline" onClick={() => setOutageVisible(true)}>
+              Show outage banner
+            </Button>
+          </div>
+        )}
+
+        <StatRow />
+        <ButtonsAndBadges />
+        <FormControls />
+        <Overlays />
+        <RunsTable />
+
+        {/* `Command` outside a dialog: the same list rendered inline. */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Inline command list</CardTitle>
+            <CardDescription>The command primitive without its dialog wrapper.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Command className="border border-border">
+              <CommandInput placeholder="Filter" />
+              <CommandList>
+                <CommandEmpty>No results.</CommandEmpty>
+                <CommandGroup heading="Recent">
+                  <CommandItem>Open the latest run</CommandItem>
+                  <CommandItem>Open the memory browser</CommandItem>
+                  <CommandItem>Open settings</CommandItem>
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </CardContent>
+        </Card>
+      </main>
+    </div>
   );
 }
 ```
 
-- [ ] **Step 8: Write the failing page test `src/app/[locale]/page.test.tsx`**
+- [ ] **Step 8: the page test `src/app/[locale]/page.test.tsx`** (write it before `page.tsx` exists and watch it fail)
 
 ```tsx
 import { render, screen } from "@testing-library/react";
@@ -3136,33 +3613,70 @@ import { ThemeProvider } from "@/lib/theme-context";
 import HomePage from "./page";
 
 describe("HomePage", () => {
-  it("renders the product name and the design link", () => {
-    render(<ThemeProvider><HomePage /></ThemeProvider>);
+  it("renders the product name and the design link", async () => {
+    render(<ThemeProvider>{await HomePage({ params: Promise.resolve({ locale: "en" }) })}</ThemeProvider>);
     expect(screen.getByRole("heading", { name: "Hindsight OS" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the design showcase" })).toHaveAttribute("href", "/dev/design");
   });
 });
 ```
 
-- [ ] **Step 9: Install, test, typecheck, lint**
+- [ ] **Step 9: `packages/ui` accessibility fixes and tests**
 
-Run: `pnpm install && pnpm --filter @hindsight-os/web test`
-Expected: 1 test passes. (`next-env.d.ts` is generated by the first `next` run; if `typecheck` complains it is missing, run `pnpm --filter @hindsight-os/web exec next typegen` or start dev once.)
+`CommandDialog` in `packages/ui/src/components/command.tsx` takes `title` (default "Command palette") and `description` (default "Search and run a command") rendered as `sr-only` `DialogTitle`/`DialogDescription`; `Slider` in `packages/ui/src/components/slider.tsx` forwards `aria-label`/`aria-labelledby` to `SliderPrimitive.Thumb`. Tests:
 
-Run: `pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
-Expected: all exit 0; token lint reports `ok (apps/web/src, packages/ui/src)`.
+`packages/ui/src/components/command.test.tsx`:
+```tsx
+import { render, screen } from "@testing-library/react";
+import { CommandDialog, CommandInput, CommandList, CommandEmpty } from "./command";
 
-- [ ] **Step 10: Run the app and check both themes**
+describe("CommandDialog", () => {
+  it("names the dialog so screen readers announce it", () => {
+    render(
+      <CommandDialog open>
+        <CommandInput placeholder="Search commands" />
+        <CommandList>
+          <CommandEmpty>No results.</CommandEmpty>
+        </CommandList>
+      </CommandDialog>,
+    );
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
+  });
+});
+```
 
-Run: `pnpm --filter @hindsight-os/web dev & sleep 8; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/dev/design; kill %1; pkill -f "next dev"; sleep 1; lsof -nP -iTCP:3200 -sTCP:LISTEN || echo "3200 free"`
-Expected: `200` twice, then `3200 free`. A cold first compile can take longer than 8 seconds; if a curl prints `000`, wait a few seconds and repeat the two curls before killing.
+`packages/ui/src/components/slider.test.tsx`:
+```tsx
+import { render, screen } from "@testing-library/react";
+import { Slider } from "./slider";
 
-Open http://localhost:3200/dev/design in a browser. Verify: Inter renders (no serif fallback), cards are white on `#F3F5F9` in light mode, toggling the theme switches to the navy palette with blue-tinted hairline borders, the gradient appears only on the primary button, banner, active icon button, and avatars.
+describe("Slider", () => {
+  it("forwards the accessible name to the thumb that carries role=slider", () => {
+    render(<Slider aria-label="Relevance threshold" defaultValue={[40]} max={100} step={1} />);
+    expect(screen.getByRole("slider", { name: "Relevance threshold" })).toBeInTheDocument();
+  });
+});
+```
 
-- [ ] **Step 11: Commit**
+- [ ] **Step 10: install, test, typecheck, lint, token lint**
+
+Run: `pnpm install && pnpm --filter @hindsight-os/ui test && pnpm --filter @hindsight-os/web test && pnpm typecheck && pnpm lint && pnpm lint:tokens`
+Expected: ui 16 tests across 10 files; web 1 test; typecheck 0; lint 0; `token lint: ok (apps/web/src, packages/ui/src)`.
+
+- [ ] **Step 11: build, run, and check both routes**
+
+Run: `pnpm --filter @hindsight-os/web build`
+Expected: succeeds with no warnings; the route table shows `● /en` and `● /en/dev/design` (both prerendered) and `ƒ Proxy (Middleware)`; `git status --short` is empty afterwards.
+
+Run: `pnpm --filter @hindsight-os/web dev & sleep 10; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/dev/design; kill %1; pkill -f "next dev"; sleep 1; lsof -nP -iTCP:3200 -sTCP:LISTEN || echo "3200 free"`
+Expected: `200` twice, then `3200 free`. A cold first compile can take longer than 10 seconds; if a curl prints `000`, wait a few seconds and repeat the two curls before killing.
+
+Open http://localhost:3200/dev/design in a browser. Verify: Inter renders (no serif fallback), cards are white on `#F3F5F9` in light mode, toggling the theme switches to the navy palette with blue-tinted hairline borders, the gradient appears only on the primary button, the brand banner, the primary icon button, and the avatars.
+
+- [ ] **Step 12: Commit**
 
 ```bash
-git add apps/web pnpm-lock.yaml
+git add apps/web packages/ui .gitignore pnpm-lock.yaml
 git commit -m "feat(web): scaffold Next.js app with Hindsight theme, i18n, and design showcase"
 ```
 
