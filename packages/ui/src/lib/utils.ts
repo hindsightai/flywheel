@@ -12,9 +12,14 @@ export function cn(...inputs: ClassValue[]) {
 export function formatCompact(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "0";
   const abs = Math.abs(n);
-  const trim = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace(/\.0$/, ""));
-  if (abs >= 1_000_000_000) return `${trim(n / 1_000_000_000)}B`;
-  if (abs >= 1_000_000) return `${trim(n / 1_000_000)}M`;
-  if (abs >= 1_000) return `${trim(n / 1_000)}k`;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const trim = (v: number) => {
+    const r = round1(v);
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  };
+  // Promote to the next unit when one-decimal rounding in the smaller unit would read "1000".
+  if (abs >= 1e9 || round1(abs / 1e6) >= 1000) return `${trim(n / 1e9)}B`;
+  if (abs >= 1e6 || round1(abs / 1e3) >= 1000) return `${trim(n / 1e6)}M`;
+  if (abs >= 1e3 || round1(abs) >= 1000) return `${trim(n / 1e3)}k`;
   return String(n);
 }

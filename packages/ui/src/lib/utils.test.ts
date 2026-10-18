@@ -16,4 +16,13 @@ describe("formatCompact", () => {
     expect(formatCompact(999_000_000)).toBe("999M");
     expect(formatCompact(null)).toBe("0");
   });
+
+  it("promotes to the next unit when rounding would reach 1000", () => {
+    expect(formatCompact(999_950)).toBe("1M");
+    expect(formatCompact(999_999_999)).toBe("1B");
+    expect(formatCompact(999.95)).toBe("1k");
+    expect(formatCompact(950_000)).toBe("950k");
+    expect(formatCompact(1_050)).toBe("1.1k");
+    expect(formatCompact(-4300)).toBe("-4.3k");
+  });
 });
