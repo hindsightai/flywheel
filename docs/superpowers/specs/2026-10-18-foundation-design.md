@@ -36,6 +36,17 @@ When the foundation is done, a person can:
 
 Nothing runs an agent yet. There are no heartbeats, runs, approvals, or budgets.
 
+### Suggested implementation phases
+
+The foundation is one spec because its pieces are internally dependent, but it is large. The implementation plan should phase it with a checkpoint after each:
+
+1. Monorepo scaffold, tooling, compose, config validation, health endpoint, design tokens and primitives in `packages/ui`.
+2. Shared schemas, Drizzle schema and migrations, seed, server routes for companies, agents, org chart.
+3. Goals, projects, tasks, relations, comments, activity, inbox, overview routes.
+4. Web shell, create-company flow, agents and org chart pages.
+5. Tasks, projects, goals, inbox, overview, settings pages.
+6. Hindsight provisioning, memory card, health banner, end-to-end flow.
+
 ## 3. Architecture
 
 ```
@@ -112,7 +123,7 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 - Local mode seeds exactly one operator user at first boot. There is no login; every request runs as that user. This keeps authorship real and makes a future authenticated mode a swap of the "current user" resolver, not a schema change.
 
 **companies**
-- `id`, `slug` (unique, immutable after creation), `name`, `description`, `settings` jsonb (currently: default agent disposition), `hindsight_bank_id` (text, nullable until provisioned), `created_at`, `updated_at`
+- `id`, `slug` (unique, immutable after creation), `name`, `description`, `settings` jsonb (currently: default agent disposition), `task_key` (2–6 uppercase letters, immutable; see identifier allocation under tasks), `next_task_number` (int, default 1), `hindsight_bank_id` (text, nullable until provisioned), `created_at`, `updated_at`
 
 **company_members**
 - `company_id`, `user_id`, `role` (`owner` | `admin` | `member`), `created_at`; primary key (`company_id`, `user_id`)
@@ -125,11 +136,11 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 - `id`, `company_id`, `title`, `description` (markdown), `status` (`active` | `achieved` | `abandoned`), `parent_goal_id` (nullable, cycle-checked), `owner_kind`, `owner_id`, `target_date` (date, nullable), `created_at`, `updated_at`
 
 **projects**
-- `id`, `company_id`, `key` (2–6 uppercase letters, unique per company, immutable), `name`, `summary` (markdown), `status` (`planned` | `active` | `completed` | `cancelled`), `goal_id` (nullable), `lead_kind`, `lead_id`, `start_date`, `target_date`, `next_task_number` (int, default 1), `created_at`, `updated_at`
+- `id`, `company_id`, `key` (2–6 uppercase letters, unique per company, immutable, and must differ from `companies.task_key`; 409 otherwise), `name`, `summary` (markdown), `status` (`planned` | `active` | `completed` | `cancelled`), `goal_id` (nullable), `lead_kind`, `lead_id`, `start_date`, `target_date`, `next_task_number` (int, default 1), `created_at`, `updated_at`
 
 **tasks**
 - `id`, `company_id`, `project_id` (nullable), `identifier` (text, unique per company, e.g. `OPS-12`), `title`, `description` (markdown), `status` (`triage` | `backlog` | `todo` | `in_progress` | `in_review` | `done` | `cancelled`), `priority` (0 none, 1 urgent, 2 high, 3 medium, 4 low), `assignee_kind`, `assignee_id`, `parent_task_id` (nullable, same company, cycle-checked), `goal_id` (nullable), `due_date` (nullable), `created_by_kind`, `created_by_id`, `completed_at` (nullable), `created_at`, `updated_at`
-- Identifier allocation: `SELECT ... FOR UPDATE` on the project row, read and increment `next_task_number`, in the same transaction as the insert. Tasks without a project use the company-level counter `companies.next_task_number` and the company slug uppercased, truncated to 6 letters, as the key. The company counter column is added to `companies`.
+- Identifier allocation: `SELECT ... FOR UPDATE` on the project row, read and increment `next_task_number`, in the same transaction as the insert. Tasks without a project use `companies.task_key` and `companies.next_task_number` the same way. `task_key` is derived once at company creation: take the letters of the slug (drop digits and hyphens), uppercase, truncate to 6; if fewer than 2 letters remain, use `HOS`. The create-company form shows the derived key and lets the operator override it. Because project keys must differ from the company key, the two counters can never produce the same identifier.
 - A task cannot be its own parent or descendant. Parent and child must share a company. Moving a task to another project keeps its identifier.
 
 **task_relations**
@@ -140,7 +151,7 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 
 **task_activity**
 - `id`, `company_id`, `task_id`, `actor_kind`, `actor_id`, `kind` (`created` | `status_changed` | `assigned` | `priority_changed` | `relation_added` | `relation_removed` | `parent_changed` | `project_changed` | `commented`), `data` jsonb (before/after values or the comment id), `created_at`
-- Append-only. Written by the task service in the same transaction as the change. The thread view merges comments and activity by time.
+- Append-only. Written by the task service in the same transaction as the change. The thread view merges comments and activity by time and suppresses `commented` rows, since the comment itself is rendered; `commented` rows exist so the overview activity feed can show comments without a second query.
 
 **hindsight_links**
 - `id`, `company_id`, `entity_kind` (`company` | `agent` | `task` | `comment` | `project` | `goal`), `entity_id`, `bank_id` (text), `hindsight_kind` (`document` | `memory` | `operation` | `attachment` | `mental_model`), `hindsight_id` (text), `created_at`; unique on (`entity_kind`, `entity_id`, `hindsight_kind`, `hindsight_id`)
@@ -159,10 +170,10 @@ Base path `/api/v1`. JSON only. The current user is resolved by the server (loca
 
 | Resource | Routes |
 |---|---|
-| Health | `GET /health` → `{ status, postgres: { ok, latencyMs }, hindsight: { ok, url, latencyMs, error? } }` |
+| Health | `GET /api/v1/health` → `{ status, postgres: { ok, latencyMs }, hindsight: { ok, url, latencyMs, error? } }`. Used by the web shell's 30-second poll and by the dev start script. |
 | Me | `GET /me` → current user plus memberships |
-| Companies | `GET /companies`, `POST /companies`, `GET /companies/{id}`, `PATCH /companies/{id}`, `DELETE /companies/{id}?deleteBanks=true\|false` |
-| Agents | `GET .../agents`, `POST .../agents` (hire), `GET .../agents/{id}`, `PATCH .../agents/{id}`, `POST .../agents/{id}/retire`, `GET .../agents/{id}/memory` (bank stats from Hindsight), `GET .../org-chart` (tree) |
+| Companies | `GET /companies`, `POST /companies`, `GET /companies/{id}`, `GET /companies/by-slug/{slug}` (the web app resolves its `[slug]` route segment with this), `PATCH /companies/{id}`, `DELETE /companies/{id}?deleteBanks=true\|false` |
+| Agents | `GET .../agents`, `POST .../agents` (hire), `GET .../agents/{id}`, `PATCH .../agents/{id}`, `POST .../agents/{id}/retire`, `GET .../agents/{id}/memory` (bank stats and mental-model count from Hindsight, see §7), `GET .../org-chart` (tree) |
 | Goals | list, create, get, patch, plus `GET .../goals/tree` |
 | Projects | list, create, get, patch |
 | Tasks | `GET .../tasks` with filters (`status[]`, `assignee`, `projectId`, `goalId`, `parentTaskId`, `q`, cursor pagination), create, get (includes relations, parent, children summary), patch, `GET .../tasks/{id}/thread` (comments and activity merged, ascending), `POST .../tasks/{id}/comments`, `PATCH .../comments/{id}`, `DELETE .../comments/{id}`, `POST .../tasks/{id}/relations`, `DELETE .../relations/{id}` |
@@ -176,15 +187,17 @@ Validation is Zod at the route boundary; the same schemas type the web client.
 
 ## 7. Hindsight integration
 
-- Server config: `HOS_HINDSIGHT_URL` (default `http://localhost:8888`), `HOS_HINDSIGHT_API_KEY` (optional for local), `HOS_HINDSIGHT_TENANT` (default `default`).
-- `packages/hindsight-client` exposes exactly: `ensureBank({ bankId, background, disposition })` (create if missing, update background and disposition if present), `getBankStats(bankId)`, `deleteBank(bankId)`, `health()`. It wraps `@vectorize-io/hindsight-client` 0.9.2 and maps transport and HTTP failures to a `HindsightError { operation, bankId?, status?, cause }`.
+- Server config: `HOS_HINDSIGHT_URL` (default `http://localhost:8888`), `HOS_HINDSIGHT_API_KEY` (optional for local), `HOS_HINDSIGHT_UI_URL` (optional, enables the "open in Hindsight" link). There is no tenant variable: the Hindsight API and client address every route under `/v1/default/...`, and Cloud tenancy is carried by the API key.
+- **Bank fields.** Hindsight's bank `background` is a deprecated alias; the current configuration surface is `GET/PATCH .../banks/{bankId}/config` with `reflect_mission` (text) and `disposition_skepticism`, `disposition_literalism`, `disposition_empathy` (each 1–5). Hindsight-OS maps the agent charter to `reflect_mission` and the agent disposition to the three trait fields. The `/background` and `/profile` endpoints answer 410 and must not be used.
+- `packages/hindsight-client` exposes exactly: `ensureBank({ bankId, reflectMission, disposition })` (create via `createBank(bankId, { reflectMission })` if missing, then `updateBankConfig` with the three trait fields; idempotent), `getBankConfig(bankId)` (used by tests to verify a resync), `getBankStats(bankId)`, `countMentalModels(bankId)` (`listMentalModels` total), `deleteBank(bankId)`, `health()`. It wraps `@vectorize-io/hindsight-client` and maps transport and HTTP failures to a `HindsightError { operation, bankId?, status?, cause }`.
+- **Client version.** The published npm package is 1.0.0 while the sibling checkout at `/Users/christopher/repos/hindsight/hindsight-clients/typescript` is 0.9.2. Because the server runs from the sibling source, the wrapper depends on the sibling client through a `file:` link (configurable via `HOS_HINDSIGHT_CLIENT_DIR`) so client and server versions always match. Switching to the npm package is a one-line change once a published version matches the running server.
 - Bank ids are fixed at creation and stored on the row:
   - company: `hos-{companySlug}-company`
   - agent: `hos-{companySlug}-agent-{agentSlug}`
-- Company creation provisions the company bank. Hiring an agent provisions the agent bank with `background` = charter and `disposition` = the agent's disposition or the company default. The request order is: ensure bank, then insert the row in a transaction. If the insert fails after the bank was created, the bank is left in place; the next attempt with the same slug is idempotent. If Hindsight is unreachable, the request fails with `hindsight_unavailable` and the UI explains that the agent was not hired.
+- Company creation provisions the company bank with an empty reflect mission and the company's default disposition. Hiring an agent provisions the agent bank with `reflectMission` = charter and `disposition` = the agent's disposition or the company default. The request order is: ensure bank, then insert the row in a transaction. If the insert fails after the bank was created, the bank is left in place; the next attempt with the same slug is idempotent. If Hindsight is unreachable, the request fails with `hindsight_unavailable` and the UI explains that the agent was not hired.
 - Editing an agent's charter or disposition calls `ensureBank` again to resync. Retiring an agent leaves its bank intact.
-- The agent page memory card calls `GET .../agents/{id}/memory`, which proxies Hindsight bank stats (memory count, document count, mental model count, last activity) and includes a link to the bank in the Hindsight control plane when `HOS_HINDSIGHT_UI_URL` is set.
-- The web shell polls `GET /health` every 30 seconds and shows a dismissible banner when Hindsight is unreachable.
+- The agent page memory card calls `GET .../agents/{id}/memory`. The server makes two Hindsight calls, `getBankStats` and `countMentalModels`, and returns `{ memories: total_nodes, documents: total_documents, observations: total_observations, mentalModels, lastMemoryWriteAt: last_memory_write_at, lastConsolidatedAt: last_consolidated_at, pendingOperations, failedOperations, hindsightUrl? }`. "Last activity" on the card is `lastMemoryWriteAt`.
+- The web shell polls `GET /api/v1/health` every 30 seconds and shows a dismissible banner when Hindsight is unreachable.
 - Not in scope: retaining comments, tasks, runs, or files into any bank; recall; reflect. Those belong to sub-project B and write through `hindsight_links`.
 
 ## 8. UI
@@ -268,5 +281,7 @@ Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into H
 | 2026-10-18 | Own Postgres schema beside Hindsight | Keeps Hindsight changes focused on memory, trace, and artifact primitives |
 | 2026-10-18 | Hindsight from sibling source checkout in dev | Engine changes for Hindsight-OS are expected and must be testable immediately |
 | 2026-10-18 | Shell: slim header + collapsible sidebar + inbox + context pane, light and dark | Follows the Hindsight design spec; header shared with Hindsight Cloud |
-| 2026-10-18 | Bank per agent and per company, ids fixed at creation | Hindsight's bank background and disposition map directly to an agent's charter and personality |
+| 2026-10-18 | Bank per agent and per company, ids fixed at creation | Hindsight's bank `reflect_mission` and disposition traits map directly to an agent's charter and personality |
+| 2026-10-18 | Use Hindsight bank config (`reflect_mission`, disposition traits), not `background` | `background` is a deprecated alias; the `/background` and `/profile` endpoints answer 410 |
+| 2026-10-18 | Hindsight TypeScript client linked from the sibling checkout | Published npm (1.0.0) and running source (0.9.2) differ; client must match the server being run |
 | 2026-10-18 | Foundation stops before heartbeats | Every later sub-project needs the org and work model and the shell first |
