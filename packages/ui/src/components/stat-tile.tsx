@@ -28,7 +28,7 @@ export function StatTile({ label, value, trend, trendDirection = "neutral", icon
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
         <div className="flex items-baseline gap-2">
-          <span title={value.toLocaleString()} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
+          <span title={value.toLocaleString("en-US")} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
             {formatCompact(value)}
           </span>
           {trend ? (
