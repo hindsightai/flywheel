@@ -1843,7 +1843,7 @@ git commit -m "chore: add dev orchestration, env example, and hindsight helper"
 ### Task 10: `packages/ui` scaffold and the token layer
 
 **Files:**
-- Create: `packages/ui/package.json`, `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`, `src/index.ts`, `src/lib/utils.ts`, `src/tokens.css`
+- Create: `packages/ui/package.json`, `tsconfig.json`, `jest.config.cjs`, `jest.css-stub.cjs`, `jest.setup.ts`, `src/index.ts`, `src/lib/utils.ts`, `src/tokens.css`
 - Test: `packages/ui/src/lib/utils.test.ts`
 
 - [ ] **Step 1: Create `packages/ui/package.json`**
@@ -1854,6 +1854,7 @@ git commit -m "chore: add dev orchestration, env example, and hindsight helper"
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": ["*.css"],
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css"
@@ -1924,11 +1925,17 @@ module.exports = {
   testEnvironment: "jest-environment-jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testMatch: ["<rootDir>/src/**/*.test.(ts|tsx)"],
+  // ts-jest runs under CommonJS; verbatimModuleSyntax is off here only because CJS output needs import elision.
   transform: {
     "^.+\\.tsx?$": ["ts-jest", { tsconfig: { module: "commonjs", jsx: "react-jsx", verbatimModuleSyntax: false } }],
   },
-  moduleNameMapper: { "\\.css$": "<rootDir>/jest.setup.ts" },
+  moduleNameMapper: { "\\.css$": "<rootDir>/jest.css-stub.cjs" },
 };
+```
+
+`jest.css-stub.cjs` (an inert target for `.css` imports under Jest):
+```js
+module.exports = {};
 ```
 
 `jest.setup.ts`:
@@ -1962,6 +1969,15 @@ describe("formatCompact", () => {
     expect(formatCompact(999_000_000)).toBe("999M");
     expect(formatCompact(null)).toBe("0");
   });
+
+  it("promotes to the next unit when rounding would reach 1000", () => {
+    expect(formatCompact(999_950)).toBe("1M");
+    expect(formatCompact(999_999_999)).toBe("1B");
+    expect(formatCompact(999.95)).toBe("1k");
+    expect(formatCompact(950_000)).toBe("950k");
+    expect(formatCompact(1_050)).toBe("1.1k");
+    expect(formatCompact(-4300)).toBe("-4.3k");
+  });
 });
 ```
 
@@ -1987,10 +2003,15 @@ export function cn(...inputs: ClassValue[]) {
 export function formatCompact(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "0";
   const abs = Math.abs(n);
-  const trim = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace(/\.0$/, ""));
-  if (abs >= 1_000_000_000) return `${trim(n / 1_000_000_000)}B`;
-  if (abs >= 1_000_000) return `${trim(n / 1_000_000)}M`;
-  if (abs >= 1_000) return `${trim(n / 1_000)}k`;
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const trim = (v: number) => {
+    const r = round1(v);
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  };
+  // Promote to the next unit when one-decimal rounding in the smaller unit would read "1000".
+  if (abs >= 1e9 || round1(abs / 1e6) >= 1000) return `${trim(n / 1e9)}B`;
+  if (abs >= 1e6 || round1(abs / 1e3) >= 1000) return `${trim(n / 1e6)}M`;
+  if (abs >= 1e3 || round1(abs) >= 1000) return `${trim(n / 1e3)}k`;
   return String(n);
 }
 ```
@@ -2011,10 +2032,10 @@ grep -cE '^\s*--primary-gradient:' packages/ui/src/tokens.css
 ```
 Expected: the final grep prints `2` (the light and dark definitions) and the file contains a `.dark {` block and an `@theme inline {` block.
 
-Then, in `packages/ui/src/tokens.css`, delete the four-line comment above `--font-fallback` and the `--font-fallback:` declaration itself (both are inside the `:root {` block; the comment points at another repo's layout file and the variable is unused). Leave the `html, body, button, ...` font rule at the end of the file unchanged.
+Then, in `packages/ui/src/tokens.css`, delete the four-line comment above `--font-fallback` and the `--font-fallback:` declaration itself (both are inside the `:root {` block; the comment points at another repo's layout file and the variable is unused), and delete the `.reflect-answer-markdown` comment and rule block (it styles a cloud-ui feature that does not exist here). Leave the `html, body, button, ...` font rule and the Sonner and gradient utilities unchanged.
 
-Run: `grep -c "font-fallback" packages/ui/src/tokens.css`
-Expected: `0`.
+Run: `grep -c "font-fallback" packages/ui/src/tokens.css; grep -c reflect-answer-markdown packages/ui/src/tokens.css`
+Expected: `0` and `0`.
 
 - [ ] **Step 7: Create `src/index.ts`**
 
@@ -2025,7 +2046,7 @@ export { cn, formatCompact } from "./lib/utils";
 - [ ] **Step 8: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/ui test && pnpm --filter @hindsight-os/ui typecheck`
-Expected: 2 tests pass; typecheck exits 0.
+Expected: 3 tests pass; typecheck exits 0.
 
 - [ ] **Step 9: Commit**
 
@@ -2127,7 +2148,7 @@ export * from "./components/radio-group";
 - [ ] **Step 5: Typecheck and test**
 
 Run: `pnpm --filter @hindsight-os/ui typecheck && pnpm --filter @hindsight-os/ui test`
-Expected: typecheck exits 0 (fix any `React.ElementRef` deprecation warnings only if they are errors); all tests pass.
+Expected: typecheck exits 0; all tests pass; lint exits 0 after one known edit: `command.tsx` carries a plain DOM attribute `cmdk-input-wrapper=""` that `react/no-unknown-property` rejects, so change it to a spread, `{...{ "cmdk-input-wrapper": "" }}`, which is identical at runtime.
 
 - [ ] **Step 6: Commit**
 
