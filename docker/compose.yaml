@@ -1,0 +1,23 @@
+name: hindsight-os
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: hindsight-os-postgres
+    environment:
+      POSTGRES_USER: hos
+      POSTGRES_PASSWORD: hos
+      POSTGRES_DB: postgres
+    ports:
+      - "${HOS_PG_PORT:-5440}:5432"
+    volumes:
+      - hos-postgres-data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hos -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  hos-postgres-data:
