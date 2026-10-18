@@ -1,5 +1,7 @@
 # Foundation Phase 1: Scaffold, Tooling, Compose, Config, Health, Design System — Implementation Plan
 
+**Status:** Implemented on branch `feat/foundation-phase-1`. Every task was reviewed for spec compliance and code quality, and the text below was kept in sync with each reviewed change, so it reads as the record of what shipped.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Stand up the Hindsight-OS monorepo so that `pnpm dev` starts Postgres, a Hono API with a real `/api/v1/health` endpoint, and a Next.js app rendering the Hindsight design system in light and dark mode, with lint, token-lint, typecheck, and tests all green.
@@ -119,13 +121,14 @@ hindsight-os/
     "test": "pnpm -r --if-present test",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "build": "pnpm -r --if-present build",
-    "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts"
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts && pnpm build"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
     "eslint": "^9.39.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^15.15.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.50.0"
   }
@@ -489,21 +492,44 @@ const Down = z.object({
 
 export const PostgresHealth = z.discriminatedUnion("ok", [Up, Down]);
 
+/** The shape every dependency probe returns: `{ ok, latencyMs }`, plus `error` when down. */
+export type ProbeResult = z.infer<typeof PostgresHealth>;
+
 export const HindsightHealth = z.discriminatedUnion("ok", [
   Up.extend({ url: z.url() }),
   Down.extend({ url: z.url() }),
 ]);
 
-export const HealthResponse = z.object({
-  status: z.enum(["ok", "degraded"]),
-  postgres: PostgresHealth,
-  hindsight: HindsightHealth,
-});
+export const HealthResponse = z
+  .object({
+    status: z.enum(["ok", "degraded"]),
+    postgres: PostgresHealth,
+    hindsight: HindsightHealth,
+  })
+  .meta({ id: "HealthResponse" });
 
 export type HealthResponse = z.infer<typeof HealthResponse>;
 ```
 
-- [x] **Step 6: Create `packages/shared/src/api/errors.ts` and `packages/shared/src/index.ts`**
+- [x] **Step 6: Create `packages/shared/src/api/errors.ts`, `packages/shared/src/errors/describe.ts`, and `packages/shared/src/index.ts`**
+
+`errors/describe.ts` (walks cause chains and AggregateErrors; used by the Hindsight health probe, the Postgres ping, the server error handler, and shutdown):
+```ts
+/** Walks `cause` chains and AggregateErrors so the operator sees the real reason, not undici's generic "fetch failed". */
+export function describeError(err: unknown): string {
+  if (err instanceof AggregateError && err.errors.length > 0) {
+    return err.errors.map(describeError).join("; ");
+  }
+  if (err instanceof Error) {
+    const cause = (err as Error & { cause?: unknown }).cause;
+    if (cause !== undefined && cause !== null) return describeError(cause);
+    const code = (err as Error & { code?: string }).code;
+    return err.message || code || err.name;
+  }
+  return String(err);
+}
+```
+
 
 `errors.ts`:
 ```ts
@@ -517,14 +543,16 @@ export const ApiErrorCode = z.enum([
   "internal",
 ]);
 
-export const ApiError = z.object({
-  error: z.object({
-    code: ApiErrorCode,
-    message: z.string(),
-    details: z.record(z.string(), z.unknown()).optional(),
-    requestId: z.string().optional(),
-  }),
-});
+export const ApiError = z
+  .object({
+    error: z.object({
+      code: ApiErrorCode,
+      message: z.string(),
+      details: z.record(z.string(), z.unknown()).optional(),
+      requestId: z.string(),
+    }),
+  })
+  .meta({ id: "ApiError" });
 
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 export type ApiError = z.infer<typeof ApiError>;
@@ -534,6 +562,7 @@ export type ApiError = z.infer<typeof ApiError>;
 ```ts
 export * from "./api/health";
 export * from "./api/errors";
+export * from "./errors/describe";
 ```
 
 - [x] **Step 7: Run tests and typecheck**
@@ -567,6 +596,7 @@ git commit -m "feat(shared): add health and api error schemas"
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": { "@hindsight-os/shared": "workspace:*" },
   "devDependencies": { "vitest": "^5.0.5" }
 }
 ```
@@ -669,35 +699,23 @@ export class HindsightError extends Error {
 
 `health.ts`:
 ```ts
-export type HealthResult =
-  | { ok: true; latencyMs: number }
-  | { ok: false; latencyMs: number; error: string };
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError } from "@hindsight-os/shared";
+
+/** Alias kept so callers can keep saying `HealthResult`; it is the shared probe shape. */
+export type HealthResult = ProbeResult;
 
 export interface HealthOptions {
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
 
-/** Walks `cause` chains and AggregateErrors so the operator sees the real reason, not undici's generic "fetch failed". */
-export function describeError(err: unknown): string {
-  if (err instanceof AggregateError && err.errors.length > 0) {
-    return err.errors.map(describeError).join("; ");
-  }
-  if (err instanceof Error) {
-    const cause = (err as Error & { cause?: unknown }).cause;
-    if (cause !== undefined && cause !== null) return describeError(cause);
-    const code = (err as Error & { code?: string }).code;
-    return err.message || code || err.name;
-  }
-  return String(err);
-}
-
 /**
- * Liveness probe: GET {baseUrl}/health with a short timeout. `baseUrl` must be
- * the Hindsight origin; any path on it is discarded.
+ * Liveness probe: GET {baseUrl}/health with a short timeout.
  * Hindsight answers 503 when its database is down; that and any transport
  * error map to { ok: false, error }. This deliberately uses plain fetch so it
  * works before the generated client is built.
+ * `baseUrl` must be the Hindsight origin; any path on it is discarded.
  */
 export async function health(baseUrl: string, options: HealthOptions = {}): Promise<HealthResult> {
   const timeoutMs = options.timeoutMs ?? 2000;
@@ -725,8 +743,10 @@ export async function health(baseUrl: string, options: HealthOptions = {}): Prom
 `index.ts`:
 ```ts
 export { HindsightError } from "./errors";
-export { health, describeError } from "./health";
+export { health } from "./health";
 export type { HealthResult, HealthOptions } from "./health";
+// Re-exported for compatibility: describeError now lives in @hindsight-os/shared.
+export { describeError } from "@hindsight-os/shared";
 ```
 
 - [x] **Step 5: Run tests and typecheck**
@@ -973,13 +993,12 @@ Expected: FAIL with `Cannot find module './client'`.
 
 ```ts
 import postgres from "postgres";
-import { describeError } from "@hindsight-os/hindsight-client";
-
-export type PingResult = { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string };
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError } from "@hindsight-os/shared";
 
 export interface Db {
   sql: postgres.Sql;
-  ping(): Promise<PingResult>;
+  ping(): Promise<ProbeResult>;
   close(): Promise<void>;
 }
 
@@ -1342,7 +1361,8 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
-import { describeError, HindsightError } from "@hindsight-os/hindsight-client";
+import { describeError } from "@hindsight-os/shared";
+import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { AppEnv } from "./env";
 
 export class DomainError extends Error {
@@ -1417,16 +1437,14 @@ export const errorResponse = (description: string) => ({
 `health.ts`:
 ```ts
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { HealthResponse } from "@hindsight-os/shared";
-import { describeError } from "@hindsight-os/hindsight-client";
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError, HealthResponse } from "@hindsight-os/shared";
 import type { Config } from "../config";
 import type { AppEnv } from "../env";
 import { errorResponse } from "./responses";
 
-export type PingResult = { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string };
-
 /** A dependency probe. Implementations should resolve with `{ ok: false, error }` rather than reject; `settle` enforces that defensively. */
-export type Ping = () => Promise<PingResult>;
+export type Ping = () => Promise<ProbeResult>;
 
 export interface HealthDeps {
   pingPostgres: Ping;
@@ -1434,7 +1452,7 @@ export interface HealthDeps {
 }
 
 /** A rejecting probe must degrade the report, never fail the whole health request. */
-async function settle(ping: Ping): Promise<PingResult> {
+async function settle(ping: Ping): Promise<ProbeResult> {
   try {
     return await ping();
   } catch (err) {
@@ -1525,7 +1543,8 @@ export type App = ReturnType<typeof createApp>;
 ```ts
 import { serve } from "@hono/node-server";
 import { pathToFileURL } from "node:url";
-import { describeError, health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { describeError } from "@hindsight-os/shared";
+import { health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createApp } from "./app";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
@@ -1851,7 +1870,8 @@ git commit -m "chore: add dev orchestration, env example, and hindsight helper"
   "sideEffects": ["*.css"],
   "exports": {
     ".": "./src/index.ts",
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./testing/jsdom-shims": "./src/testing/jsdom-shims.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -1935,11 +1955,7 @@ module.exports = {};
 `jest.setup.ts`:
 ```ts
 import "@testing-library/jest-dom";
-
-if (typeof window !== "undefined" && !window.matchMedia) {
-  window.matchMedia = (query: string) =>
-    ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }) as MediaQueryList;
-}
+import "./src/testing/jsdom-shims";
 ```
 
 - [x] **Step 3: Write the failing test `src/lib/utils.test.ts`**
@@ -2654,9 +2670,9 @@ The versions below are the reviewed ones. Patterns set here that later pages cop
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p ${PORT:-3200}",
+    "dev": "next dev -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "build": "next build",
-    "start": "next start -p ${PORT:-3200}",
+    "start": "next start -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },
@@ -2714,21 +2730,13 @@ export default config;
 `tsconfig.json`:
 ```json
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
     "noEmit": true,
-    "esModuleInterop": true,
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "jsx": "react-jsx",
     "incremental": true,
+    "jsx": "react-jsx",
     "types": ["jest", "@testing-library/jest-dom"],
     "plugins": [{ "name": "next" }],
     "paths": { "@/*": ["./src/*"] }
@@ -2753,6 +2761,7 @@ const config = {
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@hindsight-os/ui$": "<rootDir>/../../packages/ui/src/index.ts",
+    "^@hindsight-os/ui/testing/jsdom-shims$": "<rootDir>/../../packages/ui/src/testing/jsdom-shims.ts",
     "^@hindsight-os/shared$": "<rootDir>/../../packages/shared/src/index.ts",
   },
   transformIgnorePatterns: ["/node_modules/(?!(cmdk)/)"],
@@ -2761,9 +2770,10 @@ const config = {
 module.exports = createJestConfig(config);
 ```
 
-`jest.setup.ts` (the jsdom shims are needed because Radix and cmdk touch `ResizeObserver`, pointer capture, `scrollIntoView`, and `DOMRect`; the same block goes into `packages/ui/jest.setup.ts`):
+`jest.setup.ts` (the jsdom shims live in `packages/ui/src/testing/jsdom-shims.ts`, shared by both Jest setups, because Radix and cmdk touch `ResizeObserver`, pointer capture, `scrollIntoView`, and `DOMRect`):
 ```ts
 import "@testing-library/jest-dom";
+import "@hindsight-os/ui/testing/jsdom-shims";
 import mockMessages from "./src/messages/en.json";
 
 type Node = string | { [k: string]: Node };
@@ -2809,62 +2819,6 @@ jest.mock("@/i18n/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
 }));
-
-if (typeof window !== "undefined" && !window.matchMedia) {
-  window.matchMedia = (query: string) =>
-    ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }) as MediaQueryList;
-}
-
-// jsdom ships none of the layout/pointer APIs that Radix and cmdk call during render.
-if (typeof window !== "undefined" && !window.ResizeObserver) {
-  window.ResizeObserver = class ResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
-if (typeof Element !== "undefined") {
-  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
-  Element.prototype.hasPointerCapture ??= function hasPointerCapture() {
-    return false;
-  };
-  Element.prototype.setPointerCapture ??= function setPointerCapture() {};
-  Element.prototype.releasePointerCapture ??= function releasePointerCapture() {};
-}
-
-if (typeof globalThis.DOMRect === "undefined") {
-  globalThis.DOMRect = class DOMRect {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    constructor(x = 0, y = 0, width = 0, height = 0) {
-      this.x = x;
-      this.y = y;
-      this.width = width;
-      this.height = height;
-    }
-    get top() {
-      return this.height < 0 ? this.y + this.height : this.y;
-    }
-    get left() {
-      return this.width < 0 ? this.x + this.width : this.x;
-    }
-    get right() {
-      return this.width < 0 ? this.x : this.x + this.width;
-    }
-    get bottom() {
-      return this.height < 0 ? this.y : this.y + this.height;
-    }
-    toJSON() {
-      return { ...this };
-    }
-    static fromRect(rect?: DOMRectInit) {
-      return new DOMRect(rect?.x, rect?.y, rect?.width, rect?.height);
-    }
-  };
-}
 ```
 
 - [x] **Step 4: i18n files, messages, and the proxy**
@@ -2954,11 +2908,14 @@ export const config = {
 
 `src/lib/theme-init-script.ts`:
 ```ts
-/** Runs before paint as the first <body> child so a dark-mode user never sees a light flash. Keep in sync with theme-context.tsx. */
+/** The single localStorage key for the theme; shared with theme-context.tsx so the two can never drift. */
+export const THEME_STORAGE_KEY = "hos-theme";
+
+/** Runs before paint as the first <body> child so a dark-mode user never sees a light flash. */
 export const THEME_INIT_SCRIPT = `
 (function () {
   try {
-    var saved = localStorage.getItem('hos-theme');
+    var saved = localStorage.getItem('${THEME_STORAGE_KEY}');
     var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
   } catch (e) {}
@@ -2972,8 +2929,9 @@ export const THEME_INIT_SCRIPT = `
 
 import { createContext, useContext, useEffect, useState } from "react";
 
+import { THEME_STORAGE_KEY as STORAGE_KEY } from "./theme-init-script";
+
 type Theme = "light" | "dark";
-const STORAGE_KEY = "hos-theme";
 
 const ThemeContext = createContext<{ theme: Theme; toggleTheme: () => void } | undefined>(undefined);
 
@@ -3768,6 +3726,7 @@ jobs:
       - run: pnpm lint:tokens
       - run: pnpm test
       - run: pnpm test:scripts
+      - run: pnpm build
 ```
 
 - [x] **Step 2: Run the same sequence locally**
