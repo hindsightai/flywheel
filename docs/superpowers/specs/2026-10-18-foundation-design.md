@@ -332,7 +332,7 @@ One name per concept across the UI: Company, Agent, Task, Project, Goal, Comment
 - Prerequisites: Node 22.19 or newer, pnpm 10, Docker, uv (for Hindsight from source).
 - `pnpm install`
 - `pnpm dev`:
-  1. `docker compose -f docker/compose.yaml up -d` (Postgres 16 with pgvector on host port 5434, since 5432 and 5433 are commonly taken by other local Postgres instances; creates databases `hindsight` and `hindsight_os` from an init script).
+  1. `docker compose -f docker/compose.yaml up -d` (Postgres 16 with pgvector on host port `HOS_PG_PORT`, default 5440, since 5432 through 5436 are taken by other local Postgres instances on the development machine; creates databases `hindsight` and `hindsight_os` from an init script).
   2. Runs Drizzle migrations against `hindsight_os` and seeds the local operator user if absent.
   3. Checks Hindsight at `HOS_HINDSIGHT_URL`; if unreachable, prints the exact command to start it from the sibling checkout and continues (the app runs with the Hindsight banner showing).
   4. Starts `apps/server` on `HOS_SERVER_PORT` (default 4800) and `apps/web` on `HOS_WEB_PORT` (default 3200; 3100 is commonly taken).

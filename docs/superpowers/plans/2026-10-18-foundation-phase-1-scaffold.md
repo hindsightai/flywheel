@@ -6,9 +6,13 @@
 
 **Architecture:** pnpm workspace with `apps/web` (Next.js 16, UI only), `apps/server` (Hono on Node, owns config, Postgres connection, health), `packages/shared` (Zod schemas), `packages/ui` (Hindsight design tokens and primitives, consumed as source), `packages/hindsight-client` (thin wrapper; this phase ships only `health()`). Postgres runs in Docker Compose with two databases. Hindsight runs from the sibling source checkout via a helper script.
 
+**Local ports:** API 4800, web 3200, compose Postgres on host port `HOS_PG_PORT` (default 5440; 5432 through 5436 are taken by other local Postgres instances on this machine), Hindsight 8888.
+
 **Tech Stack:** Node 22.19+, pnpm 10, TypeScript 5.9, Hono 4 + `@hono/zod-openapi` 1 + `@hono/node-server` 2, Zod 4, `postgres` (postgres.js) 3, Vitest 5, Next.js 16, React 19, Tailwind v4, next-intl 4, TanStack Query 5, shadcn primitives on Radix, Jest 29 + ts-jest + Testing Library, ESLint 9 flat config + typescript-eslint 8, Docker Compose with `pgvector/pgvector:pg16`.
 
 **Spec:** `docs/superpowers/specs/2026-10-18-foundation-design.md` (this plan covers "Suggested implementation phases" item 1). Phases 2–6 get their own plans.
+
+**Deliberately deferred from the spec to later phases:** the pnpm `link:` dependency on the sibling Hindsight TypeScript client and the generate-and-build step in `pnpm dev` (needed only when provisioning lands, phase 6; this phase's `health()` is plain fetch as the spec allows), the pre-commit hook for the lint gates (phase 2, alongside the first migrations), and Playwright (phase 6).
 
 **Conventions for every task:**
 - Work from the repo root `/Users/christopher/repos/hindsight-os`. All paths below are relative to it.
@@ -33,7 +37,7 @@ hindsight-os/
   README.md                         how to run the stack
   .github/workflows/ci.yml          typecheck, lint, token lint, tests
   docker/
-    compose.yaml                    Postgres 16 + pgvector on host port 5434
+    compose.yaml                    Postgres 16 + pgvector on host port ${HOS_PG_PORT:-5440}
     init/01-databases.sql           creates hindsight and hindsight_os databases, enables pgvector on hindsight
   scripts/
     dev.mjs                         starts compose, waits for Postgres, checks Hindsight, runs server + web
@@ -81,7 +85,7 @@ hindsight-os/
     src/lib/theme-context.tsx, src/lib/theme-init-script.ts, src/lib/query-provider.tsx
     src/i18n/config.ts, routing.ts, request.ts, navigation.ts
     src/messages/en.json
-    src/middleware.ts               next-intl locale middleware
+    src/proxy.ts                    next-intl locale proxy (Next 16 name for middleware)
 ```
 
 ---
@@ -118,7 +122,7 @@ hindsight-os/
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
     "test": "pnpm -r --if-present test",
-    "test:scripts": "node --test scripts/",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "build": "pnpm -r --if-present build",
     "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts"
   },
@@ -208,7 +212,7 @@ Prerequisites: Node 22.19+, pnpm 10, Docker, and `uv` (to run Hindsight from sou
 ```bash
 pnpm install
 cp .env.example .env        # edit if your ports differ
-pnpm dev                    # starts Postgres (Docker), the API on :4800, the web app on :3200
+pnpm dev                    # starts Postgres (Docker, host port 5440), the API on :4800, the web app on :3200
 ```
 
 Hindsight runs separately from the sibling checkout:
@@ -275,8 +279,14 @@ export default [
       "react/react-in-jsx-scope": "off",
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
+      "no-empty": ["error", { allowEmptyCatch: true }],
     },
     settings: { react: { version: "detect" } },
+  },
+  {
+    // Jest config and setup files run under CommonJS and need require().
+    files: ["**/*.cjs", "**/jest.setup.ts"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
     files: ["**/*.{mjs,cjs,js}"],
@@ -321,7 +331,7 @@ services:
       POSTGRES_PASSWORD: hos
       POSTGRES_DB: postgres
     ports:
-      - "5434:5432"
+      - "${HOS_PG_PORT:-5440}:5432"
     volumes:
       - hos-postgres-data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro
@@ -750,7 +760,7 @@ export default defineConfig({
 import { loadConfig, ConfigError } from "./config";
 
 const valid = {
-  HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5434/hindsight_os",
+  HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os",
   HOS_HINDSIGHT_URL: "http://localhost:8888",
 };
 
@@ -861,7 +871,7 @@ git commit -m "feat(server): add validated config loading"
 ```ts
 import { createDb } from "./client";
 
-const url = process.env.HOS_DATABASE_URL ?? "postgresql://hos:hos@localhost:5434/hindsight_os";
+const url = process.env.HOS_DATABASE_URL ?? "postgresql://hos:hos@localhost:5440/hindsight_os";
 
 describe("db client", () => {
   it("pings the database and reports latency", async () => {
@@ -1086,7 +1096,7 @@ export function toErrorResponse(err: unknown, c: Context): Response {
 - [ ] **Step 4: Create `src/routes/health.ts`**
 
 ```ts
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { HealthResponse } from "@hindsight-os/shared";
 import type { Config } from "../config";
 
@@ -1120,8 +1130,6 @@ export function healthRoutes(config: Config, deps: HealthDeps) {
   });
   return app;
 }
-
-export { z };
 ```
 
 - [ ] **Step 5: Create `src/app.ts`**
@@ -1133,7 +1141,7 @@ import type { Config } from "./config";
 import { errorBody, toErrorResponse } from "./errors";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 
-export interface AppDeps extends HealthDeps {}
+export type AppDeps = HealthDeps;
 
 type Env = { Variables: { requestId: string } };
 
@@ -1219,11 +1227,11 @@ main();
 - [ ] **Step 7: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
-Expected: all tests pass (config 3, db 2, app 5); typecheck exits 0. If `c.get("requestId")` fails typecheck inside `health.ts`/`errors.ts`, the fix is to type `Context` as `Context<{ Variables: { requestId: string } }>` in `errors.ts`.
+Expected: all tests pass (config 3, db 2, app 5); typecheck exits 0.
 
 - [ ] **Step 8: Boot it for real**
 
-Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5434/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1`
+Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1`
 Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"..."}` (Hindsight is not running yet), `"status":"degraded"`.
 
 - [ ] **Step 9: Commit**
@@ -1251,8 +1259,11 @@ HOS_SERVER_PORT=4800
 # Web app port (3100 is commonly taken by other local tools)
 HOS_WEB_PORT=3200
 
-# Control-plane database (compose Postgres on host port 5434)
-HOS_DATABASE_URL=postgresql://hos:hos@localhost:5434/hindsight_os
+# Host port for the compose Postgres (5432-5436 are often taken by other local instances)
+HOS_PG_PORT=5440
+
+# Control-plane database (compose Postgres on HOS_PG_PORT)
+HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os
 
 # Hindsight API (run it with `pnpm hindsight:dev`)
 HOS_HINDSIGHT_URL=http://localhost:8888
@@ -1264,7 +1275,7 @@ HOS_HINDSIGHT_URL=http://localhost:8888
 # Where the Hindsight source checkout lives (used by pnpm hindsight:dev)
 HOS_HINDSIGHT_SOURCE_DIR=../hindsight/hindsight-api-slim
 # Hindsight's own database on the same compose Postgres
-HOS_HINDSIGHT_DATABASE_URL=postgresql://hos:hos@localhost:5434/hindsight
+HOS_HINDSIGHT_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight
 # Hindsight needs an LLM provider for retain/reflect (not needed for provisioning or stats)
 # HINDSIGHT_API_LLM_PROVIDER=openai
 # HINDSIGHT_API_LLM_API_KEY=
@@ -1314,7 +1325,7 @@ if [ -f .env ]; then
 fi
 
 SRC="${HOS_HINDSIGHT_SOURCE_DIR:-../hindsight/hindsight-api-slim}"
-DB="${HOS_HINDSIGHT_DATABASE_URL:-postgresql://hos:hos@localhost:5434/hindsight}"
+DB="${HOS_HINDSIGHT_DATABASE_URL:-postgresql://hos:hos@localhost:5440/hindsight}"
 PORT="${HOS_HINDSIGHT_PORT:-8888}"
 
 if [ ! -f "$SRC/pyproject.toml" ]; then
@@ -1353,7 +1364,7 @@ loadDotEnv();
 const env = {
   HOS_SERVER_PORT: "4800",
   HOS_WEB_PORT: "3200",
-  HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5434/hindsight_os",
+  HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os",
   HOS_HINDSIGHT_URL: "http://localhost:8888",
   ...process.env,
 };
@@ -1516,7 +1527,7 @@ import { cn, formatCompact } from "./utils";
 describe("cn", () => {
   it("merges tailwind classes with the later one winning", () => {
     expect(cn("p-2", "p-4")).toBe("p-4");
-    expect(cn("text-foreground", undefined, false && "hidden")).toBe("text-foreground");
+    expect(cn("text-foreground", undefined, null)).toBe("text-foreground");
   });
 });
 
@@ -1574,18 +1585,14 @@ Run:
     '   --font-sans and --font-mono are set on <html> by next/font in the app layout. */' ''
   sed -n '/^:root {/,$p' /Users/christopher/repos/hindsight-deployment/hindsight/hindsight-cloud-ui/src/app/globals.css
 } > packages/ui/src/tokens.css
-grep -c -- "--primary-gradient" packages/ui/src/tokens.css
+grep -cE '^\s*--primary-gradient:' packages/ui/src/tokens.css
 ```
-Expected: the final grep prints `2` (light and dark definitions) and the file contains a `.dark {` block and an `@theme inline {` block.
+Expected: the final grep prints `2` (the light and dark definitions) and the file contains a `.dark {` block and an `@theme inline {` block.
 
-Then, in `packages/ui/src/tokens.css`, replace the `--font-fallback` line's comment block and the `html, body, button, ...` font rule with exactly this (the content is the same; only the comment that mentions `[locale]/layout.tsx` paths is rewritten so the file does not point at another repo):
+Then, in `packages/ui/src/tokens.css`, delete the four-line comment above `--font-fallback` and the `--font-fallback:` declaration itself (both are inside the `:root {` block; the comment points at another repo's layout file and the variable is unused). Leave the `html, body, button, ...` font rule at the end of the file unchanged.
 
-```css
-html, body, button, input, select, textarea, optgroup {
-  font-family: var(--font-sans), 'Inter', -apple-system, BlinkMacSystemFont,
-    system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-}
-```
+Run: `grep -c "font-fallback" packages/ui/src/tokens.css`
+Expected: `0`.
 
 - [ ] **Step 7: Create `src/index.ts`**
 
@@ -2054,7 +2061,7 @@ test("allows the chart palette hexes and tokens.css", () => {
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `node --test scripts/`
+Run: `pnpm test:scripts`
 Expected: FAIL (cannot find `./check-design-tokens.mjs`).
 
 - [ ] **Step 3: Create `scripts/check-design-tokens.mjs`**
@@ -2086,7 +2093,6 @@ export function findViolations(file, source) {
     if (line.includes("token-lint-ignore")) return;
     for (const r of RULES) {
       for (const m of line.matchAll(r.re)) {
-        if (r.rule === "gray-border" && false) continue;
         if (r.allow?.(m[0])) continue;
         // "border-gray" is also matched by palette-color; report it once under its specific rule.
         if (r.rule === "palette-color" && /^border-gray-/.test(m[0])) continue;
@@ -2126,7 +2132,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
 - [ ] **Step 4: Run the test and the lint**
 
-Run: `node --test scripts/ && pnpm lint:tokens`
+Run: `pnpm test:scripts && pnpm lint:tokens`
 Expected: 2 tests pass; `token lint: ok (packages/ui/src)`.
 
 If the lint reports violations inside the ported primitives (for example `hover:border-[rgba(...)]` is fine, but a `text-red-500` would not be), fix the primitive to use a token class; cloud-ui's ported files are expected to be clean.
@@ -2143,7 +2149,7 @@ git commit -m "chore: add design token lint"
 ### Task 14: `apps/web` scaffold with theme, i18n, and the design showcase
 
 **Files:**
-- Create: `apps/web/package.json`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`, `next-env.d.ts` (generated), `src/app/globals.css`, `src/app/[locale]/layout.tsx`, `src/app/[locale]/page.tsx`, `src/app/[locale]/dev/design/page.tsx`, `src/lib/theme-context.tsx`, `src/lib/theme-init-script.ts`, `src/lib/query-provider.tsx`, `src/components/theme-toggle.tsx`, `src/i18n/config.ts`, `src/i18n/routing.ts`, `src/i18n/request.ts`, `src/i18n/navigation.ts`, `src/messages/en.json`, `src/middleware.ts`
+- Create: `apps/web/package.json`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`, `next-env.d.ts` (generated), `src/app/globals.css`, `src/app/[locale]/layout.tsx`, `src/app/[locale]/page.tsx`, `src/app/[locale]/dev/design/page.tsx`, `src/lib/theme-context.tsx`, `src/lib/theme-init-script.ts`, `src/lib/query-provider.tsx`, `src/components/theme-toggle.tsx`, `src/i18n/config.ts`, `src/i18n/routing.ts`, `src/i18n/request.ts`, `src/i18n/navigation.ts`, `src/messages/en.json`, `src/proxy.ts`
 - Test: `apps/web/src/app/[locale]/page.test.tsx`
 
 - [ ] **Step 1: Create `apps/web/package.json`**
@@ -2233,7 +2239,7 @@ export default config;
     "plugins": [{ "name": "next" }],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
   "exclude": ["node_modules"]
 }
 ```
@@ -2264,17 +2270,18 @@ module.exports = createJestConfig(config);
 `jest.setup.ts`:
 ```ts
 import "@testing-library/jest-dom";
-import messages from "./src/messages/en.json";
+import mockMessages from "./src/messages/en.json";
 
 type Node = string | { [k: string]: Node };
-const get = (obj: Node, path: string): Node | undefined =>
+// Prefixed `mock*` so jest.mock factories may reference them under any transform.
+const mockGet = (obj: Node, path: string): Node | undefined =>
   path.split(".").reduce<Node | undefined>((cur, k) => (cur && typeof cur === "object" ? cur[k] : undefined), obj);
 
 jest.mock("next-intl", () => ({
   useTranslations: (ns?: string) => {
-    const section = ns ? get(messages as Node, ns) : (messages as Node);
+    const section = ns ? mockGet(mockMessages as Node, ns) : (mockMessages as Node);
     const t = (key: string, values?: Record<string, string | number>) => {
-      let v = get(section as Node, key);
+      let v = mockGet(section as Node, key);
       if (typeof v !== "string") return key;
       for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
       return v;
@@ -2342,7 +2349,7 @@ import { routing } from "./routing";
 export const { Link, redirect, usePathname, useRouter, getPathname } = createNavigation(routing);
 ```
 
-`src/middleware.ts`:
+`src/proxy.ts` (Next 16 deprecates the `middleware` file name in favor of `proxy`; next-intl 4.12 supports it):
 ```ts
 import createMiddleware from "next-intl/middleware";
 import { routing } from "@/i18n/routing";
@@ -2726,12 +2733,12 @@ jobs:
           POSTGRES_USER: hos
           POSTGRES_PASSWORD: hos
           POSTGRES_DB: hindsight_os
-        ports: ["5434:5432"]
+        ports: ["5440:5432"]
         options: >-
           --health-cmd "pg_isready -U hos -d hindsight_os"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5434/hindsight_os
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
