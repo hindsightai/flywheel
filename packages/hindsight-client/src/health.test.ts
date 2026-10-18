@@ -33,4 +33,24 @@ describe("health", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/timed out/i);
   });
+
+  it("surfaces the cause behind undici's generic fetch failed", async () => {
+    const failing = (async () => {
+      throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:8888") });
+    }) as unknown as typeof fetch;
+    const r = await health("http://hs.test", { fetch: failing, timeoutMs: 100 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("ECONNREFUSED");
+  });
+
+  it("joins the errors of an AggregateError", async () => {
+    const failing = (async () => {
+      throw new TypeError("fetch failed", {
+        cause: new AggregateError([Object.assign(new Error(""), { code: "ECONNREFUSED" }), new Error("ENETUNREACH")], ""),
+      });
+    }) as unknown as typeof fetch;
+    const r = await health("http://hs.test", { fetch: failing, timeoutMs: 100 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe("Hindsight request failed: ECONNREFUSED; ENETUNREACH");
+  });
 });
