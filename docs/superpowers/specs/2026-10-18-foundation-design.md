@@ -28,7 +28,7 @@ When the foundation is done, a person can:
 
 1. Run the local stack with the documented commands (Postgres via compose, Hindsight from the sibling checkout, server and web via pnpm).
 2. Create a company.
-3. Hire agents with a title and charter, set reporting lines, and view the org chart. Each hired agent has a Hindsight bank provisioned for it, and the agent page shows live bank stats from Hindsight.
+3. Hire agents with a title and charter, set reporting lines, and view the org chart. The company has one Hindsight bank provisioned at creation; each agent has a memory scope (its tags) shown on its page, and the company settings page shows live bank stats from Hindsight.
 4. Define goals and projects, create tasks with identifiers like `OPS-12`, set status, priority, assignee (agent or person), parent, and relations.
 5. Comment on tasks in a thread and see an activity history.
 6. See an inbox of work that needs them.
@@ -75,6 +75,7 @@ Decisions already made:
 - **REST with OpenAPI.** Zod schemas in `packages/shared` are the single source of truth for entities and request/response shapes. The server mounts them with `@hono/zod-openapi` and serves `/openapi.json`. The web client is typed from the same schemas. Agents, the CLI, and runtime callbacks will use the same HTTP API later.
 - **Own Postgres schema beside Hindsight.** Control-plane state lives in a database named `hindsight_os` on the same local Postgres that Hindsight uses. Memory, traces, and artifacts go to Hindsight through its API only.
 - **Hindsight from source.** During development Hindsight runs from `/Users/christopher/repos/hindsight/hindsight-api-slim` via `uv`, so engine changes made for Hindsight-OS are immediately testable. The path is configuration, not a hard dependency.
+- **One Hindsight bank per company; tags isolate and share.** Hindsight recall is per bank and has no cross-bank query, but it has multi-tag retain, `tag_groups` recall filters, per-scope consolidation (`observation_scopes`), and tag-scoped directives. Agents therefore share one company bank and are isolated by scope tags the OS stamps on every write and enforces on every read. There are no per-agent banks. See §7a.
 
 ## 4. Repository layout
 
@@ -123,14 +124,15 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 - Local mode seeds exactly one operator user at first boot. There is no login; every request runs as that user. This keeps authorship real and makes a future authenticated mode a swap of the "current user" resolver, not a schema change.
 
 **companies**
-- `id`, `slug` (unique, immutable after creation), `name`, `description`, `settings` jsonb (currently: default agent disposition), `task_key` (2–6 uppercase letters, immutable; see identifier allocation under tasks), `next_task_number` (int, default 1), `hindsight_bank_id` (text, nullable until provisioned), `created_at`, `updated_at`
+- `id`, `slug` (unique, immutable after creation), `name`, `description`, `mission` (markdown; becomes the bank's reflect mission), `settings` jsonb (currently: bank disposition `skepticism`, `literalism`, `empathy`, each 1–5), `task_key` (2–6 uppercase letters, immutable; see identifier allocation under tasks), `next_task_number` (int, default 1), `hindsight_bank_id` (text, nullable until provisioned), `created_at`, `updated_at`
 
 **company_members**
 - `company_id`, `user_id`, `role` (`owner` | `admin` | `member`), `created_at`; primary key (`company_id`, `user_id`)
 
 **agents**
-- `id`, `company_id`, `slug` (unique per company, immutable), `name`, `title`, `charter` (markdown: persona and standing instructions), `status` (`draft` | `active` | `paused` | `retired`), `reports_to_agent_id` (nullable self-reference), `disposition` jsonb (`skepticism`, `literalism`, `empathy`, each 1–5; null means use company default), `hindsight_bank_id` (text, nullable), `harness` jsonb (nullable; reserved for sub-project C: `{ kind, config }`), `avatar_seed`, `created_at`, `updated_at`
+- `id`, `company_id`, `slug` (unique per company, immutable), `name`, `title`, `charter` (markdown: persona and standing instructions, injected into the agent's prompt by the runtime in sub-project C), `status` (`draft` | `active` | `paused` | `retired`), `reports_to_agent_id` (nullable self-reference), `harness` jsonb (nullable; reserved for sub-project C: `{ kind, config }`), `avatar_seed`, `created_at`, `updated_at`
 - Rules: `reports_to` must be an agent in the same company; writes that would create a cycle are rejected with 409. Retiring an agent re-parents its direct reports to its own manager (or to no manager) in the same transaction.
+- Agents have no Hindsight bank and no stored disposition. Their memory scope is derived (see §7a) and never persisted: `agent:<slug>` plus `team:<manager-slug>` for every ancestor in the org chart.
 
 **goals**
 - `id`, `company_id`, `title`, `description` (markdown), `status` (`active` | `achieved` | `abandoned`), `parent_goal_id` (nullable, cycle-checked), `owner_kind`, `owner_id`, `target_date` (date, nullable), `created_at`, `updated_at`
@@ -173,7 +175,8 @@ Base path `/api/v1`. JSON only. The current user is resolved by the server (loca
 | Health | `GET /api/v1/health` → `{ status, postgres: { ok, latencyMs }, hindsight: { ok, url, latencyMs, error? } }`. Used by the web shell's 30-second poll and by the dev start script. |
 | Me | `GET /me` → current user plus memberships |
 | Companies | `GET /companies`, `POST /companies`, `GET /companies/{id}`, `GET /companies/by-slug/{slug}` (the web app resolves its `[slug]` route segment with this), `PATCH /companies/{id}`, `DELETE /companies/{id}?deleteBanks=true\|false` |
-| Agents | `GET .../agents`, `POST .../agents` (hire), `GET .../agents/{id}`, `PATCH .../agents/{id}`, `POST .../agents/{id}/retire`, `GET .../agents/{id}/memory` (bank stats and mental-model count from Hindsight, see §7), `GET .../org-chart` (tree) |
+| Agents | `GET .../agents`, `POST .../agents` (hire), `GET .../agents/{id}`, `PATCH .../agents/{id}`, `POST .../agents/{id}/retire`, `GET .../agents/{id}/memory` (the agent's scope tags and its tag-filtered document count from Hindsight, see §7), `GET .../org-chart` (tree) |
+| Memory | `GET .../memory` → company bank stats and mental-model count from Hindsight (see §7), plus the bank id and a Hindsight control-plane link when configured |
 | Goals | list, create, get, patch, plus `GET .../goals/tree` |
 | Projects | list, create, get, patch |
 | Tasks | `GET .../tasks` with filters (`status[]`, `assignee`, `projectId`, `goalId`, `parentTaskId`, `q`, cursor pagination), create, get (includes relations, parent, children summary), patch, `GET .../tasks/{id}/thread` (comments and activity merged, ascending), `POST .../tasks/{id}/comments`, `PATCH .../comments/{id}`, `DELETE .../comments/{id}`, `POST .../tasks/{id}/relations`, `DELETE .../relations/{id}` |
@@ -188,20 +191,64 @@ Validation is Zod at the route boundary; the same schemas type the web client.
 ## 7. Hindsight integration
 
 - Server config: `HOS_HINDSIGHT_URL` (default `http://localhost:8888`), `HOS_HINDSIGHT_API_KEY` (optional for local), `HOS_HINDSIGHT_UI_URL` (optional, enables the "open in Hindsight" link). There is no tenant variable: the Hindsight API and client address every route under `/v1/default/...`, and Cloud tenancy is carried by the API key.
-- **Bank fields.** Hindsight's bank `background` is a deprecated alias; the current configuration surface is `GET/PATCH .../banks/{bankId}/config` with `reflect_mission` (text) and `disposition_skepticism`, `disposition_literalism`, `disposition_empathy` (each 1–5). Hindsight-OS maps the agent charter to `reflect_mission` and the agent disposition to the three trait fields. The `/background` and `/profile` endpoints answer 410 and must not be used.
-- `packages/hindsight-client` exposes exactly: `ensureBank({ bankId, reflectMission, disposition })`, `getBankConfig(bankId)` (used by tests to verify a resync), `getBankStats(bankId)`, `countMentalModels(bankId)`, `deleteBank(bankId)`, `health()`. It maps transport and HTTP failures to a `HindsightError { operation, bankId?, status?, cause }`.
+- **Bank fields.** Hindsight's bank `background` is a deprecated alias; the current configuration surface is `GET/PATCH .../banks/{bankId}/config` with `reflect_mission` (text) and `disposition_skepticism`, `disposition_literalism`, `disposition_empathy` (each 1–5). Hindsight-OS maps the company mission to `reflect_mission` and the company's disposition setting to the three trait fields. The `/background` and `/profile` endpoints answer 410 and must not be used.
+- `packages/hindsight-client` exposes exactly: `ensureBank({ bankId, reflectMission, disposition })`, `getBankConfig(bankId)` (used by tests to verify a resync), `getBankStats(bankId)`, `countMentalModels(bankId)`, `countDocuments(bankId, tags)`, `deleteBank(bankId)`, `health()`. It maps transport and HTTP failures to a `HindsightError { operation, bankId?, status?, cause }`.
   - `ensureBank` is `createBank(bankId, { reflectMission })` followed by `updateBankConfig(bankId, { dispositionSkepticism, dispositionLiteralism, dispositionEmpathy })`. Hindsight's create-bank route is a PUT with create-or-update semantics, so no existence probe is needed and the pair is idempotent.
   - `countMentalModels` calls `listMentalModels` with `limit: 1` and `detail: "metadata"` and reads `total`.
-  - The `HindsightClient` class covers bank, config, and mental-model calls. Bank stats and health are not methods on that class; they come from the package's exported `sdk` namespace (`sdk.getAgentStats` for `/v1/default/banks/{bankId}/stats`, `sdk.healthEndpointHealthGet` for `/health`). Hindsight's `/health` answers 503 when its database is down; `health()` maps that, and any transport error, to `ok: false` with the reason.
-- **Client version.** The published npm package is 1.0.0 while the sibling checkout at `/Users/christopher/repos/hindsight/hindsight-clients/typescript` is 0.9.2. Because the server runs from the sibling source, `packages/hindsight-client` depends on the sibling client with a pnpm `link:` dependency (`link:../../../hindsight/hindsight-clients/typescript`), which symlinks rather than snapshots, so client and server always match the checkout. The dependency resolves to the client's `dist/`, so `pnpm dev` builds the sibling client if `dist/` is missing. Switching to the npm package is a one-line change once a published version matches the running server.
-- Bank ids are fixed at creation and stored on the row:
-  - company: `hos-{companySlug}-company`
-  - agent: `hos-{companySlug}-agent-{agentSlug}`
-- Company creation provisions the company bank with an empty reflect mission and the company's default disposition. Hiring an agent provisions the agent bank with `reflectMission` = charter and `disposition` = the agent's disposition or the company default. The request order is: ensure bank, then insert the row in a transaction. If the insert fails after the bank was created, the bank is left in place; the next attempt with the same slug is idempotent. If Hindsight is unreachable, the request fails with `hindsight_unavailable` and the UI explains that the agent was not hired.
-- Editing an agent's charter or disposition calls `ensureBank` again to resync. Retiring an agent leaves its bank intact.
-- The agent page memory card calls `GET .../agents/{id}/memory`. The server makes two Hindsight calls, `getBankStats` and `countMentalModels`, and returns `{ memories: total_nodes, documents: total_documents, observations: total_observations, mentalModels, lastMemoryWriteAt: last_memory_write_at, lastConsolidatedAt: last_consolidated_at, pendingOperations, failedOperations, hindsightUrl? }`. "Last activity" on the card is `lastMemoryWriteAt`.
+  - `countDocuments` calls the documents list endpoint with query `tags`, `tags_match: "all_strict"`, and `limit: 1`, and reads `total` from `ListDocumentsResponse`. `HindsightClient.listDocuments` exposes only `limit` and `offset`, so this goes through the generated `sdk.listDocuments`, whose query type carries `tags` and `tags_match` because the server declares them. Hindsight has no tag-scoped stats endpoint; this is the interim per-agent figure (see §7a, Hindsight gaps).
+  - The `HindsightClient` class covers bank, config, document, and mental-model calls. Bank stats and health are not methods on that class; they come from the package's exported `sdk` namespace (`sdk.getAgentStats` for `/v1/default/banks/{bankId}/stats`, `sdk.healthEndpointHealthGet` for `/health`). Hindsight's `/health` answers 503 when its database is down; `health()` maps that, and any transport error, to `ok: false` with the reason.
+- **Client version.** The published npm package is 1.0.0 while the sibling checkout at `/Users/christopher/repos/hindsight/hindsight-clients/typescript` is 0.9.2. Because the server runs from the sibling source, `packages/hindsight-client` depends on the sibling client with a pnpm `link:` dependency (`link:../../../hindsight/hindsight-clients/typescript`), which symlinks rather than snapshots, so client and server always match the checkout. The dependency resolves to the client's `dist/`, and the checkout contains only `src/index.ts` with the `generated/` layer produced from the running server's OpenAPI by `npm run generate`, so `pnpm dev` runs generate and build in the sibling client when `dist/` is missing. Switching to the npm package is a one-line change once a published version matches the running server.
+- **One bank per company.** Bank id `hos-{companySlug}`, fixed at creation and stored on `companies.hindsight_bank_id`. Company creation provisions it with `reflectMission` = the company mission and `disposition` = the company setting. The request order is: ensure bank, then insert the row in a transaction. If the insert fails after the bank was created, the bank is left in place; the next attempt with the same slug is idempotent. If Hindsight is unreachable, the request fails with `hindsight_unavailable` and the UI explains that the company was not created.
+- Editing the company mission or disposition calls `ensureBank` again to resync. Hiring, editing, or retiring an agent makes no Hindsight call; an agent's scope is derived from the org chart (§7a).
+- `GET .../memory` (company) makes two Hindsight calls, `getBankStats` and `countMentalModels`, and returns `{ bankId, memories: total_nodes, documents: total_documents, observations: total_observations, mentalModels, lastMemoryWriteAt: last_memory_write_at, lastConsolidatedAt: last_consolidated_at, pendingOperations, failedOperations, hindsightUrl? }`.
+- `GET .../agents/{id}/memory` returns `{ scope: { readTags: string[], writeTags: string[] }, documents }` where `documents` is `countDocuments(bankId, [agent:<slug>])`. In the foundation this count is zero, since nothing is retained yet; the card exists so the scope is visible and the Hindsight link is exercised.
 - The web shell polls `GET /api/v1/health` every 30 seconds and shows a dismissible banner when Hindsight is unreachable.
-- Not in scope: retaining comments, tasks, runs, or files into any bank; recall; reflect. Those belong to sub-project B and write through `hindsight_links`.
+- Not in scope: retaining comments, tasks, runs, or files into the bank; recall; reflect; directives. Those belong to sub-project B and write through `hindsight_links` using the tag scheme below.
+
+## 7a. Memory model (governs sub-project B; the foundation implements only scope derivation and bank provisioning)
+
+### Scope tags
+
+Every row written to the company bank carries tags the OS stamps. Agents never choose scope tags; they reach Hindsight only through OS-provided tools.
+
+| Tag | Set by | Meaning |
+|---|---|---|
+| `agent:<slug>` | OS, on every write made during an agent's run | The writing agent. Private scope. |
+| `team:<manager-slug>` | OS, derived from the org chart | A team is an agent with direct reports plus its whole subtree. An agent carries one `team:` tag per ancestor, so a writer under the content lead under the CMO writes with `team:content-lead` and `team:cmo`. |
+| `company` | OS | Visible to every agent. Operator direction defaults here. |
+| `task:<identifier>`, `run:<id>`, `artifact:<id>` | OS | Provenance. Every write during a run carries task and run; `document_id` is the run id. |
+| `kind:<direction\|feedback\|outcome\|trace\|learning>` | OS, from the tool used | What the row is. |
+
+An agent's **read scope** is `agent:self ∪ team:<each ancestor> ∪ company`, sent as a Hindsight `tag_groups` filter (OR of `any_strict` leaves) on every recall and reflect. Its **write scope** defaults to `agent:self`; a tool argument lets it write to one of its team scopes or `company` when the content is meant to be shared. Managers read their subtree's team scope by construction, so delegation flows down and reporting flows up without copying.
+
+Consolidation runs with `observation_scopes` configured so observations form per `agent:`, per `team:`, and for `company`. A team-level observation such as "the ICP dislikes jargon" emerges from several agents' feedback facts without anyone copying memories.
+
+### Lens 1: user direction and feedback
+
+- Direction ("write about X", "our ICP is Y") is retained as world facts with `kind:direction`, scoped to `company` or a team.
+- Hard rules ("don't use language like Z") are Hindsight directives tagged to the scope. Hindsight injects matching directives into every reflect in that scope, so a rule cascades to every agent on the team, including agents hired later.
+- Feedback on an artifact ("didn't like this because X") is an experience fact with `kind:feedback`, tagged with the artifact, task, and authoring agent, scoped to the team. Consolidation turns repeated feedback into observations.
+
+### Lens 2: KPIs and reinforcing loops
+
+- Metric definitions and measurements are relational and belong to the OS schema, attached to artifacts and tasks. Hindsight is not a metrics store. The tables are designed in sub-project B.
+- Each measurement is also retained as an outcome fact with `kind:outcome` ("Article B: high engagement, zero sales, wrong audience"), scoped to the team and tagged to the artifact and task.
+- Mental models are the living KPI pages ("What content converts") with a source query and scheduled refresh.
+- The loop closes with a scheduled retrospective run: after outcomes land, the team lead reflects over its team scope ("why did B miss?") and records a learning (`kind:learning`, team scope) or proposes a directive. Proposed directives pass through the OS approval gate (sub-project D) before Hindsight stores them. Outcome → observation → retrospective → approved directive → every agent in scope is the cascade.
+
+### Traceability
+
+Everything an agent did on a task is one tag-filtered query (`agent:x` and `task:y`) over documents, facts, and attachments, joined to the OS's `task_activity` and `hindsight_links`. Run transcripts are stored as Hindsight attachments on the run document. Hindsight's own `audit_log` and `llm_requests` tables cover the engine's side.
+
+### Hindsight gaps this model exposes
+
+Candidates for engine work in sub-project B, in priority order:
+
+1. Tag-scoped bank stats (per-agent counts); today stats are bank-wide.
+2. A caller-supplied correlation id on retain and recall, surfaced in `audit_log` and `llm_requests`, so a run id links to Hindsight operations without relying on `metadata`.
+3. Per-tag webhook filters, so the OS can react when consolidation of one team scope completes.
+4. Principal-scoped governance in the OSS core. Hindsight Cloud already has per-principal, per-tag read and write grants that match this model, but it is cloud-only and feature-flagged. Until then the OS enforces scope, which holds as long as agents reach Hindsight only through OS tools.
+5. Tag parameters on the Hindsight agent SDK tools, which currently take none.
 
 ## 8. UI
 
@@ -209,7 +256,7 @@ Validation is Zod at the route boundary; the same schemas type the web client.
 
 - **Slim header (44px)**: Hindsight-OS logo mark, company switcher pill, command palette trigger (⌘K; opens a cmdk palette for navigation and task search), theme toggle, account avatar. Hindsight-OS and Hindsight Cloud share this chrome pattern.
 - **Collapsible sidebar** (`w-64` expanded, `w-16` icon-only; preference remembered per viewer): Inbox (with count), Overview, then a COMPANY section: Agents, Org chart, Tasks, Projects, Goals, then Settings at the bottom. Active item uses the brand gradient per the design spec.
-- **Context pane**: detail pages render a right-hand pane (`w-80`) for properties and related items. Task: status, priority, assignee, project, goal, parent, due date, relations. Agent: title, status, manager, direct reports, memory card. Collapses below `lg`.
+- **Context pane**: detail pages render a right-hand pane (`w-80`) for properties and related items. Task: status, priority, assignee, project, goal, parent, due date, relations. Agent: title, status, manager, direct reports, memory scope card (read and write tags, tag-filtered document count, link to the bank). Collapses below `lg`.
 - **Theme**: light and dark, class-based `.dark` on `<html>`, initialized before paint by an inline script, toggled in the header, remembered in local storage. Default follows the OS preference.
 
 ### Routes (`apps/web/src/app/[locale]/`)
@@ -221,13 +268,13 @@ Validation is Zod at the route boundary; the same schemas type the web client.
 | `/c/[slug]/inbox` | Inbox list with reason chips, grouped by reason |
 | `/c/[slug]/overview` | Stat tiles (agents, open tasks, awaiting you), recent activity list |
 | `/c/[slug]/agents` | Agent table (name, title, status, manager, open tasks) with Hire agent dialog |
-| `/c/[slug]/agents/[agentId]` | Profile header, charter editor, tasks tab, context pane with reports and memory card |
+| `/c/[slug]/agents/[agentId]` | Profile header, charter editor, tasks tab, context pane with reports and memory scope card |
 | `/c/[slug]/org` | Org chart as a vertical tree; click opens the agent; manager can be changed from the agent page |
 | `/c/[slug]/tasks` | List and board views (toggle), filters (status, assignee, project, goal, search), New task dialog |
 | `/c/[slug]/tasks/[identifier]` | Title, description editor, thread (comments and activity), comment composer, context pane |
 | `/c/[slug]/projects`, `/projects/[projectId]` | Project table; project page lists its tasks and goal |
 | `/c/[slug]/goals`, `/goals/[goalId]` | Goal tree; goal page lists projects and tasks |
-| `/c/[slug]/settings` | Company name and description, default disposition sliders, Hindsight connection status and bank ids, delete company |
+| `/c/[slug]/settings` | Company name, description, and mission; disposition sliders; Memory card with live bank stats, bank id, Hindsight connection status; delete company |
 
 ### Design system (`packages/ui`)
 
@@ -265,14 +312,14 @@ One name per concept across the UI: Company, Agent, Task, Project, Goal, Comment
 ## 11. Testing
 
 - **packages/shared**: schema round-trip and refinement tests (slug rules, project key rules, actor pair constraint).
-- **apps/server**: Vitest against the compose Postgres, each test file in its own schema created from migrations and dropped after. Coverage: every route's happy path and error codes; org-chart cycle rejection and retire re-parenting; identifier allocation under concurrent inserts; task parent cycle rejection; relation normalization; inbox reasons; hire provisioning with the Hindsight wrapper mocked, including the unreachable path. One contract test hits a live Hindsight when `HOS_HINDSIGHT_URL` is set and is skipped otherwise.
+- **apps/server**: Vitest against the compose Postgres, each test file in its own schema created from migrations and dropped after. Coverage: every route's happy path and error codes; org-chart cycle rejection and retire re-parenting; scope-tag derivation for nested teams; identifier allocation under concurrent inserts; task parent cycle rejection; relation normalization; inbox reasons; company creation provisioning with the Hindsight wrapper mocked, including the unreachable path. One contract test hits a live Hindsight when `HOS_HINDSIGHT_URL` is set and is skipped otherwise.
 - **packages/ui and apps/web**: Jest + Testing Library for primitives (variants, both themes render tokens), the shell (sidebar collapse, header switcher), and each page's loading, empty, and populated states with the API client mocked.
-- **End to end** (Playwright, run against `pnpm dev` with a live Hindsight): create company → hire two agents with a reporting line → org chart shows the tree → create project and task → comment → task thread shows comment and activity → agent page memory card shows bank stats.
+- **End to end** (Playwright, run against `pnpm dev` with a live Hindsight): create company → settings memory card shows live bank stats → hire two agents with a reporting line → org chart shows the tree → the report's memory scope card lists `agent:` and `team:` tags → create project and task → comment → task thread shows comment and activity.
 - CI runs typecheck, lint, token-lint, unit and server tests on every push; the Playwright flow runs on main.
 
 ## 12. Out of scope for the foundation
 
-Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into Hindsight, recall or reflect, attachments, labels, custom workflows, multi-user auth, cloud tenancy, CLI, single-command installer, mobile layout beyond the sidebar collapsing.
+Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into Hindsight, recall or reflect, directives, metrics and measurements tables, attachments, labels, custom workflows, multi-user auth, cloud tenancy, CLI, single-command installer, mobile layout beyond the sidebar collapsing.
 
 ## 13. Decisions log
 
@@ -285,7 +332,8 @@ Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into H
 | 2026-10-18 | Own Postgres schema beside Hindsight | Keeps Hindsight changes focused on memory, trace, and artifact primitives |
 | 2026-10-18 | Hindsight from sibling source checkout in dev | Engine changes for Hindsight-OS are expected and must be testable immediately |
 | 2026-10-18 | Shell: slim header + collapsible sidebar + inbox + context pane, light and dark | Follows the Hindsight design spec; header shared with Hindsight Cloud |
-| 2026-10-18 | Bank per agent and per company, ids fixed at creation | Hindsight's bank `reflect_mission` and disposition traits map directly to an agent's charter and personality |
+| 2026-10-18 | One bank per company; agents isolated and shared through OS-stamped scope tags | Hindsight has no cross-bank recall, and tags, `tag_groups`, per-scope consolidation, and tag-scoped directives give isolation, sharing, and cascading feedback inside one bank. Supersedes the earlier bank-per-agent idea. |
+| 2026-10-18 | Agent charter lives in the OS prompt, not bank config | Reflect mission and disposition are per bank; with one bank per company they hold the company mission and disposition |
 | 2026-10-18 | Use Hindsight bank config (`reflect_mission`, disposition traits), not `background` | `background` is a deprecated alias; the `/background` and `/profile` endpoints answer 410 |
 | 2026-10-18 | Hindsight TypeScript client linked from the sibling checkout | Published npm (1.0.0) and running source (0.9.2) differ; client must match the server being run |
 | 2026-10-18 | Foundation stops before heartbeats | Every later sub-project needs the org and work model and the shell first |
