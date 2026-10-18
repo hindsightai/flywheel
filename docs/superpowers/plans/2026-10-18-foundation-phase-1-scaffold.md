@@ -1047,15 +1047,23 @@ git commit -m "feat(server): add postgres client with ping"
 ### Task 8: `apps/server` app, error handler, health route, entrypoint
 
 **Files:**
-- Create: `apps/server/src/errors.ts`, `src/app.ts`, `src/routes/health.ts`, `src/index.ts`
-- Test: `apps/server/src/app.test.ts`
+- Create: `apps/server/src/env.ts`, `src/log.ts`, `src/errors.ts`, `src/routes/responses.ts`, `src/routes/health.ts`, `src/app.ts`, `src/index.ts`
+- Modify: `packages/shared/src/api/health.ts`, `packages/shared/src/api/errors.ts` (add `.meta({ id })` so the OpenAPI document gets named component schemas)
+- Test: `apps/server/src/app.test.ts`, `apps/server/src/log.test.ts`
 
-- [ ] **Step 1: Write the failing test `src/app.test.ts`**
+These files were hardened after review; the versions below are the reviewed ones. The patterns they set (typed `AppEnv`, `settle` around dependency probes, response validation that never surfaces as a client 400, the `HTTP_CODES` table, structured logging through `AppDeps.log`, `errorResponse` for documented failures) are the ones every later route module copies.
 
+- [ ] **Step 1: Write the failing tests `src/app.test.ts` and `src/log.test.ts`**
+
+`src/app.test.ts`:
 ```ts
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { HTTPException } from "hono/http-exception";
 import { createApp } from "./app";
 import type { Config } from "./config";
+import type { AppEnv } from "./env";
 import { NotFoundError } from "./errors";
+import type { Logger } from "./log";
 
 const config: Config = {
   serverPort: 0,
@@ -1066,10 +1074,13 @@ const config: Config = {
   logLevel: "error",
 };
 
+const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
 function deps(overrides: Partial<Parameters<typeof createApp>[0]["deps"]> = {}) {
   return {
     pingPostgres: async () => ({ ok: true as const, latencyMs: 2 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 9 }),
+    log: silentLog,
     ...overrides,
   };
 }
@@ -1099,12 +1110,46 @@ describe("app", () => {
     expect(body.hindsight).toEqual({ ok: false, url: "http://hs.test", latencyMs: 2000, error: "timed out" });
   });
 
-  it("serves the OpenAPI document", async () => {
+  it("GET /api/v1/health degrades (still 200) when a ping rejects", async () => {
+    const app = createApp({
+      config,
+      deps: deps({
+        pingHindsight: async () => {
+          throw new Error("ping exploded");
+        },
+      }),
+    });
+    const res = await app.request("/api/v1/health");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe("degraded");
+    expect(body.hindsight.ok).toBe(false);
+    expect(body.hindsight.error).toContain("ping exploded");
+  });
+
+  it("maps a health payload that fails its own schema to 500 internal, not 400", async () => {
+    const app = createApp({
+      config,
+      deps: deps({ pingPostgres: async () => ({ ok: true as const, latencyMs: -1 }) }),
+    });
+    const res = await app.request("/api/v1/health");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error.code).toBe("internal");
+    expect(body.error.message).toBe("Internal server error");
+    expect(JSON.stringify(body)).not.toContain("fields");
+  });
+
+  it("serves the OpenAPI document with named component schemas", async () => {
     const app = createApp({ config, deps: deps() });
     const res = await app.request("/openapi.json");
     expect(res.status).toBe(200);
     const doc = await res.json();
     expect(doc.paths["/api/v1/health"]).toBeDefined();
+    expect(doc.components.schemas.HealthResponse).toBeDefined();
+    expect(doc.paths["/api/v1/health"].get.responses["200"].content["application/json"].schema).toEqual({
+      $ref: "#/components/schemas/HealthResponse",
+    });
   });
 
   it("maps unknown routes to the error shape", async () => {
@@ -1118,30 +1163,196 @@ describe("app", () => {
 
   it("maps thrown domain errors to the error shape", async () => {
     const app = createApp({ config, deps: deps() });
-    app.get("/boom", () => { throw new NotFoundError("Company not found"); });
+    app.get("/boom", () => {
+      throw new NotFoundError("Company not found");
+    });
     const res = await app.request("/boom");
     expect(res.status).toBe(404);
     expect((await res.json()).error.message).toBe("Company not found");
   });
+
+  it("maps an HTTPException status to its error code", async () => {
+    const app = createApp({ config, deps: deps() });
+    app.get("/dupe", () => {
+      throw new HTTPException(409, { message: "dupe" });
+    });
+    const res = await app.request("/dupe");
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("conflict");
+    expect(body.error.message).toBe("dupe");
+  });
+
+  it("maps an unknown thrown error to 500 without leaking its message or stack", async () => {
+    const app = createApp({ config, deps: deps() });
+    app.get("/kaboom", () => {
+      throw new Error("kaboom");
+    });
+    const res = await app.request("/kaboom");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error.code).toBe("internal");
+    expect(body.error.message).toBe("Internal server error");
+    const raw = JSON.stringify(body);
+    expect(raw).not.toContain("kaboom");
+    expect(raw).not.toContain("stack");
+  });
+
+  it("echoes a caller-supplied request id in the header and the error body", async () => {
+    const app = createApp({ config, deps: deps() });
+    const res = await app.request("/api/v1/nope", { headers: { "x-request-id": "abc-123" } });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("x-request-id")).toBe("abc-123");
+    expect((await res.json()).error.requestId).toBe("abc-123");
+  });
+
+  it("applies the defaultHook to a mounted sub-router", async () => {
+    const app = createApp({ config, deps: deps() });
+    const sub = new OpenAPIHono<AppEnv>();
+    const countRoute = createRoute({
+      method: "get",
+      path: "/api/v1/count",
+      request: { query: z.object({ n: z.coerce.number() }) },
+      responses: {
+        200: { description: "A count", content: { "application/json": { schema: z.object({ n: z.number() }) } } },
+      },
+    });
+    sub.openapi(countRoute, (c) => c.json({ n: c.req.valid("query").n }, 200));
+    app.route("/", sub);
+
+    const res = await app.request("/api/v1/count?n=abc");
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.code).toBe("validation_failed");
+    expect(body.error.details.fields[0].path).toBe("n");
+  });
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+`src/log.test.ts`:
+```ts
+import { createLogger } from "./log";
 
-Run: `pnpm --filter @hindsight-os/server test src/app`
-Expected: FAIL with `Cannot find module './app'`.
+function sink() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    out,
+    err,
+    log: (line: string) => out.push(line),
+    error: (line: string) => err.push(line),
+  };
+}
 
-- [ ] **Step 3: Create `src/errors.ts`**
+describe("createLogger", () => {
+  it("emits JSON with level, msg, time, and meta", () => {
+    const s = sink();
+    createLogger("debug", s).info("hello", { requestId: "r1" });
+    expect(s.out).toHaveLength(1);
+    const entry = JSON.parse(s.out[0] ?? "");
+    expect(entry.level).toBe("info");
+    expect(entry.msg).toBe("hello");
+    expect(entry.requestId).toBe("r1");
+    expect(typeof entry.time).toBe("string");
+  });
+
+  it("suppresses levels below the configured one", () => {
+    const s = sink();
+    const log = createLogger("warn", s);
+    log.debug("nope");
+    log.info("nope");
+    log.warn("yep");
+    expect(s.out).toEqual([]);
+    expect(s.err).toHaveLength(1);
+    expect(JSON.parse(s.err[0] ?? "").msg).toBe("yep");
+  });
+
+  it("writes debug and info to log, warn and error to error", () => {
+    const s = sink();
+    const log = createLogger("debug", s);
+    log.debug("d");
+    log.info("i");
+    log.warn("w");
+    log.error("e");
+    expect(s.out.map((l) => JSON.parse(l).level)).toEqual(["debug", "info"]);
+    expect(s.err.map((l) => JSON.parse(l).level)).toEqual(["warn", "error"]);
+  });
+});
+```
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `pnpm --filter @hindsight-os/server test src/app src/log`
+Expected: FAIL with `Cannot find module './app'` and `Cannot find module './log'`.
+
+- [ ] **Step 3: Add named schema ids in `packages/shared`**
+
+In `packages/shared/src/api/health.ts` end the `HealthResponse` object with `.meta({ id: "HealthResponse" })`; in `packages/shared/src/api/errors.ts` end `ApiError` with `.meta({ id: "ApiError" })`. Run `pnpm --filter @hindsight-os/shared test` (2 pass).
+
+- [ ] **Step 4: Create `src/env.ts` and `src/log.ts`**
+
+`env.ts`:
+```ts
+import type { Logger } from "./log";
+
+/**
+ * The Hono environment every app and route module shares, so `c.get("requestId")`
+ * and `c.get("log")` are typed everywhere instead of cast at each call site.
+ */
+export type AppEnv = { Variables: { requestId: string; log: Logger } };
+```
+
+`log.ts`:
+```ts
+import type { Config } from "./config";
+
+export interface Logger {
+  debug(msg: string, meta?: Record<string, unknown>): void;
+  info(msg: string, meta?: Record<string, unknown>): void;
+  warn(msg: string, meta?: Record<string, unknown>): void;
+  error(msg: string, meta?: Record<string, unknown>): void;
+}
+
+type Level = Config["logLevel"];
+
+const RANK: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+
+/**
+ * One line of JSON per event so the operator can grep and a log shipper can parse.
+ * Levels below the configured one are dropped, which is what HOS_LOG_LEVEL buys you.
+ */
+export function createLogger(level: Level, sink: Pick<Console, "log" | "error"> = console): Logger {
+  const min = RANK[level];
+  const emit =
+    (at: Level, write: (line: string) => void) =>
+    (msg: string, meta?: Record<string, unknown>) => {
+      if (RANK[at] < min) return;
+      write(JSON.stringify({ level: at, msg, time: new Date().toISOString(), ...meta }));
+    };
+  const out = (line: string) => sink.log(line);
+  const err = (line: string) => sink.error(line);
+  return {
+    debug: emit("debug", out),
+    info: emit("info", out),
+    warn: emit("warn", err),
+    error: emit("error", err),
+  };
+}
+```
+
+- [ ] **Step 5: Create `src/errors.ts`**
 
 ```ts
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
-import { HindsightError } from "@hindsight-os/hindsight-client";
+import { describeError, HindsightError } from "@hindsight-os/hindsight-client";
+import type { AppEnv } from "./env";
 
 export class DomainError extends Error {
-  constructor(readonly code: ApiErrorCode, readonly status: number, message: string, readonly details?: Record<string, unknown>) {
+  constructor(readonly code: ApiErrorCode, readonly status: ContentfulStatusCode, message: string, readonly details?: Record<string, unknown>) {
     super(message);
     this.name = "DomainError";
   }
@@ -1156,14 +1367,21 @@ export class ValidationError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("validation_failed", 400, message, details); }
 }
 
+/** HTTPExceptions raised by Hono itself (and by middleware) carry only a status; map it to our vocabulary. */
+const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
+  400: "validation_failed",
+  404: "not_found",
+  409: "conflict",
+};
+
 export function errorBody(code: ApiErrorCode, message: string, requestId: string, details?: Record<string, unknown>): ApiError {
   return { error: { code, message, requestId, ...(details ? { details } : {}) } };
 }
 
-export function toErrorResponse(err: unknown, c: Context): Response {
-  const requestId = c.get("requestId") as string;
+export function toErrorResponse(err: unknown, c: Context<AppEnv>): Response {
+  const requestId = c.get("requestId");
   if (err instanceof DomainError) {
-    return c.json(errorBody(err.code, err.message, requestId, err.details), err.status as 400);
+    return c.json(errorBody(err.code, err.message, requestId, err.details), err.status);
   }
   if (err instanceof ZodError) {
     const fields = err.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
@@ -1172,29 +1390,62 @@ export function toErrorResponse(err: unknown, c: Context): Response {
   if (err instanceof HindsightError) {
     const details: Record<string, unknown> = { operation: err.operation };
     if (err.bankId) details.bankId = err.bankId;
+    c.get("log").warn(err.message, { requestId, operation: err.operation, ...(err.bankId ? { bankId: err.bankId } : {}) });
     return c.json(errorBody("hindsight_unavailable", err.message, requestId, details), 502);
   }
   if (err instanceof HTTPException) {
-    const code: ApiErrorCode = err.status === 404 ? "not_found" : "internal";
-    return c.json(errorBody(code, err.message || "Request failed", requestId), err.status as 404);
+    const code = HTTP_CODES[err.status] ?? "internal";
+    return c.json(errorBody(code, err.message || "Request failed", requestId), err.status);
   }
-  console.error(`[${requestId}]`, err);
+  // Unknown failure: the detail (and stack) belong in the log, never in the response.
+  c.get("log").error("Unhandled error", {
+    requestId,
+    error: describeError(err),
+    ...(err instanceof Error && err.stack ? { stack: err.stack } : {}),
+  });
   return c.json(errorBody("internal", "Internal server error", requestId), 500);
 }
 ```
 
-- [ ] **Step 4: Create `src/routes/health.ts`**
+- [ ] **Step 6: Create `src/routes/responses.ts` and `src/routes/health.ts`**
 
+`responses.ts`:
+```ts
+import { ApiError } from "@hindsight-os/shared";
+
+/** Reusable OpenAPI response for the single error shape; every route documents its failures with this. */
+export const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: ApiError } },
+});
+```
+
+`health.ts`:
 ```ts
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { HealthResponse } from "@hindsight-os/shared";
+import { describeError } from "@hindsight-os/hindsight-client";
 import type { Config } from "../config";
+import type { AppEnv } from "../env";
+import { errorResponse } from "./responses";
 
-export type Ping = () => Promise<{ ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string }>;
+export type PingResult = { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string };
+
+/** A dependency probe. Implementations should resolve with `{ ok: false, error }` rather than reject; `settle` enforces that defensively. */
+export type Ping = () => Promise<PingResult>;
 
 export interface HealthDeps {
   pingPostgres: Ping;
   pingHindsight: Ping;
+}
+
+/** A rejecting probe must degrade the report, never fail the whole health request. */
+async function settle(ping: Ping): Promise<PingResult> {
+  try {
+    return await ping();
+  } catch (err) {
+    return { ok: false, latencyMs: 0, error: describeError(err) };
+  }
 }
 
 const route = createRoute({
@@ -1204,39 +1455,43 @@ const route = createRoute({
   summary: "Liveness of the API and its dependencies",
   responses: {
     200: { description: "Health report", content: { "application/json": { schema: HealthResponse } } },
+    500: errorResponse("Unexpected failure"),
   },
 });
 
 export function healthRoutes(config: Config, deps: HealthDeps) {
-  const app = new OpenAPIHono();
+  // Route modules always bind AppEnv — never `new OpenAPIHono()` bare, or requestId and log lose their types.
+  const app = new OpenAPIHono<AppEnv>();
   app.openapi(route, async (c) => {
-    const [postgres, hindsight] = await Promise.all([deps.pingPostgres(), deps.pingHindsight()]);
-    const body = HealthResponse.parse({
+    const [postgres, hindsight] = await Promise.all([settle(deps.pingPostgres), settle(deps.pingHindsight)]);
+    const parsed = HealthResponse.safeParse({
       status: postgres.ok && hindsight.ok ? "ok" : "degraded",
       postgres,
       hindsight: { ...hindsight, url: config.hindsightUrl },
     });
-    return c.json(body, 200);
+    // Our own response failing our own schema is a server bug, not a client validation error.
+    if (!parsed.success) throw new Error("Health response failed its own schema: " + parsed.error.message);
+    return c.json(parsed.data, 200);
   });
   return app;
 }
 ```
 
-- [ ] **Step 5: Create `src/app.ts`**
+- [ ] **Step 7: Create `src/app.ts`**
 
 ```ts
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Config } from "./config";
+import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
+import type { Logger } from "./log";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 
-export type AppDeps = HealthDeps;
-
-type Env = { Variables: { requestId: string } };
+export type AppDeps = HealthDeps & { log: Logger };
 
 export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
-  const app = new OpenAPIHono<Env>({
+  const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
         const fields = result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
@@ -1246,8 +1501,11 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
     },
   });
 
+  // Register before any route: every error body and response header carries the request id,
+  // and handlers reach the logger through `c.get("log")`.
   app.use("*", async (c, next) => {
     c.set("requestId", c.req.header("x-request-id") ?? randomUUID());
+    c.set("log", deps.log);
     await next();
     c.header("x-request-id", c.get("requestId"));
   });
@@ -1268,16 +1526,18 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
 export type App = ReturnType<typeof createApp>;
 ```
 
-- [ ] **Step 6: Create `src/index.ts`**
+- [ ] **Step 8: Create `src/index.ts`**
 
 ```ts
 import { serve } from "@hono/node-server";
-import { health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { pathToFileURL } from "node:url";
+import { describeError, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createApp } from "./app";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
+import { createLogger } from "./log";
 
-function main() {
+export function main() {
   let config;
   try {
     config = loadConfig();
@@ -1289,47 +1549,62 @@ function main() {
     throw err;
   }
 
+  const log = createLogger(config.logLevel);
   const db = createDb(config.databaseUrl);
   const app = createApp({
     config,
     deps: {
+      log,
       pingPostgres: () => db.ping(),
       pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
     },
   });
 
   const server = serve({ fetch: app.fetch, port: config.serverPort }, (info) => {
-    console.log(`hindsight-os server listening on http://localhost:${info.port}`);
+    log.info(`hindsight-os server listening on http://localhost:${info.port}`, { port: info.port });
   });
 
+  let closing = false;
   const shutdown = async () => {
-    server.close();
-    await db.close();
-    process.exit(0);
+    if (closing) return;
+    closing = true;
+    const force = setTimeout(() => process.exit(1), 5000);
+    force.unref();
+    try {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await db.close();
+    } catch (err) {
+      log.error("Shutdown failed", { error: describeError(err) });
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(force);
+      process.exit(process.exitCode ?? 0);
+    }
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }
 
-main();
+// Only boot when run directly, so tests and tooling can import this module.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
 ```
 
-- [ ] **Step 7: Run tests and typecheck**
+- [ ] **Step 9: Run tests, typecheck, lint**
 
-Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
-Expected: all tests pass (config 4, db 3, app 5); typecheck exits 0.
+Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
+Expected: shared 2 pass; server 21 pass (config 4, db 3, log 3, app 11); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 8: Boot it for real**
+- [ ] **Step 10: Boot it for real**
 
-Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
+Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; curl -s http://localhost:4800/openapi.json | head -c 400; echo; kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
+Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"Hindsight request failed: connect ECONNREFUSED ..."}`, `"status":"degraded"`; the OpenAPI document; then `4800 free`. (`kill %1` alone stops only the pnpm wrapper; the `pkill` removes the node child, whose command line is `node .../tsx/dist/cli.mjs src/index.ts`.)
 
-(The `pkill` matters: without job control, `kill %1` stops the pnpm wrapper but leaves the node child listening on 4800, which would break `pnpm dev` later.)
-Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"..."}` (Hindsight is not running yet), `"status":"degraded"`.
+Also verify the config failure path: with `HOS_DATABASE_URL` unset, `pnpm --filter @hindsight-os/server start; echo "exit $?"` prints the "Invalid configuration" message naming `HOS_DATABASE_URL` and exits 1.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
-git add apps/server/src
+git add apps/server/src packages/shared/src
 git commit -m "feat(server): add Hono app with health route, error shape, and openapi doc"
 ```
 
