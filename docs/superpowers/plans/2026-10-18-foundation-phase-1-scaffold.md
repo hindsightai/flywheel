@@ -26,67 +26,61 @@
 
 ```
 hindsight-os/
-  package.json                      workspace root: scripts, engines, devDependencies shared by all packages
+  package.json                      workspace root: scripts (check = typecheck, lint, token lint, tests, build), engines, devDependencies
   pnpm-workspace.yaml               workspace globs
-  .npmrc                            pnpm settings
-  .nvmrc                            node version
-  tsconfig.base.json                strict TS options every package extends
-  eslint.config.mjs                 flat config (typescript-eslint, react, react-hooks)
+  .npmrc, .nvmrc                    pnpm settings, node version
+  tsconfig.base.json                strict TS options every package extends (apps/web included)
+  eslint.config.mjs                 flat config (typescript-eslint, react recommended, react-hooks, node globals)
   .env.example                      every HOS_* variable with a comment
-  .gitignore
-  README.md                         how to run the stack
-  .github/workflows/ci.yml          typecheck, lint, token lint, tests
+  .gitignore                        includes apps/web/next-env.d.ts, apps/web/.swc/, .superpowers/, .worktrees/, .gstack/
+  README.md                         how to run the stack (notes the worktree path gotcha)
+  .github/workflows/ci.yml          typecheck, lint, token lint, tests, build
   docker/
-    compose.yaml                    Postgres 16 + pgvector on host port ${HOS_PG_PORT:-5440}
-    init/01-databases.sql           creates hindsight and hindsight_os databases, enables pgvector on hindsight
+    compose.yaml                    Postgres 16 + pgvector on 127.0.0.1:${HOS_PG_PORT:-5440}
+    init/01-databases.sql           creates hindsight and hindsight_os, enables vector/pg_trgm and pgcrypto
   scripts/
-    dev.mjs                         starts compose, waits for Postgres, checks Hindsight, runs server + web
-    check-hindsight.mjs             prints how to start Hindsight when it is unreachable
+    dev.mjs                         starts compose, waits for Postgres, checks Hindsight, runs server + web in process groups
+    check-hindsight.mjs             prints reachability with the real reason, and how to start Hindsight
     hindsight-dev.sh                runs Hindsight from the sibling checkout against compose Postgres
     check-design-tokens.mjs         token lint over apps/web/src and packages/ui/src
     check-design-tokens.test.mjs    node:test for the lint rules
   packages/shared/
-    package.json, tsconfig.json, vitest.config.ts
     src/index.ts                    re-exports
-    src/api/health.ts               HealthResponse schema + type
-    src/api/health.test.ts
-    src/api/errors.ts               ApiError schema (the single error shape)
+    src/api/health.ts               HealthResponse (meta id), ProbeResult
+    src/api/errors.ts               ApiError (meta id), ApiErrorCode
+    src/errors/describe.ts          describeError: walks cause chains and AggregateErrors
   packages/hindsight-client/
-    package.json, tsconfig.json, vitest.config.ts
-    src/index.ts                    re-exports
     src/errors.ts                   HindsightError
     src/health.ts                   health(baseUrl, { timeoutMs, fetch })
-    src/health.test.ts
   packages/ui/
-    package.json, tsconfig.json, jest.config.cjs, jest.setup.ts
-    src/index.ts                    re-exports every primitive
-    src/tokens.css                  the complete Hindsight token layer (light, dark, @theme inline, font rules)
+    package.json                    exports ".", "./tokens.css", "./testing/jsdom-shims"
+    jest.config.cjs, jest.css-stub.cjs, jest.setup.ts
+    src/tokens.css                  the complete Hindsight token layer
     src/lib/utils.ts                cn(), formatCompact()
-    src/components/<primitive>.tsx  ported verbatim from CLOUD_UI (Task 11) or built to the Kit (Task 12)
-    src/components/<primitive>.test.tsx
+    src/testing/jsdom-shims.ts      matchMedia, ResizeObserver, pointer capture, DOMRect polyfills shared by both Jest setups
+    src/components/*.tsx            20 ported shadcn primitives + badge, icon-button, avatar, stat-tile, announcement-banner
   apps/server/
-    package.json, tsconfig.json, vitest.config.ts
     src/config.ts                   Zod env schema, loadConfig()
-    src/config.test.ts
-    src/db/client.ts                postgres.js client + ping()
-    src/db/client.test.ts           integration: needs compose Postgres
-    src/errors.ts                   error classes + Hono error handler producing the ApiError shape
-    src/app.ts                      createApp({ config, deps }) — OpenAPIHono with routes mounted
-    src/routes/health.ts            GET /api/v1/health
-    src/app.test.ts                 health route and error handler with injected fakes
-    src/index.ts                    process entry: loadConfig, createApp, serve
+    src/env.ts                      AppEnv (requestId, log) used by every OpenAPIHono
+    src/log.ts                      createLogger(level) emitting JSON lines
+    src/db/client.ts                postgres.js client + bounded ping()
+    src/errors.ts                   DomainError hierarchy, errorBody, toErrorResponse
+    src/routes/responses.ts         errorResponse(description) for OpenAPI
+    src/routes/health.ts            GET /api/v1/health with settle() around probes
+    src/app.ts                      createApp({ config, deps })
+    src/index.ts                    entrypoint with safe shutdown and a direct-run guard
   apps/web/
-    package.json, next.config.ts, postcss.config.mjs, tsconfig.json, jest.config.cjs, jest.setup.ts
-    src/app/globals.css             @import tailwind, @custom-variant dark, @source for packages/ui, @import tokens
-    src/app/[locale]/layout.tsx     fonts, theme init script, providers
-    src/app/[locale]/page.tsx       placeholder home with theme toggle
-    src/app/[locale]/dev/design/page.tsx   primitives showcase (light and dark)
-    src/app/[locale]/page.test.tsx
-    src/lib/theme-context.tsx, src/lib/theme-init-script.ts, src/lib/query-provider.tsx
-    src/components/theme-toggle.tsx
+    next.config.ts, postcss.config.mjs, tsconfig.json (extends the base), jest.config.cjs, jest.setup.ts
+    AGENTS.md                       generated by next dev; committed so the tree stays clean
+    src/app/globals.css             tailwind, dark variant, @source for packages/ui, tokens import
+    src/app/[locale]/layout.tsx     fonts, theme init script, providers, TooltipProvider, ThemedToaster
+    src/app/[locale]/page.tsx       prerendered home page (setRequestLocale + getTranslations)
+    src/app/[locale]/dev/design/page.tsx   client showcase of every primitive
+    src/lib/theme-context.tsx, theme-init-script.ts, query-provider.tsx
+    src/components/theme-toggle.tsx, themed-toaster.tsx
     src/i18n/config.ts, routing.ts, request.ts, navigation.ts
     src/messages/en.json
-    src/proxy.ts                    next-intl locale proxy (Next 16 name for middleware)
+    src/proxy.ts                    next-intl locale proxy
 ```
 
 ---
@@ -97,7 +91,7 @@ hindsight-os/
 - Create: `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `.nvmrc`, `tsconfig.base.json`, `README.md`
 - Modify: `.gitignore`
 
-- [ ] **Step 1: Create `package.json`**
+- [x] **Step 1: Create `package.json`**
 
 ```json
 {
@@ -138,7 +132,7 @@ hindsight-os/
 }
 ```
 
-- [ ] **Step 2: Create `pnpm-workspace.yaml`**
+- [x] **Step 2: Create `pnpm-workspace.yaml`**
 
 ```yaml
 packages:
@@ -146,7 +140,7 @@ packages:
   - packages/*
 ```
 
-- [ ] **Step 3: Create `.npmrc`, `.nvmrc`, `tsconfig.base.json`**
+- [x] **Step 3: Create `.npmrc`, `.nvmrc`, `tsconfig.base.json`**
 
 `.npmrc`:
 ```
@@ -181,7 +175,7 @@ strict-peer-dependencies=false
 }
 ```
 
-- [ ] **Step 4: Replace `.gitignore`**
+- [x] **Step 4: Replace `.gitignore`**
 
 ```
 node_modules/
@@ -199,7 +193,7 @@ playwright-report/
 test-results/
 ```
 
-- [ ] **Step 5: Create `README.md`**
+- [x] **Step 5: Create `README.md`**
 
 ````markdown
 # Hindsight-OS
@@ -231,7 +225,7 @@ pnpm check                  # typecheck, lint, token lint, unit tests, script te
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.
 ````
 
-- [ ] **Step 6: Install and verify**
+- [x] **Step 6: Install and verify**
 
 Run: `pnpm install`
 Expected: completes with "Done" and creates `pnpm-lock.yaml` and `node_modules/`.
@@ -239,7 +233,7 @@ Expected: completes with "Done" and creates `pnpm-lock.yaml` and `node_modules/`
 Run: `node -e "console.log(process.version)"`
 Expected: `v22.19.0` or newer.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc .nvmrc tsconfig.base.json .gitignore README.md
@@ -253,7 +247,7 @@ git commit -m "chore: scaffold pnpm workspace root"
 **Files:**
 - Create: `eslint.config.mjs`
 
-- [ ] **Step 1: Add the `globals` package and create `eslint.config.mjs`**
+- [x] **Step 1: Add the `globals` package and create `eslint.config.mjs`**
 
 Run: `pnpm add -D -w globals@^15`
 
@@ -312,12 +306,12 @@ export default [
 
 The house-style block covers the `.mjs` scripts added later, the React recommended rules make `react/jsx-key` and friends active, and `settings.react.version` is pinned because no `react` package exists at the root for detection.
 
-- [ ] **Step 2: Verify lint runs on an empty tree**
+- [x] **Step 2: Verify lint runs on an empty tree**
 
 Run: `pnpm lint`
 Expected: exits 0 with no output (nothing to lint yet, no errors).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add eslint.config.mjs package.json pnpm-lock.yaml
@@ -331,7 +325,7 @@ git commit -m "chore: add eslint flat config"
 **Files:**
 - Create: `docker/compose.yaml`, `docker/init/01-databases.sql`
 
-- [ ] **Step 1: Create `docker/compose.yaml`**
+- [x] **Step 1: Create `docker/compose.yaml`**
 
 ```yaml
 name: hindsight-os
@@ -359,7 +353,7 @@ volumes:
   hos-postgres-data:
 ```
 
-- [ ] **Step 2: Create `docker/init/01-databases.sql`**
+- [x] **Step 2: Create `docker/init/01-databases.sql`**
 
 ```sql
 -- Runs once, on first start of an empty volume.
@@ -375,7 +369,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 ```
 
-- [ ] **Step 3: Start and verify**
+- [x] **Step 3: Start and verify**
 
 Run: `pnpm db:up`
 Expected: `Container hindsight-os-postgres  Started` (first start also pulls the image).
@@ -390,7 +384,7 @@ hindsight_os
 Run: `docker compose -f docker/compose.yaml exec -T postgres psql -U hos -d hindsight -tAc "SELECT extname FROM pg_extension WHERE extname='vector'"`
 Expected: `vector`
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docker/
@@ -405,7 +399,7 @@ git commit -m "chore: add Postgres with pgvector via docker compose"
 - Create: `packages/shared/package.json`, `packages/shared/tsconfig.json`, `packages/shared/vitest.config.ts`, `packages/shared/src/index.ts`, `packages/shared/src/api/health.ts`, `packages/shared/src/api/errors.ts`
 - Test: `packages/shared/src/api/health.test.ts`
 
-- [ ] **Step 1: Create `packages/shared/package.json`**
+- [x] **Step 1: Create `packages/shared/package.json`**
 
 ```json
 {
@@ -429,7 +423,7 @@ git commit -m "chore: add Postgres with pgvector via docker compose"
 }
 ```
 
-- [ ] **Step 2: Create `packages/shared/tsconfig.json` and `vitest.config.ts`**
+- [x] **Step 2: Create `packages/shared/tsconfig.json` and `vitest.config.ts`**
 
 `tsconfig.json`:
 ```json
@@ -449,7 +443,7 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 3: Write the failing test `packages/shared/src/api/health.test.ts`**
+- [x] **Step 3: Write the failing test `packages/shared/src/api/health.test.ts`**
 
 ```ts
 import { HealthResponse } from "./health";
@@ -476,12 +470,12 @@ describe("HealthResponse", () => {
 });
 ```
 
-- [ ] **Step 4: Run it to verify it fails**
+- [x] **Step 4: Run it to verify it fails**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/shared test`
 Expected: FAIL with `Cannot find module './health'`.
 
-- [ ] **Step 5: Create `packages/shared/src/api/health.ts`**
+- [x] **Step 5: Create `packages/shared/src/api/health.ts`**
 
 ```ts
 import { z } from "zod";
@@ -509,7 +503,7 @@ export const HealthResponse = z.object({
 export type HealthResponse = z.infer<typeof HealthResponse>;
 ```
 
-- [ ] **Step 6: Create `packages/shared/src/api/errors.ts` and `packages/shared/src/index.ts`**
+- [x] **Step 6: Create `packages/shared/src/api/errors.ts` and `packages/shared/src/index.ts`**
 
 `errors.ts`:
 ```ts
@@ -542,12 +536,12 @@ export * from "./api/health";
 export * from "./api/errors";
 ```
 
-- [ ] **Step 7: Run tests and typecheck**
+- [x] **Step 7: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck`
 Expected: 2 tests pass; typecheck exits 0.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/shared pnpm-lock.yaml
@@ -562,7 +556,7 @@ git commit -m "feat(shared): add health and api error schemas"
 - Create: `packages/hindsight-client/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/index.ts`, `src/errors.ts`, `src/health.ts`
 - Test: `packages/hindsight-client/src/health.test.ts`
 
-- [ ] **Step 1: Create package files**
+- [x] **Step 1: Create package files**
 
 `package.json`:
 ```json
@@ -588,7 +582,7 @@ git commit -m "feat(shared): add health and api error schemas"
 
 `vitest.config.ts`: same content as Task 4 Step 2.
 
-- [ ] **Step 2: Write the failing test `src/health.test.ts`**
+- [x] **Step 2: Write the failing test `src/health.test.ts`**
 
 ```ts
 import { health } from "./health";
@@ -649,12 +643,12 @@ describe("health", () => {
 });
 ```
 
-- [ ] **Step 3: Run it to verify it fails**
+- [x] **Step 3: Run it to verify it fails**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/hindsight-client test`
 Expected: FAIL with `Cannot find module './health'`.
 
-- [ ] **Step 4: Create `src/errors.ts`, `src/health.ts`, `src/index.ts`**
+- [x] **Step 4: Create `src/errors.ts`, `src/health.ts`, `src/index.ts`**
 
 `errors.ts`:
 ```ts
@@ -735,12 +729,12 @@ export { health, describeError } from "./health";
 export type { HealthResult, HealthOptions } from "./health";
 ```
 
-- [ ] **Step 5: Run tests and typecheck**
+- [x] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test && pnpm --filter @hindsight-os/hindsight-client typecheck`
 Expected: 6 tests pass; typecheck exits 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/hindsight-client pnpm-lock.yaml
@@ -755,7 +749,7 @@ git commit -m "feat(hindsight-client): add health probe and HindsightError"
 - Create: `apps/server/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/config.ts`
 - Test: `apps/server/src/config.test.ts`
 
-- [ ] **Step 1: Create package files**
+- [x] **Step 1: Create package files**
 
 `apps/server/package.json`:
 ```json
@@ -806,7 +800,7 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 2: Write the failing test `src/config.test.ts`**
+- [x] **Step 2: Write the failing test `src/config.test.ts`**
 
 ```ts
 import { loadConfig, ConfigError } from "./config";
@@ -852,12 +846,12 @@ describe("loadConfig", () => {
 });
 ```
 
-- [ ] **Step 3: Run it to verify it fails**
+- [x] **Step 3: Run it to verify it fails**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/server test`
 Expected: FAIL with `Cannot find module './config'`.
 
-- [ ] **Step 4: Create `src/config.ts`**
+- [x] **Step 4: Create `src/config.ts`**
 
 ```ts
 import { z } from "zod";
@@ -907,12 +901,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 }
 ```
 
-- [ ] **Step 5: Run tests and typecheck**
+- [x] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
 Expected: 4 tests pass; typecheck exits 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/server pnpm-lock.yaml
@@ -927,7 +921,7 @@ git commit -m "feat(server): add validated config loading"
 - Create: `apps/server/src/db/client.ts`
 - Test: `apps/server/src/db/client.test.ts` (integration; requires `pnpm db:up`)
 
-- [ ] **Step 1: Write the failing test `src/db/client.test.ts`**
+- [x] **Step 1: Write the failing test `src/db/client.test.ts`**
 
 ```ts
 import { createDb } from "./client";
@@ -970,12 +964,12 @@ describe("db client", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm db:up && pnpm --filter @hindsight-os/server test src/db`
 Expected: FAIL with `Cannot find module './client'`.
 
-- [ ] **Step 3: Create `src/db/client.ts`**
+- [x] **Step 3: Create `src/db/client.ts`**
 
 ```ts
 import postgres from "postgres";
@@ -1030,12 +1024,12 @@ export function createDb(url: string, options: DbOptions = {}): Db {
 }
 ```
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 Run: `pnpm --filter @hindsight-os/server test src/db`
 Expected: 3 tests pass (the refused connection returns quickly, up to about 1 second).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/server/src/db
@@ -1053,7 +1047,7 @@ git commit -m "feat(server): add postgres client with ping"
 
 These files were hardened after review; the versions below are the reviewed ones. The patterns they set (typed `AppEnv`, `settle` around dependency probes, response validation that never surfaces as a client 400, the `HTTP_CODES` table, structured logging through `AppDeps.log`, `errorResponse` for documented failures) are the ones every later route module copies.
 
-- [ ] **Step 1: Write the failing tests `src/app.test.ts` and `src/log.test.ts`**
+- [x] **Step 1: Write the failing tests `src/app.test.ts` and `src/log.test.ts`**
 
 `src/app.test.ts`:
 ```ts
@@ -1280,16 +1274,16 @@ describe("createLogger", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/server test src/app src/log`
 Expected: FAIL with `Cannot find module './app'` and `Cannot find module './log'`.
 
-- [ ] **Step 3: Add named schema ids in `packages/shared`**
+- [x] **Step 3: Add named schema ids in `packages/shared`**
 
 In `packages/shared/src/api/health.ts` end the `HealthResponse` object with `.meta({ id: "HealthResponse" })`; in `packages/shared/src/api/errors.ts` end `ApiError` with `.meta({ id: "ApiError" })`. Run `pnpm --filter @hindsight-os/shared test` (2 pass).
 
-- [ ] **Step 4: Create `src/env.ts` and `src/log.ts`**
+- [x] **Step 4: Create `src/env.ts` and `src/log.ts`**
 
 `env.ts`:
 ```ts
@@ -1340,7 +1334,7 @@ export function createLogger(level: Level, sink: Pick<Console, "log" | "error"> 
 }
 ```
 
-- [ ] **Step 5: Create `src/errors.ts`**
+- [x] **Step 5: Create `src/errors.ts`**
 
 ```ts
 import type { Context } from "hono";
@@ -1407,7 +1401,7 @@ export function toErrorResponse(err: unknown, c: Context<AppEnv>): Response {
 }
 ```
 
-- [ ] **Step 6: Create `src/routes/responses.ts` and `src/routes/health.ts`**
+- [x] **Step 6: Create `src/routes/responses.ts` and `src/routes/health.ts`**
 
 `responses.ts`:
 ```ts
@@ -1477,7 +1471,7 @@ export function healthRoutes(config: Config, deps: HealthDeps) {
 }
 ```
 
-- [ ] **Step 7: Create `src/app.ts`**
+- [x] **Step 7: Create `src/app.ts`**
 
 ```ts
 import { OpenAPIHono } from "@hono/zod-openapi";
@@ -1526,7 +1520,7 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
 export type App = ReturnType<typeof createApp>;
 ```
 
-- [ ] **Step 8: Create `src/index.ts`**
+- [x] **Step 8: Create `src/index.ts`**
 
 ```ts
 import { serve } from "@hono/node-server";
@@ -1589,19 +1583,19 @@ export function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
 ```
 
-- [ ] **Step 9: Run tests, typecheck, lint**
+- [x] **Step 9: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: shared 2 pass; server 21 pass (config 4, db 3, log 3, app 11); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 10: Boot it for real**
+- [x] **Step 10: Boot it for real**
 
 Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; curl -s http://localhost:4800/openapi.json | head -c 400; echo; kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
 Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"Hindsight request failed: connect ECONNREFUSED ..."}`, `"status":"degraded"`; the OpenAPI document; then `4800 free`. (`kill %1` alone stops only the pnpm wrapper; the `pkill` removes the node child, whose command line is `node .../tsx/dist/cli.mjs src/index.ts`.)
 
 Also verify the config failure path: with `HOS_DATABASE_URL` unset, `pnpm --filter @hindsight-os/server start; echo "exit $?"` prints the "Invalid configuration" message naming `HOS_DATABASE_URL` and exits 1.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add apps/server/src packages/shared/src
@@ -1615,7 +1609,7 @@ git commit -m "feat(server): add Hono app with health route, error shape, and op
 **Files:**
 - Create: `.env.example`, `scripts/check-hindsight.mjs`, `scripts/hindsight-dev.sh`, `scripts/dev.mjs`
 
-- [ ] **Step 1: Create `.env.example`**
+- [x] **Step 1: Create `.env.example`**
 
 ```bash
 # Hindsight-OS local configuration. Copy to .env and adjust.
@@ -1655,7 +1649,7 @@ HOS_HINDSIGHT_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight
 HOS_LOG_LEVEL=info
 ```
 
-- [ ] **Step 2: Create `scripts/check-hindsight.mjs`**
+- [x] **Step 2: Create `scripts/check-hindsight.mjs`**
 
 ```js
 #!/usr/bin/env node
@@ -1695,7 +1689,7 @@ The app runs without it; the web shell shows a banner until it is up.`);
 process.exit(process.argv.includes("--strict") ? 1 : 0);
 ```
 
-- [ ] **Step 3: Create `scripts/hindsight-dev.sh`**
+- [x] **Step 3: Create `scripts/hindsight-dev.sh`**
 
 ```bash
 #!/usr/bin/env bash
@@ -1726,7 +1720,7 @@ HINDSIGHT_API_DATABASE_URL="$DB" HINDSIGHT_API_PORT="$PORT" uv run hindsight-api
 
 Run: `chmod +x scripts/hindsight-dev.sh`
 
-- [ ] **Step 4: Create `scripts/dev.mjs`**
+- [x] **Step 4: Create `scripts/dev.mjs`**
 
 ```js
 #!/usr/bin/env node
@@ -1821,7 +1815,7 @@ for (const child of children) {
 }
 ```
 
-- [ ] **Step 5: Verify the check script**
+- [x] **Step 5: Verify the check script**
 
 Run: `node scripts/check-hindsight.mjs; echo "exit $?"`
 Expected: "Hindsight is not reachable at http://localhost:8888 (connect ECONNREFUSED ...)" followed by the start instructions, `exit 0`.
@@ -1829,7 +1823,7 @@ Expected: "Hindsight is not reachable at http://localhost:8888 (connect ECONNREF
 Run: `node scripts/check-hindsight.mjs --strict; echo "exit $?"`
 Expected: same text, `exit 1`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add .env.example scripts/check-hindsight.mjs scripts/hindsight-dev.sh scripts/dev.mjs
@@ -1846,7 +1840,7 @@ git commit -m "chore: add dev orchestration, env example, and hindsight helper"
 - Create: `packages/ui/package.json`, `tsconfig.json`, `jest.config.cjs`, `jest.css-stub.cjs`, `jest.setup.ts`, `src/index.ts`, `src/lib/utils.ts`, `src/tokens.css`
 - Test: `packages/ui/src/lib/utils.test.ts`
 
-- [ ] **Step 1: Create `packages/ui/package.json`**
+- [x] **Step 1: Create `packages/ui/package.json`**
 
 ```json
 {
@@ -1903,7 +1897,7 @@ git commit -m "chore: add dev orchestration, env example, and hindsight helper"
 }
 ```
 
-- [ ] **Step 2: Create `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`**
+- [x] **Step 2: Create `tsconfig.json`, `jest.config.cjs`, `jest.setup.ts`**
 
 `tsconfig.json`:
 ```json
@@ -1948,7 +1942,7 @@ if (typeof window !== "undefined" && !window.matchMedia) {
 }
 ```
 
-- [ ] **Step 3: Write the failing test `src/lib/utils.test.ts`**
+- [x] **Step 3: Write the failing test `src/lib/utils.test.ts`**
 
 ```ts
 import { cn, formatCompact } from "./utils";
@@ -1981,12 +1975,12 @@ describe("formatCompact", () => {
 });
 ```
 
-- [ ] **Step 4: Run it to verify it fails**
+- [x] **Step 4: Run it to verify it fails**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/ui test`
 Expected: FAIL with `Cannot find module './utils'`.
 
-- [ ] **Step 5: Create `src/lib/utils.ts`**
+- [x] **Step 5: Create `src/lib/utils.ts`**
 
 ```ts
 import { clsx, type ClassValue } from "clsx";
@@ -2016,7 +2010,7 @@ export function formatCompact(n: number | null | undefined): string {
 }
 ```
 
-- [ ] **Step 6: Create `src/tokens.css` from the ratified cloud-ui token layer**
+- [x] **Step 6: Create `src/tokens.css` from the ratified cloud-ui token layer**
 
 The source of truth is `CLOUD_UI/src/app/globals.css`. Copy everything from the `:root {` line to the end of the file (the light block, the `.dark` block, the `@theme inline` mapping, and the font rules), then prepend a header. Do not include its `@import "tailwindcss"` or `@custom-variant` lines; those belong to the consuming app.
 
@@ -2037,18 +2031,18 @@ Then, in `packages/ui/src/tokens.css`, delete the four-line comment above `--fon
 Run: `grep -c "font-fallback" packages/ui/src/tokens.css; grep -c reflect-answer-markdown packages/ui/src/tokens.css`
 Expected: `0` and `0`.
 
-- [ ] **Step 7: Create `src/index.ts`**
+- [x] **Step 7: Create `src/index.ts`**
 
 ```ts
 export { cn, formatCompact } from "./lib/utils";
 ```
 
-- [ ] **Step 8: Run tests and typecheck**
+- [x] **Step 8: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/ui test && pnpm --filter @hindsight-os/ui typecheck`
 Expected: 3 tests pass; typecheck exits 0.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/ui pnpm-lock.yaml
@@ -2064,7 +2058,7 @@ git commit -m "feat(ui): scaffold design system package with Hindsight tokens"
 - Modify: `packages/ui/src/index.ts`
 - Test: `packages/ui/src/components/button.test.tsx`, `packages/ui/src/components/card.test.tsx`
 
-- [ ] **Step 1: Copy the files and rewrite their imports**
+- [x] **Step 1: Copy the files and rewrite their imports**
 
 Run:
 ```bash
@@ -2077,7 +2071,7 @@ grep -rn '"@/' packages/ui/src/components/ && echo "LEFTOVER ALIAS IMPORTS" || e
 ```
 Expected: `imports rewritten`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `src/components/button.test.tsx`:
 ```tsx
@@ -2114,12 +2108,12 @@ describe("Card", () => {
 });
 ```
 
-- [ ] **Step 3: Run tests to verify they fail**
+- [x] **Step 3: Run tests to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/ui test`
 Expected: the two new test files fail only if `index.ts` exports are missing; they import directly, so expect PASS for these two and continue. (If `command.tsx` fails to compile under Jest because `cmdk` is ESM-only, add `transformIgnorePatterns: ["/node_modules/(?!cmdk)/"]` to `jest.config.cjs`.)
 
-- [ ] **Step 4: Export everything from `src/index.ts`**
+- [x] **Step 4: Export everything from `src/index.ts`**
 
 ```ts
 export { cn, formatCompact } from "./lib/utils";
@@ -2145,12 +2139,12 @@ export * from "./components/checkbox";
 export * from "./components/radio-group";
 ```
 
-- [ ] **Step 5: Typecheck and test**
+- [x] **Step 5: Typecheck and test**
 
 Run: `pnpm --filter @hindsight-os/ui typecheck && pnpm --filter @hindsight-os/ui test`
 Expected: typecheck exits 0; all tests pass; lint exits 0 after one known edit: `command.tsx` carries a plain DOM attribute `cmdk-input-wrapper=""` that `react/no-unknown-property` rejects, so change it to a spread, `{...{ "cmdk-input-wrapper": "" }}`, which is identical at runtime.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/ui/src
@@ -2168,7 +2162,7 @@ These are implemented to the Hindsight Make Kit values recorded in DESIGN.md rat
 - Modify: `packages/ui/src/index.ts`
 - Test: `packages/ui/src/components/badge.test.tsx`, `stat-tile.test.tsx`, `avatar.test.tsx`, `icon-button.test.tsx`, `announcement-banner.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `badge.test.tsx`:
 ```tsx
@@ -2266,12 +2260,12 @@ describe("AnnouncementBanner", () => {
 });
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/ui test`
 Expected: five test files FAIL with `Cannot find module`.
 
-- [ ] **Step 3: Create `badge.tsx`**
+- [x] **Step 3: Create `badge.tsx`**
 
 ```tsx
 import * as React from "react";
@@ -2314,7 +2308,7 @@ export function Badge({ className, variant, dot = false, children, ...props }: B
 export { badgeVariants };
 ```
 
-- [ ] **Step 4: Create `icon-button.tsx`**
+- [x] **Step 4: Create `icon-button.tsx`**
 
 ```tsx
 import * as React from "react";
@@ -2352,7 +2346,7 @@ IconButton.displayName = "IconButton";
 export { iconButtonVariants };
 ```
 
-- [ ] **Step 5: Create `avatar.tsx`**
+- [x] **Step 5: Create `avatar.tsx`**
 
 ```tsx
 import * as React from "react";
@@ -2387,7 +2381,7 @@ export function Avatar({ name, size = "md", className, ...props }: AvatarProps) 
 }
 ```
 
-- [ ] **Step 6: Create `stat-tile.tsx`**
+- [x] **Step 6: Create `stat-tile.tsx`**
 
 ```tsx
 import * as React from "react";
@@ -2436,7 +2430,7 @@ export function StatTile({ label, value, trend, trendDirection = "neutral", icon
 }
 ```
 
-- [ ] **Step 7: Create `announcement-banner.tsx`**
+- [x] **Step 7: Create `announcement-banner.tsx`**
 
 ```tsx
 "use client";
@@ -2487,7 +2481,7 @@ export function AnnouncementBanner({ title, description, cta, onDismiss, tone = 
 }
 ```
 
-- [ ] **Step 8: Add exports to `src/index.ts`**
+- [x] **Step 8: Add exports to `src/index.ts`**
 
 Append:
 ```ts
@@ -2498,12 +2492,12 @@ export * from "./components/stat-tile";
 export * from "./components/announcement-banner";
 ```
 
-- [ ] **Step 9: Typecheck and test**
+- [x] **Step 9: Typecheck and test**
 
 Run: `pnpm --filter @hindsight-os/ui typecheck && pnpm --filter @hindsight-os/ui test`
 Expected: typecheck 0; 14 tests pass across 8 files (utils 3, button 2, card 1, badge 2, stat-tile 2, avatar 1, icon-button 1, announcement-banner 2).
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add packages/ui/src
@@ -2518,7 +2512,7 @@ git commit -m "feat(ui): add badge, icon button, avatar, stat tile, and announce
 - Create: `scripts/check-design-tokens.mjs`
 - Test: `scripts/check-design-tokens.test.mjs`
 
-- [ ] **Step 1: Write the failing test `scripts/check-design-tokens.test.mjs`**
+- [x] **Step 1: Write the failing test `scripts/check-design-tokens.test.mjs`**
 
 ```js
 import { test } from "node:test";
@@ -2553,12 +2547,12 @@ test("catches gradient stops, 4-digit hex, and hex in non-token css; keeps token
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm test:scripts`
 Expected: FAIL (cannot find `./check-design-tokens.mjs`).
 
-- [ ] **Step 3: Create `scripts/check-design-tokens.mjs`**
+- [x] **Step 3: Create `scripts/check-design-tokens.mjs`**
 
 ```js
 #!/usr/bin/env node
@@ -2627,14 +2621,14 @@ if (import.meta.url === entry) {
 }
 ```
 
-- [ ] **Step 4: Run the test and the lint**
+- [x] **Step 4: Run the test and the lint**
 
 Run: `pnpm test:scripts && pnpm lint:tokens`
 Expected: 3 tests pass; `token lint: ok (packages/ui/src)`.
 
 If the lint reports violations inside the ported primitives (for example `hover:border-[rgba(...)]` is fine, but a `text-red-500` would not be), fix the primitive to use a token class; cloud-ui's ported files are expected to be clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/check-design-tokens.mjs scripts/check-design-tokens.test.mjs
@@ -2652,7 +2646,7 @@ git commit -m "chore: add design token lint"
 
 The versions below are the reviewed ones. Patterns set here that later pages copy: every server page awaits `params`, calls `setRequestLocale`, and uses `getTranslations` so it prerenders; the document title comes from `generateMetadata`; `TooltipProvider` and the themed `Toaster` live in the layout; the theme toggle is CSS-gated (`dark:hidden` / `hidden dark:block`) so it is correct before hydration; `min-h-dvh`, not `min-h-screen`.
 
-- [ ] **Step 1: `apps/web/package.json`**
+- [x] **Step 1: `apps/web/package.json`**
 
 ```json
 {
@@ -2695,7 +2689,7 @@ The versions below are the reviewed ones. Patterns set here that later pages cop
 }
 ```
 
-- [ ] **Step 2: `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`**
+- [x] **Step 2: `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`**
 
 `next.config.ts`:
 ```ts
@@ -2744,7 +2738,7 @@ export default config;
 }
 ```
 
-- [ ] **Step 3: `jest.config.cjs` and `jest.setup.ts`**
+- [x] **Step 3: `jest.config.cjs` and `jest.setup.ts`**
 
 `jest.config.cjs`:
 ```js
@@ -2873,7 +2867,7 @@ if (typeof globalThis.DOMRect === "undefined") {
 }
 ```
 
-- [ ] **Step 4: i18n files, messages, and the proxy**
+- [x] **Step 4: i18n files, messages, and the proxy**
 
 `src/i18n/config.ts`:
 ```ts
@@ -2942,7 +2936,7 @@ export const config = {
 }
 ```
 
-- [ ] **Step 5: `src/app/globals.css`**
+- [x] **Step 5: `src/app/globals.css`**
 
 ```css
 @import "tailwindcss";
@@ -2956,7 +2950,7 @@ export const config = {
 @import "@hindsight-os/ui/tokens.css";
 ```
 
-- [ ] **Step 6: theme, providers, toggle, toaster**
+- [x] **Step 6: theme, providers, toggle, toaster**
 
 `src/lib/theme-init-script.ts`:
 ```ts
@@ -3063,7 +3057,7 @@ export function ThemedToaster() {
 }
 ```
 
-- [ ] **Step 7: layout and pages**
+- [x] **Step 7: layout and pages**
 
 `src/app/[locale]/layout.tsx`:
 ```tsx
@@ -3605,7 +3599,7 @@ export default function DesignShowcasePage() {
 }
 ```
 
-- [ ] **Step 8: the page test `src/app/[locale]/page.test.tsx`** (write it before `page.tsx` exists and watch it fail)
+- [x] **Step 8: the page test `src/app/[locale]/page.test.tsx`** (write it before `page.tsx` exists and watch it fail)
 
 ```tsx
 import { render, screen } from "@testing-library/react";
@@ -3621,7 +3615,7 @@ describe("HomePage", () => {
 });
 ```
 
-- [ ] **Step 9: `packages/ui` accessibility fixes and tests**
+- [x] **Step 9: `packages/ui` accessibility fixes and tests**
 
 `CommandDialog` in `packages/ui/src/components/command.tsx` takes `title` (default "Command palette") and `description` (default "Search and run a command") rendered as `sr-only` `DialogTitle`/`DialogDescription`; `Slider` in `packages/ui/src/components/slider.tsx` forwards `aria-label`/`aria-labelledby` to `SliderPrimitive.Thumb`. Tests:
 
@@ -3658,12 +3652,12 @@ describe("Slider", () => {
 });
 ```
 
-- [ ] **Step 10: install, test, typecheck, lint, token lint**
+- [x] **Step 10: install, test, typecheck, lint, token lint**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/ui test && pnpm --filter @hindsight-os/web test && pnpm typecheck && pnpm lint && pnpm lint:tokens`
 Expected: ui 16 tests across 10 files; web 1 test; typecheck 0; lint 0; `token lint: ok (apps/web/src, packages/ui/src)`.
 
-- [ ] **Step 11: build, run, and check both routes**
+- [x] **Step 11: build, run, and check both routes**
 
 Run: `pnpm --filter @hindsight-os/web build`
 Expected: succeeds with no warnings; the route table shows `● /en` and `● /en/dev/design` (both prerendered) and `ƒ Proxy (Middleware)`; `git status --short` is empty afterwards.
@@ -3673,7 +3667,7 @@ Expected: `200` twice, then `3200 free`. A cold first compile can take longer th
 
 Open http://localhost:3200/dev/design in a browser. Verify: Inter renders (no serif fallback), cards are white on `#F3F5F9` in light mode, toggling the theme switches to the navy palette with blue-tinted hairline borders, the gradient appears only on the primary button, the brand banner, the primary icon button, and the avatars.
 
-- [ ] **Step 12: Commit**
+- [x] **Step 12: Commit**
 
 ```bash
 git add apps/web packages/ui .gitignore pnpm-lock.yaml
@@ -3687,12 +3681,12 @@ git commit -m "feat(web): scaffold Next.js app with Hindsight theme, i18n, and d
 **Files:**
 - Modify: `README.md` (only if a command changed)
 
-- [ ] **Step 1: Run the whole stack**
+- [x] **Step 1: Run the whole stack**
 
 Run: `cp -n .env.example .env; pnpm dev`
 Expected output, in order: "▸ Starting Postgres", "▸ Waiting for Postgres", "▸ Checking Hindsight" followed by the not-reachable notice, "▸ Starting server on :4800 and web on :3200", then the server line `hindsight-os server listening on http://localhost:4800` and Next's ready line.
 
-- [ ] **Step 2: Verify from a second terminal**
+- [x] **Step 2: Verify from a second terminal**
 
 Run: `curl -s http://localhost:4800/api/v1/health | python3 -m json.tool`
 Expected: `"status": "degraded"`, `postgres.ok: true`, `hindsight.ok: false` with an error string.
@@ -3700,17 +3694,17 @@ Expected: `"status": "degraded"`, `postgres.ok: true`, `hindsight.ok: false` wit
 Run: `curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3200/dev/design`
 Expected: `200`.
 
-- [ ] **Step 3: Optionally verify with Hindsight running**
+- [x] **Step 3: Optionally verify with Hindsight running**
 
 Only if the sibling checkout exists: in a third terminal run `pnpm hindsight:dev`, wait for "Uvicorn running", then repeat Step 2's first command.
 Expected: `"status": "ok"` and `hindsight.ok: true`.
 
-- [ ] **Step 4: Stop everything**
+- [x] **Step 4: Stop everything**
 
 Ctrl-C the `pnpm dev` terminal. Run: `pnpm db:down`
 Expected: the container stops; the volume is kept.
 
-- [ ] **Step 5: Commit any README fix**
+- [x] **Step 5: Commit any README fix**
 
 ```bash
 git add README.md
@@ -3724,7 +3718,7 @@ git commit -m "docs: confirm local run instructions" || true
 **Files:**
 - Create: `.github/workflows/ci.yml`
 
-- [ ] **Step 1: Create the workflow**
+- [x] **Step 1: Create the workflow**
 
 `pnpm/action-setup` must not be given a `version` when `package.json` pins `packageManager`; the action refuses conflicting sources. The CI Postgres service has only the `hindsight_os` database and no extensions, which is enough for the phase 1 tests; when later phases need `vector` or `pgcrypto` in CI, add a `psql` step after the health check that applies `docker/init/01-databases.sql`.
 
@@ -3776,12 +3770,12 @@ jobs:
       - run: pnpm test:scripts
 ```
 
-- [ ] **Step 2: Run the same sequence locally**
+- [x] **Step 2: Run the same sequence locally**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add .github/workflows/ci.yml
