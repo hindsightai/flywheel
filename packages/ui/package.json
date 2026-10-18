@@ -6,7 +6,8 @@
   "sideEffects": ["*.css"],
   "exports": {
     ".": "./src/index.ts",
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./testing/jsdom-shims": "./src/testing/jsdom-shims.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

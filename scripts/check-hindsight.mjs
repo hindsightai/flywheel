@@ -2,6 +2,7 @@
 // Prints whether Hindsight is reachable and, if not, how to start it.
 
 // Walks cause chains and AggregateErrors so the reason is "connect ECONNREFUSED ..." rather than undici's "fetch failed".
+// Mirrors describeError in packages/shared (kept inline: this script runs without a build step).
 function describe(err) {
   if (err instanceof AggregateError && err.errors.length > 0) return err.errors.map(describe).join("; ");
   if (err instanceof Error) {

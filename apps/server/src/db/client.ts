@@ -1,11 +1,10 @@
 import postgres from "postgres";
-import { describeError } from "@hindsight-os/hindsight-client";
-
-export type PingResult = { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string };
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError } from "@hindsight-os/shared";
 
 export interface Db {
   sql: postgres.Sql;
-  ping(): Promise<PingResult>;
+  ping(): Promise<ProbeResult>;
   close(): Promise<void>;
 }
 

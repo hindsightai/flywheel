@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { pathToFileURL } from "node:url";
-import { describeError, health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { describeError } from "@hindsight-os/shared";
+import { health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createApp } from "./app";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";

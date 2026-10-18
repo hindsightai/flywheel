@@ -1,24 +1,12 @@
-export type HealthResult =
-  | { ok: true; latencyMs: number }
-  | { ok: false; latencyMs: number; error: string };
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError } from "@hindsight-os/shared";
+
+/** Alias kept so callers can keep saying `HealthResult`; it is the shared probe shape. */
+export type HealthResult = ProbeResult;
 
 export interface HealthOptions {
   timeoutMs?: number;
   fetch?: typeof fetch;
-}
-
-/** Walks `cause` chains and AggregateErrors so the operator sees the real reason, not undici's generic "fetch failed". */
-export function describeError(err: unknown): string {
-  if (err instanceof AggregateError && err.errors.length > 0) {
-    return err.errors.map(describeError).join("; ");
-  }
-  if (err instanceof Error) {
-    const cause = (err as Error & { cause?: unknown }).cause;
-    if (cause !== undefined && cause !== null) return describeError(cause);
-    const code = (err as Error & { code?: string }).code;
-    return err.message || code || err.name;
-  }
-  return String(err);
 }
 
 /**

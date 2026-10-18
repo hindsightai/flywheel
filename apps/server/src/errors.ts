@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
-import { describeError, HindsightError } from "@hindsight-os/hindsight-client";
+import { describeError } from "@hindsight-os/shared";
+import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { AppEnv } from "./env";
 
 export class DomainError extends Error {

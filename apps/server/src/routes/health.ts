@@ -1,14 +1,12 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { HealthResponse } from "@hindsight-os/shared";
-import { describeError } from "@hindsight-os/hindsight-client";
+import type { ProbeResult } from "@hindsight-os/shared";
+import { describeError, HealthResponse } from "@hindsight-os/shared";
 import type { Config } from "../config";
 import type { AppEnv } from "../env";
 import { errorResponse } from "./responses";
 
-export type PingResult = { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: string };
-
 /** A dependency probe. Implementations should resolve with `{ ok: false, error }` rather than reject; `settle` enforces that defensively. */
-export type Ping = () => Promise<PingResult>;
+export type Ping = () => Promise<ProbeResult>;
 
 export interface HealthDeps {
   pingPostgres: Ping;
@@ -16,7 +14,7 @@ export interface HealthDeps {
 }
 
 /** A rejecting probe must degrade the report, never fail the whole health request. */
-async function settle(ping: Ping): Promise<PingResult> {
+async function settle(ping: Ping): Promise<ProbeResult> {
   try {
     return await ping();
   } catch (err) {

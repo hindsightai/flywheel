@@ -9,6 +9,9 @@ const Down = z.object({
 
 export const PostgresHealth = z.discriminatedUnion("ok", [Up, Down]);
 
+/** The shape every dependency probe returns: `{ ok, latencyMs }`, plus `error` when down. */
+export type ProbeResult = z.infer<typeof PostgresHealth>;
+
 export const HindsightHealth = z.discriminatedUnion("ok", [
   Up.extend({ url: z.url() }),
   Down.extend({ url: z.url() }),
