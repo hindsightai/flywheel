@@ -1,0 +1,36 @@
+{
+  "name": "hindsight-os",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Hindsight-OS: a control plane for a company of AI agents, with Hindsight as the memory, trace, and artifact store.",
+  "engines": {
+    "node": ">=22.19.0",
+    "pnpm": ">=10.0.0"
+  },
+  "packageManager": "pnpm@10.16.0",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "pnpm --filter @hindsight-os/server dev",
+    "dev:web": "pnpm --filter @hindsight-os/web dev",
+    "db:up": "docker compose -f docker/compose.yaml up -d",
+    "db:down": "docker compose -f docker/compose.yaml down",
+    "db:reset": "docker compose -f docker/compose.yaml down -v && docker compose -f docker/compose.yaml up -d",
+    "hindsight:dev": "bash scripts/hindsight-dev.sh",
+    "hindsight:check": "node scripts/check-hindsight.mjs",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint .",
+    "lint:tokens": "node scripts/check-design-tokens.mjs",
+    "test": "pnpm -r --if-present test",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
+    "build": "pnpm -r --if-present build",
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.50.0"
+  }
+}
