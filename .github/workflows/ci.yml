@@ -5,9 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -23,9 +31,8 @@ jobs:
       HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
     steps:
       - uses: actions/checkout@v4
+      # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
