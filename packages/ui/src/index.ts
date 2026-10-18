@@ -19,3 +19,8 @@ export * from "./components/command";
 export * from "./components/sheet";
 export * from "./components/checkbox";
 export * from "./components/radio-group";
+export * from "./components/badge";
+export * from "./components/icon-button";
+export * from "./components/avatar";
+export * from "./components/stat-tile";
+export * from "./components/announcement-banner";
