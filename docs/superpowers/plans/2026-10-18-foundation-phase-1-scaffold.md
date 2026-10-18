@@ -2003,7 +2003,7 @@ Run:
 ```bash
 {
   printf '%s\n' '/* Hindsight design tokens. Source of intent: the Hindsight Make Kit via hindsight-cloud-ui globals.css.' \
-    '   Consumers must: @import "tailwindcss"; declare @custom-variant dark (&:where(.dark, .dark *)); then @import this file.' \
+    '   Consuming apps import Tailwind, declare the class-based dark variant (.dark on <html>), then import this file.' \
     '   --font-sans and --font-mono are set on <html> by next/font in the app layout. */' ''
   sed -n '/^:root {/,$p' /Users/christopher/repos/hindsight-deployment/hindsight/hindsight-cloud-ui/src/app/globals.css
 } > packages/ui/src/tokens.css
