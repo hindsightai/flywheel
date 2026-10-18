@@ -6,5 +6,6 @@ export default getRequestConfig(async ({ requestLocale }) => {
   const requested = await requestLocale;
   const locale = hasLocale(routing.locales, requested) ? requested : routing.defaultLocale;
   const messages = (await import(`../messages/${locale}.json`)).default;
-  return { locale, messages };
+  // Pinned so server and client format dates identically regardless of host TZ.
+  return { locale, messages, timeZone: "UTC" };
 });

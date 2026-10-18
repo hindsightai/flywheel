@@ -80,7 +80,6 @@ import {
   Textarea,
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "@hindsight-os/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -222,8 +221,9 @@ function FormControls() {
       </RadioGroup>
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="showcase-threshold">Relevance threshold</Label>
-        <Slider id="showcase-threshold" value={sliderValue} onValueChange={setSliderValue} max={100} step={1} />
+        {/* Radix names the thumb, not a form control, so the label is referenced by id. */}
+        <Label id="showcase-threshold-label">Relevance threshold</Label>
+        <Slider aria-labelledby="showcase-threshold-label" value={sliderValue} onValueChange={setSliderValue} max={100} step={1} />
       </div>
 
       <Tabs defaultValue="overview">
@@ -318,14 +318,13 @@ function Overlays() {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline">Hover for tooltip</Button>
-            </TooltipTrigger>
-            <TooltipContent>Tooltips explain an unlabelled control.</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        {/* TooltipProvider lives in the root layout. */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="outline">Hover for tooltip</Button>
+          </TooltipTrigger>
+          <TooltipContent>Tooltips explain an unlabelled control.</TooltipContent>
+        </Tooltip>
 
         <Button variant="outline" onClick={() => setCommandOpen(true)}>
           Open command palette
@@ -393,7 +392,7 @@ export default function DesignShowcasePage() {
   const [outageVisible, setOutageVisible] = useState(true);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       <AnnouncementBanner
         title="Announcement"
         description="The only place the banner gradient appears."
@@ -415,6 +414,15 @@ export default function DesignShowcasePage() {
           </div>
           <ThemeToggle />
         </div>
+
+        {/* The warning banner is dismissible, so the showcase needs a way back to it. */}
+        {outageVisible ? null : (
+          <div>
+            <Button variant="outline" onClick={() => setOutageVisible(true)}>
+              Show outage banner
+            </Button>
+          </div>
+        )}
 
         <StatRow />
         <ButtonsAndBadges />
