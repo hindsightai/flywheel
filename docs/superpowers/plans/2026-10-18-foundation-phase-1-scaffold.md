@@ -253,10 +253,13 @@ git commit -m "chore: scaffold pnpm workspace root"
 **Files:**
 - Create: `eslint.config.mjs`
 
-- [ ] **Step 1: Create `eslint.config.mjs`**
+- [ ] **Step 1: Add the `globals` package and create `eslint.config.mjs`**
+
+Run: `pnpm add -D -w globals@^15`
 
 ```js
 import js from "@eslint/js";
+import globals from "globals";
 import tseslint from "typescript-eslint";
 import reactPlugin from "eslint-plugin-react";
 import reactHooksPlugin from "eslint-plugin-react-hooks";
@@ -264,6 +267,15 @@ import reactHooksPlugin from "eslint-plugin-react-hooks";
 export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    // House style for every source file, TypeScript or plain JavaScript.
+    files: ["**/*.{ts,tsx,mjs,cjs,js}"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      "@typescript-eslint/no-explicit-any": "warn",
+      "no-empty": ["error", { allowEmptyCatch: true }],
+    },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     plugins: {
@@ -274,15 +286,14 @@ export default [
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
     rules: {
-      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
-      "@typescript-eslint/no-explicit-any": "warn",
+      ...reactPlugin.configs.flat.recommended.rules,
       "@typescript-eslint/consistent-type-imports": "error",
       "react/react-in-jsx-scope": "off",
+      "react/prop-types": "off",
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
-      "no-empty": ["error", { allowEmptyCatch: true }],
     },
-    settings: { react: { version: "detect" } },
+    settings: { react: { version: "19.2" } },
   },
   {
     // Jest config and setup files run under CommonJS and need require().
@@ -291,13 +302,15 @@ export default [
   },
   {
     files: ["**/*.{mjs,cjs,js}"],
-    languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly", fetch: "readonly", setTimeout: "readonly", clearTimeout: "readonly", AbortController: "readonly", module: "writable", require: "readonly", __dirname: "readonly" } },
+    languageOptions: { globals: { ...globals.node, ...globals.nodeBuiltin } },
   },
   {
-    ignores: ["**/node_modules/", "**/dist/", "**/.next/", "**/coverage/", "pnpm-lock.yaml", ".superpowers/"],
+    ignores: ["**/node_modules/", "**/dist/", "**/.next/", "**/coverage/", ".superpowers/", ".worktrees/"],
   },
 ];
 ```
+
+The house-style block covers the `.mjs` scripts added later, the React recommended rules make `react/jsx-key` and friends active, and `settings.react.version` is pinned because no `react` package exists at the root for detection.
 
 - [ ] **Step 2: Verify lint runs on an empty tree**
 
@@ -307,7 +320,7 @@ Expected: exits 0 with no output (nothing to lint yet, no errors).
 - [ ] **Step 3: Commit**
 
 ```bash
-git add eslint.config.mjs
+git add eslint.config.mjs package.json pnpm-lock.yaml
 git commit -m "chore: add eslint flat config"
 ```
 
