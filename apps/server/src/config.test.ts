@@ -31,4 +31,11 @@ describe("loadConfig", () => {
       expect(msg).toContain("HOS_SERVER_PORT");
     }
   });
+
+  it("treats empty-string values as unset", () => {
+    const c = loadConfig({ ...valid, HOS_HINDSIGHT_API_KEY: "", HOS_HINDSIGHT_UI_URL: "", HOS_SERVER_PORT: "" });
+    expect(c.hindsightApiKey).toBeUndefined();
+    expect(c.hindsightUiUrl).toBeUndefined();
+    expect(c.serverPort).toBe(4800);
+  });
 });
