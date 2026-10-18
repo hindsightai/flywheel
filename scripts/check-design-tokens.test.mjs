@@ -21,3 +21,10 @@ test("allows the chart palette hexes and tokens.css", () => {
   assert.equal(findViolations("tokens.css", "--x: #ff0000;").length, 0);
   assert.equal(findViolations("chart.tsx", 'const s = "bg-[#2C82F5]"; // chart-world').length, 0);
 });
+
+test("catches gradient stops, 4-digit hex, and hex in non-token css; keeps tokens.css exempt", () => {
+  const v = findViolations("y.tsx", 'const g = "from-red-500 via-amber-400 to-blue-600 bg-[#fff8]";');
+  assert.deepEqual(v.map((x) => x.rule).sort(), ["palette-color", "palette-color", "palette-color", "raw-hex"]);
+  assert.equal(findViolations("component.css", ".x { color: #123456; }").length, 1);
+  assert.equal(findViolations("packages/ui/src/tokens.css", ".x { color: #123456; }").length, 0);
+});
