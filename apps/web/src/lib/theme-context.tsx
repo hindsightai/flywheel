@@ -2,8 +2,9 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
+import { THEME_STORAGE_KEY as STORAGE_KEY } from "./theme-init-script";
+
 type Theme = "light" | "dark";
-const STORAGE_KEY = "hos-theme";
 
 const ThemeContext = createContext<{ theme: Theme; toggleTheme: () => void } | undefined>(undefined);
 

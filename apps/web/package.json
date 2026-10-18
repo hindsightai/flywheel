@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p ${PORT:-3200}",
+    "dev": "next dev -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "build": "next build",
-    "start": "next start -p ${PORT:-3200}",
+    "start": "next start -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },

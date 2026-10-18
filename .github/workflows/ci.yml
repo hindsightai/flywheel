@@ -43,3 +43,4 @@ jobs:
       - run: pnpm lint:tokens
       - run: pnpm test
       - run: pnpm test:scripts
+      - run: pnpm build

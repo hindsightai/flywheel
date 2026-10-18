@@ -14,7 +14,7 @@ export const ApiError = z
       code: ApiErrorCode,
       message: z.string(),
       details: z.record(z.string(), z.unknown()).optional(),
-      requestId: z.string().optional(),
+      requestId: z.string(),
     }),
   })
   .meta({ id: "ApiError" });
