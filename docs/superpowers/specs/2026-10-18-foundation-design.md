@@ -100,14 +100,14 @@ hindsight-os/
     superpowers/plans/    implementation plans
   scripts/                dev orchestration (start, migrate, seed, check-hindsight)
   .env.example
-  package.json            pnpm workspaces, Node >= 24
+  package.json            pnpm workspaces, Node >= 22.19
   pnpm-workspace.yaml
   tsconfig.base.json      strict
 ```
 
 Tooling:
 
-- pnpm 9 workspaces, Node 24, TypeScript strict across all packages.
+- pnpm 10 workspaces, Node 22.19 or newer, TypeScript 5.9 strict across all packages (TypeScript 7 is not yet supported by ts-jest and Next 16's tooling).
 - ESLint flat config lifted from hindsight-cloud-ui (typescript-eslint recommended, react, react-hooks) plus a design-token lint (see §10).
 - Vitest for `apps/server`, `packages/shared`, `packages/db`, and `packages/hindsight-client`. Jest 29 + ts-jest + Testing Library for `apps/web` and `packages/ui`, matching hindsight-cloud-ui so component tests look the same across Hindsight products. Playwright for one end-to-end flow.
 - `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` run across the workspace.
@@ -206,7 +206,7 @@ Validation is Zod at the route boundary; the same schemas type the web client.
   - `ensureBank` is `createBank(bankId, { reflectMission })` followed by `updateBankConfig(bankId, { dispositionSkepticism, dispositionLiteralism, dispositionEmpathy })`. Hindsight's create-bank route is a PUT with create-or-update semantics, so no existence probe is needed and the pair is idempotent.
   - `countMentalModels` calls `listMentalModels` with `limit: 1` and `detail: "metadata"` and reads `total`.
   - `countDocuments` calls the documents list endpoint with query `tags`, `tags_match: "all_strict"`, and `limit: 1`, and reads `total` from `ListDocumentsResponse`. `HindsightClient.listDocuments` exposes only `limit` and `offset`, so this goes through the generated `sdk.listDocuments`, whose query type carries `tags` and `tags_match` because the server declares them. Hindsight has no tag-scoped stats endpoint; this is the interim per-agent figure (see §7a, Hindsight gaps).
-  - The `HindsightClient` class covers bank, config, document, and mental-model calls. Bank stats and health are not methods on that class; they come from the package's exported `sdk` namespace (`sdk.getAgentStats` for `/v1/default/banks/{bankId}/stats`, `sdk.healthEndpointHealthGet` for `/health`). Hindsight's `/health` answers 503 when its database is down; `health()` maps that, and any transport error, to `ok: false` with the reason.
+  - The `HindsightClient` class covers bank, config, document, and mental-model calls. Bank stats are not a method on that class; they come from the package's exported `sdk` namespace (`sdk.getAgentStats` for `/v1/default/banks/{bankId}/stats`). `health()` is a plain `GET /health` with a short timeout through `fetch`, so the liveness probe works before the generated client is built. Hindsight's `/health` answers 503 when its database is down; `health()` maps that, and any transport error, to `ok: false` with the reason.
 - **Client version.** The published npm package is 1.0.0 while the sibling checkout at `/Users/christopher/repos/hindsight/hindsight-clients/typescript` is 0.9.2. Because the server runs from the sibling source, `packages/hindsight-client` depends on the sibling client with a pnpm `link:` dependency (`link:../../../hindsight/hindsight-clients/typescript`), which symlinks rather than snapshots, so client and server always match the checkout. The dependency resolves to the client's `dist/`, and the checkout contains only `src/index.ts`; the `generated/` layer is produced by `npm run generate` from the static file `hindsight-docs/static/openapi.json` in the sibling repo (not from a running server), so `pnpm dev` runs generate and build in the sibling client when `dist/` is missing and needs only the repo on disk. Engine changes made in sub-project B must regenerate that static OpenAPI file before the client sees them. Switching to the npm package is a one-line change once a published version matches the running server.
 - **One bank per company.** Bank id `hos-{companySlug}`, fixed at creation and stored on `companies.hindsight_bank_id`. Company creation provisions it with `reflectMission` = the company mission and `disposition` = the company setting. The request order is: ensure bank, then insert the row in a transaction. If the insert fails after the bank was created, the bank is left in place; the next attempt with the same slug is idempotent. If Hindsight is unreachable, the request fails with `hindsight_unavailable` and the UI explains that the company was not created.
 - Editing the company mission or disposition calls `ensureBank` again to resync. Hiring, editing, or retiring an agent makes no Hindsight call; an agent's scope is derived from the org chart (§7a).
@@ -329,13 +329,13 @@ One name per concept across the UI: Company, Agent, Task, Project, Goal, Comment
 
 ## 9. Setup and developer experience
 
-- Prerequisites: Node 24, pnpm 9, Docker, uv (for Hindsight from source).
+- Prerequisites: Node 22.19 or newer, pnpm 10, Docker, uv (for Hindsight from source).
 - `pnpm install`
 - `pnpm dev`:
-  1. `docker compose -f docker/compose.yaml up -d` (Postgres 16 with pgvector, creates databases `hindsight` and `hindsight_os` from an init script).
+  1. `docker compose -f docker/compose.yaml up -d` (Postgres 16 with pgvector on host port 5434, since 5432 and 5433 are commonly taken by other local Postgres instances; creates databases `hindsight` and `hindsight_os` from an init script).
   2. Runs Drizzle migrations against `hindsight_os` and seeds the local operator user if absent.
   3. Checks Hindsight at `HOS_HINDSIGHT_URL`; if unreachable, prints the exact command to start it from the sibling checkout and continues (the app runs with the Hindsight banner showing).
-  4. Starts `apps/server` on `HOS_SERVER_PORT` (default 4800) and `apps/web` on 3100.
+  4. Starts `apps/server` on `HOS_SERVER_PORT` (default 4800) and `apps/web` on `HOS_WEB_PORT` (default 3200; 3100 is commonly taken).
 - `pnpm hindsight:dev` runs Hindsight from `HOS_HINDSIGHT_SOURCE_DIR` (default `../hindsight/hindsight-api-slim`) via `uv run hindsight-api --port 8888` pointed at the compose Postgres.
 - `.env.example` lists every `HOS_*` variable with a comment. The server validates config with Zod at boot and exits with a readable list of what is missing or malformed.
 - `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:reset` wrap Drizzle.
