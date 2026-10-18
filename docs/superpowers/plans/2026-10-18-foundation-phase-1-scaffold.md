@@ -345,7 +345,7 @@ services:
       POSTGRES_PASSWORD: hos
       POSTGRES_DB: postgres
     ports:
-      - "${HOS_PG_PORT:-5440}:5432"
+      - "127.0.0.1:${HOS_PG_PORT:-5440}:5432"
     volumes:
       - hos-postgres-data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro
@@ -371,6 +371,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 \connect hindsight_os
+-- Reserved for hashing helpers; not required for UUID generation (ids are minted in application code).
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 ```
 
