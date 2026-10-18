@@ -2544,6 +2544,13 @@ test("allows the chart palette hexes and tokens.css", () => {
   assert.equal(findViolations("tokens.css", "--x: #ff0000;").length, 0);
   assert.equal(findViolations("chart.tsx", 'const s = "bg-[#2C82F5]"; // chart-world').length, 0);
 });
+
+test("catches gradient stops, 4-digit hex, and hex in non-token css; keeps tokens.css exempt", () => {
+  const v = findViolations("y.tsx", 'const g = "from-red-500 via-amber-400 to-blue-600 bg-[#fff8]";');
+  assert.deepEqual(v.map((x) => x.rule).sort(), ["palette-color", "palette-color", "palette-color", "raw-hex"]);
+  assert.equal(findViolations("component.css", ".x { color: #123456; }").length, 1);
+  assert.equal(findViolations("packages/ui/src/tokens.css", ".x { color: #123456; }").length, 0);
+});
 ```
 
 - [ ] **Step 2: Run it to verify it fails**
@@ -2556,24 +2563,26 @@ Expected: FAIL (cannot find `./check-design-tokens.mjs`).
 ```js
 #!/usr/bin/env node
 // Enforces DESIGN.md "Patterns to avoid" over apps/web/src and packages/ui/src.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
 import { join, basename } from "node:path";
+import { pathToFileURL } from "node:url";
 
 // Chart palette hexes are allowed because the color IS the data identity (DESIGN.md "Chart palette").
 const CHART_PALETTE = new Set(["#2c82f5", "#10b981", "#8b5cf6", "#f59e0b", "#009296", "#ec4899", "#2b7fff", "#8e51ff", "#00bba7"]);
 
 const PALETTE_NAMES = "(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)";
 
+// Line-based regexes: a hex-looking fragment in a comment or href is a known false positive; mark the line token-lint-ignore.
 const RULES = [
-  { rule: "raw-hex", re: /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g, allow: (m) => CHART_PALETTE.has(m.toLowerCase()) },
+  { rule: "raw-hex", re: /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b/g, allow: (m) => CHART_PALETTE.has(m.toLowerCase()) },
   { rule: "font-bold", re: /\bfont-bold\b/g },
   { rule: "gray-border", re: /\bborder-gray-\d{2,3}\b/g },
-  { rule: "palette-color", re: new RegExp(`\\b(?:bg|text|border|ring|fill|stroke)-${PALETTE_NAMES}-\\d{2,3}\\b`, "g") },
+  { rule: "palette-color", re: new RegExp(`\\b(?:bg|text|border|ring|fill|stroke|from|via|to)-${PALETTE_NAMES}-\\d{2,3}\\b`, "g") },
   { rule: "emoji", re: /\p{Extended_Pictographic}/gu },
 ];
 
 export function findViolations(file, source) {
-  if (basename(file) === "tokens.css" || file.endsWith(".css")) return [];
+  if (basename(file) === "tokens.css") return [];
   const out = [];
   const lines = source.split("\n");
   lines.forEach((line, i) => {
@@ -2604,7 +2613,8 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const entry = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
+if (import.meta.url === entry) {
   const roots = ["apps/web/src", "packages/ui/src"].filter((d) => { try { return statSync(d).isDirectory(); } catch { return false; } });
   const violations = roots.flatMap((root) => walk(root).flatMap((f) => findViolations(f, readFileSync(f, "utf8"))));
   if (violations.length === 0) {
@@ -2620,7 +2630,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 - [ ] **Step 4: Run the test and the lint**
 
 Run: `pnpm test:scripts && pnpm lint:tokens`
-Expected: 2 tests pass; `token lint: ok (packages/ui/src)`.
+Expected: 3 tests pass; `token lint: ok (packages/ui/src)`.
 
 If the lint reports violations inside the ported primitives (for example `hover:border-[rgba(...)]` is fine, but a `text-red-500` would not be), fix the primitive to use a token class; cloud-ui's ported files are expected to be clean.
 
