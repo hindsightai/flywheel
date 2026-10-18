@@ -10,6 +10,8 @@ The product is a clean-room build. Paperclip (https://github.com/paperclipai/pap
 
 Hindsight-OS runs local-first: one operator on one machine, pointed at a Hindsight instance (local source checkout today, Hindsight Cloud later). The north star is that a newcomer can run the whole thing with one command. The foundation scripts every step so that collapse is mechanical later.
 
+**Memory is native, not a plugin.** The motivation for this product is that bolting memory onto an orchestrator through a plugin and a pair of recall/retain tools leaves memory at the mercy of the host's hooks: what gets saved, when, and in what shape is decided by the host, and the memory engine cannot change it. In Hindsight-OS the run loop, the task and document model, the review flow, and the UI are designed around Hindsight, and Hindsight is extended where the OS needs it. Nothing in this spec treats an existing Paperclip memory integration as a pattern to copy.
+
 ## 2. Decomposition and this sub-project's scope
 
 The full product is built as independent sub-projects, each with its own spec, plan, and implementation:
@@ -29,8 +31,9 @@ When the foundation is done, a person can:
 1. Run the local stack with the documented commands (Postgres via compose, Hindsight from the sibling checkout, server and web via pnpm).
 2. Create a company.
 3. Hire agents with a title and charter, set reporting lines, and view the org chart. The company has one Hindsight bank provisioned at creation; each agent has a memory scope (its tags) shown on its page, and the company settings page shows live bank stats from Hindsight.
-4. Define goals and projects, create tasks with identifiers like `OPS-12`, set status, priority, assignee (agent or person), parent, and relations.
+4. Define goals (a goal is a deliverable, such as one video) and projects, create tasks with identifiers like `OPS-12` as the stages of a goal, set status, priority, assignee (agent or person), parent, and relations.
 5. Comment on tasks in a thread and see an activity history.
+5a. Keep markdown documents with revision history on the company, an agent, a goal, or a task (a channel's direction, a fact sheet, a script), and see who wrote each revision.
 6. See an inbox of work that needs them.
 7. Use the app in light and dark mode.
 
@@ -42,9 +45,9 @@ The foundation is one spec because its pieces are internally dependent, but it i
 
 1. Monorepo scaffold, tooling, compose, config validation, health endpoint, design tokens and primitives in `packages/ui`.
 2. Shared schemas, Drizzle schema and migrations, seed, server routes for companies, agents, org chart.
-3. Goals, projects, tasks, relations, comments, activity, inbox, overview routes.
+3. Goals, projects, tasks, relations, comments, activity, documents and revisions, inbox, overview routes.
 4. Web shell, create-company flow, agents and org chart pages.
-5. Tasks, projects, goals, inbox, overview, settings pages.
+5. Tasks, projects, goals, documents panel, inbox, overview, settings pages.
 6. Hindsight provisioning, memory card, health banner, end-to-end flow.
 
 ## 3. Architecture
@@ -135,7 +138,13 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 - Agents have no Hindsight bank and no stored disposition. Their memory scope is derived (see §7a) and never persisted: `agent:<slug>` plus `team:<manager-slug>` for every ancestor in the org chart.
 
 **goals**
-- `id`, `company_id`, `title`, `description` (markdown), `status` (`active` | `achieved` | `abandoned`), `parent_goal_id` (nullable, cycle-checked), `owner_kind`, `owner_id`, `target_date` (date, nullable), `created_at`, `updated_at`
+- `id`, `company_id`, `slug` (unique per company, immutable; used in document paths and the `goal:` memory tag), `title`, `description` (markdown), `status` (`active` | `achieved` | `abandoned`), `parent_goal_id` (nullable, cycle-checked), `owner_kind`, `owner_id`, `target_date` (date, nullable), `created_at`, `updated_at`
+- A goal is a deliverable or outcome (one video, one launch, a quarter's revenue target), and its tasks are the stages that produce it. Tasks reference a goal through `tasks.goal_id`; the goal is the organizing spine for memory (§7a). Outcome attributes and measurements on goals are designed in sub-project B.
+
+**documents** and **document_revisions**
+- `documents`: `id`, `company_id`, `owner_kind` (`company` | `agent` | `goal` | `task`), `owner_id`, `key` (slug-like, unique per owner), `title`, `format` (`markdown`), `current_revision_id`, `created_at`, `updated_at`
+- `document_revisions`: `id`, `company_id`, `document_id`, `revision_number` (1-based, unique per document), `body` (markdown), `author_kind`, `author_id`, `summary` (optional one-line change note), `created_at`
+- Every write creates a revision; nothing is edited in place. The current body is the latest revision. The author actor on each revision is what lets a reader apply trust rules such as "use this document only if the operator wrote its last revision". Documents are the working and standing material agents produce and read (direction, targets, fact sheet, script, packaging, handoff); the thread is for conversation. Sub-project B mirrors documents into Hindsight; the OS remains authoritative because Hindsight documents carry no author or revision history.
 
 **projects**
 - `id`, `company_id`, `key` (2–6 uppercase letters, unique per company, immutable, and must differ from `companies.task_key`; 409 otherwise), `name`, `summary` (markdown), `status` (`planned` | `active` | `completed` | `cancelled`), `goal_id` (nullable), `lead_kind`, `lead_id`, `start_date`, `target_date`, `next_task_number` (int, default 1), `created_at`, `updated_at`
@@ -156,7 +165,7 @@ Several columns reference "an agent or a person". They use two columns, `<name>_
 - Append-only. Written by the task service in the same transaction as the change. The thread view merges comments and activity by time and suppresses `commented` rows, since the comment itself is rendered; `commented` rows exist so the overview activity feed can show comments without a second query.
 
 **hindsight_links**
-- `id`, `company_id`, `entity_kind` (`company` | `agent` | `task` | `comment` | `project` | `goal`), `entity_id`, `bank_id` (text), `hindsight_kind` (`document` | `memory` | `operation` | `attachment` | `mental_model`), `hindsight_id` (text), `created_at`; unique on (`entity_kind`, `entity_id`, `hindsight_kind`, `hindsight_id`)
+- `id`, `company_id`, `entity_kind` (`company` | `agent` | `task` | `comment` | `project` | `goal` | `document`), `entity_id`, `bank_id` (text), `hindsight_kind` (`document` | `memory` | `operation` | `attachment` | `mental_model` | `directive` | `knowledge_page`), `hindsight_id` (text), `created_at`; unique on (`entity_kind`, `entity_id`, `hindsight_kind`, `hindsight_id`)
 - Empty in the foundation. It is the seam sub-project B writes into when it retains comments, traces, and artifacts, so that work needs no schema change to start. `bank_id` is redundant with `companies.hindsight_bank_id` today and is kept so links can later point at banks other than the company bank (for example a shared cross-company bank) without a migration.
 
 ### Deliberate simplifications
@@ -177,7 +186,8 @@ Base path `/api/v1`. JSON only. The current user is resolved by the server (loca
 | Companies | `GET /companies`, `POST /companies`, `GET /companies/{id}`, `GET /companies/by-slug/{slug}` (the web app resolves its `[slug]` route segment with this), `PATCH /companies/{id}`, `DELETE /companies/{id}?deleteBank=true\|false` |
 | Agents | `GET .../agents`, `POST .../agents` (hire), `GET .../agents/{id}`, `PATCH .../agents/{id}`, `POST .../agents/{id}/retire`, `GET .../agents/{id}/memory` (the agent's scope tags and its tag-filtered document count from Hindsight, see §7), `GET .../org-chart` (tree) |
 | Memory | `GET .../memory` → company bank stats and mental-model count from Hindsight (see §7), plus the bank id and a Hindsight control-plane link when configured |
-| Goals | list, create, get, patch, plus `GET .../goals/tree` |
+| Goals | list, create, get (includes its tasks grouped by status), patch, plus `GET .../goals/tree` |
+| Documents | `GET .../documents?ownerKind=&ownerId=`, `POST .../documents` (creates the document and revision 1), `GET .../documents/{id}` (current body, author of the current revision), `PUT .../documents/{id}` (new revision; body plus optional summary), `GET .../documents/{id}/revisions`, `GET .../documents/{id}/revisions/{n}`, `DELETE .../documents/{id}` |
 | Projects | list, create, get, patch |
 | Tasks | `GET .../tasks` with filters (`status[]`, `assignee`, `projectId`, `goalId`, `parentTaskId`, `q`, cursor pagination), create, get (includes relations, parent, children summary), patch, `GET .../tasks/{id}/thread` (comments and activity merged, ascending), `POST .../tasks/{id}/comments`, `PATCH .../comments/{id}`, `DELETE .../comments/{id}`, `POST .../tasks/{id}/relations`, `DELETE .../relations/{id}` |
 | Inbox | `GET .../inbox` → tasks assigned to the current user that are not done or cancelled, plus tasks in `in_review` regardless of assignee, each tagged with a reason |
@@ -203,7 +213,7 @@ Validation is Zod at the route boundary; the same schemas type the web client.
 - `GET .../memory` (company) makes two Hindsight calls, `getBankStats` and `countMentalModels`, and returns `{ bankId, memories: total_nodes, documents: total_documents, observations: total_observations, mentalModels, lastMemoryWriteAt: last_memory_write_at, lastConsolidatedAt: last_consolidated_at, pendingOperations, failedOperations, hindsightUrl? }`.
 - `GET .../agents/{id}/memory` returns `{ bankId, hindsightUrl?, scope: { readTags: string[], writeTargets: string[], defaultWriteTag: string }, documents }` where `documents` is `countDocuments(bankId, [agent:<slug>])`, `readTags` and `writeTargets` follow §7a, and `defaultWriteTag` is `agent:<slug>`. The agent memory card reads only this response. In the foundation the count is zero, since nothing is retained yet; the card exists so the scope is visible and the Hindsight link is exercised.
 - The web shell polls `GET /api/v1/health` every 30 seconds and shows a dismissible banner when Hindsight is unreachable.
-- Not in scope: retaining comments, tasks, runs, or files into the bank; recall; reflect; directives. Those belong to sub-project B and write through `hindsight_links` using the tag scheme below.
+- Not in scope: retaining comments, tasks, runs, or files into the bank; mirroring documents; recall; reflect; directives; knowledge pages; mental models. Those belong to sub-project B and write through `hindsight_links` using the tag scheme below.
 
 ## 7a. Memory model (governs sub-project B; the foundation implements only scope derivation and bank provisioning)
 
@@ -216,7 +226,8 @@ Every row written to the company bank carries tags the OS stamps. Agents never c
 | `agent:<slug>` | OS, on every write made during an agent's run | The writing agent. Private scope. |
 | `team:<manager-slug>` | OS, derived from the org chart | A team is an agent with direct reports plus its whole subtree. An agent carries one `team:` tag per ancestor, so a writer under the content lead under the CMO writes with `team:content-lead` and `team:cmo`. |
 | `company` | OS | Visible to every agent. Operator direction defaults here. |
-| `task:<identifier>`, `run:<id>`, `artifact:<id>` | OS | Provenance. Every write during a run carries task and run; `document_id` is the run id. |
+| `goal:<slug>` | OS | The deliverable the work belongs to. The memory spine: recall by goal, the goal's knowledge page, and audit all key on it. |
+| `task:<identifier>`, `run:<id>`, `artifact:<id>` | OS | Provenance. Every write during a run carries task and run; task documents use `goal/<slug>/task/<identifier>/<key>` as their Hindsight document id. |
 | `kind:<direction\|feedback\|outcome\|trace\|learning>` | OS, from the tool used | What the row is. |
 
 An agent's **read scope** is `agent:self ∪ team:self (when the agent has direct reports) ∪ team:<each ancestor> ∪ company`, sent as a Hindsight `tag_groups` filter (OR of `any_strict` leaves) on every recall and reflect. Its **permitted write targets** are the same set; the **default write scope** is `agent:self`, and a tool argument selects one of the other targets when the content is meant to be shared. A manager therefore reads everything its reports share to the team (they write `team:<manager>`, which is the manager's `team:self`), so delegation flows down and reporting flows up without copying.
@@ -240,15 +251,38 @@ Consolidation forms observations per `agent:`, per `team:`, and for `company`. `
 
 Everything an agent did on a task is one tag-filtered query (`agent:x` and `task:y`) over documents, facts, and attachments, joined to the OS's `task_activity` and `hindsight_links`. Run transcripts are stored as Hindsight attachments on the run document. Hindsight's own `audit_log` and `llm_requests` tables cover the engine's side.
 
+### Memory organization: the goal is the spine
+
+A goal (one deliverable) organizes memory the way it organizes work. Every memory from a goal's subtree carries `goal:<slug>` in addition to the scope tags above.
+
+| Material | Where it lives | Hindsight primitive | Cost while the goal is open |
+|---|---|---|---|
+| Working documents (fact sheet, script, packaging, handoff) | OS `documents` with revisions; mirrored to Hindsight on each revision | Document, id `goal/<slug>/task/<identifier>/<key>`, tags goal, task, agent, `kind:work`; readable in full via `original_text` by the next agent in the chain | Embeddings only: the bank runs the goal's documents with no LLM extraction until close |
+| Standing documents (a channel's direction, targets, release record) | OS `documents` on company, agent, or goal; OS is authoritative (author and revision trust) | Document, mirrored for recall; the rules inside them that must bind every agent become directives | Same |
+| Run traces (transcript, tool log) | Hindsight attachment on the run's task document | Attachment; never extracted; found by `run:` and `task:` tags | Storage only |
+| Review verdicts and operator feedback | OS review records and comments; retained synchronously | Experience fact, `kind:feedback`, tagged goal, task, artifact, authoring agent, team scope | One small extraction per verdict, so a rejected attempt's retry already sees it |
+| Outcome measurements | OS relational (sub-project B) | Outcome fact, `kind:outcome`, tagged goal and artifact | Written when measurements land |
+| The goal's story | Hindsight knowledge page per goal (`Videos / <title>`), `tags: [goal:<slug>]`, `refresh_after_consolidation` | Built once at goal close from every agent's contribution | One refresh |
+| Each agent's craft | Mental models per competency, scoped by agent or team plus `kind:feedback` and `kind:outcome`, `delta` refresh, minimum refresh interval | Injected into the prompt at run start | Refresh only when their scope changed |
+| Standing rules | Directives, tag-scoped, with author and approval state recorded in the OS | Injected by Hindsight into every reflect in scope | None |
+
+**Goal close.** When a goal is approved or rejected, the OS runs one extraction pass over the goal's documents with a narrow custom retain mission (decisions made, verdicts and why, defects found, timings, costs; skip procedural chatter), calls consolidate for the goal's scopes explicitly rather than waiting for a schedule, and lets the goal page and the competency models refresh. Rejection feedback is the one synchronous write, so the corrected attempt benefits before the goal closes. Approvals wait for the batch.
+
+**Retain policy.** Retained synchronously: review verdicts and operator comments. Retained at goal close: the goal's documents. Never retained: run logs (attachments only) and progress comments, which stay in the thread and the task document. Memory holds conclusions, reasons, decisions, and lessons; numbers stay relational and are mirrored as outcome facts only in sentence form.
+
+**What the operator sees.** The agent page shows the agent's competency models and the directives in its scope. The goal page shows its knowledge page once built. The task page shows the documents, the thread, and (later) the traces. Audit is "everything `agent:x` did on `goal:y`" as one tag-filtered query joined to the OS activity log.
+
 ### Hindsight gaps this model exposes
 
 Candidates for engine work in sub-project B, in priority order:
 
-1. Tag-scoped bank stats (per-agent counts); today stats are bank-wide.
-2. A caller-supplied correlation id on retain and recall, surfaced in `audit_log` and `llm_requests`, so a run id links to Hindsight operations without relying on `metadata`.
-3. Per-tag webhook filters, so the OS can react when consolidation of one team scope completes.
-4. Principal-scoped governance in the OSS core. Hindsight Cloud already has per-principal, per-tag read and write grants that match this model, but it is cloud-only and feature-flagged. Until then the OS enforces scope, which holds as long as agents reach Hindsight only through OS tools.
-5. Tag parameters on the Hindsight agent SDK tools, which currently take none.
+1. Per-request `extraction_mode` and `retain_mission` overrides on retain and reprocess, plus a bulk reprocess selected by tag. Today both are bank-level config and reprocess works one document at a time, which blocks the cheap-during, extract-at-close pattern.
+2. Author and approval provenance on directives, so the OS can inject only operator-authored or approved rules; today a directive has `name`, `content`, `priority`, `is_active`, `tags`.
+3. Tag-scoped bank stats (per-agent and per-goal counts); today stats are bank-wide.
+4. A caller-supplied correlation id on retain and recall, surfaced in `audit_log` and `llm_requests`, so a run id links to Hindsight operations without relying on `metadata`.
+5. Per-tag webhook filters, so the OS can react when consolidation of one goal or team scope completes.
+6. Principal-scoped governance in the OSS core. Hindsight Cloud already has per-principal, per-tag read and write grants that match this model, but it is cloud-only and feature-flagged. Until then the OS enforces scope, which holds as long as agents reach Hindsight only through OS tools.
+7. Tag parameters on the Hindsight agent SDK tools, which currently take none.
 
 ## 8. UI
 
@@ -271,9 +305,10 @@ Candidates for engine work in sub-project B, in priority order:
 | `/c/[slug]/agents/[agentId]` | Profile header, charter editor, tasks tab, context pane with reports and memory scope card |
 | `/c/[slug]/org` | Org chart as a vertical tree; click opens the agent; manager can be changed from the agent page |
 | `/c/[slug]/tasks` | List and board views (toggle), filters (status, assignee, project, goal, search), New task dialog |
-| `/c/[slug]/tasks/[identifier]` | Title, description editor, thread (comments and activity), comment composer, context pane |
+| `/c/[slug]/tasks/[identifier]` | Title, description editor, tabs for Thread (comments and activity, with composer) and Documents (list, markdown view and edit, revision history with authors), context pane |
 | `/c/[slug]/projects`, `/projects/[projectId]` | Project table; project page lists its tasks and goal |
-| `/c/[slug]/goals`, `/goals/[goalId]` | Goal tree; goal page lists projects and tasks |
+| `/c/[slug]/goals`, `/goals/[goalSlug]` | Goal tree; goal page shows its stage tasks grouped by status, its documents, and its projects |
+| Documents panel | The same Documents tab appears on the agent page and the company settings page for agent-owned and company-owned documents |
 | `/c/[slug]/settings` | Company name, description, and mission; disposition sliders; Memory card with live bank stats, bank id, Hindsight connection status; delete company |
 
 ### Design system (`packages/ui`)
@@ -312,14 +347,14 @@ One name per concept across the UI: Company, Agent, Task, Project, Goal, Comment
 ## 11. Testing
 
 - **packages/shared**: schema round-trip and refinement tests (slug rules, project key rules, actor pair constraint).
-- **apps/server**: Vitest against the compose Postgres, each test file in its own schema created from migrations and dropped after. Coverage: every route's happy path and error codes; org-chart cycle rejection and retire re-parenting; scope-tag derivation for nested teams; identifier allocation under concurrent inserts; task parent cycle rejection; relation normalization; inbox reasons; company creation provisioning with the Hindsight wrapper mocked, including the unreachable path. One contract test hits a live Hindsight when `HOS_HINDSIGHT_URL` is set and is skipped otherwise.
+- **apps/server**: Vitest against the compose Postgres, each test file in its own schema created from migrations and dropped after. Coverage: every route's happy path and error codes; org-chart cycle rejection and retire re-parenting; scope-tag derivation for nested teams; document revision numbering, author recording, and current-revision tracking under concurrent writes; identifier allocation under concurrent inserts; task parent cycle rejection; relation normalization; inbox reasons; company creation provisioning with the Hindsight wrapper mocked, including the unreachable path. One contract test hits a live Hindsight when `HOS_HINDSIGHT_URL` is set and is skipped otherwise.
 - **packages/ui and apps/web**: Jest + Testing Library for primitives (variants, both themes render tokens), the shell (sidebar collapse, header switcher), and each page's loading, empty, and populated states with the API client mocked.
 - **End to end** (Playwright, run against `pnpm dev` with a live Hindsight): create company → settings memory card shows live bank stats → hire two agents with a reporting line → org chart shows the tree → the report's memory scope card lists `agent:` and `team:` tags → create project and task → comment → task thread shows comment and activity.
 - CI runs typecheck, lint, token-lint, unit and server tests on every push; the Playwright flow runs on main.
 
 ## 12. Out of scope for the foundation
 
-Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into Hindsight, recall or reflect, directives, metrics and measurements tables, attachments, labels, custom workflows, multi-user auth, cloud tenancy, CLI, single-command installer, mobile layout beyond the sidebar collapsing.
+Heartbeats, runs, adapters, approvals, review records, budgets, costs, retaining or mirroring anything into Hindsight, recall or reflect, directives, knowledge pages, mental models, goal attributes and measurements, file attachments, labels, custom workflows, multi-user auth, cloud tenancy, CLI, single-command installer, mobile layout beyond the sidebar collapsing.
 
 ## 13. Decisions log
 
@@ -337,3 +372,7 @@ Heartbeats, runs, adapters, approvals, budgets, costs, retaining anything into H
 | 2026-10-18 | Use Hindsight bank config (`reflect_mission`, disposition traits), not `background` | `background` is a deprecated alias; the `/background` and `/profile` endpoints answer 410 |
 | 2026-10-18 | Hindsight TypeScript client linked from the sibling checkout | Published npm (1.0.0) and running source (0.9.2) differ; client must match the server being run |
 | 2026-10-18 | Foundation stops before heartbeats | Every later sub-project needs the org and work model and the shell first |
+| 2026-10-18 | Memory is native to the OS, never a plugin | A plugin leaves what is saved, when, and in what shape to the host's hooks; the OS and Hindsight are designed together and Hindsight is extended where the OS needs it |
+| 2026-10-18 | Goal = deliverable, tasks = its stages, `goal:` tag is the memory spine | Matches how real teams work (one video, several stage tasks, review rounds) and gives recall, the goal page, and audit one join key |
+| 2026-10-18 | Documents with authored revisions in the foundation | Standing and working documents are the operating memory of a team; trust-by-last-author rules need authorship that Hindsight documents lack |
+| 2026-10-18 | Cheap during a goal, one extraction at close, synchronous only for rejections | Run context dominates cost; memory extraction is batched where it adds nothing mid-goal and immediate where the retry needs it |
