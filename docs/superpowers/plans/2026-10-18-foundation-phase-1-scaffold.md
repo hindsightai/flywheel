@@ -1321,7 +1321,7 @@ Expected: all tests pass (config 4, db 3, app 5); typecheck exits 0.
 
 - [ ] **Step 8: Boot it for real**
 
-Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1; pkill -f "tsx src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
+Run: `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/health; echo; kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
 
 (The `pkill` matters: without job control, `kill %1` stops the pnpm wrapper but leaves the node child listening on 4800, which would break `pnpm dev` later.)
 Expected: a JSON body with `"postgres":{"ok":true,...}` and `"hindsight":{"ok":false,...,"error":"..."}` (Hindsight is not running yet), `"status":"degraded"`.
