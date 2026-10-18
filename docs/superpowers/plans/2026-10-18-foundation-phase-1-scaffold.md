@@ -496,8 +496,8 @@ const Down = z.object({
 export const PostgresHealth = z.discriminatedUnion("ok", [Up, Down]);
 
 export const HindsightHealth = z.discriminatedUnion("ok", [
-  Up.extend({ url: z.string().url() }),
-  Down.extend({ url: z.string().url() }),
+  Up.extend({ url: z.url() }),
+  Down.extend({ url: z.url() }),
 ]);
 
 export const HealthResponse = z.object({
@@ -821,10 +821,10 @@ import { z } from "zod";
 
 const EnvSchema = z.object({
   HOS_SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(4800),
-  HOS_DATABASE_URL: z.string().url(),
-  HOS_HINDSIGHT_URL: z.string().url().default("http://localhost:8888"),
+  HOS_DATABASE_URL: z.url(),
+  HOS_HINDSIGHT_URL: z.url().default("http://localhost:8888"),
   HOS_HINDSIGHT_API_KEY: z.string().min(1).optional(),
-  HOS_HINDSIGHT_UI_URL: z.string().url().optional(),
+  HOS_HINDSIGHT_UI_URL: z.url().optional(),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 
