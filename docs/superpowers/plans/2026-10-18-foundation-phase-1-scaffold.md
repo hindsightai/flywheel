@@ -2166,7 +2166,7 @@ These are implemented to the Hindsight Make Kit values recorded in DESIGN.md rat
 **Files:**
 - Create: `packages/ui/src/components/badge.tsx`, `icon-button.tsx`, `avatar.tsx`, `stat-tile.tsx`, `announcement-banner.tsx`
 - Modify: `packages/ui/src/index.ts`
-- Test: `packages/ui/src/components/badge.test.tsx`, `stat-tile.test.tsx`, `avatar.test.tsx`
+- Test: `packages/ui/src/components/badge.test.tsx`, `stat-tile.test.tsx`, `avatar.test.tsx`, `icon-button.test.tsx`, `announcement-banner.test.tsx`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2224,10 +2224,52 @@ describe("Avatar", () => {
 });
 ```
 
+`icon-button.test.tsx`:
+```tsx
+import { render, screen } from "@testing-library/react";
+import { IconButton } from "./icon-button";
+
+describe("IconButton", () => {
+  it("is 28px, rounded-xl, and exposes the active state", () => {
+    render(<IconButton aria-label="Toggle" active><span>i</span></IconButton>);
+    const b = screen.getByRole("button", { name: "Toggle" });
+    expect(b.className).toContain("size-7");
+    expect(b.className).toContain("rounded-xl");
+    expect(b).toHaveAttribute("data-active", "true");
+    expect(b).toHaveAttribute("type", "button");
+  });
+});
+```
+
+`announcement-banner.test.tsx`:
+```tsx
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AnnouncementBanner } from "./announcement-banner";
+
+describe("AnnouncementBanner", () => {
+  it("fires dismiss and cta callbacks", async () => {
+    const onDismiss = jest.fn();
+    const onCta = jest.fn();
+    render(<AnnouncementBanner title="Hindsight unreachable" cta={{ label: "Retry", onClick: onCta }} onDismiss={onDismiss} tone="warning" />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onCta).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the gradient strip and status role for brand tone", () => {
+    render(<AnnouncementBanner title="New" />);
+    expect(screen.getByRole("status").className).toContain("bg-primary-gradient");
+  });
+});
+```
+
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/ui test`
-Expected: three test files FAIL with `Cannot find module`.
+Expected: five test files FAIL with `Cannot find module`.
 
 - [ ] **Step 3: Create `badge.tsx`**
 
@@ -2378,7 +2420,7 @@ export function StatTile({ label, value, trend, trendDirection = "neutral", icon
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
         <div className="flex items-baseline gap-2">
-          <span title={value.toLocaleString()} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
+          <span title={value.toLocaleString("en-US")} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
             {formatCompact(value)}
           </span>
           {trend ? (
@@ -2416,7 +2458,7 @@ export interface AnnouncementBannerProps extends React.HTMLAttributes<HTMLDivEle
 export function AnnouncementBanner({ title, description, cta, onDismiss, tone = "brand", className, ...props }: AnnouncementBannerProps) {
   return (
     <div
-      role="status"
+      role={tone === "warning" ? "alert" : "status"}
       className={cn(
         "flex items-center gap-3 px-4 py-2 text-[13px]",
         tone === "brand" ? "bg-primary-gradient text-fg-on-accent" : "bg-warning/10 border-b border-warning/20 text-foreground",
@@ -2429,11 +2471,13 @@ export function AnnouncementBanner({ title, description, cta, onDismiss, tone = 
         {description ? <span className={cn("ml-2", tone === "brand" ? "opacity-90" : "text-muted-foreground")}>{description}</span> : null}
       </div>
       {cta ? (
+        // Translucent white overlays are the one non-token color: a mode-invariant overlay on the mode-invariant brand gradient.
         <button type="button" onClick={cta.onClick} className={cn("shrink-0 rounded-xl px-3 py-1 text-[11px] font-semibold", tone === "brand" ? "bg-white/15 hover:bg-white/25" : "border border-border bg-card hover:bg-accent")}>
           {cta.label}
         </button>
       ) : null}
       {onDismiss ? (
+        // Translucent white overlays are the one non-token color: a mode-invariant overlay on the mode-invariant brand gradient.
         <IconButton aria-label="Dismiss" variant="ghost" onClick={onDismiss} className={tone === "brand" ? "text-fg-on-accent hover:bg-white/15 hover:text-fg-on-accent" : undefined}>
           <X />
         </IconButton>
@@ -2457,7 +2501,7 @@ export * from "./components/announcement-banner";
 - [ ] **Step 9: Typecheck and test**
 
 Run: `pnpm --filter @hindsight-os/ui typecheck && pnpm --filter @hindsight-os/ui test`
-Expected: typecheck 0; all tests pass (utils 2, button 2, card 1, badge 2, stat-tile 2, avatar 1).
+Expected: typecheck 0; 14 tests pass across 8 files (utils 3, button 2, card 1, badge 2, stat-tile 2, avatar 1, icon-button 1, announcement-banner 2).
 
 - [ ] **Step 10: Commit**
 
