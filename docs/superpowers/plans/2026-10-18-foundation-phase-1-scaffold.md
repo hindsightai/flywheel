@@ -626,6 +626,26 @@ describe("health", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/timed out/i);
   });
+
+  it("surfaces the cause behind undici's generic fetch failed", async () => {
+    const failing = (async () => {
+      throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:8888") });
+    }) as unknown as typeof fetch;
+    const r = await health("http://hs.test", { fetch: failing, timeoutMs: 100 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("ECONNREFUSED");
+  });
+
+  it("joins the errors of an AggregateError", async () => {
+    const failing = (async () => {
+      throw new TypeError("fetch failed", {
+        cause: new AggregateError([Object.assign(new Error(""), { code: "ECONNREFUSED" }), new Error("ENETUNREACH")], ""),
+      });
+    }) as unknown as typeof fetch;
+    const r = await health("http://hs.test", { fetch: failing, timeoutMs: 100 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe("Hindsight request failed: ECONNREFUSED; ENETUNREACH");
+  });
 });
 ```
 
@@ -664,8 +684,23 @@ export interface HealthOptions {
   fetch?: typeof fetch;
 }
 
+/** Walks `cause` chains and AggregateErrors so the operator sees the real reason, not undici's generic "fetch failed". */
+export function describeError(err: unknown): string {
+  if (err instanceof AggregateError && err.errors.length > 0) {
+    return err.errors.map(describeError).join("; ");
+  }
+  if (err instanceof Error) {
+    const cause = (err as Error & { cause?: unknown }).cause;
+    if (cause !== undefined && cause !== null) return describeError(cause);
+    const code = (err as Error & { code?: string }).code;
+    return err.message || code || err.name;
+  }
+  return String(err);
+}
+
 /**
- * Liveness probe: GET {baseUrl}/health with a short timeout.
+ * Liveness probe: GET {baseUrl}/health with a short timeout. `baseUrl` must be
+ * the Hindsight origin; any path on it is discarded.
  * Hindsight answers 503 when its database is down; that and any transport
  * error map to { ok: false, error }. This deliberately uses plain fetch so it
  * works before the generated client is built.
@@ -683,10 +718,10 @@ export async function health(baseUrl: string, options: HealthOptions = {}): Prom
     return { ok: false, latencyMs, error: `Hindsight /health returned ${res.status}` };
   } catch (err) {
     const latencyMs = Math.round(performance.now() - started);
-    const aborted = err instanceof DOMException && err.name === "AbortError";
-    const e = err as Error & { code?: string };
-    const error = aborted ? `Hindsight /health timed out after ${timeoutMs}ms` : e.message || e.code || "Hindsight request failed";
-    return { ok: false, latencyMs, error };
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { ok: false, latencyMs, error: `Hindsight /health timed out after ${timeoutMs}ms` };
+    }
+    return { ok: false, latencyMs, error: `Hindsight request failed: ${describeError(err)}` };
   } finally {
     clearTimeout(timer);
   }
@@ -696,14 +731,14 @@ export async function health(baseUrl: string, options: HealthOptions = {}): Prom
 `index.ts`:
 ```ts
 export { HindsightError } from "./errors";
-export { health } from "./health";
+export { health, describeError } from "./health";
 export type { HealthResult, HealthOptions } from "./health";
 ```
 
 - [ ] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test && pnpm --filter @hindsight-os/hindsight-client typecheck`
-Expected: 4 tests pass; typecheck exits 0.
+Expected: 6 tests pass; typecheck exits 0.
 
 - [ ] **Step 6: Commit**
 
