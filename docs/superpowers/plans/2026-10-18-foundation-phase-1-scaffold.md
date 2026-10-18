@@ -200,7 +200,7 @@ test-results/
 
 - [ ] **Step 5: Create `README.md`**
 
-```markdown
+````markdown
 # Hindsight-OS
 
 A control plane for a company of AI agents. Hindsight is the store for agent memory, task traces, and artifacts.
@@ -228,7 +228,7 @@ pnpm check                  # typecheck, lint, token lint, unit tests, script te
 ```
 
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.
-```
+````
 
 - [ ] **Step 6: Install and verify**
 
@@ -669,7 +669,8 @@ export async function health(baseUrl: string, options: HealthOptions = {}): Prom
   } catch (err) {
     const latencyMs = Math.round(performance.now() - started);
     const aborted = err instanceof DOMException && err.name === "AbortError";
-    const error = aborted ? `Hindsight /health timed out after ${timeoutMs}ms` : (err as Error).message;
+    const e = err as Error & { code?: string };
+    const error = aborted ? `Hindsight /health timed out after ${timeoutMs}ms` : e.message || e.code || "Hindsight request failed";
     return { ok: false, latencyMs, error };
   } finally {
     clearTimeout(timer);
@@ -900,7 +901,7 @@ describe("db client", () => {
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `pnpm db:up && pnpm --filter @hindsight-os/server test -- src/db`
+Run: `pnpm db:up && pnpm --filter @hindsight-os/server test src/db`
 Expected: FAIL with `Cannot find module './client'`.
 
 - [ ] **Step 3: Create `src/db/client.ts`**
@@ -930,7 +931,11 @@ export function createDb(url: string, options: { connectTimeoutSeconds?: number 
         await sql`select 1`;
         return { ok: true, latencyMs: Math.round(performance.now() - started) };
       } catch (err) {
-        return { ok: false, latencyMs: Math.round(performance.now() - started), error: (err as Error).message };
+        // On Node 22 a refused localhost connection surfaces as an AggregateError with an
+        // empty message and only `code`; the health schema requires a non-empty error string.
+        const e = err as Error & { code?: string };
+        const error = e.message || e.code || "Postgres connection failed";
+        return { ok: false, latencyMs: Math.round(performance.now() - started), error };
       }
     },
     async close() {
@@ -942,7 +947,7 @@ export function createDb(url: string, options: { connectTimeoutSeconds?: number 
 
 - [ ] **Step 4: Run tests**
 
-Run: `pnpm --filter @hindsight-os/server test -- src/db`
+Run: `pnpm --filter @hindsight-os/server test src/db`
 Expected: 2 tests pass (the second takes about 1 second).
 
 - [ ] **Step 5: Commit**
@@ -1038,7 +1043,7 @@ describe("app", () => {
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `pnpm --filter @hindsight-os/server test -- src/app`
+Run: `pnpm --filter @hindsight-os/server test src/app`
 Expected: FAIL with `Cannot find module './app'`.
 
 - [ ] **Step 3: Create `src/errors.ts`**
