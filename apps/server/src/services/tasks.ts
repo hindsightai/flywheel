@@ -40,6 +40,7 @@ import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
 import type { BlockerService } from "./blockers";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { requireGoal } from "./goals";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
@@ -50,6 +51,8 @@ export interface TaskServiceDeps {
   db: Database;
   log: Logger;
   blockers: BlockerService;
+  /** The one place that decides which governance cause a task shows: a clear here resolves only what moved and restates the rest. */
+  governance: GovernanceBlockers;
   wakes: WakeService;
   /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
   onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
@@ -178,10 +181,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       if ((await relations.listOpenBlockersForTask(tx, companyId, blocked.id)).length > 0) continue;
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: closed.id, requestedBy: actor, payload: { blockerTaskId: closed.id } });
-      const fresh = await repo.findTask(tx, companyId, blocked.id);
-      if (fresh?.blockedReasonCode === "dependency") {
-        await deps.blockers.clear(tx, { companyId, taskId: blocked.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
-      }
+      // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
+      // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
+      await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
   }
@@ -410,9 +412,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           const activityId = await record(tx, companyId, id, actor, event);
           if (event.kind === "status_changed") statusActivityId = activityId;
         }
-        // A status change clears the stall (an operator moving the task, or an agent moving it during a run); the runtime writes a new one if it still applies.
+        // A status change says the work moved, which resolves the runtime's own stalls (it could not run, it was
+        // throttled, it waited on a dependency) and nothing the operator still owes. So it clears only those and the
+        // recompute restates the oldest governance cause still open: moving a task is not answering an approval.
         if (changes.status !== undefined && updated.blockedReasonCode) {
-          await deps.blockers.clear(tx, { companyId, taskId: id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+          await deps.governance.release(tx, { companyId, taskId: id, codes: RUN_RESOLVED_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
         }
 
         // Wake triggers, after the writes so the gates read the new state.

@@ -147,7 +147,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   const inbox = createInboxService({ db: deps.db });

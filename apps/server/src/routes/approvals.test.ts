@@ -121,6 +121,49 @@ describe("approvals", () => {
     expect(history.filter((row) => row.cause === "approval_pending")).toHaveLength(1);
   });
 
+  it("keeps an open approval's sentence through a status change, by the agent and by the operator", async () => {
+    const { id, agent } = await company();
+    const task = await taskInProgress(id, agent.id, "Ship it");
+    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    const waiting = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads" } });
+
+    // The agent moves the task on with `update_task`. It has not answered the approval, so the sentence is still true.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${id}/tasks/${task.id}`, { status: "in_review" }, asAgent(agent.apiKey.token))).status).toBe(200);
+    const afterAgent = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(afterAgent.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads", agent: "Writer" } });
+    expect(afterAgent.blockedReason.since).toBe(waiting.blockedReason.since);
+
+    // And the operator moving it does not answer it either: only a decision does.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${id}/tasks/${task.id}`, { status: "in_progress" })).status).toBe(200);
+    const afterOperator = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(afterOperator.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads" } });
+    expect(afterOperator.blockedReason.since).toBe(waiting.blockedReason.since);
+    // One blocker row all along, so the inbox has one thing to say about this task.
+    const history = (await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}/blockers`)).json()).items as { cause: string; resolvedAt: string | null }[];
+    expect(history.filter((row) => row.resolvedAt === null)).toHaveLength(1);
+    expect(history.filter((row) => row.cause === "approval_pending")).toHaveLength(1);
+  });
+
+  it("restates the open approval when the dependency that was showing clears", async () => {
+    const { id, agent } = await company();
+    const blocker = (await createTask(ctx, id, { title: "First this" })) as { id: string };
+    const task = (await createTask(ctx, id, { title: "Then this", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    expect((await ctx.request("POST", `/api/v1/companies/${id}/tasks/${blocker.id}/relations`, { relatedTaskId: task.id, kind: "blocks" })).status).toBe(201);
+    // Admission refuses the wake while the dependency is open, and that is the sentence the task shows.
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "dependency" });
+    // An approval asked for now does not steal the dependency's sentence; it waits behind it.
+    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "dependency" });
+
+    // The blocker closes: the dependency is resolved, and what the task still waits on is the operator's answer.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${id}/tasks/${blocker.id}`, { status: "done" })).status).toBe(200);
+    const after = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(after.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads", agent: "Writer" } });
+  });
+
   it("needs the approval-request claim and a key, not a run", async () => {
     const { id, agent } = await company();
     const run = await startRun(ctx, id, agent.id, null);
