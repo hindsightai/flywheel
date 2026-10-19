@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { agents, runs, tasks, type Executor } from "@hindsight-os/db";
-import type { Run, RunStatus, WakeReason } from "@hindsight-os/shared";
+import type { Run, RunMarks, RunStatus, WakeReason } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
 
@@ -73,6 +73,11 @@ export type RunChanges = Partial<Omit<RunRow, "id" | "companyId" | "agentId" | "
 export async function updateRun(db: Executor, id: string, changes: RunChanges): Promise<RunRow | null> {
   const [row] = await db.update(runs).set({ ...changes, updatedAt: new Date() }).where(eq(runs.id, id)).returning();
   return row ?? null;
+}
+
+/** `marks = marks || $partial`: concurrent writers (action routes, the watchdog, finish()) never clobber each other. */
+export async function mergeMarks(db: Executor, runId: string, partial: RunMarks): Promise<void> {
+  await db.update(runs).set({ marks: sql`${runs.marks} || ${JSON.stringify(partial)}::jsonb` }).where(eq(runs.id, runId));
 }
 
 export async function findRunningRunForTask(db: Executor, companyId: string, taskId: string): Promise<RunRow | null> {

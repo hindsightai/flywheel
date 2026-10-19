@@ -13,6 +13,7 @@ import { createExecutor, type RunMemory } from "./executor";
 import { createRecovery } from "./recovery";
 import type { createRunService } from "./runs";
 import { createScheduler } from "./scheduler";
+import { createWatchdog } from "./watchdog";
 
 export interface RuntimeDeps {
   db: Database;
@@ -33,8 +34,7 @@ export function createRuntime(deps: RuntimeDeps) {
   const harnessConfigured = (harness: { kind: string; config: Record<string, unknown> } | null) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false);
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
-  // The watchdog (Task 10) scans running runs on every tick; until it lands the sweep has nothing to evaluate.
-  const watchdog = { evaluate: async (_now: Date) => undefined };
+  const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
   const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, memory: services.memory, kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
@@ -47,6 +47,7 @@ export function createRuntime(deps: RuntimeDeps) {
     agents: services.agents,
     scheduler,
     executor,
+    watchdog,
     recovery,
     harnessConfigured,
     tick: scheduler.tick,

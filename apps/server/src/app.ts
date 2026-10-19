@@ -135,7 +135,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
-  app.route("/", runRoutes({ runs, bus, currentActor }));
+  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
   app.route("/", documentRoutes({ documents, currentActor }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));

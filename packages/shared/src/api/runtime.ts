@@ -226,6 +226,8 @@ export const WatchdogDecision = z
   .object({ id: Id, runId: Id, decision: WatchdogDecisionKind, snoozedUntil: z.iso.datetime().nullable(), note: z.string().nullable(), decidedBy: Actor.nullable(), createdAt: z.iso.datetime() })
   .meta({ id: "WatchdogDecision" });
 export type WatchdogDecision = z.infer<typeof WatchdogDecision>;
+export const WatchdogDecisionList = z.object({ items: z.array(WatchdogDecision) }).meta({ id: "WatchdogDecisionList" });
+export type WatchdogDecisionList = z.infer<typeof WatchdogDecisionList>;
 
 // ---- Agent runtime state and controls ----
 

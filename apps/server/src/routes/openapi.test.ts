@@ -54,6 +54,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/runs/{id}/events/stream",
       "/api/v1/companies/{companyId}/runs/{id}/log",
       "/api/v1/companies/{companyId}/runs/{id}/retry-now",
+      "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
       "/api/v1/companies/{companyId}/tasks",
       "/api/v1/companies/{companyId}/tasks/by-identifier/{identifier}",
       "/api/v1/companies/{companyId}/tasks/{id}",

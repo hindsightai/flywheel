@@ -25,6 +25,7 @@ import type { WakeService } from "../services/wakes";
 import { buildRunPrompt } from "./prompt";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
+import type { Watchdog } from "./watchdog";
 
 /** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
 export interface RunMemory {
@@ -36,8 +37,8 @@ export interface ExecutorDeps {
   log: Logger;
   config: Pick<Config, "publicUrl" | "agentMcpBin">;
   registry: AdapterRegistry;
-  /** The watchdog's scan (Task 10), run by `sweep` after the deadline pass. */
-  watchdog: { evaluate(now: Date): Promise<unknown> };
+  /** The watchdog's scan, run by `sweep` after the deadline pass. */
+  watchdog: Pick<Watchdog, "evaluate">;
   /** scheduler.kick, late-bound by runtime/index.ts: a finished run frees a slot or promotes deferred wakes, so the next claim should not wait a whole tick. */
   kick: () => void;
   runs: RunService;

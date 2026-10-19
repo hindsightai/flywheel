@@ -1,12 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, WakeupResult, type RunEvent } from "@hindsight-os/shared";
+import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, WakeupResult, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList, type RunEvent } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
+import type { Watchdog } from "../runtime/watchdog";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -26,6 +27,15 @@ const retryNowRoute = createRoute({
   summary: "Retry a scheduled or failed run now (operator only)",
   request: { params: CompanyScopedIdParam },
   responses: { 202: { description: "Retry wake enqueued", content: { "application/json": { schema: WakeupResult } } }, 403: errorResponse("Operator only"), 404: errorResponse("Not found"), 409: errorResponse("Not retryable, or retries exhausted") },
+});
+const decisionsRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions", tags, summary: "Decisions taken on a silent run, newest first", request: { params: CompanyScopedIdParam }, responses: { 200: { description: "Decisions", content: { "application/json": { schema: WatchdogDecisionList } } }, 404: errorResponse("Not found") } });
+const decideRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
+  tags,
+  summary: "Snooze the silence warning, dismiss it for this run, or stop the run (it is retried)",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: WatchdogDecisionCreate } } } },
+  responses: { 201: { description: "Recorded", content: { "application/json": { schema: WatchdogDecision } } }, 400: errorResponse("snooze needs snoozeMinutes"), 404: errorResponse("Not found"), 409: errorResponse("Run is not running") },
 });
 const streamRoute = createRoute({
   method: "get",
@@ -95,7 +105,7 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
   });
 }
 
-export function runRoutes(deps: { runs: RunService; bus: RunEventBus; currentActor: CurrentActorResolver }) {
+export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.runs.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(liveRoute, async (c) => c.json(await deps.runs.live(c.req.valid("param").companyId), 200));
@@ -123,6 +133,14 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; currentAct
     const actor = await deps.currentActor(c);
     if (actor.kind !== "user") throw new ForbiddenError("Only the operator can retry a run");
     return c.json(await deps.runs.retryNow(companyId, id, actor), 202);
+  });
+  app.openapi(decisionsRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.watchdog.list(companyId, id), 200);
+  });
+  app.openapi(decideRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.watchdog.decide(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 201);
   });
   app.openapi(streamRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
