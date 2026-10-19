@@ -78,6 +78,65 @@
       "created": "{name} created"
     }
   },
+  "onboarding": {
+    "title": "Set up your company",
+    "steps": {
+      "organization": "Name your organization",
+      "connect": "Connect a model",
+      "review": "Review"
+    },
+    "stepOf": "Step {n} of 3",
+    "organization": {
+      "heading": "Name your organization",
+      "hint": "You can change this later in Settings.",
+      "name": "Organization name",
+      "continue": "Continue",
+      "creating": "Creating\u2026"
+    },
+    "connect": {
+      "heading": "Connect a model",
+      "hint": "Your CEO runs on a coding agent already installed on this computer.",
+      "status": {
+        "ready": "Signed in",
+        "needs_login": "Not signed in",
+        "missing": "Not installed",
+        "unknown": "Sign-in unknown"
+      },
+      "install": "Install it with",
+      "checkAgain": "Check again",
+      "signIn": "Sign in",
+      "signingIn": "Signing in\u2026",
+      "signInHint": "A sign-in page opens. Paste the code it shows you here.",
+      "openSignIn": "Open the sign-in page",
+      "code": "Code",
+      "submitCode": "Finish sign-in",
+      "signedIn": "Signed in",
+      "signInFailed": "The sign-in did not finish. Try again, or sign in from a terminal and check again.",
+      "orTerminal": "Or run {command} in a terminal, then check again.",
+      "useApiKey": "Use an API key instead",
+      "apiKey": "API key",
+      "apiKeyHint": "Stored encrypted on this computer and used only by this company\u2019s agents.",
+      "saveApiKey": "Save key",
+      "savingApiKey": "Saving\u2026",
+      "apiKeySaved": "API key saved",
+      "apiKeyNeedsHarness": "An API key needs the coding agent installed as well.",
+      "noHarness": "No coding agent found. Install one of these, then check again.",
+      "continue": "Continue",
+      "back": "Back"
+    },
+    "review": {
+      "heading": "Review",
+      "hint": "Here is what will be created.",
+      "company": "Company",
+      "ceo": "CEO",
+      "runsOn": "Runs on {harness}",
+      "firstTask": "First task",
+      "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
+      "finish": "Finish",
+      "finishing": "Finishing\u2026",
+      "back": "Back"
+    }
+  },
   "overview": {
     "title": "Overview",
     "subtitle": "What the company is doing right now.",

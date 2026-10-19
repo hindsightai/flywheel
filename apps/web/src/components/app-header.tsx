@@ -14,7 +14,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
  * truth; see "Decisions" for why 56px rather than the Kit's 44px): card surface, wordmark,
  * hairline separator, the company pill, then the palette, theme, and account controls.
  */
-export function AppHeader({ slug }: { slug?: string | undefined }) {
+export function AppHeader({ slug, bare = false }: { slug?: string | undefined; bare?: boolean }) {
   const t = useTranslations("shell");
   const me = useMe();
   const operator = me.data?.user.displayName ?? t("operator");
@@ -25,13 +25,17 @@ export function AppHeader({ slug }: { slug?: string | undefined }) {
           <Image src="/hindsight-wordmark.svg" alt="Hindsight" width={171} height={32} className="h-8 w-auto" unoptimized priority />
         </Link>
         <span className="text-[13px] font-semibold leading-[19px] tracking-[-0.01em] text-muted-foreground">OS</span>
-        <div className="mx-1 h-4 w-px bg-border" />
-        <CompanySwitcher slug={slug} />
+        {bare ? null : (
+          <>
+            <div className="mx-1 h-4 w-px bg-border" />
+            <CompanySwitcher slug={slug} />
+          </>
+        )}
         <div className="flex-1" />
         <div className="flex items-center gap-3">
-          <CommandPalette slug={slug} />
+          {bare ? null : <CommandPalette slug={slug} />}
           <ThemeToggle />
-          <Avatar name={operator} size="sm" title={operator} />
+          {bare ? null : <Avatar name={operator} size="sm" title={operator} />}
         </div>
       </div>
     </header>

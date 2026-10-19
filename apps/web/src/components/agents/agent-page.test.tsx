@@ -13,7 +13,7 @@ const routes = (current = writer()): MockRoute[] => [
   { path: `${base}/agents`, body: { items: [cmo(), current] } },
   { path: `${agentPath}/runs`, body: { items: [], nextCursor: null } },
   { path: `${agentPath}/api-keys`, body: { items: [agentKey()] } },
-  { path: api("/instance/harnesses"), body: harnessList() },
+  { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList() },
 ];
 
 describe("AgentPage", () => {

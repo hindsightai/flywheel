@@ -14,7 +14,7 @@ const TONE: Record<EnvironmentCheck["level"], string> = { info: "text-muted-fore
 /** "How this agent runs": pick a detected harness, fill its fields, test the setup. Nothing here mentions the runtime's internals. */
 export function HarnessSection({ agent }: { agent: Agent }) {
   const t = useTranslations("agents.harness");
-  const harnesses = useHarnesses();
+  const harnesses = useHarnesses(agent.companyId);
   // Only the ones an agent can be run on: the endpoint also reports coding agents detected on the machine that nothing
   // can run yet, and offering one of those would be a choice the user cannot act on.
   const runnable = (harnesses.data?.items ?? []).filter((h) => h.adapter);
