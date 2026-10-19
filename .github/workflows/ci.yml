@@ -12,6 +12,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The sibling Hindsight checkout the TypeScript client is linked from (packages/hindsight-client, link:).
+  # Bump when the server you develop against moves; keep hindsight-docs/static/openapi.json and the client in step.
+  HINDSIGHT_REPO: https://github.com/vectorize-io/hindsight.git
+  HINDSIGHT_REF: 5be9ad9156b8c02896b9c522671d516aeefc5cd4
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -31,6 +37,17 @@ jobs:
       HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the Hindsight TypeScript client (sibling checkout, pinned)
+        # The link: path resolves to ../hindsight relative to this repository, so the sparse checkout goes next to
+        # $GITHUB_WORKSPACE. actions/checkout cannot write there; plain git can.
+        run: |
+          git init -q ../hindsight
+          git -C ../hindsight remote add origin "$HINDSIGHT_REPO"
+          git -C ../hindsight sparse-checkout init --cone
+          git -C ../hindsight sparse-checkout set hindsight-clients/typescript hindsight-docs/static
+          git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
+          git -C ../hindsight checkout -q --detach FETCH_HEAD
+          test -f ../hindsight/hindsight-clients/typescript/generated/sdk.gen.ts
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -38,9 +55,61 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build the Hindsight TypeScript client
+        run: node scripts/hindsight-client.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm lint:tokens
       - run: pnpm test
       - run: pnpm test:scripts
       - run: pnpm build
+
+  e2e:
+    # Spec §11: the Playwright flow runs on main. Hindsight itself is not started here (see the phase 6 plan's
+    # decisions): provisioning is simulated with HOS_HINDSIGHT_MODE=fake; the real-Hindsight run is local.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hos
+          POSTGRES_PASSWORD: hos
+          POSTGRES_DB: hindsight_os
+        ports: ["5440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      CI: "true"
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+      HOS_HINDSIGHT_MODE: fake
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the Hindsight TypeScript client (sibling checkout, pinned)
+        run: |
+          git init -q ../hindsight
+          git -C ../hindsight remote add origin "$HINDSIGHT_REPO"
+          git -C ../hindsight sparse-checkout init --cone
+          git -C ../hindsight sparse-checkout set hindsight-clients/typescript hindsight-docs/static
+          git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
+          git -C ../hindsight checkout -q --detach FETCH_HEAD
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/hindsight-client.mjs
+      - run: pnpm --filter @hindsight-os/web exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
