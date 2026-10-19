@@ -81,11 +81,16 @@ describe("claude_local detect", () => {
     const { home, wrapper } = localInstall({ FAKE_CLAUDE_FIXTURE: authFixture, FAKE_CLAUDE_EXIT: "1" });
     expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "needs_login", path: wrapper, version: "9.9.9 (fake)", account: null, detail: "Not logged in · Please run /login" });
   });
-  it("a probe that does not answer in time is unknown (never ready) and says so", async () => {
+  /**
+   * The sentence is read during onboarding, where there is no agent yet, and on an agent's own page. It says only what
+   * detection knows; `detailCode` is what lets each of those two say the next step that is true where it is read.
+   */
+  it("a probe that does not answer in time is unknown (never ready), says what it knows, and names no place to go", async () => {
     const { home, wrapper } = localInstall({ FAKE_CLAUDE_DELAY_MS: "2000" });
     const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 300 }).detect();
-    expect(d).toMatchObject({ status: "unknown", path: wrapper, version: "9.9.9 (fake)" });
+    expect(d).toMatchObject({ status: "unknown", path: wrapper, version: "9.9.9 (fake)", detailCode: "probe_timeout" });
     expect(d.detail).toMatch(/did not answer within 0 s|did not answer within/);
+    expect(d.detail).not.toMatch(/agent|page/i);
   });
   it("is missing when no install is found anywhere", async () => {
     expect(await createClaudeLocalAdapter({ home: mkdtempSync(join(tmpdir(), "empty-")), env }).detect()).toEqual({ status: "missing", path: null, version: null, account: null, detail: null });

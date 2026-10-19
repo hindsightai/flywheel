@@ -15,6 +15,13 @@ export type DetectedHarnessKind = z.infer<typeof DetectedHarnessKind>;
  */
 export const DetectedHarnessStatus = z.enum(["ready", "needs_login", "missing", "unknown"]);
 export type DetectedHarnessStatus = z.infer<typeof DetectedHarnessStatus>;
+/**
+ * What `detail` is about. Detection runs on the machine and knows nothing about where its answer will be read — the
+ * onboarding wizard has no agent yet, an agent's page has one and a Test setup button — so the sentence states the
+ * fact and this code lets each reader add the next step that is true for it.
+ */
+export const DetectedHarnessDetailCode = z.enum(["probe_timeout"]);
+export type DetectedHarnessDetailCode = z.infer<typeof DetectedHarnessDetailCode>;
 
 export const DetectedHarness = z
   .object({
@@ -29,6 +36,8 @@ export const DetectedHarness = z
     account: z.string().nullable(),
     /** One sentence when the status needs one (why `unknown`, what the login probe said). */
     detail: z.string().nullable().optional(),
+    /** What that sentence is about, when it is one a reader should follow with a next step of its own. */
+    detailCode: DetectedHarnessDetailCode.nullable().optional(),
     /** Always true in P2 (a registered adapter answers for every kind); P4's install flow may list kinds without one. */
     adapter: z.boolean(),
     /** How to install the binary, for the onboarding tile. */

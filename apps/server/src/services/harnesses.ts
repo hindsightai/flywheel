@@ -90,6 +90,7 @@ export function createHarnessService(deps: HarnessServiceDeps) {
       label: def.label,
       binary: def.binary,
       detail: null,
+      detailCode: null,
       adapter: false,
       install: def.install,
       apiKeyEnv: def.apiKeyEnv,

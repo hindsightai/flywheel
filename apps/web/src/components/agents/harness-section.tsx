@@ -52,6 +52,14 @@ export function HarnessSection({ agent }: { agent: Agent }) {
             ))}
           </SelectContent>
         </Select>
+        {/* What detection had to say about the chosen harness. Detection names no next step — it cannot know where its
+            answer is read — so this card adds its own: the button below. */}
+        {selected?.detail ? (
+          <p className="text-[13px] leading-[19px] text-muted-foreground">
+            {selected.detail}
+            {selected.detailCode === "probe_timeout" ? <span> {t("probeTimeoutNext")}</span> : null}
+          </p>
+        ) : null}
         {selected ? <HarnessForm fields={selected.fields} value={config} onChange={setConfig} disabled={patch.isPending} /> : null}
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" disabled={!agent.harness || test.isPending} onClick={() => test.mutate()}>

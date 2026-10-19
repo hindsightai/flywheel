@@ -103,6 +103,7 @@
         "unknown": "Sign-in unknown"
       },
       "install": "Install it with",
+      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO\u2019s first task says so.",
       "checkAgain": "Check again",
       "signIn": "Sign in",
       "signingIn": "Signing in\u2026",
@@ -655,6 +656,7 @@
       "ready": "ready",
       "needsLogin": "sign-in needed",
       "missing": "not installed",
+      "probeTimeoutNext": "Test setup to find out.",
       "test": "Test setup",
       "testing": "Testing…",
       "save": "Save harness",

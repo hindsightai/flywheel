@@ -48,13 +48,15 @@ describe("StepConnect", () => {
 
   /** What this machine actually reports when `claude auth status` is slow: installed, sign-in unanswered. Say so, and let the walk go on. */
   it("does not strand the operator when the sign-in check did not answer", async () => {
-    const detail = "Installed, but the sign-in check did not answer within 15 s; test the setup from an agent's page.";
-    mockFetch([{ path: /instance\/harnesses\?/, body: harnessList([harness({ status: "unknown", account: null, detail })], null) }]);
+    const detail = "Installed, but the sign-in check did not answer within 15 s.";
+    mockFetch([{ path: /instance\/harnesses\?/, body: harnessList([harness({ status: "unknown", account: null, detail, detailCode: "probe_timeout" })], null) }]);
     renderWithProviders(connect(), { company: company() });
     const tile = await screen.findByRole("radio", { name: /Claude Code/ });
     expect(tile).toBeChecked();
     expect(within(tile).getByText("Sign-in unknown")).toBeInTheDocument();
     expect(within(tile).getByText(detail)).toBeInTheDocument();
+    // There is no agent yet, so the next step named here is the one this screen has: carry on.
+    expect(within(tile).getByText("You can carry on; if it turns out not to be signed in, your CEO’s first task says so.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
     // The repair paths are still offered, and nothing claims a sign-in is missing.
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();

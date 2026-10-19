@@ -1,4 +1,4 @@
-import type { DetectedHarnessKind, DetectedHarnessStatus, EnvironmentTest, HarnessConfigField, RunUsage } from "@hindsight-os/shared";
+import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentTest, HarnessConfigField, RunUsage } from "@hindsight-os/shared";
 
 /** What the server hands an adapter for one run. Nothing here is persisted by the adapter. */
 export interface AdapterExecutionContext {
@@ -55,7 +55,19 @@ export interface AdapterDetection {
   account: string | null;
   /** One sentence for the UI when the status needs one (why it is `unknown`, what the login probe said). */
   detail?: string | null;
+  /** What the sentence is about, so each surface can add the next step that is true where it is read. */
+  detailCode?: DetectedHarnessDetailCode | null;
 }
+
+/**
+ * The sign-in probe ran out of time. Both local CLIs answer with this, and their answer is read in two places — the
+ * onboarding wizard, where there is no agent yet, and an agent's own page — so the sentence says only what detection
+ * knows and names no place to go; `detailCode` is what lets each reader add the step that is true for it.
+ */
+export const probeTimedOut = (probeTimeoutMs: number): Required<Pick<AdapterDetection, "detail" | "detailCode">> => ({
+  detail: `Installed, but the sign-in check did not answer within ${Math.round(probeTimeoutMs / 1000)} s.`,
+  detailCode: "probe_timeout",
+});
 
 export interface AdapterModule {
   kind: DetectedHarnessKind;

@@ -34,6 +34,9 @@ export function HarnessTile({ harness, selected, onSelect }: { harness: Detected
       {/* Raw, not formatted: each CLI prints its version its own way ("2.1.269 (Claude Code)", "codex-cli 0.145.0") and a "v" prefix reads wrong on half of them. */}
       {harness.version ? <span className="font-mono text-[11px] text-muted-foreground">{harness.version}</span> : null}
       {harness.detail ? <span className="text-[13px] leading-[19px] text-muted-foreground">{harness.detail}</span> : null}
+      {/* Detection states the fact and names no place to go; the next step belongs to whoever reads it, and here there
+          is no agent to send anyone to — the walk carries on and the first run is what finds out. */}
+      {harness.detailCode === "probe_timeout" ? <span className="text-[13px] leading-[19px] text-muted-foreground">{t("probeTimeoutNext")}</span> : null}
       {harness.status === "missing" && harness.install ? (
         <span className="flex flex-col gap-1.5">
           <span className="text-[13px] leading-[19px] text-muted-foreground">{t("install")}</span>

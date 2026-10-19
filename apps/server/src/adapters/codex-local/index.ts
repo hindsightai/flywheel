@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { EnvironmentCheck } from "@hindsight-os/shared";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
-import { failed, summarizeChecks } from "../contract";
+import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
 import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
@@ -81,7 +81,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
         version = null;
       }
       const probe = await helloProbe(path, probeTimeoutMs);
-      if (probe.timedOut) return { status: "unknown", path, version, account: null, detail: `Installed, but the sign-in check did not answer within ${Math.round(probeTimeoutMs / 1000)} s; test the setup from an agent's page.` };
+      if (probe.timedOut) return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
       if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
       return { status: "ready", path, version, account: null, detail: null };
     },
