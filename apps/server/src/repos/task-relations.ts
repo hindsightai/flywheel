@@ -17,3 +17,18 @@ export async function listRelationsForTask(db: Executor, companyId: string, task
     .where(and(eq(taskRelations.companyId, companyId), or(eq(taskRelations.taskId, taskId), eq(taskRelations.relatedTaskId, taskId))))
     .orderBy(asc(taskRelations.id));
 }
+
+export async function insertRelation(db: Executor, row: NewTaskRelationRow): Promise<TaskRelationRow> {
+  const [inserted] = await db.insert(taskRelations).values(row).returning();
+  if (!inserted) throw new Error("insert into task_relations returned no row");
+  return inserted;
+}
+
+/** Returns the removed row so the service can write `relation_removed` on both ends; null when nothing matched. */
+export async function deleteRelation(db: Executor, companyId: string, id: string): Promise<TaskRelationRow | null> {
+  const [row] = await db
+    .delete(taskRelations)
+    .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.id, id)))
+    .returning();
+  return row ?? null;
+}

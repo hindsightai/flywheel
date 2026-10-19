@@ -1,13 +1,26 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Task, TaskActivityKind, TaskCreate, TaskDetail, TaskList, TaskListQuery, TaskPatch } from "@hindsight-os/shared";
+import type {
+  Actor,
+  Task,
+  TaskActivityKind,
+  TaskCreate,
+  TaskDetail,
+  TaskList,
+  TaskListQuery,
+  TaskPatch,
+  TaskRelation,
+  TaskRelationCreate,
+  TaskRelationKind,
+} from "@hindsight-os/shared";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
-import { ConflictError, NotFoundError } from "../errors";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { insertActivity } from "../repos/task-activity";
-import { listRelationsForTask, toTaskRelation } from "../repos/task-relations";
+import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
 import { requireGoal } from "./goals";
@@ -21,6 +34,12 @@ export interface TaskServiceDeps {
 interface ActivityEvent {
   kind: TaskActivityKind;
   data: Record<string, unknown>;
+}
+
+/** Spec §5: `blocks` is directional; `relates_to` and `duplicates` are symmetric and stored once with task_id < related_task_id. */
+export function normalizeRelation(taskId: string, relatedTaskId: string, kind: TaskRelationKind): { taskId: string; relatedTaskId: string } {
+  if (kind === "blocks" || taskId < relatedTaskId) return { taskId, relatedTaskId };
+  return { taskId: relatedTaskId, relatedTaskId: taskId };
 }
 
 export function createTaskService(deps: TaskServiceDeps) {
@@ -83,16 +102,16 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   async function detail(companyId: string, row: repo.TaskRow): Promise<TaskDetail> {
-    const [parent, children, relations] = await Promise.all([
+    const [parent, children, relationRows] = await Promise.all([
       row.parentTaskId ? repo.findTask(db, companyId, row.parentTaskId) : Promise.resolve(null),
       repo.listChildren(db, companyId, row.id),
-      listRelationsForTask(db, companyId, row.id),
+      relations.listRelationsForTask(db, companyId, row.id),
     ]);
     return {
       ...repo.toTask(row),
       parent: parent ? repo.toTaskSummary(parent) : null,
       children: children.map(repo.toTaskSummary),
-      relations: relations.map(toTaskRelation),
+      relations: relationRows.map(relations.toTaskRelation),
     };
   }
 
@@ -214,6 +233,45 @@ export function createTaskService(deps: TaskServiceDeps) {
         return updated;
       });
       return repo.toTask(row);
+    },
+
+    async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: Actor): Promise<TaskRelation> {
+      // Malformed regardless of state, so a 400 before any query; the DB check is the backstop.
+      if (input.relatedTaskId === taskId) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "relatedTaskId", message: "A task cannot relate to itself" }] });
+      }
+      await requireCompany(companyId);
+      const row = await db.transaction(async (tx) => {
+        await load(tx, companyId, taskId);
+        if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
+          throw new NotFoundError("Related task not found in this company", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
+        }
+        const ends = normalizeRelation(taskId, input.relatedTaskId, input.kind);
+        let inserted: relations.TaskRelationRow;
+        try {
+          inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: ends.taskId, relatedTaskId: ends.relatedTaskId, kind: input.kind });
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new ConflictError("These tasks are already related this way", { kind: input.kind, relatedTaskId: input.relatedTaskId });
+          throw err;
+        }
+        // Written on both ends so each task's thread is complete without a join.
+        const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
+        await record(tx, companyId, inserted.taskId, actor, event);
+        await record(tx, companyId, inserted.relatedTaskId, actor, event);
+        return inserted;
+      });
+      return relations.toTaskRelation(row);
+    },
+
+    async removeRelation(companyId: string, relationId: string, actor: Actor): Promise<void> {
+      await requireCompany(companyId);
+      await db.transaction(async (tx) => {
+        const removed = await relations.deleteRelation(tx, companyId, relationId);
+        if (!removed) throw new NotFoundError("Relation not found", { companyId, relationId });
+        const event: ActivityEvent = { kind: "relation_removed", data: { relationId: removed.id, kind: removed.kind, taskId: removed.taskId, relatedTaskId: removed.relatedTaskId } };
+        await record(tx, companyId, removed.taskId, actor, event);
+        await record(tx, companyId, removed.relatedTaskId, actor, event);
+      });
     },
   };
 }

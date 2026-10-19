@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Task, TaskCreate, TaskDetail, TaskList, TaskListQuery, TaskPatch } from "@hindsight-os/shared";
+import { Task, TaskCreate, TaskDetail, TaskList, TaskListQuery, TaskPatch, TaskRelation, TaskRelationCreate } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import { userActor } from "../services/actors";
@@ -74,6 +74,29 @@ const patchRoute = createRoute({
   },
 });
 
+const addRelationRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/relations",
+  tags,
+  summary: "Relate two tasks; blocks is directional, relates_to and duplicates are stored once",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskRelationCreate } } } },
+  responses: {
+    201: { description: "Created", content: { "application/json": { schema: TaskRelation } } },
+    400: errorResponse("Validation failed or self-relation"),
+    404: errorResponse("Task or related task not found"),
+    409: errorResponse("Already related this way"),
+  },
+});
+
+const removeRelationRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/relations/{id}",
+  tags,
+  summary: "Remove a relation",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Removed" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
 export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
@@ -94,6 +117,16 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     const actor = userActor(await deps.currentUser(c));
     return c.json(await deps.tasks.patch(companyId, id, c.req.valid("json"), actor), 200);
+  });
+  app.openapi(addRelationRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = userActor(await deps.currentUser(c));
+    return c.json(await deps.tasks.addRelation(companyId, id, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(removeRelationRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.removeRelation(companyId, id, userActor(await deps.currentUser(c)));
+    return c.body(null, 204);
   });
   return app;
 }
