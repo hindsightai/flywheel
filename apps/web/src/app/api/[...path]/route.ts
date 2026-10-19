@@ -1,0 +1,41 @@
+/**
+ * Same-origin proxy for the API. Replaces the next.config.ts rewrite, which bakes HOS_API_URL into the build; the
+ * published CLI chooses the server port at onboarding, so the target has to be read per request.
+ */
+const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer", "host"]);
+
+export function proxyTarget(url: URL): string {
+  const base = (process.env.HOS_API_URL ?? "http://127.0.0.1:4800").replace(/\/+$/, "");
+  return `${base}${url.pathname}${url.search}`;
+}
+
+async function proxy(req: Request): Promise<Response> {
+  const headers = new Headers();
+  req.headers.forEach((value, key) => {
+    if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
+  });
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const init: RequestInit & { duplex?: "half" } = { method: req.method, headers, redirect: "manual", cache: "no-store" };
+  if (hasBody) {
+    init.body = req.body;
+    init.duplex = "half";
+  }
+  let upstream: Response;
+  try {
+    upstream = await fetch(proxyTarget(new URL(req.url)), init);
+  } catch {
+    return Response.json({ error: { code: "api_unreachable", message: "The API is unreachable", requestId: "proxy" } }, { status: 502 });
+  }
+  const out = new Headers();
+  upstream.headers.forEach((value, key) => {
+    if (!HOP_BY_HOP.has(key.toLowerCase()) && key.toLowerCase() !== "content-encoding") out.set(key, value);
+  });
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+export const GET = proxy;
+export const POST = proxy;
+export const PUT = proxy;
+export const PATCH = proxy;
+export const DELETE = proxy;
+export const dynamic = "force-dynamic";

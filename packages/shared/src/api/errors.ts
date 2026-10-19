@@ -10,6 +10,8 @@ export const ApiErrorCode = z.enum([
   "forbidden",
   "run_not_active",
   "missing_claim",
+  /** The web app's /api proxy could not reach the server (apps/web/src/app/api/[...path]/route.ts). */
+  "api_unreachable",
 ]);
 
 export const ApiError = z

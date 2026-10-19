@@ -12,12 +12,6 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # The sibling Hindsight checkout the TypeScript client is linked from (packages/hindsight-client, link:).
-  # Bump when the server you develop against moves; keep hindsight-docs/static/openapi.json and the client in step.
-  HINDSIGHT_REPO: https://github.com/vectorize-io/hindsight.git
-  HINDSIGHT_REF: 5be9ad9156b8c02896b9c522671d516aeefc5cd4
-
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -37,22 +31,6 @@ jobs:
       HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the Hindsight TypeScript client (sibling checkout, pinned)
-        # The link: path resolves to ../hindsight relative to this repository, so the sparse checkout goes next to
-        # $GITHUB_WORKSPACE. actions/checkout cannot write there; plain git can.
-        run: |
-          git init -q ../hindsight
-          git -C ../hindsight remote add origin "$HINDSIGHT_REPO"
-          git -C ../hindsight sparse-checkout init --cone
-          git -C ../hindsight sparse-checkout set hindsight-clients/typescript hindsight-docs/static
-          git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
-          git -C ../hindsight checkout -q --detach FETCH_HEAD
-          test -f ../hindsight/hindsight-clients/typescript/generated/sdk.gen.ts
-      - name: Cache the Hindsight client's build tools
-        uses: actions/cache@v4
-        with:
-          path: ../hindsight/hindsight-clients/typescript/node_modules
-          key: hindsight-client-node_modules-${{ env.HINDSIGHT_REF }}
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -60,8 +38,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build the Hindsight TypeScript client
-        run: node scripts/hindsight-client.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm lint:tokens
@@ -96,27 +72,12 @@ jobs:
       HOS_FAKE_ADAPTER: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the Hindsight TypeScript client (sibling checkout, pinned)
-        run: |
-          git init -q ../hindsight
-          git -C ../hindsight remote add origin "$HINDSIGHT_REPO"
-          git -C ../hindsight sparse-checkout init --cone
-          git -C ../hindsight sparse-checkout set hindsight-clients/typescript hindsight-docs/static
-          git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
-          git -C ../hindsight checkout -q --detach FETCH_HEAD
-          test -f ../hindsight/hindsight-clients/typescript/generated/sdk.gen.ts
-      - name: Cache the Hindsight client's build tools
-        uses: actions/cache@v4
-        with:
-          path: ../hindsight/hindsight-clients/typescript/node_modules
-          key: hindsight-client-node_modules-${{ env.HINDSIGHT_REF }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/hindsight-client.mjs
       - run: pnpm --filter @hindsight-os/web exec playwright install --with-deps chromium
       - run: pnpm e2e
       - uses: actions/upload-artifact@v4
