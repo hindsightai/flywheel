@@ -1,0 +1,167 @@
+import { HindsightError } from "./errors";
+import { createRealHindsight, DEFAULT_TIMEOUT_MS } from "./real";
+
+interface Recorded {
+  method: string;
+  url: URL;
+  headers: Headers;
+  body: unknown;
+}
+interface Scripted {
+  status: number;
+  body?: unknown;
+}
+
+/** A fetch that records every request and answers from a script, in order. */
+function scriptedFetch(script: Scripted[]) {
+  const calls: Recorded[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const request = input instanceof Request ? input : new Request(input);
+    const text = await request.text();
+    calls.push({ method: request.method, url: new URL(request.url), headers: request.headers, body: text ? JSON.parse(text) : undefined });
+    const next = script.shift();
+    if (!next) throw new Error(`unexpected request ${request.method} ${request.url}`);
+    return new Response(JSON.stringify(next.body ?? {}), { status: next.status, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return { fetch: fetchImpl, calls };
+}
+
+const disposition = { skepticism: 4, literalism: 2, empathy: 5 };
+const stats = {
+  bank_id: "hos-acme",
+  total_nodes: 12,
+  total_links: 3,
+  total_documents: 2,
+  total_observations: 1,
+  nodes_by_fact_type: {},
+  links_by_link_type: {},
+  links_by_fact_type: {},
+  links_breakdown: {},
+  pending_operations: 0,
+  failed_operations: 1,
+  operations_by_status: {},
+  last_consolidated_at: null,
+  last_memory_write_at: "2026-10-18T19:54:38.123456+00:00",
+};
+
+describe("createRealHindsight", () => {
+  it("ensureBank PUTs the bank with the reflect mission, then PATCHes the config with the traits", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme" } }, { status: 200, body: { bank_id: "hos-acme", config: {}, overrides: {} } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test/", apiKey: "secret", fetch });
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["PUT /v1/default/banks/hos-acme", "PATCH /v1/default/banks/hos-acme/config"]);
+    expect(calls[0]?.body).toEqual({ reflect_mission: "Ship videos" });
+    expect(calls[1]?.body).toEqual({
+      updates: { reflect_mission: "Ship videos", disposition_skepticism: 4, disposition_literalism: 2, disposition_empathy: 5 },
+    });
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer secret");
+    expect(calls[0]?.headers.get("user-agent")).toBe("hindsight-os");
+  });
+
+  it("sends no Authorization header without an API key", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: stats }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getBankStats("hos-acme");
+    expect(calls[0]?.headers.has("authorization")).toBe(false);
+  });
+
+  it("maps an HTTP failure to HindsightError with the status and FastAPI's detail", async () => {
+    const { fetch } = scriptedFetch([{ status: 200, body: {} }, { status: 500, body: { detail: "config api disabled" } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    const err = await hs.ensureBank({ bankId: "hos-acme", reflectMission: "m", disposition }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "ensureBank", bankId: "hos-acme", status: 500 });
+    expect((err as Error).message).toBe("Hindsight ensureBank failed with HTTP 500: config api disabled");
+  });
+
+  it("maps a transport failure to HindsightError without a status and surfaces the cause", async () => {
+    const failing = (async () => {
+      throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:8888") });
+    }) as typeof fetch;
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch: failing });
+    const err = await hs.getBankStats("hos-acme").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "getBankStats", bankId: "hos-acme" });
+    expect((err as HindsightError).status).toBeUndefined();
+    expect((err as Error).message).toBe("Hindsight getBankStats failed: connect ECONNREFUSED 127.0.0.1:8888");
+    expect((err as Error).cause).toBeInstanceOf(TypeError);
+  });
+
+  it("times out through the per-call signal", async () => {
+    const hanging = ((input: RequestInfo | URL) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = (input as Request).signal;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      })) as typeof fetch;
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 20 });
+    const err = await hs.countMentalModels("hos-acme").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect((err as Error).message).toBe("Hindsight countMentalModels failed: timed out after 20ms");
+    expect(DEFAULT_TIMEOUT_MS).toBe(5000);
+  });
+
+  it("deleteBank succeeds on 200 and on 404, and fails otherwise", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true } }, { status: 404, body: { detail: "not found" } }, { status: 503, body: { detail: "db down" } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await expect(hs.deleteBank("hos-acme")).resolves.toBeUndefined();
+    await expect(hs.deleteBank("hos-acme")).resolves.toBeUndefined();
+    const err = await hs.deleteBank("hos-acme").catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "deleteBank", bankId: "hos-acme", status: 503 });
+    expect(calls.every((c) => c.method === "DELETE" && c.url.pathname === "/v1/default/banks/hos-acme")).toBe(true);
+  });
+
+  it("getBankStats camel-cases the body, normalizes timestamps to UTC ISO, and defaults observations to 0", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: stats }, { status: 200, body: { ...stats, total_observations: undefined, last_memory_write_at: null } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    expect(await hs.getBankStats("hos-acme")).toEqual({
+      totalNodes: 12,
+      totalDocuments: 2,
+      totalObservations: 1,
+      lastMemoryWriteAt: "2026-10-18T19:54:38.123Z",
+      lastConsolidatedAt: null,
+      pendingOperations: 0,
+      failedOperations: 1,
+    });
+    expect((await hs.getBankStats("hos-acme")).totalObservations).toBe(0);
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/stats");
+  });
+
+  it("getBankStats maps 404 to a HindsightError with status 404", async () => {
+    const { fetch } = scriptedFetch([{ status: 404, body: { detail: "Bank not found" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getBankStats("hos-nope").catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "getBankStats", bankId: "hos-nope", status: 404 });
+  });
+
+  it("rejects an unexpected body with a HindsightError that names the field", async () => {
+    const { fetch } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getBankStats("hos-acme").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect((err as Error).message).toMatch(/unexpected body: total_nodes/);
+  });
+
+  it("countMentalModels asks for one metadata row and reads total", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [], total: 7, limit: 1, offset: 0 } }]);
+    expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).countMentalModels("hos-acme")).toBe(7);
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/mental-models");
+    expect(calls[0]?.url.searchParams.get("limit")).toBe("1");
+    expect(calls[0]?.url.searchParams.get("detail")).toBe("metadata");
+  });
+
+  it("countDocuments sends every tag with all_strict matching and reads total", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [], total: 3, limit: 1, offset: 0 } }]);
+    expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).countDocuments("hos-acme", ["agent:writer", "team:cmo"])).toBe(3);
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/documents");
+    expect(calls[0]?.url.searchParams.getAll("tags")).toEqual(["agent:writer", "team:cmo"]);
+    expect(calls[0]?.url.searchParams.get("tags_match")).toBe("all_strict");
+    expect(calls[0]?.url.searchParams.get("limit")).toBe("1");
+  });
+
+  it("getBankConfig reads the resolved config and nulls what is unset", async () => {
+    const { fetch } = scriptedFetch([
+      { status: 200, body: { bank_id: "hos-acme", config: { reflect_mission: "Ship videos", disposition_skepticism: 4, disposition_literalism: 2, disposition_empathy: 5 }, overrides: {} } },
+      { status: 200, body: { bank_id: "hos-acme", config: { reflect_mission: null, disposition_skepticism: null }, overrides: {} } },
+    ]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null } });
+  });
+});
