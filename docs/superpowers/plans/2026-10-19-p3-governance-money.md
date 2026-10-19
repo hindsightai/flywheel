@@ -41,7 +41,7 @@
 12. **Inbox.** `Inbox` keeps `items` and `unreadCount` and gains `decisions`; P1's `hires` is removed (a hire is an approval row); badge = `unreadCount + decisions.length`; `Overview.awaitingYou = items.length + decisions.length` (Tasks 1, 8, 11).
 13. **Thread.** `ThreadItem` gains an `interaction` member; `TaskPriority` moves to `domain/priority.ts` to avoid the import cycle (Task 5).
 14. **Migration.** `0006_governance_money.sql` after P1's `0004_p1_onboarding.sql` and `0005_p1_hire_approval.sql` (Task 2).
-15. **One new wake reason.** `WakeReason` and the `wake_reason` Postgres enum gain `question_answered` — the only value P3 adds to a P2 enum, and what the answer-delivery wake carries. P2 reserved `approval_approved` and nothing else, so this one is a real `ALTER TYPE` in `0005` (Task 1, Task 2). Two maps keyed by the enum move with it, both in Task 2 Step 4 because that is the step that has to make `pnpm check` green again: `WAKE_WORDS` in `apps/server/src/runtime/prompt.ts` (a `Record<WakeReason, string>`, so a missing entry fails the server typecheck) and `runs.trigger` in `en.json` (untyped, so a missing entry is a bare key in the Runs table).
+15. **One new wake reason.** `WakeReason` and the `wake_reason` Postgres enum gain `question_answered` — the only value P3 adds to a P2 enum, and what the answer-delivery wake carries. P2 reserved `approval_approved` and nothing else, so this one is a real `ALTER TYPE` in `0006` (Task 1, Task 2). Two maps keyed by the enum move with it, both in Task 2 Step 4 because that is the step that has to make `pnpm check` green again: `WAKE_WORDS` in `apps/server/src/runtime/prompt.ts` (a `Record<WakeReason, string>`, so a missing entry fails the server typecheck) and `runs.trigger` in `en.json` (untyped, so a missing entry is a bare key in the Runs table).
 16. **Runtime handle.** `createRuntime`'s `RuntimeDeps` gains `budgets` and `costs` (the scheduler needs both), its return exposes them, and it gains a late-bound `supervisor` slot filled by `attachSupervisor` after the service is built (Tasks 7, 9).
 17. **The answer in the prompt.** `PromptInput` gains `answers: AnsweredInteraction[]` and `buildRunPrompt` renders `## What the operator answered` right under the wake reason, with every sentence a person typed in its own `fence`; `executor.ts`'s `buildContext` fills it from `listInteractionsForTask`, skipping `pending` and `withdrawn`. The prompt's `thread` is comments-only and does not run through `mergeThread`, so Task 5's `interaction` `ThreadItem` reaches the web and not the agent — this is how a `question_answered` wake becomes something the agent can read, and there is no tool to call for it (Task 5 Step 6).
 18. **Approval subjects.** `Approval.subject` is a typed `ApprovalSubject` union (post, document, task action, hire, budget override, unrenderable) and the web renders it through one `ApprovalSubject` component on the inbox row, the card, and the detail page, so the operator decides from the thing itself; identifiers and evidence stay collapsed. Roadmap allowed enhancement 2: **Task 10**, which runs before Task 11 renders it. Migration `0007_approval_subject.sql`.
@@ -1155,7 +1155,7 @@ git commit -m "feat(shared): governance and money contracts, claim namespace, bl
 
 Add to `packages/db/src/migrate.test.ts` inside `describe("migrate")`:
 ```ts
-  it("0005 creates the governance and money tables, the partial unique index, and the pause and permission columns", async () => {
+  it("0006 creates the governance and money tables, the partial unique index, and the pause and permission columns", async () => {
     const tables = await t.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name in
       ('approvals','task_approvals','approval_comments','task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
@@ -1425,7 +1425,7 @@ Add `numeric` and `uniqueIndex` to the `drizzle-orm/pg-core` import (`boolean` i
 - [ ] **Step 3: Generate the migration**
 
 Run: `pnpm db:generate --name governance_money && ls packages/db/migrations && head -40 packages/db/migrations/0006_governance_money.sql`
-Expected: `packages/db/migrations/0006_governance_money.sql` and `meta/0005_snapshot.json` written and `meta/_journal.json` gains `{ "idx": 5, "tag": "0006_governance_money" }` (`--name` sets the tag; nothing is renamed by hand). The SQL contains 15 `CREATE TYPE`, eight `ALTER TYPE … ADD VALUE …` — seven on `"hindsight_os"."task_activity_kind"` and this one:
+Expected: `packages/db/migrations/0006_governance_money.sql` and `meta/0006_snapshot.json` written and `meta/_journal.json` gains `{ "idx": 6, "tag": "0006_governance_money" }` (`--name` sets the tag; nothing is renamed by hand). The SQL contains 15 `CREATE TYPE`, eight `ALTER TYPE … ADD VALUE …` — seven on `"hindsight_os"."task_activity_kind"` and this one:
 ```sql
 ALTER TYPE "hindsight_os"."wake_reason" ADD VALUE 'question_answered';
 ```
