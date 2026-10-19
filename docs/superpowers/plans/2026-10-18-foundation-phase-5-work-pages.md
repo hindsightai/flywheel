@@ -1,6 +1,6 @@
 # Foundation Phase 5: Tasks, Projects, Goals, Documents Panel, Inbox, Overview, Settings Pages — Implementation Plan
 
-**Status:** Draft; not started. Branch `foundation-phase-5` from `main` once the `foundation-phase-3` and `foundation-phase-4` pull requests have merged (this plan builds on both: the phase 3 routes and schemas, the phase 4 client, shell, and test helpers).
+**Status:** Implemented on branch `foundation-phase-5`; merged to main.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -134,7 +134,7 @@ hindsight-os/
 - Create: `apps/web/__mocks__/react-markdown.cjs`, `apps/web/__mocks__/remark-gfm.cjs`, `apps/web/src/lib/api/tasks.ts`, `projects.ts`, `goals.ts`, `documents.ts`, `inbox.ts`, `overview.ts`, `apps/web/src/lib/activity.ts`, `apps/web/src/lib/task-view.ts`, `apps/web/src/components/markdown.tsx`
 - Test: `apps/web/src/lib/api/tasks.test.tsx` (JSX for the hook wrapper), `apps/web/src/lib/api/documents.test.ts`
 
-- [ ] **Step 1: Allow PUT in the client, add the markdown dependency and the Jest stubs**
+- [x] **Step 1: Allow PUT in the client, add the markdown dependency and the Jest stubs**
 
 In `apps/web/src/lib/api/client.ts` change line 36 from `export type ApiMethod = "GET" | "POST" | "PATCH" | "DELETE";` to:
 ```ts
@@ -178,7 +178,7 @@ In `apps/web/jest.config.cjs`, add two entries to `moduleNameMapper` (after the 
     "^remark-gfm$": "<rootDir>/__mocks__/remark-gfm.cjs",
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `apps/web/src/lib/api/tasks.test.tsx`:
 ```tsx
@@ -271,7 +271,7 @@ describe("documents client", () => {
 Run: `pnpm --filter @hindsight-os/web test src/lib/api`
 Expected: FAIL with `Cannot find module './tasks'` and `Cannot find module './documents'` (and `task`, `documentDetail`, `revisionSummary` are not exported from the fixtures).
 
-- [ ] **Step 3: Extend the fixtures**
+- [x] **Step 3: Extend the fixtures**
 
 Replace `apps/web/src/test/fixtures.ts` with:
 ```ts
@@ -638,7 +638,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
 }
 ```
 
-- [ ] **Step 4: Extend `keys.ts`, `format.ts`, and add `activity.ts` and `task-view.ts`**
+- [x] **Step 4: Extend `keys.ts`, `format.ts`, and add `activity.ts` and `task-view.ts`**
 
 Replace `apps/web/src/lib/api/keys.ts`:
 ```ts
@@ -738,7 +738,7 @@ export function writeTasksView(view: TasksView): void {
 }
 ```
 
-- [ ] **Step 5: Create the resource modules**
+- [x] **Step 5: Create the resource modules**
 
 Every GET fetcher takes a trailing `signal?: AbortSignal` and every query passes `queryFn: ({ signal }) => …`, the convention of main's `companies.ts` and `agents.ts`, so an unmounted page aborts its in-flight request. `signal` is spread conditionally because `ApiRequestOptions.signal` is `?: AbortSignal` under `exactOptionalPropertyTypes`.
 
@@ -1266,7 +1266,7 @@ export function openTaskCount(tasksByStatus: Overview["tasksByStatus"]): number 
 }
 ```
 
-- [ ] **Step 6: Create the Markdown renderer**
+- [x] **Step 6: Create the Markdown renderer**
 
 `apps/web/src/components/markdown.tsx`:
 ```tsx
@@ -1320,12 +1320,12 @@ export function Markdown({ children, className }: { children: string; className?
 ```
 `node` is destructured away so react-markdown's hast node is not spread onto DOM elements; the `_` prefix satisfies the unused-variable lint rule.
 
-- [ ] **Step 7: Run tests, typecheck, lint**
+- [x] **Step 7: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/web test src/lib/api && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: 15 tests pass in `src/lib/api` (client 9, tasks 4, documents 2); typecheck exits 0; lint exits 0; token lint ok. Whole-suite total afterwards: **web 72** (main's 66 + 6).
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/web pnpm-lock.yaml
@@ -1341,7 +1341,7 @@ git commit -m "feat(web): add work-model client modules, infinite task query, fi
 - Create: `apps/web/src/components/task-status-badge.tsx`, `project-status-badge.tsx`, `goal-status-badge.tsx`, `actor-chip.tsx`, `activity-line.tsx`, `sidebar-with-inbox.tsx`, `inbox/inbox-page.tsx`
 - Test: `apps/web/src/components/inbox/inbox-page.test.tsx`, `apps/web/src/components/sidebar-with-inbox.test.tsx`, `apps/web/src/components/overview/overview-page.test.tsx` (replace)
 
-- [ ] **Step 1: Write every phase 5 string into `apps/web/src/messages/en.json`**
+- [x] **Step 1: Write every phase 5 string into `apps/web/src/messages/en.json`**
 
 Written once here; Tasks 3–8 reference these namespaces and add nothing. Edits to existing namespaces: `overview` is replaced (the `comingNext` key goes away), `palette` gains `tasks` and `searchHint`, `agents.page` gains `tasksEmpty`, `tasksEmptyHint`, and `documents` (`tasksSoon`/`tasksSoonHint` stay until Task 8 replaces the tab that uses them), `settings` gains `documents`. The `placeholder` namespace stays until Task 9 deletes it. Replace the `overview` object with the one below and add the `inbox`, `tasks`, `task`, `projects`, `goals`, and `documents` objects after it (shown as they sit mid-file; the last object's trailing comma depends on its position):
 
@@ -1660,7 +1660,7 @@ Also change `palette.description` to `"Jump to a page, an agent, a task, or a co
 Run: `node -e 'const m=require("./apps/web/src/messages/en.json"); console.log(Object.keys(m).join(","))'`
 Expected: the list ends with `…,placeholder,inbox,tasks,task,projects,goals,documents` (order may differ; every name present) and no `SyntaxError`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `apps/web/src/components/inbox/inbox-page.test.tsx`:
 ```tsx
@@ -1786,7 +1786,7 @@ describe("OverviewPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/inbox src/components/sidebar-with-inbox src/components/overview`
 Expected: FAIL (`./inbox-page` and `./sidebar-with-inbox` do not exist; the overview still renders placeholder tiles and the agents-only count).
 
-- [ ] **Step 3: Create the badges, the actor label hook, and the activity line**
+- [x] **Step 3: Create the badges, the actor label hook, and the activity line**
 
 `apps/web/src/components/task-status-badge.tsx`:
 ```tsx
@@ -2004,7 +2004,7 @@ export function ActivityLine({ activity, companyId }: { activity: TaskActivity; 
 }
 ```
 
-- [ ] **Step 4: Feed the sidebar count**
+- [x] **Step 4: Feed the sidebar count**
 
 `apps/web/src/components/sidebar-with-inbox.tsx`:
 ```tsx
@@ -2025,7 +2025,7 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
 
 In `apps/web/src/components/app-shell.tsx` replace the `AppSidebar` import with `import { SidebarWithInbox } from "@/components/sidebar-with-inbox";` and the sidebar line with `{slug ? <SidebarWithInbox slug={slug} /> : null}`.
 
-- [ ] **Step 5: Create the inbox page and its route**
+- [x] **Step 5: Create the inbox page and its route**
 
 `apps/web/src/components/inbox/inbox-page.tsx`:
 ```tsx
@@ -2132,7 +2132,7 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 6: Replace the overview page**
+- [x] **Step 6: Replace the overview page**
 
 `apps/web/src/components/overview/overview-page.tsx`:
 ```tsx
@@ -2224,16 +2224,16 @@ export function OverviewPage() {
 ```
 `placeholder-tile.tsx` is no longer imported; Task 9 deletes the file.
 
-- [ ] **Step 7: Run tests, typecheck, lint, token lint**
+- [x] **Step 7: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 78** tests pass (previous 72, overview 1 replaced by 3, plus inbox 3 and sidebar 1); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 8: Visual check**
+- [x] **Step 8: Visual check**
 
 With `pnpm dev` running and a company with two agents (from the phase 4 walkthrough): open `/c/acme/overview`: three tiles with real numbers (0 open tasks for now), the "No activity yet" state with a Go to tasks button. Open `/c/acme/inbox`: "Nothing needs you". The sidebar's Inbox item shows no count yet (0 items renders "0"; confirm it reads `0` next to Inbox). Check dark mode.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/web
@@ -2249,7 +2249,7 @@ git commit -m "feat(web): add the inbox page with the sidebar count and the live
 - Modify: `apps/web/src/app/[locale]/c/[slug]/tasks/page.tsx`
 - Test: `apps/web/src/components/tasks/tasks-page.test.tsx`
 
-- [ ] **Step 1: Write the failing test `apps/web/src/components/tasks/tasks-page.test.tsx`**
+- [x] **Step 1: Write the failing test `apps/web/src/components/tasks/tasks-page.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -2368,7 +2368,7 @@ describe("TasksPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/tasks`
 Expected: FAIL with `Cannot find module './tasks-page'`.
 
-- [ ] **Step 2: Create the shared pieces: `ActorSelect`, `TaskTable`, `TaskListView`**
+- [x] **Step 2: Create the shared pieces: `ActorSelect`, `TaskTable`, `TaskListView`**
 
 `apps/web/src/components/actor-select.tsx`:
 ```tsx
@@ -2549,7 +2549,7 @@ export function TaskListView({ companyId, slug, filters, view = "list", empty }:
 }
 ```
 
-- [ ] **Step 3: Create the board, the filters bar, and the identifier picker**
+- [x] **Step 3: Create the board, the filters bar, and the identifier picker**
 
 `apps/web/src/components/tasks/task-board.tsx`:
 ```tsx
@@ -2781,7 +2781,7 @@ export function TaskPicker({ companyId, onPick, excludeId, actionLabel, inputLab
 }
 ```
 
-- [ ] **Step 4: Create the Create task dialog, the page, and the route**
+- [x] **Step 4: Create the Create task dialog, the page, and the route**
 
 `apps/web/src/components/tasks/new-task-dialog.tsx`:
 ```tsx
@@ -3063,16 +3063,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 5: Run tests, typecheck, lint, token lint**
+- [x] **Step 5: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 84** tests pass (previous 78 + tasks page 6); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 6: Visual check**
+- [x] **Step 6: Visual check**
 
 With `pnpm dev` running, open `/c/acme/tasks`: the empty state "No tasks yet". Create task "Write the script" with priority High and Wren as assignee: toast "ACME-1 created", the row appears with the Todo-less Triage badge, High, and Wren's avatar and name. Create two more. Switch to Board view: seven columns with counts; reload: still the board. Filter Status → In progress: "No tasks match" with Clear filters. Search "script" + Enter: one row. Open the sidebar Inbox: the count is still 0 (nothing assigned to you yet); create a task assigned to Local Operator and watch the count become 1 without a reload. Check dark mode on both views.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/web
@@ -3089,7 +3089,7 @@ git commit -m "feat(web): add the tasks page with list and board views, filters,
 
 The panel is built before the pages that mount it (Task 5 task page, Task 7 goal page, Task 8 agent and settings pages) so each mount is one line.
 
-- [ ] **Step 1: Write the failing test `apps/web/src/components/documents/documents-panel.test.tsx`**
+- [x] **Step 1: Write the failing test `apps/web/src/components/documents/documents-panel.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -3244,7 +3244,7 @@ describe("DocumentsPanel", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/documents`
 Expected: FAIL with `Cannot find module './documents-panel'`.
 
-- [ ] **Step 2: Create the revision history and the New document dialog**
+- [x] **Step 2: Create the revision history and the New document dialog**
 
 `apps/web/src/components/documents/revision-history.tsx`:
 ```tsx
@@ -3393,7 +3393,7 @@ export function NewDocumentDialog({
 }
 ```
 
-- [ ] **Step 3: Create the document view**
+- [x] **Step 3: Create the document view**
 
 `apps/web/src/components/documents/document-view.tsx`:
 ```tsx
@@ -3614,7 +3614,7 @@ function DocumentEditor({ initialBody, isPending, onSave, onCancel }: { initialB
 }
 ```
 
-- [ ] **Step 4: Create the panel**
+- [x] **Step 4: Create the panel**
 
 `apps/web/src/components/documents/documents-panel.tsx`:
 ```tsx
@@ -3699,12 +3699,12 @@ export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: Doc
 ```
 `key={selected}` resets the view's edit, rename, and history state when the selection changes.
 
-- [ ] **Step 5: Run tests, typecheck, lint, token lint**
+- [x] **Step 5: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 89** tests pass (previous 84 + documents panel 5); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web
@@ -3720,7 +3720,7 @@ No visual step yet: the panel has no mount until Task 5.
 - Create: `apps/web/src/components/markdown-field.tsx`, `tasks/task-title.tsx`, `tasks/comment-composer.tsx`, `tasks/task-thread.tsx`, `tasks/task-properties-pane.tsx`, `tasks/relations-section.tsx`, `tasks/delete-task-button.tsx`, `tasks/task-page.tsx`, `apps/web/src/app/[locale]/c/[slug]/tasks/[identifier]/page.tsx`
 - Test: `apps/web/src/components/tasks/task-page.test.tsx`
 
-- [ ] **Step 1: Write the failing test `apps/web/src/components/tasks/task-page.test.tsx`**
+- [x] **Step 1: Write the failing test `apps/web/src/components/tasks/task-page.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -3883,7 +3883,7 @@ describe("TaskPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/tasks/task-page`
 Expected: FAIL with `Cannot find module './task-page'`.
 
-- [ ] **Step 2: Create the markdown field and the title editor**
+- [x] **Step 2: Create the markdown field and the title editor**
 
 `apps/web/src/components/markdown-field.tsx`:
 ```tsx
@@ -4032,7 +4032,7 @@ export function TaskTitle({ task, companyId }: { task: TaskDetail; companyId: st
 }
 ```
 
-- [ ] **Step 3: Create the thread and the composer**
+- [x] **Step 3: Create the thread and the composer**
 
 `apps/web/src/components/tasks/comment-composer.tsx`:
 ```tsx
@@ -4225,7 +4225,7 @@ function CommentItem({ comment, companyId, own }: { comment: TaskComment; compan
 }
 ```
 
-- [ ] **Step 4: Create the context pane, the relations section, and the delete button**
+- [x] **Step 4: Create the context pane, the relations section, and the delete button**
 
 `apps/web/src/components/tasks/relations-section.tsx`:
 ```tsx
@@ -4541,7 +4541,7 @@ export function DeleteTaskButton({ task, companyId, slug }: { task: TaskDetail; 
 }
 ```
 
-- [ ] **Step 5: Create the page and the route**
+- [x] **Step 5: Create the page and the route**
 
 `apps/web/src/components/tasks/task-page.tsx`:
 ```tsx
@@ -4682,16 +4682,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint, token lint**
+- [x] **Step 6: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 97** tests pass (previous 89 + task page 8); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 7: Visual check**
+- [x] **Step 7: Visual check**
 
 With `pnpm dev` running, open ACME-1 from the tasks list: the breadcrumb with the identifier and badges, the title with its pencil, the Description card ("No description yet…"), the Thread tab with the `created` activity row and the composer, the context pane with Status, Priority, Assignee, Project, Goal, Parent (picker), Due date, Relations, Subtasks · 0. Change Status to In progress: toast, badge updates, the thread gains a status row. Comment "On it.": appears with your name and the Comment button's gradient; edit it; delete it. Set ACME-2 as parent: the pane shows a link; open ACME-2: Subtasks · 1 lists ACME-1. Add a `blocks` relation to ACME-3; open ACME-3: "Blocked by ACME-1". Documents tab: create "Script" with a `# Script` body, see it rendered as a heading (the real react-markdown), edit it with a summary, open History: two revisions by Local Operator. Narrow the window below `lg`: the pane stacks under the tabs. Delete a throwaway task: back on the list. Dark mode.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/web
@@ -4707,7 +4707,7 @@ git commit -m "feat(web): add the task page with thread, context pane, relations
 - Modify: `apps/web/src/app/[locale]/c/[slug]/projects/page.tsx`
 - Test: `apps/web/src/components/projects/projects-page.test.tsx`, `apps/web/src/components/projects/project-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/projects/projects-page.test.tsx`:
 ```tsx
@@ -4822,7 +4822,7 @@ describe("ProjectPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/projects`
 Expected: FAIL with `Cannot find module './projects-page'` and `'./project-page'`.
 
-- [ ] **Step 2: Create the table and the dialog**
+- [x] **Step 2: Create the table and the dialog**
 
 `apps/web/src/components/projects/projects-table.tsx`:
 ```tsx
@@ -5009,7 +5009,7 @@ export function NewProjectDialog({ open, onOpenChange, company }: { open: boolea
 }
 ```
 
-- [ ] **Step 3: Create the pages and the routes**
+- [x] **Step 3: Create the pages and the routes**
 
 `apps/web/src/components/projects/projects-page.tsx`:
 ```tsx
@@ -5291,16 +5291,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 4: Run tests, typecheck, lint, token lint**
+- [x] **Step 4: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 103** tests pass (previous 97 + projects page 4 + project page 2); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 5: Visual check**
+- [x] **Step 5: Visual check**
 
 With `pnpm dev` running, open `/c/acme/projects`: empty state. Create project "Operations": the key reads `OPERAT`; change it to `ACME`: the inline error names the company key; set `OPS`, pick Casey as lead, submit: toast and the row. Open it: breadcrumb with `OPS` and the Active badge once you set it, the summary editor, "No tasks in this project" naming `OPS-1`, the context pane. Create task from the page: the dialog has the project preselected; the new task shows as `OPS-1` in the table. Dark mode.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web
@@ -5316,7 +5316,7 @@ git commit -m "feat(web): add the projects table, Create project dialog, and pro
 - Modify: `apps/web/src/app/[locale]/c/[slug]/goals/page.tsx`
 - Test: `apps/web/src/components/goals/goals-page.test.tsx`, `apps/web/src/components/goals/goal-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/goals/goals-page.test.tsx`:
 ```tsx
@@ -5425,7 +5425,7 @@ describe("GoalPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/goals`
 Expected: FAIL with `Cannot find module './goals-page'` and `'./goal-page'`.
 
-- [ ] **Step 2: Create the tree and the dialog**
+- [x] **Step 2: Create the tree and the dialog**
 
 `apps/web/src/components/goals/goal-tree.tsx`:
 ```tsx
@@ -5588,7 +5588,7 @@ export function NewGoalDialog({ open, onOpenChange, companyId }: { open: boolean
 }
 ```
 
-- [ ] **Step 3: Create the pages and the routes**
+- [x] **Step 3: Create the pages and the routes**
 
 `apps/web/src/components/goals/goals-page.tsx`:
 ```tsx
@@ -5949,16 +5949,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 4: Run tests, typecheck, lint, token lint**
+- [x] **Step 4: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 109** tests pass (previous 103 + goals page 4 + goal page 2); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 5: Visual check**
+- [x] **Step 5: Visual check**
 
 With `pnpm dev` running, open `/c/acme/goals`: empty state. Create goal "Launch video 1" (slug `launch-video-1`, target date next month, owner Casey): toast; the tree shows the row with the Active badge and the target. Create "Script approved" with "Launch video 1" as parent: nested under it. Open "Launch video 1": breadcrumb with the slug, the Mark achieved and Abandon goal buttons, the description editor, "No stage tasks yet", the Documents panel, "No projects point at this goal.", the context pane. Create task from the page: the dialog has the goal preselected; the task appears under Triage. Set the Operations project's goal to this goal on the project page; back on the goal page the project is listed. Mark achieved: badge turns green, buttons change to Reactivate. Dark mode.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web
@@ -5974,7 +5974,7 @@ git commit -m "feat(web): add the goal tree, Create goal dialog, and goal page w
 - Modify: `apps/web/src/components/agents/agent-page.tsx`, `apps/web/src/components/settings/settings-page.tsx`, `apps/web/src/components/command-palette.tsx`, `apps/web/src/messages/en.json`
 - Test: `apps/web/src/components/agents/agent-page.test.tsx` (add 2), `apps/web/src/components/settings/settings-page.test.tsx` (add 1), `apps/web/src/components/command-palette.test.tsx` (add 1)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to the `describe("AgentPage", …)` block in `apps/web/src/components/agents/agent-page.test.tsx` (the `routes()` helper and imports already exist; add `task` and `userEvent` to the imports if they are not there yet):
 ```tsx
@@ -6030,7 +6030,7 @@ Add `task` to that file's fixtures import.
 Run: `pnpm --filter @hindsight-os/web test src/components/agents/agent-page src/components/settings src/components/command-palette`
 Expected: FAIL: the agent page has no Documents tab and its Tasks tab shows the placeholder copy; the settings page renders no documents panel; the palette shows no task.
 
-- [ ] **Step 2: Agent page tabs**
+- [x] **Step 2: Agent page tabs**
 
 In `apps/web/src/components/agents/agent-page.tsx`:
 - Replace the import `import { ListChecks } from "lucide-react";` and the `EmptyState` import with:
@@ -6071,7 +6071,7 @@ In `apps/web/src/components/agents/agent-page.tsx`:
   ```
   Expected: nothing.
 
-- [ ] **Step 3: Settings mount**
+- [x] **Step 3: Settings mount**
 
 In `apps/web/src/components/settings/settings-page.tsx`, add `import { DocumentsPanel } from "@/components/documents/documents-panel";` and render the panel between the Memory card and the Delete card:
 ```tsx
@@ -6080,7 +6080,7 @@ In `apps/web/src/components/settings/settings-page.tsx`, add `import { Documents
       <DeleteCompanyCard company={company} />
 ```
 
-- [ ] **Step 4: Palette task search**
+- [x] **Step 4: Palette task search**
 
 `apps/web/src/lib/use-debounced-value.ts`:
 ```ts
@@ -6125,16 +6125,16 @@ In `apps/web/src/components/command-palette.tsx`:
   ```
 - Update the file's doc comment to say navigation, agents, tasks, and companies.
 
-- [ ] **Step 5: Run tests, typecheck, lint, token lint**
+- [x] **Step 5: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 113** tests pass (previous 109 + agent page 2 + settings 1 + palette 1); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 6: Visual check**
+- [x] **Step 6: Visual check**
 
 With `pnpm dev` running: open Wren Ito: the Tasks tab lists ACME-1 (assigned earlier); the Documents tab shows the panel; create "Style notes" there. Settings: the Documents panel sits between Memory and Delete company; create "Direction" with a markdown body and confirm it renders. ⌘K, type "scr": the Tasks group lists "ACME-1 Write the script"; Enter opens the task. Type "ACME-2": the identifier match works too.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/web
@@ -6149,7 +6149,7 @@ git commit -m "feat(web): add agent tasks and documents tabs, the settings docum
 - Delete: `apps/web/src/components/placeholder-page.tsx`, `apps/web/src/components/placeholder-page.test.tsx`, `apps/web/src/components/overview/placeholder-tile.tsx`
 - Modify: `apps/web/src/messages/en.json` (delete the `placeholder` namespace), `README.md`
 
-- [ ] **Step 1: Delete the placeholders and their copy**
+- [x] **Step 1: Delete the placeholders and their copy**
 
 ```bash
 git rm apps/web/src/components/placeholder-page.tsx apps/web/src/components/placeholder-page.test.tsx apps/web/src/components/overview/placeholder-tile.tsx
@@ -6163,19 +6163,19 @@ grep -n '"placeholder"' apps/web/src/messages/en.json; grep -rn 'useTranslations
 ```
 Expected: both print nothing.
 
-- [ ] **Step 2: Update the README**
+- [x] **Step 2: Update the README**
 
 Replace the "Web app" paragraph's route list in `README.md` with:
 ```md
 Company pages live under `/c/<slug>/`: Inbox (tasks assigned to you and tasks in review, with the count in the sidebar), Overview (live counts and the activity feed), Agents and Org chart, Tasks (list and board, filters, task pages with the thread, documents, relations, and subtasks), Projects, Goals (tree, goal pages with stage tasks grouped by status), and Settings (company, disposition, memory, documents, delete). Press ⌘K for the command palette: pages, agents, tasks (search by title or identifier), and companies. Markdown documents with revision history live on tasks, goals, agents, and the company.
 ```
 
-- [ ] **Step 3: Run the whole gate**
+- [x] **Step 3: Run the whole gate**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0. Test totals: shared 52, db 9, hindsight-client 12, server 126, ui 16, **web 109** (113 from Task 8 minus the placeholder `it.each` 4), scripts 7; `token lint: ok (apps/web/src, packages/ui/src)`; `next build` lists `/[locale]`, `/[locale]/companies/new`, `/[locale]/c/[slug]/{overview,inbox,agents,agents/[agentId],org,tasks,tasks/[identifier],projects,projects/[projectId],goals,goals/[goalSlug],settings}`, and `/[locale]/dev/design`. (Server, shared, db, hindsight-client, ui, and scripts totals are the ones phases 3 and 4 left; if either merged with a different count, use the count on `main`.)
 
-- [ ] **Step 4: Walk the acceptance path end to end**
+- [x] **Step 4: Walk the acceptance path end to end**
 
 With `pnpm dev` running (and `pnpm hindsight:dev` optional) on a fresh database:
 1. `http://localhost:3200` → create "Acme Video". Hire "Casey Morgan / CMO" and "Wren Ito / Staff writer" reporting to Casey.
@@ -6189,7 +6189,7 @@ With `pnpm dev` running (and `pnpm hindsight:dev` optional) on a fresh database:
 9. ⌘K → "voice" → ACME-2 → Enter opens it. Delete ACME-2 after confirming; ACME-1's Subtasks reads 0.
 10. Toggle dark mode on the inbox, task page (thread, documents), board, goal page, and settings.
 
-- [ ] **Step 5: Commit and open the pull request**
+- [x] **Step 5: Commit and open the pull request**
 
 ```bash
 git add -A apps/web README.md
