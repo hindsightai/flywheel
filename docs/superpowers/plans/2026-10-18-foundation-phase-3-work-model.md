@@ -1,6 +1,6 @@
 # Foundation Phase 3: Goals, Projects, Tasks, Relations, Comments, Activity, Documents and Revisions, Inbox, Overview — Implementation Plan
 
-**Status:** Draft; not started. Branch `foundation-phase-3` from `main` at `e6b8bd3`.
+**Status:** Implemented on branch `foundation-phase-3`; merged to main.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -110,7 +110,7 @@ hindsight-os/
 - Modify: `packages/shared/src/index.ts`
 - Test: `packages/shared/src/api/goals.test.ts`, `packages/shared/src/api/projects.test.ts`, `packages/shared/src/api/tasks.test.ts`, `packages/shared/src/api/documents.test.ts`, `packages/shared/src/api/inbox-overview.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/shared/src/api/goals.test.ts`:
 ```ts
@@ -402,12 +402,12 @@ describe("Overview", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/shared test`
 Expected: FAIL with `Cannot find module './goals'`, `'./projects'`, `'./tasks'`, `'./documents'`, `'./inbox'`, `'./overview'`.
 
-- [ ] **Step 3: Create `packages/shared/src/domain/dates.ts` and `packages/shared/src/api/actors.ts`**
+- [x] **Step 3: Create `packages/shared/src/domain/dates.ts` and `packages/shared/src/api/actors.ts`**
 
 `packages/shared/src/domain/dates.ts`:
 ```ts
@@ -434,7 +434,7 @@ export const Actor = z.object({ kind: ActorKind, id: Id }).meta({ id: "Actor" })
 export type Actor = z.infer<typeof Actor>;
 ```
 
-- [ ] **Step 4: Create `packages/shared/src/api/tasks.ts`**
+- [x] **Step 4: Create `packages/shared/src/api/tasks.ts`**
 
 ```ts
 import { z } from "zod";
@@ -633,7 +633,7 @@ export const TaskThread = z.object({ items: z.array(ThreadItem) }).meta({ id: "T
 export type TaskThread = z.infer<typeof TaskThread>;
 ```
 
-- [ ] **Step 5: Create `packages/shared/src/api/goals.ts` and `packages/shared/src/api/projects.ts`**
+- [x] **Step 5: Create `packages/shared/src/api/goals.ts` and `packages/shared/src/api/projects.ts`**
 
 `packages/shared/src/api/goals.ts`:
 ```ts
@@ -793,7 +793,7 @@ export const ProjectList = z.object({ items: z.array(Project) }).meta({ id: "Pro
 export type ProjectList = z.infer<typeof ProjectList>;
 ```
 
-- [ ] **Step 6: Create `packages/shared/src/api/documents.ts`, `packages/shared/src/api/inbox.ts`, `packages/shared/src/api/overview.ts`**
+- [x] **Step 6: Create `packages/shared/src/api/documents.ts`, `packages/shared/src/api/inbox.ts`, `packages/shared/src/api/overview.ts`**
 
 `packages/shared/src/api/documents.ts`:
 ```ts
@@ -933,7 +933,7 @@ export type Overview = z.infer<typeof Overview>;
 export const OVERVIEW_ACTIVITY_LIMIT = 20;
 ```
 
-- [ ] **Step 7: Export from `packages/shared/src/index.ts`**
+- [x] **Step 7: Export from `packages/shared/src/index.ts`**
 
 ```ts
 export * from "./api/health";
@@ -954,12 +954,12 @@ export * from "./domain/scope";
 export * from "./domain/dates";
 ```
 
-- [ ] **Step 8: Run tests, typecheck, lint**
+- [x] **Step 8: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck && pnpm lint`
 Expected: 52 tests pass across 11 files (previous 32 + goals 4, projects 3, tasks 8, documents 3, inbox-overview 2); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/shared/src
@@ -975,7 +975,7 @@ git commit -m "feat(shared): add goal, project, task, relation, comment, activit
 - Modify: `apps/server/src/repos/companies.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/app.ts`, `apps/server/src/routes/org-chart.test.ts`
 - Test: `apps/server/src/services/tree.test.ts`, `apps/server/src/routes/goals.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/tree.test.ts`:
 ```ts
@@ -1151,12 +1151,12 @@ describe("GET .../goals/tree", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/server test src/services/tree src/routes/goals`
 Expected: FAIL with `Cannot find module './tree'` and `Cannot find module '../test/fixtures'`.
 
-- [ ] **Step 3: Create `src/db/actors.ts`, `src/services/actors.ts`, `src/services/tree.ts`**
+- [x] **Step 3: Create `src/db/actors.ts`, `src/services/actors.ts`, `src/services/tree.ts`**
 
 `apps/server/src/db/actors.ts`:
 ```ts
@@ -1261,7 +1261,7 @@ export function nest<R extends TreeRow, N>(rows: readonly R[], make: (row: R, ch
 }
 ```
 
-- [ ] **Step 4: Move the company lock into `src/repos/companies.ts` and point the agent service at it**
+- [x] **Step 4: Move the company lock into `src/repos/companies.ts` and point the agent service at it**
 
 Append to `apps/server/src/repos/companies.ts`:
 ```ts
@@ -1306,7 +1306,7 @@ and replace the body of the private `lockCompany` helper (keep its doc comment) 
 ```
 Nothing else in the file changes; `agents.test.ts` and `org-chart.test.ts` keep passing.
 
-- [ ] **Step 5: Create `src/repos/goals.ts` and the first slice of `src/repos/tasks.ts`**
+- [x] **Step 5: Create `src/repos/goals.ts` and the first slice of `src/repos/tasks.ts`**
 
 `apps/server/src/repos/goals.ts`:
 ```ts
@@ -1421,7 +1421,7 @@ export async function listTasksByGoal(db: Executor, companyId: string, goalId: s
 }
 ```
 
-- [ ] **Step 6: Create `src/services/goals.ts`**
+- [x] **Step 6: Create `src/services/goals.ts`**
 
 ```ts
 import { newId, type Database, type Executor } from "@hindsight-os/db";
@@ -1582,7 +1582,7 @@ export function createGoalService(deps: GoalServiceDeps) {
 export type GoalService = ReturnType<typeof createGoalService>;
 ```
 
-- [ ] **Step 7: Add params and create `src/routes/goals.ts`**
+- [x] **Step 7: Add params and create `src/routes/goals.ts`**
 
 Append to `apps/server/src/routes/params.ts`:
 ```ts
@@ -1700,7 +1700,7 @@ export function goalRoutes(deps: GoalRouteDeps) {
 }
 ```
 
-- [ ] **Step 8: Create `src/test/fixtures.ts`, mount in `src/app.ts`, relax the OpenAPI path assertion**
+- [x] **Step 8: Create `src/test/fixtures.ts`, mount in `src/app.ts`, relax the OpenAPI path assertion**
 
 `apps/server/src/test/fixtures.ts`:
 ```ts
@@ -1743,12 +1743,12 @@ with
 ```
 and close the array with `]));` instead of `]);`. Rename the test to `"names every phase 2 response schema as a component, references OrgChartNode recursively, and keeps every phase 2 path"`. Task 9 adds `openapi.test.ts` with the complete list.
 
-- [ ] **Step 9: Run tests, typecheck, lint**
+- [x] **Step 9: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 76 tests pass across 11 files (previous 64 + tree 3 + goals 9); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add apps/server/src
@@ -1764,7 +1764,7 @@ git commit -m "feat(server): add goal routes with tree, by-slug, owner validatio
 - Modify: `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/projects.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/projects.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/projects.test.ts`**
 
 ```ts
 import { createCompany, createGoal, createProject, hireAgent, UNKNOWN_ID } from "../test/fixtures";
@@ -1910,12 +1910,12 @@ describe("PATCH .../projects/{id}", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/projects`
 Expected: FAIL; every `/projects` request returns 404 `not_found` (no route).
 
-- [ ] **Step 3: Create `src/repos/projects.ts`**
+- [x] **Step 3: Create `src/repos/projects.ts`**
 
 ```ts
 import { and, asc, eq } from "drizzle-orm";
@@ -2002,7 +2002,7 @@ export async function setProjectNextTaskNumber(tx: Executor, id: string, next: n
 }
 ```
 
-- [ ] **Step 4: Create `src/services/projects.ts`**
+- [x] **Step 4: Create `src/services/projects.ts`**
 
 ```ts
 import { newId, type Database } from "@hindsight-os/db";
@@ -2113,7 +2113,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
 export type ProjectService = ReturnType<typeof createProjectService>;
 ```
 
-- [ ] **Step 5: Create `src/routes/projects.ts` and mount it**
+- [x] **Step 5: Create `src/routes/projects.ts` and mount it**
 
 `apps/server/src/routes/projects.ts`:
 ```ts
@@ -2206,12 +2206,12 @@ and, after the `goalRoutes` mount:
   app.route("/", projectRoutes({ projects }));
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint**
+- [x] **Step 6: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 83 tests pass (previous 76 + projects 7); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
@@ -2227,7 +2227,7 @@ git commit -m "feat(server): add project routes with key rules, lead and goal va
 - Modify: `apps/server/src/repos/tasks.ts`, `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/tasks.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/tasks.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/tasks.test.ts`**
 
 ```ts
 import { asc, eq } from "drizzle-orm";
@@ -2507,12 +2507,12 @@ describe("GET .../goals/{id} with tasks", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/tasks`
 Expected: FAIL; every `/tasks` request returns 404 `not_found` (no route), and the goal-detail test fails on an empty `todo` group.
 
-- [ ] **Step 3: Create `src/db/cursor.ts`**
+- [x] **Step 3: Create `src/db/cursor.ts`**
 
 ```ts
 import { Id } from "@hindsight-os/shared";
@@ -2542,7 +2542,7 @@ export function decodeCursor(cursor: string): string {
 }
 ```
 
-- [ ] **Step 4: Extend `src/repos/tasks.ts`**
+- [x] **Step 4: Extend `src/repos/tasks.ts`**
 
 Replace the import lines with:
 ```ts
@@ -2639,7 +2639,7 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
 }
 ```
 
-- [ ] **Step 5: Create `src/repos/task-activity.ts` and `src/repos/task-relations.ts`**
+- [x] **Step 5: Create `src/repos/task-activity.ts` and `src/repos/task-relations.ts`**
 
 `apps/server/src/repos/task-activity.ts`:
 ```ts
@@ -2701,7 +2701,7 @@ export async function listRelationsForTask(db: Executor, companyId: string, task
 }
 ```
 
-- [ ] **Step 6: Create `src/services/tasks.ts`**
+- [x] **Step 6: Create `src/services/tasks.ts`**
 
 ```ts
 import { newId, type Database, type Executor } from "@hindsight-os/db";
@@ -2927,7 +2927,7 @@ export function createTaskService(deps: TaskServiceDeps) {
 export type TaskService = ReturnType<typeof createTaskService>;
 ```
 
-- [ ] **Step 7: Create `src/routes/tasks.ts` and mount it**
+- [x] **Step 7: Create `src/routes/tasks.ts` and mount it**
 
 `apps/server/src/routes/tasks.ts`:
 ```ts
@@ -3043,12 +3043,12 @@ and, after the `projectRoutes` mount:
   app.route("/", taskRoutes({ tasks, currentUser: deps.currentUser }));
 ```
 
-- [ ] **Step 8: Run tests, typecheck, lint**
+- [x] **Step 8: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 98 tests pass (previous 83 + tasks 15); typecheck exits 0; lint exits 0. The concurrency test must pass on every run; if it ever reports a duplicate identifier the lock is missing from the allocation path, not the test.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/server/src
@@ -3063,7 +3063,7 @@ git commit -m "feat(server): add task routes with locked identifier allocation, 
 - Modify: `apps/server/src/repos/task-relations.ts`, `apps/server/src/services/tasks.ts`, `apps/server/src/routes/tasks.ts`
 - Test: `apps/server/src/routes/task-relations.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/task-relations.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/task-relations.test.ts`**
 
 ```ts
 import { asc, eq } from "drizzle-orm";
@@ -3169,12 +3169,12 @@ describe("DELETE .../relations/{id}", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/task-relations`
 Expected: FAIL; `POST .../relations` and `DELETE .../relations/{id}` return 404 `not_found` (no route).
 
-- [ ] **Step 3: Add the writes to `src/repos/task-relations.ts`**
+- [x] **Step 3: Add the writes to `src/repos/task-relations.ts`**
 
 Append:
 ```ts
@@ -3194,7 +3194,7 @@ export async function deleteRelation(db: Executor, companyId: string, id: string
 }
 ```
 
-- [ ] **Step 4: Add `normalizeRelation`, `addRelation`, and `removeRelation` to `src/services/tasks.ts`**
+- [x] **Step 4: Add `normalizeRelation`, `addRelation`, and `removeRelation` to `src/services/tasks.ts`**
 
 Change the imports: extend the shared type import to include `TaskRelation`, `TaskRelationCreate`, and `TaskRelationKind`; add `import { isUniqueViolation } from "../db/errors";`; change `import { ConflictError, NotFoundError } from "../errors";` to include `ValidationError`; and replace
 ```ts
@@ -3270,7 +3270,7 @@ Add these methods to the returned object, after `patch`:
     },
 ```
 
-- [ ] **Step 5: Add the two routes to `src/routes/tasks.ts`**
+- [x] **Step 5: Add the two routes to `src/routes/tasks.ts`**
 
 Extend the shared import to include `TaskRelation` and `TaskRelationCreate`, add after `patchRoute`:
 ```ts
@@ -3311,12 +3311,12 @@ and in `taskRoutes`, before `return app;`:
   });
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint**
+- [x] **Step 6: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 102 tests pass (previous 98 + relations 4); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
@@ -3332,7 +3332,7 @@ git commit -m "feat(server): add task relations with normalization and both-side
 - Modify: `apps/server/src/services/tasks.ts`, `apps/server/src/routes/tasks.ts`
 - Test: `apps/server/src/routes/task-thread.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/task-thread.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/task-thread.test.ts`**
 
 ```ts
 import { asc, eq } from "drizzle-orm";
@@ -3433,12 +3433,12 @@ describe("GET .../tasks/{id}/thread", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/task-thread`
 Expected: FAIL; the comment and thread routes return 404 `not_found` (no route).
 
-- [ ] **Step 3: Create `src/repos/task-comments.ts`**
+- [x] **Step 3: Create `src/repos/task-comments.ts`**
 
 ```ts
 import { and, asc, eq } from "drizzle-orm";
@@ -3496,7 +3496,7 @@ export async function deleteComment(db: Executor, companyId: string, id: string)
 }
 ```
 
-- [ ] **Step 4: Add `mergeThread`, `addComment`, `editComment`, `removeComment`, and `thread` to `src/services/tasks.ts`**
+- [x] **Step 4: Add `mergeThread`, `addComment`, `editComment`, `removeComment`, and `thread` to `src/services/tasks.ts`**
 
 Extend the shared type import with `TaskComment`, `TaskCommentCreate`, `TaskCommentPatch`, `TaskThread`, and `ThreadItem`; replace
 ```ts
@@ -3562,7 +3562,7 @@ Add these methods to the returned object, after `removeRelation`:
     },
 ```
 
-- [ ] **Step 5: Add the four routes to `src/routes/tasks.ts`**
+- [x] **Step 5: Add the four routes to `src/routes/tasks.ts`**
 
 Extend the shared import with `TaskComment`, `TaskCommentCreate`, `TaskCommentPatch`, and `TaskThread`; add after `removeRelationRoute`:
 ```ts
@@ -3636,12 +3636,12 @@ and in `taskRoutes`, before `return app;`:
   });
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint**
+- [x] **Step 6: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 107 tests pass (previous 102 + thread 5); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
@@ -3657,7 +3657,7 @@ git commit -m "feat(server): add task comments and the merged thread view"
 - Modify: `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/documents.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/documents.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/documents.test.ts`**
 
 ```ts
 import { eq } from "drizzle-orm";
@@ -3825,12 +3825,12 @@ describe("PATCH and DELETE .../documents/{id}", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/documents`
 Expected: FAIL; every `/documents` request returns 404 `not_found` (no route).
 
-- [ ] **Step 3: Create `src/repos/documents.ts` and `src/repos/hindsight-links.ts`**
+- [x] **Step 3: Create `src/repos/documents.ts` and `src/repos/hindsight-links.ts`**
 
 `apps/server/src/repos/documents.ts`:
 ```ts
@@ -4004,7 +4004,7 @@ export async function deleteLinks(tx: Executor, companyId: string, entityKind: H
 }
 ```
 
-- [ ] **Step 4: Create `src/services/documents.ts`**
+- [x] **Step 4: Create `src/services/documents.ts`**
 
 ```ts
 import { newId, type Database, type Executor } from "@hindsight-os/db";
@@ -4189,7 +4189,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 export type DocumentService = ReturnType<typeof createDocumentService>;
 ```
 
-- [ ] **Step 5: Create `src/routes/documents.ts` and mount it**
+- [x] **Step 5: Create `src/routes/documents.ts` and mount it**
 
 `apps/server/src/routes/documents.ts`:
 ```ts
@@ -4361,12 +4361,12 @@ and, after the `taskRoutes` mount:
   app.route("/", documentRoutes({ documents, currentUser: deps.currentUser }));
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint**
+- [x] **Step 6: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 116 tests pass (previous 107 + documents 9); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
@@ -4382,7 +4382,7 @@ git commit -m "feat(server): add documents with authored revisions numbered unde
 - Modify: `apps/server/src/repos/tasks.ts`, `apps/server/src/repos/agents.ts`, `apps/server/src/repos/task-activity.ts`, `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/inbox.test.ts`, `apps/server/src/routes/overview.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/inbox.test.ts`:
 ```ts
@@ -4505,12 +4505,12 @@ describe("GET .../overview", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/inbox src/routes/overview`
 Expected: FAIL; `/inbox` and `/overview` return 404 `not_found` (no route).
 
-- [ ] **Step 3: Add the queries to the repositories**
+- [x] **Step 3: Add the queries to the repositories**
 
 Append to `apps/server/src/repos/tasks.ts` (add `count` and `notInArray` to the `drizzle-orm` import):
 ```ts
@@ -4557,7 +4557,7 @@ export async function listRecentActivity(db: Executor, companyId: string, limit:
 }
 ```
 
-- [ ] **Step 4: Create `src/services/inbox.ts` and `src/services/overview.ts`**
+- [x] **Step 4: Create `src/services/inbox.ts` and `src/services/overview.ts`**
 
 `apps/server/src/services/inbox.ts`:
 ```ts
@@ -4646,7 +4646,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
 export type OverviewService = ReturnType<typeof createOverviewService>;
 ```
 
-- [ ] **Step 5: Create `src/routes/inbox.ts` and `src/routes/overview.ts`, mount them**
+- [x] **Step 5: Create `src/routes/inbox.ts` and `src/routes/overview.ts`, mount them**
 
 `apps/server/src/routes/inbox.ts`:
 ```ts
@@ -4731,12 +4731,12 @@ and, after the `documentRoutes` mount:
   app.route("/", overviewRoutes({ overview, currentUser: deps.currentUser }));
 ```
 
-- [ ] **Step 6: Run tests, typecheck, lint**
+- [x] **Step 6: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 122 tests pass (previous 116 + inbox 3 + overview 3); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
@@ -4752,7 +4752,7 @@ git commit -m "feat(server): add inbox with reasons and the overview counts and 
 - Test: `apps/server/src/routes/task-delete.test.ts`, `apps/server/src/routes/openapi.test.ts`
 - Modify at the end: `docs/superpowers/plans/2026-10-18-foundation-phase-3-work-model.md` (status line only, when the branch is merged)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/task-delete.test.ts`:
 ```ts
@@ -4922,12 +4922,12 @@ describe("OpenAPI document", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/task-delete src/routes/openapi`
 Expected: FAIL; `DELETE .../tasks/{id}` returns 404 `not_found` and the path list lacks `/api/v1/companies/{companyId}/tasks/{id}` `delete`.
 
-- [ ] **Step 3: Add `deleteTask` to `src/repos/tasks.ts`**
+- [x] **Step 3: Add `deleteTask` to `src/repos/tasks.ts`**
 
 Append:
 ```ts
@@ -4941,7 +4941,7 @@ export async function deleteTask(db: Executor, companyId: string, id: string): P
 }
 ```
 
-- [ ] **Step 4: Add `remove` to `src/services/tasks.ts`**
+- [x] **Step 4: Add `remove` to `src/services/tasks.ts`**
 
 Add the imports:
 ```ts
@@ -4979,7 +4979,7 @@ Add this method to the returned object, after `thread`:
     },
 ```
 
-- [ ] **Step 5: Add the route to `src/routes/tasks.ts`**
+- [x] **Step 5: Add the route to `src/routes/tasks.ts`**
 
 Add after `patchRoute`:
 ```ts
@@ -5001,24 +5001,24 @@ and in `taskRoutes`, after the `patchRoute` handler:
   });
 ```
 
-- [ ] **Step 6: Run the server tests, typecheck, lint**
+- [x] **Step 6: Run the server tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 126 tests pass across 20 files (previous 122 + delete 3 + openapi 1); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/server/src
 git commit -m "feat(server): delete tasks with a full cascade and assert the complete OpenAPI surface"
 ```
 
-- [ ] **Step 8: Run the whole gate**
+- [x] **Step 8: Run the whole gate**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0. Test totals: shared 52, db 9, hindsight-client 12, server 126, ui 16, web 1, scripts 6; `token lint: ok (apps/web/src, packages/ui/src)`; the web build succeeds. No migration was generated in this phase, so `git status` shows no change under `packages/db/migrations`.
 
-- [ ] **Step 9: Exercise the API end to end against the development database**
+- [x] **Step 9: Exercise the API end to end against the development database**
 
 Run:
 ```bash
@@ -5050,11 +5050,11 @@ Only the server started above is signalled (`SERVER_PID`); never `pkill` by scri
 
 Expected, in order: `launch-video-1` (on stderr, from the goal create); `VID-1 triage agent`; `200`; `201`; `revision 2 user`; `['created', 'status_changed', 'comment']`; `[('VID-1', 'awaiting_review')]`; `1 1 3` (one task in review, one inbox item, three activity rows: created, status_changed, commented); `['VID-1']`; `204`; `4800 free`.
 
-- [ ] **Step 10: Confirm CI needs no change**
+- [x] **Step 10: Confirm CI needs no change**
 
 `.github/workflows/ci.yml` already runs `pnpm test` against the `pgvector/pgvector:pg16` service with `HOS_DATABASE_URL` set; this phase adds no migration, no dependency, and no environment variable. Do not edit the workflow.
 
-- [ ] **Step 11: Open the pull request**
+- [x] **Step 11: Open the pull request**
 
 ```bash
 git log --oneline e6b8bd3..HEAD
