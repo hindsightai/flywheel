@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { Id, Slug, TaskKey } from "../domain/slug";
+
+const DispositionLevel = z.number().int().min(1).max(5);
+
+/** Hindsight bank traits (§7): mapped to disposition_skepticism / _literalism / _empathy on the company bank. */
+export const Disposition = z
+  .object({ skepticism: DispositionLevel, literalism: DispositionLevel, empathy: DispositionLevel })
+  .meta({ id: "Disposition" });
+export type Disposition = z.infer<typeof Disposition>;
+
+export const DEFAULT_DISPOSITION: Disposition = { skepticism: 3, literalism: 3, empathy: 3 };
+
+export const CompanySettings = z.object({ disposition: Disposition }).meta({ id: "CompanySettings" });
+export type CompanySettings = z.infer<typeof CompanySettings>;
+
+const CompanyName = z.string().trim().min(1).max(120);
+const Description = z.string().max(2000);
+const Mission = z.string().max(20000);
+
+export const Company = z
+  .object({
+    id: Id,
+    slug: Slug,
+    name: CompanyName,
+    description: Description,
+    mission: Mission,
+    settings: CompanySettings,
+    taskKey: TaskKey,
+    nextTaskNumber: z.number().int().min(1),
+    hindsightBankId: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "Company" });
+export type Company = z.infer<typeof Company>;
+
+export const CompanyCreate = z
+  .object({
+    name: CompanyName,
+    slug: Slug,
+    description: Description.default(""),
+    mission: Mission.default(""),
+    /** Derived from the slug by the server when omitted (spec §5); the form shows the derived value and lets the operator override it. */
+    taskKey: TaskKey.optional(),
+    settings: CompanySettings.default({ disposition: DEFAULT_DISPOSITION }),
+  })
+  .meta({ id: "CompanyCreate" });
+export type CompanyCreate = z.infer<typeof CompanyCreate>;
+export type CompanyCreateInput = z.input<typeof CompanyCreate>;
+
+/** slug and taskKey are immutable after creation; `.strict()` turns an attempt into a 400. */
+export const CompanyPatch = z
+  .object({
+    name: CompanyName.optional(),
+    description: Description.optional(),
+    mission: Mission.optional(),
+    settings: CompanySettings.optional(),
+  })
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
+  .meta({ id: "CompanyPatch" });
+export type CompanyPatch = z.infer<typeof CompanyPatch>;
+
+export const CompanyList = z.object({ items: z.array(Company) }).meta({ id: "CompanyList" });
+export type CompanyList = z.infer<typeof CompanyList>;
+
+/** §7 `GET .../memory`: bank stats plus mental-model count, with the control-plane link when HOS_HINDSIGHT_UI_URL is set. */
+export const CompanyMemory = z
+  .object({
+    bankId: z.string(),
+    memories: z.number().int().nonnegative(),
+    documents: z.number().int().nonnegative(),
+    observations: z.number().int().nonnegative(),
+    mentalModels: z.number().int().nonnegative(),
+    lastMemoryWriteAt: z.iso.datetime().nullable(),
+    lastConsolidatedAt: z.iso.datetime().nullable(),
+    pendingOperations: z.number().int().nonnegative(),
+    failedOperations: z.number().int().nonnegative(),
+    hindsightUrl: z.url().optional(),
+  })
+  .meta({ id: "CompanyMemory" });
+export type CompanyMemory = z.infer<typeof CompanyMemory>;
