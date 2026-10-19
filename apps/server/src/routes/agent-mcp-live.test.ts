@@ -54,10 +54,14 @@ describe("the stdio MCP server against a served app", () => {
       const progress = await client.callTool({ name: "hos_report_progress", arguments: { body: "Half done." } });
       expect(progress.isError).toBeFalsy();
       expect(JSON.parse(text(progress))).toMatchObject({ author: { kind: "agent", id: writer.id } });
-      // The hiring tool is live, and the hire it makes waits for the operator — the words the CEO's charter was given.
-      const hired = await client.callTool({ name: "hos_hire_agent", arguments: { role: "designer", charter: "Make the brand guide." } });
+      // The hiring tool is live and goes through the governance door: the hire waits for the operator, as one approval.
+      const hired = await client.callTool({ name: "hos_hire_agent", arguments: { role: "designer", rationale: "Make the brand guide." } });
       expect(hired.isError).toBeFalsy();
-      expect(JSON.parse(text(hired))).toMatchObject({ role: "designer", status: "pending_approval", hiredByAgentId: writer.id });
+      expect(JSON.parse(text(hired))).toMatchObject({
+        agent: { role: "designer", status: "pending_approval", hiredByAgentId: writer.id },
+        approval: { kind: "hire_agent", status: "pending" },
+      });
+      expect(text(hired)).not.toContain("hos_");
     } finally {
       await client.close();
     }
@@ -67,9 +71,11 @@ describe("the stdio MCP server against a served app", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
-    // The hire is parked for the operator; Task 4 asserts it as the approval row the inbox shows.
+    // The hire is parked for the operator, and the one record of it is the approval the inbox shows.
     const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
     expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toMatchObject([{ name: "Designer", hiredByAgentId: writer.id }]);
+    const approvals = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/approvals`)).json()).items;
+    expect(approvals).toMatchObject([{ kind: "hire_agent", status: "pending", title: "Hire Designer", requestedBy: { kind: "agent", id: writer.id } }]);
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

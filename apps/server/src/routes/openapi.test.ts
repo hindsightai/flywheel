@@ -11,7 +11,11 @@ describe("OpenAPI document", () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
     expect(Object.keys(doc.paths).sort()).toEqual([
       "/api/v1/agents/me",
+      "/api/v1/agents/me/approvals",
+      "/api/v1/agents/me/approvals/{id}/comments",
+      "/api/v1/agents/me/approvals/{id}/resubmit",
       "/api/v1/agents/me/documents",
+      "/api/v1/agents/me/hires",
       "/api/v1/agents/me/inbox",
       "/api/v1/agents/me/tasks",
       "/api/v1/agents/me/tasks/{id}/block",
@@ -40,6 +44,14 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/agents/{id}/trust",
       "/api/v1/companies/{companyId}/agents/{id}/wakes",
       "/api/v1/companies/{companyId}/agents/{id}/wakeup",
+      "/api/v1/companies/{companyId}/approvals",
+      "/api/v1/companies/{companyId}/approvals/{id}",
+      "/api/v1/companies/{companyId}/approvals/{id}/approve",
+      "/api/v1/companies/{companyId}/approvals/{id}/comments",
+      "/api/v1/companies/{companyId}/approvals/{id}/reject",
+      "/api/v1/companies/{companyId}/approvals/{id}/request-revision",
+      "/api/v1/companies/{companyId}/approvals/{id}/tasks",
+      "/api/v1/companies/{companyId}/approvals/{id}/tasks/{taskId}",
       "/api/v1/companies/{companyId}/comments/{id}",
       "/api/v1/companies/{companyId}/documents",
       "/api/v1/companies/{companyId}/documents/{id}",
@@ -162,6 +174,19 @@ describe("OpenAPI document", () => {
       "SourceTrust",
       "Promotion",
       "PromotionList",
+      // P3 approvals: the row, its detail and list, the decision and resubmit bodies, its comments and task links,
+      // and the two schemas an agent's hire answers with.
+      "Approval",
+      "ApprovalComment",
+      "ApprovalCommentCreate",
+      "ApprovalCreate",
+      "ApprovalDecision",
+      "ApprovalDetail",
+      "ApprovalLink",
+      "ApprovalList",
+      "ApprovalResubmit",
+      "AgentHireByAgent",
+      "AgentHireRequested",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

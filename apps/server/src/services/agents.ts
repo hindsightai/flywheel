@@ -13,7 +13,9 @@ import {
   type Agent,
   type AgentHarness,
   type AgentHire,
+  type AgentHireByAgent,
   type AgentHired,
+  type AgentHireRequested,
   type AgentMemory,
   type AgentPatch,
   type EnvironmentTest,
@@ -33,6 +35,7 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
+import type { ApprovalSeam } from "./approvals";
 import type { BlockerService } from "./blockers";
 import { bankIdFor, bankUrl } from "./companies";
 import type { WakeService } from "./wakes";
@@ -51,6 +54,11 @@ export interface AgentServiceDeps {
   registry: Pick<AdapterRegistry, "get">;
   /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
+  /**
+   * The two approval calls a hire makes. Late-bound in `app.ts`: the approval service is built after this one
+   * (it needs wakes and the governance recompute), and fills the holder passed here.
+   */
+  approvals: ApprovalSeam;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -216,7 +224,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * The one way out of `pending_approval`, both ways. Declining retires rather than deletes, so the hire stays in the
    * record of what was asked for, and it gives up its reporting line and its key the way a retirement does.
    */
-  async function transition(companyId: string, id: string, to: "active" | "retired"): Promise<Agent> {
+  async function transition(companyId: string, id: string, to: "active" | "retired", actor: Actor): Promise<Agent> {
     const row = await db.transaction(async (tx) => {
       await lockCompany(tx, companyId);
       const current = await repo.findAgent(tx, companyId, id);
@@ -230,6 +238,9 @@ export function createAgentService(deps: AgentServiceDeps) {
         await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
         await revokeAllAgentApiKeys(tx, companyId, id);
       }
+      // P3: the hire is an approval, so the two buttons P1 gave the operator decide that one row too. There is one
+      // record of what was asked and what was answered, and approving wakes whoever asked.
+      await deps.approvals.resolveHireApproval(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
       log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
       return updated;
     });
@@ -394,12 +405,37 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     /** The operator's answer to a hire an agent asked for: it starts working, or it never does. */
-    async approve(companyId: string, id: string): Promise<Agent> {
-      return transition(companyId, id, "active");
+    async approve(companyId: string, id: string, actor: Actor): Promise<Agent> {
+      return transition(companyId, id, "active", actor);
     },
 
-    async decline(companyId: string, id: string): Promise<Agent> {
-      return transition(companyId, id, "retired");
+    async decline(companyId: string, id: string, actor: Actor): Promise<Agent> {
+      return transition(companyId, id, "retired", actor);
+    },
+
+    /**
+     * P3: an agent hires. P1's `hire` already forces `pending_approval` for an agent actor; this adds the approval that
+     * gates it and strips the key, because the requester never sees another agent's credential.
+     */
+    async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
+      return db.transaction(async (tx) => {
+        const hired = await hireWithin(tx, companyId, { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active" }, requester);
+        const { apiKey: _apiKey, ...agent } = hired;
+        const asked = await deps.approvals.createWithin(
+          tx,
+          companyId,
+          {
+            kind: "hire_agent",
+            title: `Hire ${agent.name}`,
+            rationale: input.rationale,
+            payload: { agentId: agent.id, role: agent.role, ...(input.taskId ? { taskId: input.taskId } : {}) },
+            taskIds: input.taskId ? [input.taskId] : [],
+          },
+          requester,
+        );
+        log.info("agent hire requested by an agent", { companyId, agentId: agent.id, requesterId: requester.id, approvalId: asked.id });
+        return { agent, approval: asked };
+      });
     },
 
     /** A hire the operator has not answered is nobody's manager and nobody's report: the chart shows the company as it works today. */

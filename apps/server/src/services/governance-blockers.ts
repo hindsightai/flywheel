@@ -1,0 +1,71 @@
+import type { Executor } from "@hindsight-os/db";
+import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
+import { findTask } from "../repos/tasks";
+import type { BlockerService } from "./blockers";
+
+/** One open governance cause on a task: the oldest wins, because the inbox orders by age and the task must agree. */
+export interface GovernanceCause {
+  code: BlockedReasonCode;
+  params: BlockedReasonParams;
+  since: Date;
+}
+
+/** A provider answers "what is still open on this task, and since when". Registered by the approval, interaction, and budget services. */
+export type GovernanceProvider = (tx: Executor, companyId: string, taskId: string) => Promise<GovernanceCause | null>;
+
+/** Every code the recompute may own. `release` only clears one of these, so a watchdog or dependency sentence is never stolen. */
+export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
+
+export interface ReleaseInput {
+  companyId: string;
+  taskId: string;
+  codes: readonly BlockedReasonCode[];
+  resolvedBy: "operator" | "run_advanced";
+}
+
+export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
+  const providers: GovernanceProvider[] = [];
+
+  /** Re-block with the oldest still-open governance cause, or leave the task alone when there is none. */
+  async function recompute(tx: Executor, companyId: string, taskId: string): Promise<GovernanceCause | null> {
+    const task = await findTask(tx, companyId, taskId);
+    if (!task) return null;
+    const causes: GovernanceCause[] = [];
+    for (const provider of providers) {
+      const cause = await provider(tx, companyId, taskId);
+      if (cause) causes.push(cause);
+    }
+    causes.sort((a, b) => a.since.getTime() - b.since.getTime());
+    const oldest = causes[0];
+    if (!oldest) return null;
+    // A non-governance sentence (a dependency, the watchdog) is the runtime's, not ours: never overwrite it.
+    if (task.blockedReasonCode && !GOVERNANCE_CODES.includes(task.blockedReasonCode as BlockedReasonCode)) return null;
+    await deps.blockers.block(tx, { companyId, taskId, cause: oldest.code, params: oldest.params });
+    return oldest;
+  }
+
+  return {
+    /** Approvals register first, then interactions, then budgets; the oldest cause still wins regardless of order. */
+    register(provider: GovernanceProvider): void {
+      providers.push(provider);
+    },
+
+    /**
+     * Clear the task's blocker only when it is one of `codes` (what the caller just resolved), then re-block with the
+     * oldest cause any provider still reports. A task that stopped for a dependency keeps that sentence untouched.
+     * Answers the cause the task is left waiting on, so the caller can tell whether its work is free to go on.
+     */
+    async release(tx: Executor, input: ReleaseInput): Promise<GovernanceCause | null> {
+      const task = await findTask(tx, input.companyId, input.taskId);
+      if (!task) return null;
+      if (task.blockedReasonCode && input.codes.includes(task.blockedReasonCode as BlockedReasonCode)) {
+        await deps.blockers.clear(tx, { companyId: input.companyId, taskId: input.taskId, resolvedBy: input.resolvedBy });
+      }
+      return recompute(tx, input.companyId, input.taskId);
+    },
+
+    recompute,
+  };
+}
+
+export type GovernanceBlockers = ReturnType<typeof createGovernanceBlockers>;

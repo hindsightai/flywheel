@@ -12,8 +12,10 @@ import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
 import { activityRoutes } from "./routes/activity";
+import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
+import { approvalRoutes } from "./routes/approvals";
 import { companyRoutes } from "./routes/companies";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
@@ -35,8 +37,10 @@ import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
+import { createApprovalService, type ApprovalSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
+import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
@@ -111,6 +115,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
   const bus = new RunEventBus();
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
+  // Late binding, the second kind: the agent service needs the approval service, which needs wakes and the governance
+  // recompute, which are built after it. A throwing default rather than null, so the dep is a function type and
+  // `hireByAgent` needs no guard; `createServices` fills it below, before any route can be mounted.
+  const notBuiltYet = (): never => {
+    throw new Error("the approval service is not built yet");
+  };
+  const approvalRef: ApprovalSeam = { createWithin: notBuiltYet, resolveHireApproval: notBuiltYet };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -122,7 +133,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     runs,
     registry,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
+    approvals: approvalRef,
   });
+  // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
+  // task's single open blocker; each service registers its provider when it is built.
+  const governance = createGovernanceBlockers({ blockers });
+  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance });
+  // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
+  approvalRef.createWithin = approvals.createWithin;
+  approvalRef.resolveHireApproval = approvals.resolveHireApproval;
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
@@ -138,12 +157,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, secrets, memory, trust }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, trust, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -171,6 +190,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
+  app.route("/", agentGovernanceRoutes({ principal, approvals, agents, trust }));
+  app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
