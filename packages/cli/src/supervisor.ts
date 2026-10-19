@@ -140,39 +140,65 @@ export class Supervisor extends EventEmitter {
     throw new Error(`${managed.spec.name} was not ready within ${timeout / 1000}s`);
   }
 
+  /**
+   * Replaces one running child, optionally with a new environment: what a sign-in captured after the stack is up
+   * needs, since a process reads its environment once. It is not a crash, so it costs nothing from the restart
+   * budget and the other children are untouched. False when no child goes by that name.
+   */
+  async restart(name: string, changes: { env?: NodeJS.ProcessEnv | undefined } = {}): Promise<boolean> {
+    const managed = this.children.find((m) => m.spec.name === name);
+    if (!managed) return false;
+    this.options.log(`restarting ${name}`);
+    // "stopped" first, so this child's own exit handler leaves the respawn to us.
+    managed.state = "stopped";
+    await this.terminate(managed);
+    if (changes.env) managed.spec = { ...managed.spec, env: changes.env };
+    managed.state = "starting";
+    managed.restarts += 1;
+    this.spawn(managed);
+    await this.awaitReady(managed);
+    return true;
+  }
+
+  /** SIGTERM the child's process group, SIGKILL past its grace, resolve either way. */
+  private async terminate(managed: Managed): Promise<void> {
+    const child = managed.child;
+    if (!child || child.exitCode !== null) return;
+    await new Promise<void>((resolve) => {
+      const pid = child.pid;
+      if (pid === undefined) {
+        resolve();
+        return;
+      }
+      const target = process.platform === "win32" ? pid : -pid;
+      const grace = setTimeout(() => {
+        try {
+          process.kill(target, "SIGKILL");
+        } catch {
+          /* already gone */
+        }
+        resolve();
+      }, managed.spec.stopGraceMs ?? 10_000);
+      child.once("exit", () => {
+        clearTimeout(grace);
+        resolve();
+      });
+      try {
+        process.kill(target, "SIGTERM");
+      } catch {
+        clearTimeout(grace);
+        resolve();
+      }
+    });
+  }
+
   async stop(): Promise<void> {
     this.stopping = true;
     for (const managed of [...this.children].reverse()) {
       managed.state = "stopped";
-      const child = managed.child;
-      if (!child || child.exitCode !== null) continue;
+      if (!managed.child || managed.child.exitCode !== null) continue;
       this.options.log(`stopping ${managed.spec.name}`);
-      await new Promise<void>((resolve) => {
-        const pid = child.pid;
-        if (pid === undefined) {
-          resolve();
-          return;
-        }
-        const target = process.platform === "win32" ? pid : -pid;
-        const grace = setTimeout(() => {
-          try {
-            process.kill(target, "SIGKILL");
-          } catch {
-            /* already gone */
-          }
-          resolve();
-        }, managed.spec.stopGraceMs ?? 10_000);
-        child.once("exit", () => {
-          clearTimeout(grace);
-          resolve();
-        });
-        try {
-          process.kill(target, "SIGTERM");
-        } catch {
-          clearTimeout(grace);
-          resolve();
-        }
-      });
+      await this.terminate(managed);
     }
   }
 }

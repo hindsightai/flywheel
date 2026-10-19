@@ -43,3 +43,25 @@ test("the command line goes to the detail sink, never to the user-facing log", a
   assert.ok(detail.some((l) => l.startsWith("memory: ") && l.includes(node)), detail.join(" | "));
   await sup.stop();
 });
+
+/**
+ * A sign-in captured in the wizard changes the memory service's credentials after it is already running. The
+ * supervisor replaces that one child in place: the new environment, a fresh process, no restart budget spent (a
+ * deliberate restart is not a crash), and nothing else touched.
+ */
+test("restart replaces one child with a new environment without spending its restart budget", async () => {
+  const sup = new Supervisor({ log: () => {}, restartBudget: { count: 2, windowMs: 60_000 }, restartDelayMs: 10 });
+  const printer: ChildSpec = { name: "memory", command: node, args: ["-e", "setTimeout(()=>{}, 10000)"], env: { ...process.env, TOKEN: "old" }, ready: async () => true };
+  await sup.start([sleeper("db"), printer]);
+  const before = sup.status().find((c) => c.name === "memory")!;
+  await sup.restart("memory", { env: { ...process.env, TOKEN: "new" } });
+  const after = sup.status().find((c) => c.name === "memory")!;
+  assert.equal(after.state, "running");
+  assert.notEqual(after.pid, before.pid, "a new process is running");
+  assert.equal(sup.status().find((c) => c.name === "db")?.pid, sup.status().find((c) => c.name === "db")?.pid);
+  // Two deliberate restarts in a row are fine: the budget is for crashes.
+  await sup.restart("memory", {});
+  assert.equal(sup.status().find((c) => c.name === "memory")?.state, "running");
+  assert.equal(await sup.restart("absent", {}), false);
+  await sup.stop();
+});

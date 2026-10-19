@@ -3,10 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { childEnv, databaseUrl, hindsightUrl, readConfig, type InstanceConfig } from "../config";
+import { childEnv, databaseUrl, hindsightUrl, readConfig, writeConfig, type InstanceConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
 import { LogFiles } from "../logs";
+import { openInstanceSecrets, resolveMemoryCredential, watchCredentialSignal, type SecretReader } from "../memory-credential";
 import { migrateAndSeed } from "../migrate";
 import { EmbeddedCluster } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
@@ -69,11 +70,15 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
   const note = (line: string) => logs.write("supervisor", line);
   const sup = new Supervisor({ log: say, detail: note });
   let cluster: EmbeddedCluster | null = null;
+  let secrets: (SecretReader & { close(): Promise<void> }) | null = null;
+  let credentialWatcher: { stop(): void } | null = null;
 
   const shutdown = async (signal: string) => {
     say(`stopping (${signal})`);
+    credentialWatcher?.stop();
     await sup.stop();
     await cluster?.stop();
+    await secrets?.close();
     rmSync(paths.pidFile, { force: true });
     rmSync(paths.stateFile, { force: true });
     logs.close();
@@ -91,7 +96,12 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     const migrated = await migrateAndSeed(databaseUrl(config));
     say(migrated.operatorCreated ? "database migrated; operator user seeded" : "database migrated");
 
-    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("memory", l), say });
+    // The model the memory service runs on follows the sign-ins stored on this instance, not only what `onboard`
+    // could detect before anyone had signed in: on a fresh machine the wizard's sign-in is the first one there is.
+    secrets = openInstanceSecrets(paths, databaseUrl(config));
+    let credential = await resolveMemoryCredential(config, secrets, note);
+    const memoryConfig = (provider: typeof credential.provider) => ({ ...config, hindsight: { ...config.hindsight, llmProvider: provider } });
+    const hindsight = await ensureHindsight({ paths, config: memoryConfig(credential.provider), env: { ...env, ...credential.env }, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 
@@ -122,6 +132,22 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       );
     }
     await sup.start(children);
+    // A sign-in finished in the wizard reaches the database minutes after all of this started, and a process reads
+    // its environment once. The server touches the signal file; the memory service is restarted with what it now has,
+    // so the first memory write of a brand-new company works without anyone restarting anything.
+    const envFor = hindsight.envFor;
+    if (hindsight.child && envFor) {
+      credentialWatcher = watchCredentialSignal(paths, () => {
+        void (async () => {
+          const next = await resolveMemoryCredential(config, secrets!, note);
+          if (next.provider === credential.provider && JSON.stringify(next.env) === JSON.stringify(credential.env)) return;
+          credential = next;
+          if (next.provider !== config.hindsight.llmProvider) writeConfig(paths, memoryConfig(next.provider));
+          say("a sign-in arrived; restarting the memory service so it can use it");
+          await sup.restart("memory", { env: envFor(memoryConfig(next.provider), { ...env, ...next.env }) });
+        })().catch((err: unknown) => note(`could not restart the memory service with the new sign-in: ${err instanceof Error ? err.message : String(err)}`));
+      });
+    }
     writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: `http://127.0.0.1:${config.web.port}`, apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
     say(`ready: ${pc.cyan(`http://127.0.0.1:${config.web.port}`)}`);
     sup.on("gave-up", (name: string) => {
@@ -131,8 +157,10 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     // Stay alive until a signal arrives.
     await new Promise(() => {});
   } catch (err) {
+    credentialWatcher?.stop();
     await sup.stop();
     await cluster?.stop();
+    await secrets?.close();
     rmSync(paths.pidFile, { force: true });
     logs.close();
     throw err;

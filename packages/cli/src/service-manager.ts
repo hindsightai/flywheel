@@ -1,0 +1,233 @@
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { realExec, type Exec } from "./exec";
+
+export type ServicePlatform = "launchd" | "systemd";
+export interface ServiceStatus {
+  platform: ServicePlatform;
+  name: string;
+  installed: boolean;
+  active: boolean;
+  pid: number | null;
+  definitionPath: string;
+}
+export interface ServiceManagerInput {
+  instanceId: string;
+  userHome: string;
+  cli: string;
+  hosHome: string;
+  logDir: string;
+  exec?: Exec | undefined;
+  uid?: number | undefined;
+}
+
+export const launchdLabel = (instanceId: string) => `io.hindsight.os.${instanceId}`;
+export const systemdUnitName = (instanceId: string) => `hindsight-os-${instanceId}.service`;
+
+const xml = (v: string) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const sd = (v: string) => {
+  if (/[\r\n]/.test(v)) throw new Error("service values must be single-line");
+  return v.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("$", "$$");
+};
+
+export function renderLaunchdPlist(i: { instanceId: string; cli: string; home: string; path: string; logDir: string }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${xml(launchdLabel(i.instanceId))}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xml(i.cli)}</string><string>start</string><string>--instance</string><string>${xml(i.instanceId)}</string><string>--foreground</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOS_HOME</key><string>${xml(i.home)}</string>
+    <key>HOS_INSTANCE</key><string>${xml(i.instanceId)}</string>
+    <key>HOS_SERVICE_MANAGED</key><string>1</string>
+    <key>PATH</key><string>${xml(i.path)}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>ExitTimeOut</key><integer>60</integer>
+  <key>StandardOutPath</key><string>${xml(join(i.logDir, "service.log"))}</string>
+  <key>StandardErrorPath</key><string>${xml(join(i.logDir, "service.log"))}</string>
+</dict>
+</plist>
+`;
+}
+
+export function renderSystemdUnit(i: { instanceId: string; cli: string; home: string; path: string; logDir: string }): string {
+  return `[Unit]
+Description=Hindsight OS (${sd(i.instanceId)})
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart="${sd(i.cli)}" start --instance "${sd(i.instanceId)}" --foreground
+Environment="HOS_HOME=${sd(i.home)}"
+Environment="HOS_INSTANCE=${sd(i.instanceId)}"
+Environment="HOS_SERVICE_MANAGED=1"
+Environment="PATH=${sd(i.path)}"
+WorkingDirectory=%h
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+function writeIfChanged(file: string, content: string): boolean {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  try {
+    if (readFileSync(file, "utf8") === content) return false;
+  } catch {
+    /* new file */
+  }
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, content, { mode: 0o644 });
+  renameSync(tmp, file);
+  return true;
+}
+
+/**
+ * PATH for the service: the user's current PATH (so `claude`, `codex`, `uv` resolve as in their shell) plus the
+ * standard directories. Entries are resolved to their real path and deduplicated, which replaces transient per-shell
+ * directories (fnm's `fnm_multishells/<pid>_<ts>/bin`, gone when that shell exits) with the stable directory they
+ * point at, and drops directories that no longer exist. A project's `node_modules/.bin` is dropped too: it is on PATH
+ * only because the command was run from a checkout, and a service that outlives the checkout should not look there.
+ */
+export function servicePath(env: NodeJS.ProcessEnv = process.env): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...(env.PATH ?? "").split(":"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]) {
+    if (!raw || raw.includes("/node_modules/.bin")) continue;
+    let real: string;
+    try {
+      real = realpathSync(raw);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    out.push(real);
+  }
+  return out.join(":");
+}
+
+export class LaunchdManager {
+  readonly platform = "launchd" as const;
+  readonly name: string;
+  readonly definitionPath: string;
+  private readonly domain: string;
+  private readonly exec: Exec;
+  constructor(private readonly input: ServiceManagerInput) {
+    this.name = launchdLabel(input.instanceId);
+    this.definitionPath = join(input.userHome, "Library", "LaunchAgents", `${this.name}.plist`);
+    this.domain = `gui/${input.uid ?? process.getuid?.() ?? 501}`;
+    this.exec = input.exec ?? realExec;
+  }
+  render(): string {
+    return renderLaunchdPlist({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.hosHome, path: servicePath(), logDir: this.input.logDir });
+  }
+  async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
+    mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
+    const changed = writeIfChanged(this.definitionPath, this.render());
+    if (changed) await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
+    await this.exec("launchctl", [o.startOnLogin ? "enable" : "disable", `${this.domain}/${this.name}`]);
+    if (o.startNow) {
+      const r = await this.exec("launchctl", ["bootstrap", this.domain, this.definitionPath]);
+      if (r.code !== 0) await this.exec("launchctl", ["kickstart", "-k", `${this.domain}/${this.name}`]);
+    }
+    return { changed };
+  }
+  async uninstall(): Promise<void> {
+    await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
+    await this.exec("launchctl", ["disable", `${this.domain}/${this.name}`]);
+    rmSync(this.definitionPath, { force: true });
+  }
+  async start(): Promise<void> {
+    await this.install({ startNow: true, startOnLogin: true });
+  }
+  async stop(): Promise<void> {
+    await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
+  }
+  async restart(): Promise<void> {
+    await this.exec("launchctl", ["kickstart", "-k", `${this.domain}/${this.name}`]);
+  }
+  async status(): Promise<ServiceStatus> {
+    const r = await this.exec("launchctl", ["print", `${this.domain}/${this.name}`]);
+    const pid = Number.parseInt(r.stdout.match(/\bpid = (\d+)/)?.[1] ?? "", 10);
+    let installed = false;
+    try {
+      readFileSync(this.definitionPath);
+      installed = true;
+    } catch {
+      /* absent */
+    }
+    return { platform: "launchd", name: this.name, installed, active: r.code === 0 && /state = running/.test(r.stdout), pid: Number.isInteger(pid) ? pid : null, definitionPath: this.definitionPath };
+  }
+}
+
+export class SystemdManager {
+  readonly platform = "systemd" as const;
+  readonly name: string;
+  readonly definitionPath: string;
+  private readonly exec: Exec;
+  constructor(private readonly input: ServiceManagerInput) {
+    this.name = systemdUnitName(input.instanceId);
+    this.definitionPath = join(input.userHome, ".config", "systemd", "user", this.name);
+    this.exec = input.exec ?? realExec;
+  }
+  render(): string {
+    return renderSystemdUnit({ instanceId: this.input.instanceId, cli: this.input.cli, home: this.input.hosHome, path: servicePath(), logDir: this.input.logDir });
+  }
+  async install(o: { startNow: boolean; startOnLogin: boolean }): Promise<{ changed: boolean }> {
+    mkdirSync(this.input.logDir, { recursive: true, mode: 0o700 });
+    const changed = writeIfChanged(this.definitionPath, this.render());
+    if (changed) await this.exec("systemctl", ["--user", "daemon-reload"]);
+    await this.exec("systemctl", ["--user", o.startOnLogin ? "enable" : "disable", this.name]);
+    if (o.startNow) await this.exec("systemctl", ["--user", changed ? "restart" : "start", this.name]);
+    return { changed };
+  }
+  async uninstall(): Promise<void> {
+    await this.exec("systemctl", ["--user", "disable", "--now", this.name]);
+    rmSync(this.definitionPath, { force: true });
+    await this.exec("systemctl", ["--user", "daemon-reload"]);
+  }
+  async start(): Promise<void> {
+    await this.exec("systemctl", ["--user", "start", this.name]);
+  }
+  async stop(): Promise<void> {
+    await this.exec("systemctl", ["--user", "stop", this.name]);
+  }
+  async restart(): Promise<void> {
+    await this.exec("systemctl", ["--user", "restart", this.name]);
+  }
+  /** Offered, never forced: without it a user unit stops when the last session of that user ends. */
+  async enableLinger(): Promise<void> {
+    await this.exec("loginctl", ["enable-linger"]);
+  }
+  async status(): Promise<ServiceStatus> {
+    const r = await this.exec("systemctl", ["--user", "show", this.name, "--property=LoadState,ActiveState,MainPID"]);
+    const get = (k: string) => r.stdout.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1] ?? "";
+    const pid = Number.parseInt(get("MainPID"), 10);
+    return { platform: "systemd", name: this.name, installed: get("LoadState") === "loaded", active: get("ActiveState") === "active", pid: pid > 0 ? pid : null, definitionPath: this.definitionPath };
+  }
+}
+
+export type ServiceManager = LaunchdManager | SystemdManager;
+
+/** launchd on macOS, a systemd user manager on Linux when one is running, nothing elsewhere (`start` in a terminal). */
+export async function detectServiceManager(input: ServiceManagerInput & { platform?: NodeJS.Platform | undefined }): Promise<ServiceManager | null> {
+  const platform = input.platform ?? process.platform;
+  const exec = input.exec ?? realExec;
+  if (platform === "darwin") return new LaunchdManager(input);
+  if (platform === "linux" && (await exec("systemctl", ["--user", "show-environment"])).code === 0) return new SystemdManager(input);
+  return null;
+}

@@ -33,5 +33,6 @@ test("instancePaths lays out one directory per instance plus the shared bin", ()
     run: join("/tmp/h", "default", "run"),
     pidFile: join("/tmp/h", "default", "run", "supervisor.pid"),
     stateFile: join("/tmp/h", "default", "run", "state.json"),
+    credentialSignal: join("/tmp/h", "default", "run", "credentials.changed"),
   });
 });

@@ -33,6 +33,8 @@ export interface InstancePaths {
   run: string;
   pidFile: string;
   stateFile: string;
+  /** Touched by the server whenever a company secret changes; the supervisor restarts the memory service on it. */
+  credentialSignal: string;
 }
 
 export function instancePaths(home: string, instanceId: string): InstancePaths {
@@ -53,6 +55,7 @@ export function instancePaths(home: string, instanceId: string): InstancePaths {
     run: join(root, "run"),
     pidFile: join(root, "run", "supervisor.pid"),
     stateFile: join(root, "run", "state.json"),
+    credentialSignal: join(root, "run", "credentials.changed"),
   };
 }
 

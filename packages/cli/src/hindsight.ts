@@ -19,6 +19,12 @@ export interface EnsureHindsightResult {
   /** Present when the CLI starts the memory service itself; the supervisor owns it. */
   child: ChildSpec | null;
   source: "external" | "fake" | "uvx" | "docker" | "source";
+  /**
+   * The environment that child would get now. A sign-in captured in the wizard lands after the service is running,
+   * and a process reads its environment once, so the supervisor restarts it with this (the shape differs per source:
+   * a container is handed its variables by name).
+   */
+  envFor?: ((config: InstanceConfig, env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv) | undefined;
 }
 
 export interface EnsureHindsightDeps {
@@ -54,6 +60,9 @@ const PROVIDER_CREDENTIALS: Record<InstanceConfig["hindsight"]["llmProvider"], r
  * The memory service's own variables: everything HINDSIGHT_API_* the operator set passes through, plus the sign-in its
  * configured provider uses; the rest is derived from the config. Nothing else of the environment reaches it.
  */
+/** Every variable any provider signs in with; the docker command line names them all so a later sign-in needs no new flags. */
+export const ALL_PROVIDER_CREDENTIALS: readonly string[] = [...new Set(Object.values(PROVIDER_CREDENTIALS).flat())];
+
 export function providerCredentials(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const key of PROVIDER_CREDENTIALS[config.hindsight.llmProvider]) if (env[key] !== undefined) out[key] = env[key];
@@ -73,6 +82,15 @@ export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv
   out.HINDSIGHT_API_LLM_PROVIDER ??= config.hindsight.llmProvider;
   if (env.HOS_LOG_LEVEL) out.HINDSIGHT_API_LOG_LEVEL ??= env.HOS_LOG_LEVEL;
   return out;
+}
+
+/** What `-e NAME` would carry into the container: the memory service's own variables plus the provider's sign-in. */
+export function hindsightContainerEnv(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const containerOwned = ["HINDSIGHT_API_DATABASE_URL", "HINDSIGHT_API_HOST", "HINDSIGHT_API_PORT"];
+  return {
+    ...Object.fromEntries(Object.entries(hindsightChildEnv(config, env)).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
+    ...providerCredentials(config, env),
+  };
 }
 
 export function hindsightSpec(input: {
@@ -140,6 +158,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     return {
       url: managedUrl,
       source: "uvx",
+      envFor: hindsightChildEnv,
       child: hindsightSpec({
         command,
         args: [...prefix, "--python", "3.12", "--from", config.hindsight.package, "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)],
@@ -161,18 +180,18 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     // from the container's own 8888, so HINDSIGHT_API_PORT and HINDSIGHT_API_HOST stay the container's defaults —
     // overriding them would make it listen where nothing is published and the health probe could never pass. The same
     // reasoning already excludes HINDSIGHT_API_DATABASE_URL, whose pg0 instance lives inside the container.
-    const containerOwned = ["HINDSIGHT_API_DATABASE_URL", "HINDSIGHT_API_HOST", "HINDSIGHT_API_PORT"];
-    const containerEnv: NodeJS.ProcessEnv = {
-      ...Object.fromEntries(Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
-      ...providerCredentials(config, env),
-    };
-    const envFlags = Object.keys(containerEnv).flatMap((k) => ["-e", k]);
+    const containerEnv = hindsightContainerEnv(config, env);
+    // Every provider's sign-in variable is named, not only the configured one's: `-e NAME` passes nothing when the
+    // variable is unset, and naming them all keeps the command line the same when a sign-in arrives later and the
+    // supervisor restarts this child with a different provider's credential in its environment.
+    const envFlags = [...new Set([...Object.keys(containerEnv), ...ALL_PROVIDER_CREDENTIALS])].flatMap((k) => ["-e", k]);
     say("starting the memory service (the first start downloads several GB and can take several minutes)");
     log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
     return {
       url: managedUrl,
       source: "docker",
+      envFor: (c, e) => ({ PATH: e.PATH, ...hindsightContainerEnv(c, e) }),
       child: hindsightSpec({
         command: "docker",
         args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...envFlags, "ghcr.io/vectorize-io/hindsight:latest"],
@@ -190,6 +209,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     return {
       url: managedUrl,
       source: "source",
+      envFor: hindsightChildEnv,
       child: hindsightSpec({
         command: "uv",
         args: ["run", "--project", source, "--no-sync", "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)],

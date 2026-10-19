@@ -1,37 +1,8 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
-export interface SecretBox {
-  seal(plaintext: string, aad: string): string;
-  open(sealed: string, aad: string): string;
-}
-
-/** AES-256-GCM with a random 96-bit IV; the associated data binds a value to its company and key. */
-export function createSecretBox(hexKey: string): SecretBox {
-  const key = Buffer.from(hexKey, "hex");
-  if (key.length !== 32 || !/^[0-9a-f]{64}$/i.test(hexKey)) throw new Error("The secrets key must be 64 hex characters (32 bytes)");
-  return {
-    seal(plaintext, aad) {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", key, iv);
-      cipher.setAAD(Buffer.from(aad, "utf8"));
-      const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-      return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), body.toString("base64")].join(":");
-    },
-    open(sealed, aad) {
-      const [v, iv, tag, body] = sealed.split(":");
-      if (v !== "v1" || !iv || !tag || !body) throw new Error("Could not decrypt: unknown ciphertext format");
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"));
-      decipher.setAAD(Buffer.from(aad, "utf8"));
-      decipher.setAuthTag(Buffer.from(tag, "base64"));
-      try {
-        return Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8");
-      } catch {
-        throw new Error("Could not decrypt: wrong key or tampered value");
-      }
-    },
-  };
-}
+// The sealed format lives with the column it protects (packages/db/src/secret-box.ts): the server writes and reads
+// company secrets, and the CLI's supervisor opens the memory service's sign-in from the same rows.
+export { createSecretBox, type SecretBox } from "@hindsight-os/db";
 
 /**
  * HOS_SECRETS_KEY (hex) wins; else the key file the CLI generated. Null when neither is configured, and null when the

@@ -45,6 +45,7 @@ import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
+import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretsService } from "./services/secrets";
 import { createTaskService } from "./services/tasks";
 import { createWakeService } from "./services/wakes";
@@ -84,7 +85,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
   // instead of storing a value in the clear.
   const instanceKey = loadInstanceKey(config);
-  const secrets = createSecretsService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null });
+  const secrets = createSecretsService({
+    db: deps.db,
+    box: instanceKey ? createSecretBox(instanceKey) : null,
+    // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
+    onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
+  });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.

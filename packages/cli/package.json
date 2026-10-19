@@ -26,6 +26,7 @@
     "@hindsight-os/shared": "workspace:*",
     "@types/node": "^24.10.0",
     "commander": "15.0.0",
+    "drizzle-orm": "^0.45.4",
     "esbuild": "0.28.2",
     "picocolors": "1.1.1",
     "postgres": "^3.4.9",

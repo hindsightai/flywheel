@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { companySecrets } from "@hindsight-os/db";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -53,5 +56,38 @@ describe("an instance with no secrets key", () => {
     } finally {
       await keyless.close();
     }
+  });
+});
+
+/**
+ * The memory service is one process per instance, started before anyone has signed in anywhere, and a process reads
+ * its environment once. Without this the first sign-in of a brand-new company would be picked up only on the next
+ * start: the wizard would finish green and the first memory write would fail.
+ */
+describe("a stored sign-in tells the supervisor there is something new to pick up", () => {
+  it("touches the instance's signal file with the key, and never the value", async () => {
+    const instanceDir = mkdtempSync(join(tmpdir(), "hos-instance-"));
+    const signalled = await createTestContext({ instanceDir });
+    try {
+      const company = (await createCompany(signalled, { name: "Signal", slug: "signal" })).id;
+      const signal = join(instanceDir, "run", "credentials.changed");
+      expect(existsSync(signal)).toBe(false);
+      expect((await signalled.request("PUT", `/api/v1/companies/${company}/secrets/CLAUDE_CODE_OAUTH_TOKEN`, { value: "sk-ant-oat01-secret" })).status).toBe(204);
+      const written = readFileSync(signal, "utf8");
+      expect(written).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+      expect(written).not.toContain("sk-ant-oat01-secret");
+      // Deleting one is a change too: the memory service must stop using what is gone.
+      const before = statSync(signal).mtimeMs;
+      await new Promise((r) => setTimeout(r, 5));
+      expect((await signalled.request("DELETE", `/api/v1/companies/${company}/secrets/CLAUDE_CODE_OAUTH_TOKEN`)).status).toBe(204);
+      expect(statSync(signal).mtimeMs).toBeGreaterThan(before);
+    } finally {
+      await signalled.close();
+      rmSync(instanceDir, { recursive: true, force: true });
+    }
+  });
+
+  it("is a no-op when nothing told the server where the instance lives", async () => {
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/OPENAI_API_KEY`, { value: "sk-1" })).status).toBe(204);
   });
 });

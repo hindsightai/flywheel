@@ -9,6 +9,11 @@ export interface SecretsServiceDeps {
   db: Database;
   /** Null when the instance has no key yet (no `onboard`): writes answer 503, reads find nothing. */
   box: SecretBox | null;
+  /**
+   * Told which key changed, so the supervisor can pick a new sign-in up for the memory service, which is one process
+   * per instance and read its environment when it started. Nothing to tell when the server runs outside one.
+   */
+  onChanged?: ((key: string) => void) | undefined;
 }
 
 const aad = (companyId: string, key: string) => `company:${companyId}:${key}`;
@@ -40,6 +45,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         .insert(companySecrets)
         .values({ id: newId(), companyId, key, ciphertext })
         .onConflictDoUpdate({ target: [companySecrets.companyId, companySecrets.key], set: { ciphertext, updatedAt: new Date() } });
+      deps.onChanged?.(key);
     },
     async remove(companyId: string, key: string): Promise<void> {
       await requireCompany(companyId);
@@ -48,6 +54,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         .where(and(eq(companySecrets.companyId, companyId), eq(companySecrets.key, key)))
         .returning({ id: companySecrets.id });
       if (rows.length === 0) throw new NotFoundError("Secret not found", { key });
+      deps.onChanged?.(key);
     },
     /** Server-side only (the executor hands these to adapters). Null when absent or when this instance has no key. */
     async readValue(companyId: string, key: string): Promise<string | null> {
