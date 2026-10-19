@@ -85,8 +85,9 @@
     "awaitingYou": "Awaiting you",
     "activity": "Recent activity",
     "noActivity": "No activity yet",
-    "noActivityHint": "Create a task and the feed starts here: status changes, assignments, and comments.",
-    "goToTasks": "Go to tasks"
+    "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",
+    "hireAgent": "Hire agent",
+    "createTask": "Create task"
   },
   "inbox": {
     "title": "Inbox",

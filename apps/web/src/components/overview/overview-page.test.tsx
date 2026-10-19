@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { api, cmo, company, ids, me, overview, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -38,10 +39,17 @@ describe("OverviewPage", () => {
     expect(within(rows[1] as HTMLElement).getByText("Todo")).toBeInTheDocument();
   });
 
-  it("explains how the feed starts when there is no activity", async () => {
-    mockFetch(routes(overview({ recentActivity: [] })));
+  it("offers Hire agent and Create task from the empty feed and opens each dialog in place", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes(overview({ recentActivity: [] })), { path: `${base}/goals`, body: { items: [] } }]);
     renderWithProviders(<OverviewPage />, { company: company() });
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to tasks" })).toHaveAttribute("href", "/c/acme/tasks");
+    expect(screen.getByText("Hire an agent, then create a task and assign it. The feed starts with the first change.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hire agent" }));
+    expect(await screen.findByRole("dialog", { name: "Hire agent" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    expect(await screen.findByRole("dialog", { name: "Create task" })).toBeInTheDocument();
   });
 });
