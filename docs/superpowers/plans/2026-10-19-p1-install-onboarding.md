@@ -681,8 +681,11 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
     HOS_INSTANCE_DIR: paths.root,
     HOS_SERVER_PORT: String(config.server.port),
     HOS_WEB_PORT: String(config.web.port),
-    PORT: String(config.web.port),
-    HOSTNAME: "127.0.0.1",
+    // PORT and HOSTNAME are the web server's own and are pinned on that child in commands/start.ts. HOSTNAME must be
+    // `localhost`: Next writes the host it was given into the URLs it builds for itself and its own parser rewrites a
+    // loopback address to that name, so `127.0.0.1` makes every next-intl rewrite look like a rewrite to another
+    // server and every page answers 307 to itself. The child is started with --dns-result-order=ipv4first so the
+    // name still binds 127.0.0.1, which is the address this command probes and prints.
     HOS_API_URL: `http://127.0.0.1:${config.server.port}`,
     HOS_DATABASE_URL: databaseUrl(config),
     HOS_HINDSIGHT_URL: hindsightUrl(config),

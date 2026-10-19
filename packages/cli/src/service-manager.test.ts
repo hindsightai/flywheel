@@ -59,6 +59,16 @@ test("uninstall boots the job out and removes the definition, so nothing is left
   await m.uninstall();
   assert.ok(!existsSync(m.definitionPath));
   assert.ok(exec.calls.includes("launchctl bootout gui/501/io.hindsight.os.gone"));
+  assert.ok(exec.calls.includes("launchctl disable gui/501/io.hindsight.os.gone"), "the installed service is told not to come back at login");
+});
+
+test("uninstall leaves no launchd override behind for a service it never installed", async () => {
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.absent": {} });
+  const m = new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  assert.ok(!existsSync(m.definitionPath));
+  await m.uninstall();
+  // `launchctl disable` writes a permanent override into launchd's database, even for a label with no job.
+  assert.ok(!exec.calls.some((c) => c.includes("disable")), `nothing was disabled: ${exec.calls.join(", ")}`);
 });
 
 test("servicePath dedupes PATH, resolves symlinked entries, and drops directories that no longer exist", () => {

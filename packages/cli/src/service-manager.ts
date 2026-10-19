@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { realExec, type Exec } from "./exec";
 
@@ -146,9 +146,17 @@ export class LaunchdManager {
     }
     return { changed };
   }
+  /** Is there a service definition here — one this instance installed? */
+  private isInstalled(): boolean {
+    return existsSync(this.definitionPath);
+  }
   async uninstall(): Promise<void> {
+    const installed = this.isInstalled();
     await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
-    await this.exec("launchctl", ["disable", `${this.domain}/${this.name}`]);
+    // `launchctl disable` writes an override into launchd's own database and leaves it there: for a label that was
+    // never installed that is a permanent entry for a job that does not exist. Nothing is disabled that was not
+    // installed here.
+    if (installed) await this.exec("launchctl", ["disable", `${this.domain}/${this.name}`]);
     rmSync(this.definitionPath, { force: true });
   }
   async start(): Promise<void> {
@@ -163,14 +171,7 @@ export class LaunchdManager {
   async status(): Promise<ServiceStatus> {
     const r = await this.exec("launchctl", ["print", `${this.domain}/${this.name}`]);
     const pid = Number.parseInt(r.stdout.match(/\bpid = (\d+)/)?.[1] ?? "", 10);
-    let installed = false;
-    try {
-      readFileSync(this.definitionPath);
-      installed = true;
-    } catch {
-      /* absent */
-    }
-    return { platform: "launchd", name: this.name, installed, active: r.code === 0 && /state = running/.test(r.stdout), pid: Number.isInteger(pid) ? pid : null, definitionPath: this.definitionPath };
+    return { platform: "launchd", name: this.name, installed: this.isInstalled(), active: r.code === 0 && /state = running/.test(r.stdout), pid: Number.isInteger(pid) ? pid : null, definitionPath: this.definitionPath };
   }
 }
 

@@ -44,6 +44,32 @@ export async function httpAnswers(url: string, timeoutMs = 1500): Promise<boolea
   }
 }
 
+/**
+ * The host the web app is given. Next writes the host it was started with into every URL it builds for itself, and
+ * its own URL parser rewrites a loopback address to the name `localhost`: with HOSTNAME=127.0.0.1 the next-intl
+ * rewrite comes back as `http://localhost:<port>/en` while the router compares it against `http://127.0.0.1:<port>/`.
+ * The two origins differ, so the rewrite is taken for a rewrite to a different server and the page answers 307 to
+ * itself — an endless redirect for anything that follows one, a browser included. `localhost` is the one spelling
+ * that comes back out of that parser unchanged, so it is the one the web child is started with.
+ */
+export const WEB_HOSTNAME = "localhost";
+
+/**
+ * `localhost` is both loopback addresses, and Node binds whichever its resolver returns first — on macOS ::1, which
+ * nothing here can reach. Pinning the resolution to IPv4 makes the web app bind 127.0.0.1: the address this command
+ * prints, waits for, and hands the operator.
+ */
+export const WEB_NODE_ARGS: readonly string[] = ["--dns-result-order=ipv4first"];
+
+/**
+ * The web child's environment. Next's standalone server takes its port from PORT and its host from HOSTNAME; both
+ * are pinned here, after everything else, so neither the operator's shell nor the instance .env can send the web app
+ * to an address the rest of this command does not know about.
+ */
+export function webChildEnv(config: InstanceConfig, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...base, PORT: String(config.web.port), HOSTNAME: WEB_HOSTNAME };
+}
+
 /** Where the bundles live when this file runs from dist/, or null in the workspace. */
 function bundleDir(): string | null {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -114,7 +140,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       const root = workspaceRoot();
       children.push(
         { name: "server", command: "pnpm", args: ["--filter", "@hindsight-os/server", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`), onOutput: (l) => logs.write("server", l) },
-        { name: "web", command: "pnpm", args: ["--filter", "@hindsight-os/web", "dev"], cwd: root, env, ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
+        { name: "web", command: "pnpm", args: ["--filter", "@hindsight-os/web", "dev"], cwd: root, env: webChildEnv(config, env), ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
       );
     } else {
       const webServer = join(dist, "web", "apps", "web", "server.js");
@@ -132,7 +158,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
           ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`),
           onOutput: (l) => logs.write("server", l),
         },
-        { name: "web", command: process.execPath, args: [webServer], env: production, ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), onOutput: (l) => logs.write("web", l) },
+        { name: "web", command: process.execPath, args: [...WEB_NODE_ARGS, webServer], env: webChildEnv(config, production), ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), onOutput: (l) => logs.write("web", l) },
       );
     }
     await sup.start(children);

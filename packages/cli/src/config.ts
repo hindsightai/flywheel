@@ -110,8 +110,9 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
     HOS_INSTANCE_DIR: paths.root,
     HOS_SERVER_PORT: String(config.server.port),
     HOS_WEB_PORT: String(config.web.port),
-    PORT: String(config.web.port),
-    HOSTNAME: "127.0.0.1",
+    // PORT and HOSTNAME are the web server's own: they are set on that child alone, in commands/start.ts. The
+    // process environment wins here, and a PORT or HOSTNAME already in the operator's shell would otherwise move
+    // the web app off the address the rest of this command probes and prints.
     HOS_API_URL: `http://127.0.0.1:${config.server.port}`,
     HOS_DATABASE_URL: databaseUrl(config),
     HOS_HINDSIGHT_URL: hindsightUrl(config),

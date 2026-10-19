@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fakeExec, tempHome } from "../../test/helpers";
-import { defaultConfig, writeConfig } from "../config";
+import { childEnv, defaultConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
-import { httpAnswers } from "./start";
+import { WEB_HOSTNAME, httpAnswers, webChildEnv } from "./start";
 import { runUninstall } from "./uninstall";
 import { latestVersion, runUpdate } from "./update";
 
@@ -60,6 +60,20 @@ test("latestVersion reads npm's answer and gives up quietly on anything else", a
   assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "1.2.3\n" } })), "1.2.3");
   assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "not a version" } })), null);
   assert.equal(await latestVersion(fakeExec({})), null);
+});
+
+/**
+ * Both halves of the address the operator is sent to. `127.0.0.1` as the host would come back out of Next's own URL
+ * parser as `localhost`, every next-intl rewrite would look like a rewrite to another server, and every page would
+ * answer 307 to itself; an ambient PORT or HOSTNAME would move the web app off the port that was probed and printed.
+ */
+test("the web child is pinned to the configured port and to the one host name Next's URL parser leaves alone", () => {
+  const paths = instancePaths(home, "web");
+  const config = { ...defaultConfig("web"), web: { port: 3456 } };
+  const env = webChildEnv(config, childEnv(paths, config, { PORT: "9999", HOSTNAME: "a-laptop.local" }));
+  assert.equal(env.PORT, "3456");
+  assert.equal(env.HOSTNAME, WEB_HOSTNAME);
+  assert.equal(WEB_HOSTNAME, "localhost");
 });
 
 test("the web app counts as started when it redirects, and not when nothing listens", async () => {

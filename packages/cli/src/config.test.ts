@@ -36,7 +36,8 @@ test("childEnv maps the config to HOS_* variables and lets .env and the process 
   const env = childEnv(paths, config, { PATH: "/usr/bin", HOS_LOG_LEVEL: "warn" });
   assert.equal(env.HOS_SERVER_PORT, "4800");
   assert.equal(env.HOS_WEB_PORT, "3200");
-  assert.equal(env.PORT, "3200");
+  assert.equal(env.PORT, undefined, "PORT and HOSTNAME are the web server's own; `start` pins them on that child");
+  assert.equal(env.HOSTNAME, undefined);
   assert.equal(env.HOS_API_URL, "http://127.0.0.1:4800");
   assert.equal(env.HOS_DATABASE_URL, "postgresql://hos:hos@127.0.0.1:54330/hindsight_os");
   assert.equal(env.HOS_HINDSIGHT_URL, "http://127.0.0.1:8890");
