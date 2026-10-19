@@ -28,15 +28,14 @@ Clone the checkout next to this repository if you have not:
 git clone git@github.com:vectorize-io/hindsight.git ../hindsight
 ```
 
-Run Hindsight from it against the compose Postgres:
+If you already have a Hindsight running on `http://localhost:8888`, that is all `pnpm dev` needs: it checks the URL in `.env` and uses it. Only if you have none, run one from the checkout against the compose Postgres:
 
 ```bash
 pnpm hindsight:dev          # uv run --project $HOS_HINDSIGHT_SOURCE_DIR hindsight-api --port $HOS_HINDSIGHT_PORT
 ```
 
 `HOS_HINDSIGHT_SOURCE_DIR` defaults to `../hindsight/hindsight-api-slim` relative to the repo root and must point into
-the same checkout the client is linked from. If something else already listens on `8888` (another Hindsight, for
-example), set `HOS_HINDSIGHT_PORT=8889` and `HOS_HINDSIGHT_URL=http://localhost:8889` in `.env`. The script runs from
+the same checkout the client is linked from. The script runs from
 this repository's root on purpose: Hindsight's entry point loads the nearest `.env` above its working directory and
 lets it override the environment, so running inside the checkout would pick up the checkout's own `.env`.
 
