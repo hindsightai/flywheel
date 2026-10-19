@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
@@ -9,6 +9,7 @@ import { currentPaths, type InstancePaths } from "../home";
 import { LogFiles } from "../logs";
 import { openInstanceSecrets, resolveMemoryCredential, watchCredentialSignal, type SecretReader } from "../memory-credential";
 import { migrateAndSeed } from "../migrate";
+import { readPid } from "../pid";
 import { EmbeddedCluster } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
 
@@ -29,6 +30,20 @@ async function httpOk(url: string, timeoutMs = 1500): Promise<boolean> {
   }
 }
 
+/**
+ * The web app is up as soon as it answers. Its pages redirect — the language is decided per request — so a redirect is
+ * not a failure, and nothing here follows one: a page that redirects to itself would otherwise look like a hang and
+ * the supervisor would give up on a web app that is running perfectly well.
+ */
+export async function httpAnswers(url: string, timeoutMs = 1500): Promise<boolean> {
+  try {
+    await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Where the bundles live when this file runs from dist/, or null in the workspace. */
 function bundleDir(): string | null {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -38,17 +53,6 @@ function bundleDir(): string | null {
 export function workspaceRoot(): string {
   // packages/cli/src/commands → repo root, in the workspace only.
   return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-}
-
-export function readPid(paths: InstancePaths): number | null {
-  try {
-    const pid = Number.parseInt(readFileSync(paths.pidFile, "utf8"), 10);
-    if (!Number.isInteger(pid)) return null;
-    process.kill(pid, 0);
-    return pid;
-  } catch {
-    return null;
-  }
 }
 
 export async function runStart(options: StartOptions, deps: { paths?: InstancePaths; config?: InstanceConfig } = {}): Promise<void> {
@@ -110,7 +114,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       const root = workspaceRoot();
       children.push(
         { name: "server", command: "pnpm", args: ["--filter", "@hindsight-os/server", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`), onOutput: (l) => logs.write("server", l) },
-        { name: "web", command: "pnpm", args: ["--filter", "@hindsight-os/web", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
+        { name: "web", command: "pnpm", args: ["--filter", "@hindsight-os/web", "dev"], cwd: root, env, ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), readyTimeoutMs: 120_000, onOutput: (l) => logs.write("web", l) },
       );
     } else {
       const webServer = join(dist, "web", "apps", "web", "server.js");
@@ -128,7 +132,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
           ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`),
           onOutput: (l) => logs.write("server", l),
         },
-        { name: "web", command: process.execPath, args: [webServer], env: production, ready: () => httpOk(`http://127.0.0.1:${config.web.port}/`), onOutput: (l) => logs.write("web", l) },
+        { name: "web", command: process.execPath, args: [webServer], env: production, ready: () => httpAnswers(`http://127.0.0.1:${config.web.port}/`), onOutput: (l) => logs.write("web", l) },
       );
     }
     await sup.start(children);

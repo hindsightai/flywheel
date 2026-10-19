@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { currentPaths } from "../home";
-import { readPid } from "./start";
+import { readPid } from "../pid";
 
 export async function runStop(options: { instance?: string | undefined }): Promise<boolean> {
   const paths = currentPaths(options.instance);

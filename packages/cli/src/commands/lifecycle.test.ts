@@ -2,9 +2,12 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fakeExec, tempHome } from "../../test/helpers";
 import { defaultConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
+import { httpAnswers } from "./start";
 import { runUninstall } from "./uninstall";
 import { latestVersion, runUpdate } from "./update";
 
@@ -57,4 +60,21 @@ test("latestVersion reads npm's answer and gives up quietly on anything else", a
   assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "1.2.3\n" } })), "1.2.3");
   assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "not a version" } })), null);
   assert.equal(await latestVersion(fakeExec({})), null);
+});
+
+test("the web app counts as started when it redirects, and not when nothing listens", async () => {
+  // The landing page answers 307 and points at itself until the language is settled, so a readiness check that
+  // insisted on 200 — or that followed the redirect — would call a perfectly healthy web app dead.
+  const server = createServer((_req, res) => {
+    res.writeHead(307, { location: "/" });
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    assert.equal(await httpAnswers(`http://127.0.0.1:${port}/`), true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  assert.equal(await httpAnswers(`http://127.0.0.1:${port}/`), false);
 });

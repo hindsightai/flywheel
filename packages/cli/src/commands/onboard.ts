@@ -12,7 +12,7 @@ import { isPortFree as realIsPortFree } from "../ports";
 import { ensureSecretsKey } from "../secrets-key";
 import { detectServiceManager, type ServiceManager } from "../service-manager";
 import { VERSION } from "../version";
-import { runStart } from "./start";
+import { httpAnswers, runStart } from "./start";
 
 export interface OnboardOptions {
   instanceId: string;
@@ -119,7 +119,8 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number): Promis
   return false;
 }
 
-const webReachable = (url: string, timeoutMs: number) => waitFor(() => fetch(url, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false), timeoutMs);
+// Answering is enough: the wizard's page redirects to the visitor's language, and a redirect is not a failure.
+const webReachable = (url: string, timeoutMs: number) => waitFor(() => httpAnswers(url), timeoutMs);
 /** The first start of a bundled memory service resolves several GB of wheels, so the wait is generous. */
 const READY_TIMEOUT_MS = 20 * 60 * 1000;
 

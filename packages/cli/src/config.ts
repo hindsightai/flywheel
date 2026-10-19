@@ -44,6 +44,21 @@ export function defaultConfig(instanceId: string): InstanceConfig {
   };
 }
 
+/**
+ * A configuration file that exists but cannot be used, with one line per field so a reader can repeat them. There is
+ * no command that rewrites a broken file in place, so nothing here offers one: the fix is to correct the fields or to
+ * remove the file and onboard again.
+ */
+export class ConfigFileError extends Error {
+  constructor(
+    readonly file: string,
+    readonly issues: readonly string[],
+  ) {
+    super(`${file} cannot be used:\n${issues.map((i) => `  ${i}`).join("\n")}\nFix those fields, or delete the file and run \`hindsight-os onboard\` again.`);
+    this.name = "ConfigFileError";
+  }
+}
+
 /** Null when there is no config yet; throws with the file name when the file exists but is not valid. */
 export function readConfig(paths: InstancePaths): InstanceConfig | null {
   if (!existsSync(paths.config)) return null;
@@ -51,13 +66,10 @@ export function readConfig(paths: InstancePaths): InstanceConfig | null {
   try {
     raw = JSON.parse(readFileSync(paths.config, "utf8"));
   } catch (err) {
-    throw new Error(`${paths.config} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+    throw new ConfigFileError(paths.config, [`the file is not valid JSON: ${err instanceof Error ? err.message : String(err)}`]);
   }
   const parsed = InstanceConfig.safeParse(raw);
-  if (!parsed.success) {
-    const lines = parsed.error.issues.map((i) => `  ${i.path.join(".") || "(root)"}: ${i.message}`);
-    throw new Error(`${paths.config} is invalid. Fix these fields or run \`hindsight-os onboard --repair\`:\n${lines.join("\n")}`);
-  }
+  if (!parsed.success) throw new ConfigFileError(paths.config, parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`));
   return parsed.data;
 }
 

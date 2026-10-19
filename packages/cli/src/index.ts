@@ -1,9 +1,11 @@
 import { Command } from "commander";
 import { VERSION } from "./version";
+import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
 import { registerServiceCommand } from "./commands/service";
 import { registerStartCommand } from "./commands/start";
 import { registerStopCommand } from "./commands/stop";
+import { registerTestDriveCommand } from "./commands/test-drive";
 import { registerUninstallCommand } from "./commands/uninstall";
 import { registerUpdateCommand } from "./commands/update";
 
@@ -17,13 +19,30 @@ export function buildProgram(): Command {
   registerStartCommand(program);
   registerStopCommand(program);
   registerServiceCommand(program);
+  registerDoctorCommand(program);
+  registerTestDriveCommand(program);
   registerUpdateCommand(program);
   registerUninstallCommand(program);
   return program;
 }
 
+/**
+ * `embedded-postgres` (reached from `start`) installs an exit hook that calls `process.exit(0)` as soon as the event
+ * loop empties, which throws away the exit code a command set. So a command that set one exits here instead, after
+ * everything it printed has actually been written — `doctor` has to be able to exit non-zero.
+ */
+async function finish(): Promise<void> {
+  const code = process.exitCode;
+  if (typeof code !== "number" || code === 0) return;
+  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+  process.exit(code);
+}
+
 const program = buildProgram();
-program.parseAsync(process.argv).catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+program
+  .parseAsync(process.argv)
+  .then(finish)
+  .catch((err: unknown) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });

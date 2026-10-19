@@ -1,0 +1,59 @@
+import { existsSync } from "node:fs";
+import type { DetectedHarnessKind } from "@hindsight-os/shared";
+import { hindsightUrl, readEnvFile, type HindsightLlmProvider } from "../config";
+import { SIGN_IN, startCommand } from "./shared";
+import type { Check, CheckResult, CheckState } from "./types";
+
+/** The model key the service reads when no coding agent on the machine is signed in. */
+const KEY = "HINDSIGHT_API_LLM_API_KEY";
+
+/** The two providers that sign in through a coding agent already on the machine, and the agent each one needs. */
+const SIGN_IN_PROVIDERS: Partial<Record<HindsightLlmProvider, { kind: DetectedHarnessKind; label: string }>> = {
+  "claude-code": { kind: "claude_local", label: "Claude Code" },
+  "openai-codex": { kind: "codex_local", label: "Codex" },
+};
+
+const NO_MODEL = "The memory service has no model: agents run, but nothing is learned between runs";
+
+async function memoryModel(ctx: Parameters<Check>[0], state: CheckState): Promise<CheckResult[]> {
+  const config = state.config;
+  // Only a service this instance runs is this instance's business: one the operator points at brings its own model.
+  if (!config || config.hindsight.mode !== "managed") return [];
+  const result = (status: CheckResult["status"], message: string, fix?: string): CheckResult[] => [{ name: "Memory model", status, message, ...(fix === undefined ? {} : { fix }) }];
+
+  // A sign-in provider: a key would not help, because the service signs in as the coding agent it was set up with.
+  const signIn = SIGN_IN_PROVIDERS[config.hindsight.llmProvider];
+  if (signIn) {
+    const harness = (await state.harnesses()).items.find((h) => h.kind === signIn.kind);
+    if (harness?.status === "ready") return result("pass", `Your ${signIn.label} sign-in`);
+    // The line above this one already says the sign-in check did not answer and what to do about it.
+    if (harness?.status === "unknown") return result("warn", `Set up to use your ${signIn.label} sign-in, which could not be confirmed`);
+    return result("warn", `${NO_MODEL}: it was set up to use your ${signIn.label} sign-in, and ${signIn.label} is not signed in`, SIGN_IN[signIn.kind] ?? `Sign in to ${signIn.label}`);
+  }
+
+  if ((ctx.env[KEY] ?? "").trim()) return result("pass", `The ${KEY} set in this environment`);
+  if ((readEnvFile(ctx.paths.envFile)[KEY] ?? "").trim()) return result("pass", `The ${KEY} set in ${ctx.paths.envFile}`);
+  return result("warn", NO_MODEL, `Sign in to Claude Code or Codex and run \`hindsight-os onboard\` again, or set ${KEY} in ${ctx.paths.envFile}`);
+}
+
+/** Whether the memory service answers, and whether it has a model to think with. Two findings, two lines. */
+export const hindsightCheck: Check = async (ctx, state) => {
+  const config = state.config;
+  if (!config) return [];
+  if (config.hindsight.mode === "fake") {
+    return [{ name: "Memory service", status: "pass", message: "Simulated for this instance; nothing is downloaded or started" }];
+  }
+  const url = hindsightUrl(config);
+  if (await ctx.healthy(url)) {
+    const where = config.hindsight.mode === "external" ? `Answering at ${url} (yours; this instance uses it and never replaces it)` : `Answering on :${config.hindsight.port}`;
+    return [{ name: "Memory service", status: "pass", message: where }, ...(await memoryModel(ctx, state))];
+  }
+  if (config.hindsight.mode === "external") {
+    return [{ name: "Memory service", status: "fail", message: `Nothing answers at ${url}`, fix: "Start it, or set HOS_HINDSIGHT_URL to one that is running" }];
+  }
+  // Managed and not answering. When the tool that fetches it is not here yet, say so: the first start takes minutes
+  // rather than seconds, and an operator who does not know that reads the wait as a hang.
+  const haveUv = existsSync(ctx.paths.uv) || (await ctx.exec("uvx", ["--version"], { timeoutMs: 5000 })).code === 0;
+  const firstStart = haveUv ? "" : "; the first start downloads it, which takes several minutes";
+  return [{ name: "Memory service", status: "fail", message: `Not running on :${config.hindsight.port}${firstStart}`, fix: await startCommand(state) }, ...(await memoryModel(ctx, state))];
+};

@@ -20,7 +20,7 @@
     "db:seed": "node scripts/db.mjs seed",
     "e2e": "node scripts/e2e.mjs",
     "e2e:install": "pnpm --filter @hindsight-os/web exec playwright install chromium",
-    "hindsight:check": "pnpm --filter hindsight-os exec tsx src/index.ts doctor --only hindsight",
+    "hindsight:check": "pnpm --filter hindsight-os exec tsx src/index.ts --instance dev doctor --only hindsight",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
