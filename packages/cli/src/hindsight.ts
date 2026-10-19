@@ -157,8 +157,13 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     // Every variable the container needs goes by name, not value: `-e NAME` takes the value from this process's
     // environment, so nothing — the provider sign-in and HINDSIGHT_API_LLM_API_KEY least of all — appears in a command
     // line, which `ps` shows to every user on the machine. The values travel in the child's environment instead.
+    // The host's view of where the service listens is not the container's: the mapping below publishes the host port
+    // from the container's own 8888, so HINDSIGHT_API_PORT and HINDSIGHT_API_HOST stay the container's defaults —
+    // overriding them would make it listen where nothing is published and the health probe could never pass. The same
+    // reasoning already excludes HINDSIGHT_API_DATABASE_URL, whose pg0 instance lives inside the container.
+    const containerOwned = ["HINDSIGHT_API_DATABASE_URL", "HINDSIGHT_API_HOST", "HINDSIGHT_API_PORT"];
     const containerEnv: NodeJS.ProcessEnv = {
-      ...Object.fromEntries(Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST")),
+      ...Object.fromEntries(Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
       ...providerCredentials(config, env),
     };
     const envFlags = Object.keys(containerEnv).flatMap((k) => ["-e", k]);

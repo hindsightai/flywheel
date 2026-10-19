@@ -204,3 +204,34 @@ test("the docker fallback renders no secret value in its argument vector: every 
   assert.ok(args.includes("HINDSIGHT_API_LLM_MODEL"), rendered);
   assert.equal(result.child!.env!.HINDSIGHT_API_LLM_MODEL, "claude-sonnet-4-5");
 });
+
+test("the docker fallback's port variable and its port mapping agree when the host port is not 8888", async () => {
+  // The host port is only 8888 on a machine where nothing else holds it. On a machine that already runs a memory
+  // service the search lands higher, and the container must still listen on the port the mapping publishes from —
+  // its own 8888 — or the health probe can never pass.
+  const base = defaultConfig("default");
+  const result = await ensureHindsight(
+    {
+      paths,
+      config: { ...base, hindsight: { ...base.hindsight, port: 8890 } },
+      env: { PATH: "/usr/bin" },
+      ...quiet,
+    },
+    {
+      healthy: async () => false,
+      exec: fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } }),
+      ensureUv: async () => {
+        throw new Error("no network");
+      },
+    },
+  );
+  const args = result.child!.args;
+  assert.equal(result.url, "http://127.0.0.1:8890");
+  assert.ok(args.includes("127.0.0.1:8890:8888"), args.join(" "));
+  // Neither the container's HINDSIGHT_API_PORT nor its HINDSIGHT_API_HOST is overridden from the host's view of the
+  // world: both are the container's business, exactly as HINDSIGHT_API_DATABASE_URL already is.
+  assert.ok(!args.includes("HINDSIGHT_API_PORT"), args.join(" "));
+  assert.equal(result.child!.env!.HINDSIGHT_API_PORT, undefined);
+  assert.equal(result.child!.env!.HINDSIGHT_API_HOST, undefined);
+  assert.equal(result.child!.env!.HINDSIGHT_API_DATABASE_URL, undefined);
+});
