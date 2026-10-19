@@ -285,6 +285,7 @@ Candidates for engine work in sub-project B, in priority order:
 5. Per-tag webhook filters, so the OS can react when consolidation of one goal or team scope completes.
 6. Principal-scoped governance in the OSS core. Hindsight Cloud already has per-principal, per-tag read and write grants that match this model, but it is cloud-only and feature-flagged. Until then the OS enforces scope, which holds as long as agents reach Hindsight only through OS tools.
 7. Tag parameters on the Hindsight agent SDK tools, which currently take none.
+8. Bank deletion must invalidate the per-process bank-info cache. Today `delete_bank` clears only the stats cache, so `GET /config` and `GET /stats` on a deleted bank answer 200 for up to `HINDSIGHT_API_BANK_INFO_CACHE_TTL_SECONDS` (default 30 s) before answering 404; found by the phase 6 contract test, which polls for the eviction as a workaround.
 
 ## 8. UI
 
