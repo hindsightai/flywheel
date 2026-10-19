@@ -51,7 +51,7 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
         >
           <Icon className="size-5 shrink-0" />
           {collapsed ? null : <span className="flex-1">{t(item.id)}</span>}
-          {!collapsed && item.id === "inbox" && inboxCount !== undefined ? <span className="text-[11px] tabular-nums opacity-80">{inboxCount}</span> : null}
+          {!collapsed && item.id === "inbox" && inboxCount !== undefined && inboxCount > 0 ? <span className="text-[11px] tabular-nums opacity-80">{inboxCount}</span> : null}
         </Link>
       </li>
     );

@@ -1,5 +1,6 @@
 import { sql as raw } from "drizzle-orm";
-import { agents, companies, goals, users } from "./schema";
+import { AGENT_ROLES } from "@hindsight-os/shared";
+import { agents, companies, goals, tasks, users } from "./schema";
 import { migrate } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
@@ -16,6 +17,8 @@ const EXPECTED_TABLES = [
   "projects",
   "task_activity",
   "task_comments",
+  "task_inbox_dismissals",
+  "task_read_states",
   "task_relations",
   "tasks",
   "users",
@@ -97,6 +100,23 @@ describe("constraints", () => {
 
   it("rejects a malformed task key", async () => {
     await expect(t.db.insert(companies).values({ ...company(), taskKey: "ab" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
+  });
+
+  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const [agent] = await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "ceo", name: "CEO", title: "Chief Executive Officer", avatarSeed: "c" }).returning();
+    expect(agent?.status).toBe("active");
+    expect(agent?.role).toBe("general");
+    const [task] = await t.db.insert(tasks).values({ id: newId(), companyId: c.id, identifier: "ACME-1", title: "First" }).returning();
+    expect(task?.status).toBe("todo");
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'agent_role'
+      order by e.enumsortorder`;
+    expect(labels.map((row) => row.enumlabel)).toEqual([...AGENT_ROLES]);
   });
 
   it("cascades a company delete to its agents", async () => {

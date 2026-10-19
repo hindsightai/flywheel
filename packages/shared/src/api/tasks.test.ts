@@ -11,11 +11,11 @@ import {
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
 describe("TaskCreate", () => {
-  it("defaults description, status, priority, assignee, project, parent, goal, and due date", () => {
+  it("defaults description, status (todo), priority, assignee, project, parent, goal, and due date", () => {
     expect(TaskCreate.parse({ title: "Write the script" })).toEqual({
       title: "Write the script",
       description: "",
-      status: "triage",
+      status: "todo",
       priority: 0,
       assignee: null,
       projectId: null,

@@ -2,7 +2,8 @@ import type { Database } from "@hindsight-os/db";
 import type { Inbox, InboxItem, User } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
-import { listInboxTasks, toTask } from "../repos/tasks";
+import { listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
+import { findTask, toTask } from "../repos/tasks";
 
 export interface InboxServiceDeps {
   db: Database;
@@ -20,21 +21,44 @@ export function compareInboxItems(a: InboxItem, b: InboxItem): number {
 export function createInboxService(deps: InboxServiceDeps) {
   const { db } = deps;
 
-  /** The inbox without the company check, for callers (the overview) that have already verified it. */
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  async function requireTask(companyId: string, taskId: string): Promise<void> {
+    await requireCompany(companyId);
+    if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { companyId, taskId });
+  }
+
+  /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
   async function listForCompany(companyId: string, user: User): Promise<Inbox> {
-    const rows = await listInboxTasks(db, companyId, user.id);
-    const items: InboxItem[] = rows.map((row) => ({ task: toTask(row), reason: row.status === "in_review" ? "awaiting_review" : "assigned_to_you" }));
+    const rows = await listInboxRows(db, companyId, user.id);
+    const items: InboxItem[] = rows.map((row) => ({
+      task: toTask(row.task),
+      reason: row.task.status === "in_review" ? "awaiting_review" : "assigned_to_you",
+      unread: row.unread,
+    }));
     items.sort(compareInboxItems);
-    return { items };
+    return { items, unreadCount: items.filter((item) => item.unread).length };
   }
 
   return {
-    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, each with a reason. */
+    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, each with a reason and (P0) an unread flag. */
     async list(companyId: string, user: User): Promise<Inbox> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      await requireCompany(companyId);
       return listForCompany(companyId, user);
     },
     listForCompany,
+    /** The task page calls this on open. Idempotent. */
+    async markRead(companyId: string, taskId: string, user: User): Promise<void> {
+      await requireTask(companyId, taskId);
+      await upsertReadState(db, { companyId, taskId, userId: user.id });
+    },
+    /** Hides the task from this user's inbox until something happens on it. */
+    async dismiss(companyId: string, taskId: string, user: User): Promise<void> {
+      await requireTask(companyId, taskId);
+      await upsertDismissal(db, { companyId, taskId, userId: user.id });
+    },
   };
 }
 

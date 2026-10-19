@@ -93,6 +93,8 @@ describe("TasksPage", () => {
     await screen.findByRole("link", { name: "ACME-1" });
     await user.click(screen.getByRole("button", { name: "Create task" }));
     const dialog = await screen.findByRole("dialog", { name: "Create task" });
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(2); // Title and Description; the rest is behind More
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
     await user.type(within(dialog).getByLabelText("Title"), "Edit the cut");
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ACME-3 created"));
@@ -107,5 +109,33 @@ describe("TasksPage", () => {
       dueDate: null,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps project, goal, priority, assignee, parent, and due date behind More and sends what is picked there", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...routes(), { method: "POST", path: tasksPath, body: thirdTask() }]);
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("link", { name: "ACME-1" });
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create task" });
+    await user.type(within(dialog).getByLabelText("Title"), "Book the studio");
+    await user.click(within(dialog).getByRole("button", { name: "More" }));
+    for (const name of ["Project", "Goal", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
+    expect(within(dialog).getByText("Parent task")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Due date")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: "Project" }));
+    await user.click(await screen.findByRole("option", { name: /^OPS/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("OPS-1 created"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      title: "Book the studio",
+      description: "",
+      priority: 0,
+      assignee: null,
+      projectId: ids.project,
+      goalId: null,
+      parentTaskId: null,
+      dueDate: null,
+    });
   });
 });

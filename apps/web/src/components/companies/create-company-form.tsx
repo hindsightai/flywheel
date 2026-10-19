@@ -9,11 +9,12 @@ import { useRouter } from "@/i18n/navigation";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useCreateCompany } from "@/lib/api/companies";
 import { rememberLastCompany } from "@/lib/last-company";
+import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
 
 /**
- * /companies/new asks for a name and a description, like Paperclip. The slug (`slugify(name)`) and the task key
- * (`deriveTaskKey(slug)`) are derived silently and sent with the POST; the mission and the disposition live in Settings.
+ * /companies/new asks for a name, like Paperclip; the description folds behind More. The slug (`slugify(name)`) and the
+ * task key (`deriveTaskKey(slug)`) are derived silently and sent with the POST; the mission and the disposition live in Settings.
  * Because both derived values come from the name, a server error on either of them is reported under Name.
  */
 export function CreateCompanyForm() {
@@ -63,9 +64,11 @@ export function CreateCompanyForm() {
           <Field id="company-name" label={t("name")} error={nameError}>
             <Input id="company-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required maxLength={120} {...fieldControlProps("company-name", { error: nameError })} />
           </Field>
-          <Field id="company-description" label={t("description")} error={descriptionError}>
-            <Textarea id="company-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000} {...fieldControlProps("company-description", { error: descriptionError })} />
-          </Field>
+          <Disclosure label={t("more")} forceOpen={descriptionError !== undefined}>
+            <Field id="company-description" label={t("description")} error={descriptionError}>
+              <Textarea id="company-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000} {...fieldControlProps("company-description", { error: descriptionError })} />
+            </Field>
+          </Disclosure>
           <div className="flex justify-end">
             <Button type="submit" variant="gradient" disabled={!canSubmit}>
               {create.isPending ? t("submitting") : t("submit")}

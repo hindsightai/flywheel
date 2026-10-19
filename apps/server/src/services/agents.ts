@@ -1,7 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import {
+  AGENT_ROLE_CHARTERS,
+  AGENT_ROLE_NAMES,
+  AGENT_ROLE_TITLES,
   deriveAgentScope,
+  pickDefaultManager,
   Slug,
   slugify,
   type Agent,
@@ -39,6 +43,18 @@ export function wouldCreateCycle(agentId: string, managerId: string, rows: reado
   return false;
 }
 
+/** The name as typed (or the role's name), numbered " 2", " 3", … until its slug is free in the company. Pure; the caller holds the company lock. An unslugifiable name comes back with slug "" for the caller to reject. */
+export function uniqueAgentName(base: string, takenSlugs: ReadonlySet<string>): { name: string; slug: string } {
+  const trimmed = base.trim();
+  let name = trimmed;
+  let slug = slugify(name);
+  for (let n = 2; slug !== "" && takenSlugs.has(slug); n++) {
+    name = `${trimmed} ${n}`;
+    slug = slugify(name);
+  }
+  return { name, slug };
+}
+
 /**
  * Nests non-retired agents under their managers. Rows arrive sorted by name, so roots and
  * reports keep that order. A manager missing from the active set makes the agent a root
@@ -62,7 +78,7 @@ export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
       slug: row.slug,
       name: row.name,
       title: row.title,
-      status: row.status,
+      status: repo.toApiStatus(row.status),
       reports: (childrenOf.get(row.id) ?? []).filter((child) => !visited.has(child.id)).map(build),
     };
   };
@@ -115,40 +131,42 @@ export function createAgentService(deps: AgentServiceDeps) {
       return (await repo.listAgents(db, companyId)).map(repo.toAgent);
     },
 
+    /** Roadmap P0: the role fills whatever the request leaves out. Every hire takes the company lock so the name numbering and the manager default read committed state; the lock doubles as the existence check. */
     async hire(companyId: string, input: AgentHire): Promise<Agent> {
-      await requireCompany(companyId);
-      const slug = input.slug ?? slugify(input.name);
-      const parsed = Slug.safeParse(slug);
-      if (!parsed.success) {
-        throw new ValidationError("Request validation failed", {
-          fields: [{ path: "slug", message: "Provide a slug; one could not be derived from the name" }],
-        });
-      }
-      if (await repo.findAgentBySlug(db, companyId, slug)) throw slugTaken(slug);
       const row = await db.transaction(async (tx) => {
-        if (input.reportsToAgentId) {
-          await lockCompany(tx, companyId);
-          await validateManager(tx, companyId, null, input.reportsToAgentId);
+        await lockCompany(tx, companyId);
+        const existing = await repo.listAgents(tx, companyId);
+        const taken = new Set(existing.map((agent) => agent.slug));
+        const base = input.name ?? AGENT_ROLE_NAMES[input.role];
+        const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
+        if (!Slug.safeParse(identity.slug).success) {
+          throw new ValidationError("Request validation failed", {
+            fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
+          });
         }
+        if (taken.has(identity.slug)) throw slugTaken(identity.slug);
+        const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
+        if (managerId) await validateManager(tx, companyId, null, managerId);
         const id = newId();
         try {
           return await repo.insertAgent(tx, {
             id,
             companyId,
-            slug,
-            name: input.name,
-            title: input.title,
-            charter: input.charter,
+            slug: identity.slug,
+            name: identity.name,
+            role: input.role,
+            title: input.title ?? AGENT_ROLE_TITLES[input.role],
+            charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
             status: input.status,
-            reportsToAgentId: input.reportsToAgentId,
+            reportsToAgentId: managerId,
             avatarSeed: id,
           });
         } catch (err) {
-          if (isUniqueViolation(err)) throw slugTaken(slug);
+          if (isUniqueViolation(err)) throw slugTaken(identity.slug);
           throw err;
         }
       });
-      log.info("agent hired", { companyId, agentId: row.id, slug });
+      log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role });
       return repo.toAgent(row);
     },
 
@@ -209,7 +227,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         id: row.id,
         slug: row.slug,
         reportsToAgentId: row.reportsToAgentId,
-        status: row.status,
+        status: repo.toApiStatus(row.status),
       }));
       const scope = deriveAgentScope(agent.id, chart);
       const bankId = company.hindsightBankId ?? bankIdFor(company.slug);

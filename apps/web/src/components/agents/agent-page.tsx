@@ -6,6 +6,7 @@ import { Avatar, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/
 import { Link } from "@/i18n/navigation";
 import { useAgent, useAgents, usePatchAgent } from "@/lib/api/agents";
 import { PageContainer } from "@/components/app-shell";
+import { AgentRoleBadge } from "@/components/agent-role-badge";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { useCompany } from "@/components/company-context";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
@@ -48,6 +49,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
               <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{current.name}</h1>
+              <AgentRoleBadge role={current.role} />
               <AgentStatusBadge status={current.status} />
             </div>
             <p className="text-[13px] leading-[19px] text-muted-foreground">{current.title}</p>
@@ -85,6 +87,9 @@ export function AgentPage({ agentId }: { agentId: string }) {
 
         <ContextPane label={t("properties")}>
           <ContextPaneSection title={t("properties")}>
+            <PropertyRow label={t("role")}>
+              <AgentRoleBadge role={current.role} />
+            </PropertyRow>
             <PropertyRow label={t("title")}>{current.title}</PropertyRow>
             <PropertyRow label={t("status")}>
               <AgentStatusBadge status={current.status} />

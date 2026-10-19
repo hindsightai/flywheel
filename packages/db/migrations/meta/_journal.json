@@ -8,6 +8,20 @@
       "when": 1792368350645,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792390465277,
+      "tag": "0001_p0_roles_and_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792397056153,
+      "tag": "0002_p0_inbox_read_states",
+      "breakpoints": true
     }
   ]
 }

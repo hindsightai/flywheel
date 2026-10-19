@@ -50,7 +50,8 @@ export const TaskCreate = z
   .object({
     title: TaskTitle,
     description: TaskDescription.default(""),
-    status: TaskStatus.default("triage"),
+    /** Roadmap P0: new tasks are actionable at once. `triage` stays a valid status for anything that needs sorting first. */
+    status: TaskStatus.default("todo"),
     priority: TaskPriority.default(0),
     assignee: Actor.nullable().default(null),
     projectId: Id.nullable().default(null),

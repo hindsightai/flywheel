@@ -20,6 +20,9 @@ export const hos = pgSchema("hindsight_os");
 // Enums (one Postgres type each, inside the schema).
 export const actorKind = hos.enum("actor_kind", ["agent", "user"]);
 export const memberRole = hos.enum("member_role", ["owner", "admin", "member"]);
+/** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
+export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
+// `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired"]);
 export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned"]);
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task"]);
@@ -98,9 +101,10 @@ export const agents = hos.table(
     companyId: companyId(),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
+    role: agentRole("role").notNull().default("general"),
     title: text("title").notNull(),
     charter: text("charter").notNull().default(""),
-    status: agentStatus("status").notNull().default("draft"),
+    status: agentStatus("status").notNull().default("active"),
     reportsToAgentId: uuid("reports_to_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
     avatarSeed: text("avatar_seed").notNull(),
@@ -215,7 +219,7 @@ export const tasks = hos.table(
     identifier: text("identifier").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
-    status: taskStatus("status").notNull().default("triage"),
+    status: taskStatus("status").notNull().default("todo"),
     priority: integer("priority").notNull().default(0),
     assigneeKind: actorKind("assignee_kind"),
     assigneeId: uuid("assignee_id"),
@@ -298,6 +302,38 @@ export const taskActivity = hos.table(
     index("task_activity_company_recent_idx").on(t.companyId, t.createdAt),
     actorPair("task_activity_actor_pair", t.actorKind, t.actorId),
   ],
+);
+
+/** Roadmap P0 inbox read state: one row per user and task, written with now() when the task page opens. Unread = no row, or activity on the task after `last_read_at`. */
+export const taskReadStates = hos.table(
+  "task_read_states",
+  {
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lastReadAt: tz("last_read_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_read_states_company_user_idx").on(t.companyId, t.userId)],
+);
+
+/** Roadmap P0 inbox dismissals: hides the task from the user's inbox until activity after `dismissed_at` brings it back. */
+export const taskInboxDismissals = hos.table(
+  "task_inbox_dismissals",
+  {
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dismissedAt: tz("dismissed_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_inbox_dismissals_company_user_idx").on(t.companyId, t.userId)],
 );
 
 export const hindsightLinks = hos.table(

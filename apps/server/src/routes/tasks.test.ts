@@ -35,7 +35,7 @@ async function activity(taskId: string) {
 const identifiers = (body: { items: { identifier: string }[] }) => body.items.map((t) => t.identifier);
 
 describe("POST .../tasks", () => {
-  it("allocates ACME-1 from the company counter, applies defaults, records the creator, and writes a created row", async () => {
+  it("allocates ACME-1 from the company counter, applies defaults (todo), records the creator, and writes a created row", async () => {
     const { res, body } = await post({ title: "Write the script" });
     expect(res.status).toBe(201);
     expect(body).toMatchObject({
@@ -44,7 +44,7 @@ describe("POST .../tasks", () => {
       identifier: "ACME-1",
       title: "Write the script",
       description: "",
-      status: "triage",
+      status: "todo",
       priority: 0,
       assignee: null,
       parentTaskId: null,
@@ -55,7 +55,7 @@ describe("POST .../tasks", () => {
     });
     expect((await post({ title: "Second" })).body.identifier).toBe("ACME-2");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(3);
-    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "triage", priority: 0, assignee: null, projectId: null }]]);
+    expect(await activity(body.id)).toEqual([["created", { identifier: "ACME-1", status: "todo", priority: 0, assignee: null, projectId: null }]]);
   });
 
   it("allocates from the project counter, independent of the company counter", async () => {
@@ -128,7 +128,7 @@ describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
     expect(detail).toMatchObject({ ...parent, parent: null, relations: [] });
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([child1.identifier, child2.identifier]);
     const childDetail = await (await ctx.request("GET", `${base()}/by-identifier/${child1.identifier}`)).json();
-    expect(childDetail.parent).toEqual({ id: parent.id, identifier: "ACME-1", title: "Parent", status: "triage", priority: 0, assignee: null });
+    expect(childDetail.parent).toEqual({ id: parent.id, identifier: "ACME-1", title: "Parent", status: "todo", priority: 0, assignee: null });
     expect(childDetail.children).toEqual([]);
   });
 
@@ -195,7 +195,7 @@ describe("PATCH .../tasks/{id}", () => {
     expect(reopened.body.completedAt).toBeNull();
     expect((await patch(task.id, { status: "in_review" })).res.status).toBe(200);
     expect((await activity(task.id)).slice(1)).toEqual([
-      ["status_changed", { before: "triage", after: "done" }],
+      ["status_changed", { before: "todo", after: "done" }],
       ["status_changed", { before: "done", after: "in_review" }],
     ]);
   });
@@ -260,7 +260,7 @@ describe("PATCH .../tasks/{id}", () => {
       title: "t",
       description: "d",
       dueDate: "2026-11-05",
-      status: "triage",
+      status: "todo",
       priority: 0,
       assignee: null,
       projectId: null,

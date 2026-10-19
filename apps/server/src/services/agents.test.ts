@@ -1,4 +1,4 @@
-import { buildOrgChart } from "./agents";
+import { buildOrgChart, uniqueAgentName } from "./agents";
 import type { AgentRow } from "../repos/agents";
 
 function row(id: string, reportsToAgentId: string | null): AgentRow {
@@ -8,6 +8,7 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     companyId: "c",
     slug: id,
     name: id,
+    role: "general" as const,
     title: "T",
     charter: "",
     status: "active",
@@ -32,5 +33,14 @@ describe("buildOrgChart", () => {
     const a = roots[1];
     expect(a?.reports.map((r) => r.id)).toEqual(["b", "d"]);
     expect(a?.reports[0]?.reports).toEqual([]);
+  });
+});
+
+describe("uniqueAgentName", () => {
+  it("keeps a free name, numbers a taken one from 2, skips numbers that are taken too, and leaves an unslugifiable name for the caller to reject", () => {
+    expect(uniqueAgentName("CEO", new Set())).toEqual({ name: "CEO", slug: "ceo" });
+    expect(uniqueAgentName("CEO", new Set(["ceo"]))).toEqual({ name: "CEO 2", slug: "ceo-2" });
+    expect(uniqueAgentName(" Wren Ito ", new Set(["wren-ito", "wren-ito-2"]))).toEqual({ name: "Wren Ito 3", slug: "wren-ito-3" });
+    expect(uniqueAgentName("!!!", new Set())).toEqual({ name: "!!!", slug: "" });
   });
 });

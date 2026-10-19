@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
 
-export const AgentStatus = z.enum(["draft", "active", "paused", "retired"]);
+/** `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing writes it, so the API never returns it. */
+export const AgentStatus = z.enum(["active", "paused", "retired"]);
 export type AgentStatus = z.infer<typeof AgentStatus>;
 
 /** Statuses an operator may set directly; `retired` only through POST .../retire. */
-export const SettableAgentStatus = z.enum(["draft", "active", "paused"]);
+export const SettableAgentStatus = z.enum(["active", "paused"]);
 
 /** Reserved for sub-project C; no route writes it in the foundation. */
 export const AgentHarness = z
@@ -23,6 +25,7 @@ export const Agent = z
     companyId: Id,
     slug: Slug,
     name: AgentName,
+    role: AgentRole,
     title: AgentTitle,
     charter: Charter,
     status: AgentStatus,
@@ -35,15 +38,21 @@ export const Agent = z
   .meta({ id: "Agent" });
 export type Agent = z.infer<typeof Agent>;
 
+/** Roadmap P0: a hire is a role. Everything else is optional and the server fills it from the role (see `domain/roles.ts`). */
 export const AgentHire = z
   .object({
-    name: AgentName,
+    role: AgentRole.default("general"),
+    /** Defaults to `AGENT_ROLE_NAMES[role]`; numbered " 2", " 3", … when the company already has that name. */
+    name: AgentName.optional(),
     /** Derived from the name with `slugify` when omitted. */
     slug: Slug.optional(),
-    title: AgentTitle,
-    charter: Charter.default(""),
+    /** Defaults to `AGENT_ROLE_TITLES[role]`. */
+    title: AgentTitle.optional(),
+    /** Defaults to `AGENT_ROLE_CHARTERS[role]`. */
+    charter: Charter.optional(),
     status: SettableAgentStatus.default("active"),
-    reportsToAgentId: Id.nullable().default(null),
+    /** Omitted: reports to the company's CEO when one exists. `null`: reports to nobody. */
+    reportsToAgentId: Id.nullable().optional(),
   })
   .meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;

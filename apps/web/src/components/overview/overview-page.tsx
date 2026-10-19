@@ -1,23 +1,30 @@
 "use client";
 
-import { Activity, Bot, Inbox, ListChecks } from "lucide-react";
+import { useState } from "react";
+import { Activity, Bot, Inbox, ListChecks, Plus, UserPlus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useAgents } from "@/lib/api/agents";
 import { openTaskCount, useOverview } from "@/lib/api/overview";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
+import { HireAgentDialog } from "@/components/agents/hire-agent-dialog";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
 
-/** Spec §8 overview over GET .../overview: three live tiles and the 20 most recent activity rows. */
+/** Roadmap P0 overview over GET .../overview: three live tiles, the 20 most recent activity rows, and an empty state that hires and creates in place. */
 export function OverviewPage() {
   const company = useCompany();
   const t = useTranslations("overview");
   const overview = useOverview(company.id);
   const projectKeys = useProjectKeys(company.id);
+  const agents = useAgents(company.id);
+  const [hireOpen, setHireOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
 
   if (overview.isPending) {
     return (
@@ -61,9 +68,16 @@ export function OverviewPage() {
             title={t("noActivity")}
             description={t("noActivityHint")}
             action={
-              <Button variant="outline" asChild>
-                <Link href={tasksHref}>{t("goToTasks")}</Link>
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="gradient" onClick={() => setHireOpen(true)}>
+                  <UserPlus />
+                  {t("hireAgent")}
+                </Button>
+                <Button variant="outline" onClick={() => setTaskOpen(true)}>
+                  <Plus />
+                  {t("createTask")}
+                </Button>
+              </div>
             }
           />
         ) : (
@@ -81,6 +95,8 @@ export function OverviewPage() {
           </ul>
         )}
       </section>
+      <HireAgentDialog open={hireOpen} onOpenChange={setHireOpen} companyId={company.id} candidates={agents.data ?? []} />
+      <NewTaskDialog open={taskOpen} onOpenChange={setTaskOpen} companyId={company.id} />
     </PageContainer>
   );
 }

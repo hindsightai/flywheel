@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -7,6 +8,7 @@ import type { TaskDetail } from "@hindsight-os/shared";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
+import { useMarkTaskRead } from "@/lib/api/inbox";
 import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { PageContainer } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -57,6 +59,11 @@ export function TaskPage({ identifier }: { identifier: string }) {
 function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("task");
   const patch = usePatchTask(companyId, task.id);
+  const { mutate: markRead } = useMarkTaskRead(companyId);
+  // Roadmap P0: opening the task is reading it. `mutate` is stable, so this runs once per task.
+  useEffect(() => {
+    markRead(task.id);
+  }, [markRead, task.id]);
 
   return (
     <PageContainer>

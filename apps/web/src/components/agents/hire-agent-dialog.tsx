@@ -3,30 +3,39 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Textarea } from "@hindsight-os/ui";
+import { AGENT_ROLE_NAMES, pickDefaultManager, type Agent, type AgentHireInput, type AgentRole } from "@hindsight-os/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsight-os/ui";
 import { useHireAgent } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
+import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
 import { ManagerSelect } from "@/components/manager-select";
+import { RolePicker } from "@/components/agents/role-picker";
 
-/** Spec §8 Hire agent dialog: name, title, charter, manager. */
+const hasCeo = (agents: Agent[]) => agents.some((agent) => agent.role === "ceo" && agent.status !== "retired");
+
+/**
+ * Hire agent (roadmap P0): a role and an optional name. The server fills the title, charter, and manager from the
+ * role; the dialog shows the manager it will get behind "More" and sends only what the operator changed, so a plain
+ * hire is `{ role }`. The first hire defaults to CEO; once the company has one, to Generalist.
+ */
 export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; candidates: Agent[] }) {
   const t = useTranslations("agents.hireDialog");
   const hire = useHireAgent(companyId);
+  const [chosenRole, setChosenRole] = useState<AgentRole | null>(null);
   const [name, setName] = useState("");
-  const [title, setTitle] = useState("");
-  const [charter, setCharter] = useState("");
-  const [managerId, setManagerId] = useState<string | null>(null);
+  // undefined: untouched, the server picks the CEO; null or an id: the operator's choice.
+  const [managerId, setManagerId] = useState<string | null | undefined>(undefined);
   const errors = fieldErrors(hire.error);
-  const canSubmit = name.trim().length > 0 && title.trim().length > 0 && !hire.isPending;
+  const role = chosenRole ?? (hasCeo(candidates) ? "general" : "ceo");
+  const effectiveManager = managerId === undefined ? pickDefaultManager(role, candidates) : managerId;
+  const nameHint = t("nameHint", { label: AGENT_ROLE_NAMES[role] });
 
   const close = (next: boolean) => {
     if (!next) {
+      setChosenRole(null);
       setName("");
-      setTitle("");
-      setCharter("");
-      setManagerId(null);
+      setManagerId(undefined);
       hire.reset();
     }
     onOpenChange(next);
@@ -34,43 +43,48 @@ export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit) return;
-    hire.mutate(
-      { name: name.trim(), title: title.trim(), charter, reportsToAgentId: managerId },
-      {
-        onSuccess: (hired) => {
-          toast.success(t("hired", { name: hired.name }));
-          close(false);
-        },
+    if (hire.isPending) return;
+    const body: AgentHireInput = { role };
+    if (name.trim()) body.name = name.trim();
+    if (managerId !== undefined) body.reportsToAgentId = managerId;
+    hire.mutate(body, {
+      onSuccess: (hired) => {
+        toast.success(t("hired", { name: hired.name }));
+        close(false);
       },
-    );
+    });
   };
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("heading")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Field id="hire-name" label={t("name")} error={errors.name}>
-            <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={120} {...fieldControlProps("hire-name", { error: errors.name })} />
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-[13px]">{t("role")}</Label>
+            <RolePicker value={role} onChange={setChosenRole} label={t("role")} />
+            {errors.role ? (
+              <p role="alert" className="text-[12px] leading-[17px] text-danger">
+                {errors.role}
+              </p>
+            ) : null}
+          </div>
+          <Field id="hire-name" label={t("name")} hint={nameHint} error={errors.name}>
+            <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={AGENT_ROLE_NAMES[role]} maxLength={120} {...fieldControlProps("hire-name", { error: errors.name, hint: nameHint })} />
           </Field>
-          <Field id="hire-title" label={t("title")} error={errors.title}>
-            <Input id="hire-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} {...fieldControlProps("hire-title", { error: errors.title })} />
-          </Field>
-          <Field id="hire-manager" label={t("manager")} error={errors.reportsToAgentId}>
-            <ManagerSelect id="hire-manager" value={managerId} onChange={setManagerId} candidates={candidates} {...fieldControlProps("hire-manager", { error: errors.reportsToAgentId })} />
-          </Field>
-          <Field id="hire-charter" label={t("charter")} hint={t("charterHint")} error={errors.charter}>
-            <Textarea id="hire-charter" value={charter} onChange={(e) => setCharter(e.target.value)} rows={5} className="font-mono text-[12px]" {...fieldControlProps("hire-charter", { error: errors.charter, hint: t("charterHint") })} />
-          </Field>
+          <Disclosure label={t("more")} forceOpen={errors.reportsToAgentId !== undefined}>
+            <Field id="hire-manager" label={t("manager")} error={errors.reportsToAgentId}>
+              <ManagerSelect id="hire-manager" value={effectiveManager} onChange={setManagerId} candidates={candidates} {...fieldControlProps("hire-manager", { error: errors.reportsToAgentId })} />
+            </Field>
+          </Disclosure>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)}>
               {t("cancel")}
             </Button>
-            <Button type="submit" variant="gradient" disabled={!canSubmit}>
+            <Button type="submit" variant="gradient" disabled={hire.isPending}>
               {hire.isPending ? t("submitting") : t("submit")}
             </Button>
           </DialogFooter>

@@ -77,6 +77,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     companyId: ids.company,
     slug: "cmo",
     name: "Casey Morgan",
+    role: "cmo",
     title: "CMO",
     charter: "Own the channel strategy.",
     status: "active",
@@ -90,8 +91,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
 }
 
 export const cmo = (): Agent => agent();
-export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
-export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", name: "Old Hand", title: "Editor", status: "retired" });
+export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", role: "engineer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
+export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", role: "general", name: "Old Hand", title: "Editor", status: "retired" });
 
 export function me(): MeResponse {
   return {
@@ -305,19 +306,21 @@ export function thread(): TaskThread {
   };
 }
 
-/** Review first, then the operator's own task. */
-export function inbox(): Inbox {
+/** Review first (unread), then the operator's own task (read). */
+export function inbox(overrides: Partial<Inbox> = {}): Inbox {
   return {
     items: [
-      { task: secondTask(), reason: "awaiting_review" },
-      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you" },
+      { task: secondTask(), reason: "awaiting_review", unread: true },
+      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
     ],
+    unreadCount: 1,
+    ...overrides,
   };
 }
 
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
-    agentsByStatus: { draft: 0, active: 2, paused: 0, retired: 1 },
+    agentsByStatus: { active: 2, paused: 0, retired: 1 },
     tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [
