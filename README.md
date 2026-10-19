@@ -20,6 +20,20 @@ pnpm hindsight:dev          # uses HOS_HINDSIGHT_SOURCE_DIR, default ../hindsigh
 
 The default `HOS_HINDSIGHT_SOURCE_DIR` is relative to the repo root. If you're running from a git worktree (e.g. `.worktrees/<branch>`), that relative path won't resolve — set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path to the sibling checkout instead.
 
+## Database
+
+Control-plane tables live in Postgres schema `hindsight_os`, defined with Drizzle in `packages/db/src/schema.ts` and applied from the SQL migrations committed under `packages/db/migrations`.
+
+```bash
+pnpm db:up                  # start Postgres (compose, host port 5440)
+pnpm db:migrate             # apply pending migrations and seed the local operator user; pnpm dev does this on every start
+pnpm db:seed                # seed only
+pnpm db:generate --name x   # after editing packages/db/src/schema.ts: write migration packages/db/migrations/000N_x.sql
+pnpm db:reset               # destroy the compose volume and start over; run pnpm db:migrate afterwards
+```
+
+Server and `packages/db` tests use a separate `hindsight_os_test` database derived from `HOS_DATABASE_URL`. It is created on first run, migrated once per test file, and truncated between tests, so the development database is never touched.
+
 ## Checks
 
 ```bash

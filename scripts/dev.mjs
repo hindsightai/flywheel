@@ -1,30 +1,10 @@
 #!/usr/bin/env node
-// One command for local development: Postgres (compose), Hindsight check, API server, web app.
+// One command for local development: Postgres (compose), migrations and seed, Hindsight check, API server, web app.
 import { spawn, execSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { loadDotEnv, withDefaults } from "./env.mjs";
 
-// Minimal .env loader: KEY=value lines only, no quotes, no inline comments, no `export`.
-// Values already present in the process environment win. hindsight-dev.sh sources the
-// same file with bash, so keep .env to that simple dialect.
-function loadDotEnv() {
-  if (!existsSync(".env")) return;
-  for (const line of readFileSync(".env", "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
-  }
-}
 loadDotEnv();
-
-const pgPort = process.env.HOS_PG_PORT ?? "5440";
-const env = {
-  HOS_SERVER_PORT: "4800",
-  HOS_WEB_PORT: "3200",
-  HOS_PG_PORT: pgPort,
-  // Derived from HOS_PG_PORT so the two cannot drift; an explicit HOS_DATABASE_URL still wins.
-  HOS_DATABASE_URL: `postgresql://hos:hos@localhost:${pgPort}/hindsight_os`,
-  HOS_HINDSIGHT_URL: "http://localhost:8888",
-  ...process.env,
-};
+const env = withDefaults(process.env);
 
 function sh(cmd, opts = {}) {
   return execSync(cmd, { stdio: "inherit", env, ...opts });
@@ -50,6 +30,14 @@ for (let i = 0; i < 60 && !ready; i++) {
 }
 if (!ready) {
   console.error("Postgres did not become ready within 60 seconds. Check `docker compose -f docker/compose.yaml logs postgres`.");
+  process.exit(1);
+}
+
+console.log("▸ Migrating hindsight_os and seeding the operator user");
+try {
+  sh("node scripts/db.mjs migrate");
+} catch {
+  console.error("Migrations failed; see the output above. `pnpm db:reset` recreates the volume if the schema is beyond repair.");
   process.exit(1);
 }
 
