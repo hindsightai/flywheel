@@ -1,5 +1,3 @@
-import { eq } from "drizzle-orm";
-import { agents } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -20,9 +18,8 @@ const overview = async () => (await ctx.request("GET", `${base()}/overview`)).js
 describe("GET .../overview", () => {
   it("counts agents and tasks by status with a zero for every status and takes awaitingYou from the inbox", async () => {
     await hireAgent(ctx, companyId, { name: "Active", title: "T" });
-    // Pausing goes through POST .../pause (Task 4); until then the row is set directly.
     const paused = await hireAgent(ctx, companyId, { name: "Paused", title: "T" });
-    await ctx.db.update(agents).set({ status: "paused" }).where(eq(agents.id, paused.id));
+    await ctx.request("POST", `${base()}/agents/${paused.id}/pause`);
     const gone = await hireAgent(ctx, companyId, { name: "Gone", title: "T" });
     await ctx.request("POST", `${base()}/agents/${gone.id}/retire`);
     await createTask(ctx, companyId, { title: "a", status: "todo" });

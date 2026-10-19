@@ -2,6 +2,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import type { AgentHarness } from "@hindsight-os/shared";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
@@ -30,15 +31,64 @@ import { createInboxService } from "./services/inbox";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createTaskService } from "./services/tasks";
+import { createWakeService } from "./services/wakes";
+
+export interface RuntimeOptions {
+  /** Called after a wake becomes pending: the scheduler's kick from Task 6 on. Defaults to a no-op; the test harness keeps it so. */
+  onWakeEnqueued?: (() => void) | undefined;
+  /** The harness a hire gets when the request names none: the registry's recommendation from Task 8 on. Defaults to `process`. */
+  defaultHarness?: (() => AgentHarness) | undefined;
+}
 
 export type AppDeps = HealthDeps & {
   log: Logger;
   db: Database;
   hindsight: HindsightBanks;
   currentUser: CurrentUserResolver;
+  runtime?: RuntimeOptions | undefined;
 };
 
-export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
+/** Every service and resolver the routes are built over, so the test harness can drive them without a request. */
+export function createServices({ config, deps }: { config: Config; deps: AppDeps }) {
+  // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
+  const principal = createPrincipalResolver(deps.db, deps.currentUser);
+  const currentActor = createActorResolver(principal);
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
+  const keys = createAgentKeyService({ db: deps.db });
+  const blockers = createBlockerService({ db: deps.db });
+  const wakes = createWakeService({
+    db: deps.db,
+    log: deps.log,
+    blockers,
+    onEnqueued: deps.runtime?.onWakeEnqueued ?? (() => {}),
+    // Task 8 asks the registry; until then any stored harness counts as configured.
+    harnessConfigured: (harness) => harness !== null,
+  });
+  const agents = createAgentService({
+    db: deps.db,
+    hindsight: deps.hindsight,
+    log: deps.log,
+    hindsightUiUrl: config.hindsightUiUrl,
+    keys,
+    blockers,
+    wakes,
+    // The run service arrives in Task 5.
+    runs: { cancelActiveForAgent: async () => 0 },
+    defaultHarness: deps.runtime?.defaultHarness ?? (() => ({ kind: "process", config: {} })),
+  });
+  const agentApi = createAgentApiService({ db: deps.db });
+  const goals = createGoalService({ db: deps.db, log: deps.log });
+  const projects = createProjectService({ db: deps.db, log: deps.log });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes });
+  const documents = createDocumentService({ db: deps.db, log: deps.log });
+  const inbox = createInboxService({ db: deps.db });
+  const overview = createOverviewService({ db: deps.db, inbox });
+  return { principal, currentActor, companies, keys, blockers, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview };
+}
+export type Services = ReturnType<typeof createServices>;
+
+export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
+  const { principal, currentActor, companies, keys, agents, agentApi, goals, projects, tasks, documents, inbox, overview } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -58,32 +108,18 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
     c.header("x-request-id", c.get("requestId"));
   });
 
-  // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
-  const principal = createPrincipalResolver(deps.db, deps.currentUser);
-  const currentActor = createActorResolver(principal);
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
 
   app.route("/", healthRoutes(config, deps));
   app.route("/", meRoutes(deps));
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
-  const keys = createAgentKeyService({ db: deps.db });
-  const agents = createAgentService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, keys });
   app.route("/", agentRoutes({ agents, keys, currentActor }));
-  const agentApi = createAgentApiService({ db: deps.db });
   app.route("/", agentMeRoutes({ principal, agentApi }));
-  const goals = createGoalService({ db: deps.db, log: deps.log });
   app.route("/", goalRoutes({ goals }));
-  const projects = createProjectService({ db: deps.db, log: deps.log });
   app.route("/", projectRoutes({ projects }));
-  const blockers = createBlockerService({ db: deps.db });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers });
   app.route("/", taskRoutes({ tasks, currentActor }));
-  const documents = createDocumentService({ db: deps.db, log: deps.log });
   app.route("/", documentRoutes({ documents, currentActor }));
-  const inbox = createInboxService({ db: deps.db });
   app.route("/", inboxRoutes({ inbox, principal }));
-  const overview = createOverviewService({ db: deps.db, inbox });
   app.route("/", overviewRoutes({ overview, principal }));
 
   app.doc("/openapi.json", {

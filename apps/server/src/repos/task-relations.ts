@@ -1,6 +1,7 @@
 import { and, asc, eq, notInArray, or } from "drizzle-orm";
 import { taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRelation } from "@hindsight-os/shared";
+import type { TaskRow } from "./tasks";
 
 export type TaskRelationRow = typeof taskRelations.$inferSelect;
 export type NewTaskRelationRow = typeof taskRelations.$inferInsert;
@@ -31,6 +32,17 @@ export async function deleteRelation(db: Executor, companyId: string, id: string
     .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.id, id)))
     .returning();
   return row ?? null;
+}
+
+/** Tasks that `blockerId` blocks (the dependency-cleared trigger walks these when the blocker closes). */
+export async function listBlockedByTask(db: Executor, companyId: string, blockerId: string): Promise<TaskRow[]> {
+  const rows = await db
+    .select({ task: tasks })
+    .from(taskRelations)
+    .innerJoin(tasks, eq(tasks.id, taskRelations.relatedTaskId))
+    .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), eq(taskRelations.taskId, blockerId)))
+    .orderBy(asc(tasks.id));
+  return rows.map((row) => row.task);
 }
 
 /** Tasks that `block` this one and are not done or cancelled: the dependency gate and the agent inbox read this. */

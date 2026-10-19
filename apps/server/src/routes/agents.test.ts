@@ -44,7 +44,8 @@ describe("POST .../agents (hire)", () => {
       charter: AGENT_ROLE_CHARTERS.cto,
       status: "active",
       reportsToAgentId: null,
-      harness: null,
+      // The test harness hires on the fake adapter; the product picks the registry's recommendation (Task 8).
+      harness: { kind: "fake", config: {} },
     });
     expect(typeof body.avatarSeed).toBe("string");
     expect((await hire({})).body).toMatchObject({ role: "general", name: "Generalist", slug: "generalist", title: "Generalist" });

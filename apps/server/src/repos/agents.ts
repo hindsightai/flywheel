@@ -1,7 +1,8 @@
 import { and, asc, count, eq } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentStatus, BlockedReasonParams } from "@hindsight-os/shared";
+import type { Agent, AgentHarness, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
+import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
 export type AgentRow = typeof agents.$inferSelect;
 export type NewAgentRow = typeof agents.$inferInsert;
@@ -13,6 +14,12 @@ export interface AgentChanges {
   charter?: string;
   status?: AgentStatus;
   reportsToAgentId?: string | null;
+  pausedAt?: Date | null;
+  lastError?: string | null;
+  heartbeat?: HeartbeatPolicy;
+  harness?: AgentHarness | null;
+  lastCheckInAt?: Date | null;
+  lastRunAt?: Date | null;
 }
 
 /** `draft` is still a Postgres enum value (see packages/db schema); migration 0001 cleared every row that had it and nothing writes it, so this never fires on real data. */
@@ -20,10 +27,8 @@ export function toApiStatus(status: AgentRow["status"]): AgentStatus {
   return status === "draft" ? "active" : status;
 }
 
-/** Replaced by runtime/policy.ts's nextCheckIn in Task 4; until then no agent has a timer. */
-const nextCheckIn = (): string | null => null;
-
 export function toAgent(row: AgentRow): Agent {
+  const heartbeat = parseHeartbeatPolicy(row.heartbeat);
   return {
     id: row.id,
     companyId: row.companyId,
@@ -35,14 +40,14 @@ export function toAgent(row: AgentRow): Agent {
     status: toApiStatus(row.status),
     reportsToAgentId: row.reportsToAgentId,
     harness: row.harness ?? null,
-    heartbeat: row.heartbeat,
+    heartbeat,
     runtime: {
       pausedAt: row.pausedAt ? row.pausedAt.toISOString() : null,
       lastError: row.lastError,
       blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
       lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
-      nextCheckInAt: nextCheckIn(),
-      // Filled by the agent service from countRunningForAgent in Task 4.
+      nextCheckInAt: nextCheckIn(heartbeat, row.lastCheckInAt, row.createdAt),
+      // The agent service fills this from countRunningForAgent.
       runningRuns: 0,
     },
     avatarSeed: row.avatarSeed,

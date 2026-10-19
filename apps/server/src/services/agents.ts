@@ -5,17 +5,21 @@ import {
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
   deriveAgentScope,
+  HeartbeatPolicy,
   pickDefaultManager,
   Slug,
   slugify,
   type Actor,
   type Agent,
+  type AgentHarness,
   type AgentHire,
   type AgentHired,
   type AgentMemory,
   type AgentPatch,
   type OrgChart,
   type OrgChartNode,
+  type WakeupCreate,
+  type WakeupResult,
 } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -23,8 +27,13 @@ import type { Logger } from "../log";
 import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
+import { countRunningForAgent } from "../repos/runs";
+import { findTask, listOpenTasksForAgent } from "../repos/tasks";
+import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
+import type { BlockerService } from "./blockers";
 import { bankIdFor, bankUrl } from "./companies";
+import type { WakeService } from "./wakes";
 
 export interface AgentServiceDeps {
   db: Database;
@@ -32,6 +41,12 @@ export interface AgentServiceDeps {
   log: Logger;
   hindsightUiUrl: string | undefined;
   keys: AgentKeyService;
+  blockers: BlockerService;
+  wakes: WakeService;
+  /** The run service (Task 5); until then `{ cancelActiveForAgent: async () => 0 }`. */
+  runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
+  /** What a hire without `harness` gets: the registry's recommendation from Task 8 on. */
+  defaultHarness: () => AgentHarness;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -110,6 +125,12 @@ export function createAgentService(deps: AgentServiceDeps) {
 
   const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
 
+  /** The API shape with the live run count filled in. */
+  async function present(executor: Executor, row: repo.AgentRow): Promise<Agent> {
+    const agent = repo.toAgent(row);
+    return { ...agent, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.companyId, row.id) } };
+  }
+
   /**
    * Serializes org-chart writes per company: `SELECT ... FOR UPDATE` on the company row makes a
    * concurrent hire/patch/retire wait, so the manager, cycle, and retired checks that follow see
@@ -162,6 +183,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
         status: input.status,
         reportsToAgentId: managerId,
+        harness: input.harness ?? deps.defaultHarness(),
         avatarSeed: id,
       });
     } catch (err) {
@@ -171,7 +193,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
     const apiKey = await deps.keys.issue(tx, companyId, id, "default");
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
-    return { ...repo.toAgent(row), apiKey };
+    return { ...(await present(tx, row)), apiKey };
   }
 
   return {
@@ -179,7 +201,7 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     async list(companyId: string): Promise<Agent[]> {
       await requireCompany(companyId);
-      return (await repo.listAgents(db, companyId)).map(repo.toAgent);
+      return Promise.all((await repo.listAgents(db, companyId)).map((row) => present(db, row)));
     },
 
     /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
@@ -188,7 +210,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     async get(companyId: string, id: string): Promise<Agent> {
-      return repo.toAgent(await load(companyId, id));
+      return present(db, await load(companyId, id));
     },
 
     async patch(companyId: string, id: string, patch: AgentPatch): Promise<Agent> {
@@ -206,11 +228,104 @@ export function createAgentService(deps: AgentServiceDeps) {
           if (patch.reportsToAgentId !== null) await validateManager(tx, companyId, id, patch.reportsToAgentId);
           changes.reportsToAgentId = patch.reportsToAgentId;
         }
+        if (patch.heartbeat !== undefined) {
+          // Merge over the stored policy, dropping undefined keys so a partial patch never resets a field to its default.
+          const incoming = Object.fromEntries(Object.entries(patch.heartbeat).filter(([, value]) => value !== undefined));
+          const parsed = HeartbeatPolicy.safeParse({ ...current.heartbeat, ...incoming });
+          if (!parsed.success) {
+            throw new ValidationError("Request validation failed", { fields: parsed.error.issues.map((i) => ({ path: `heartbeat.${i.path.join(".")}`, message: i.message })) });
+          }
+          changes.heartbeat = parsed.data;
+        }
+        // Validated against the registry in Task 8; until then any kind is accepted.
+        if (patch.harness !== undefined) changes.harness = patch.harness;
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
         return updated;
       });
-      return repo.toAgent(row);
+      return present(db, row);
+    },
+
+    async pause(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
+        if (current.status === "paused") return current;
+        const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date() });
+        await refusePendingWakesForAgent(tx, companyId, id, "agent_paused");
+        await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });
+        return updated!;
+      });
+      await deps.runs.cancelActiveForAgent(companyId, id, "Paused by the operator");
+      return present(db, row);
+    },
+
+    async resume(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status !== "paused") return current;
+        const updated = await repo.updateAgent(tx, companyId, id, { status: "active", pausedAt: null });
+        await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
+        for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
+          if (task.status === "todo" || task.status === "in_progress") {
+            await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `resume:${updated!.updatedAt.toISOString()}`, requestedBy: null });
+          }
+        }
+        return updated!;
+      });
+      return present(db, row);
+    },
+
+    /** The runtime records a failure that needs the operator (auth, configuration); the agent stops taking wakes until cleared. */
+    async recordError(companyId: string, id: string, message: string, cause: "auth_required" | "agent_error"): Promise<void> {
+      await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) return;
+        await repo.updateAgent(tx, companyId, id, { lastError: message });
+        await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause, params: { agent: current.name, detail: message, command: current.harness?.kind === "codex_local" ? "codex login" : "claude login" }, mirrorToTasks: true });
+      });
+    },
+
+    async clearError(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        const updated = await repo.updateAgent(tx, companyId, id, { lastError: null });
+        await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
+        for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
+          if (task.status === "todo" || task.status === "in_progress") {
+            await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `clear-error:${updated!.updatedAt.toISOString()}`, requestedBy: null });
+          }
+        }
+        return updated!;
+      });
+      return present(db, row);
+    },
+
+    async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {
+      await load(companyId, id);
+      if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
+      const outcome = await deps.wakes.enqueue(null, {
+        companyId,
+        agentId: id,
+        taskId: input.taskId,
+        reason: input.reason,
+        detail: input.idempotencyKey ?? newId(),
+        requestedBy,
+        payload: input.payload,
+        forceFreshSession: input.forceFreshSession,
+      });
+      // A refusal answers the reason the task now carries; the refused receipt is in the wake list, not here.
+      if (outcome.kind === "refused") return { wake: null, run: null, refused: outcome.reason };
+      if (outcome.kind === "duplicate" || outcome.kind === "ignored") return { wake: null, run: null, refused: null };
+      return { wake: outcome.kind === "coalesced" ? outcome.into : outcome.wake, run: null, refused: null };
+    },
+
+    async wakes(companyId: string, id: string) {
+      await load(companyId, id);
+      return deps.wakes.list(companyId, id);
     },
 
     /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
@@ -227,7 +342,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
         return updated;
       });
-      return repo.toAgent(row);
+      return present(db, row);
     },
 
     async orgChart(companyId: string): Promise<OrgChart> {

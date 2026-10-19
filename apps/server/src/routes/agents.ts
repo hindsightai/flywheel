@@ -1,7 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, OrgChart } from "@hindsight-os/shared";
+import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, OrgChart, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ForbiddenError } from "../errors";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -132,6 +133,56 @@ const revokeKeyRoute = createRoute({
   responses: { 204: { description: "Revoked" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found or already revoked") },
 });
 
+const wakeupRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/wakeup",
+  tags,
+  summary: "Wake the agent now (optionally on one task); answers the wake, or the reason it was refused",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: WakeupCreate } } } },
+  responses: {
+    202: { description: "Enqueued or refused", content: { "application/json": { schema: WakeupResult } } },
+    400: errorResponse("Validation failed"),
+    403: errorResponse("An agent may only wake itself"),
+    404: errorResponse("Agent or task not found"),
+  },
+});
+
+const pauseRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/pause",
+  tags,
+  summary: "Pause the agent: its runs are cancelled and new wakes are refused until resumed; idempotent",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: agentJson("Paused"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found"), 409: errorResponse("Retired") },
+});
+
+const resumeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/resume",
+  tags,
+  summary: "Resume a paused agent and wake it for its open tasks; idempotent",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: agentJson("Resumed"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
+const clearErrorRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/clear-error",
+  tags,
+  summary: "Clear the agent's last error and wake it for its open tasks",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: agentJson("Cleared"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
+const wakesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/agents/{id}/wakes",
+  tags,
+  summary: "The agent's wake requests, newest first",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Wakes", content: { "application/json": { schema: WakeupList } } }, 404: errorResponse("Not found") },
+});
+
 export function agentRoutes(deps: AgentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.agents.list(c.req.valid("param").companyId) }, 200));
@@ -152,6 +203,29 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(memoryRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.agents.memory(companyId, id), 200);
+  });
+  app.openapi(wakeupRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    // Paperclip: "Agent can only invoke itself".
+    if (actor.kind === "agent" && actor.id !== id) throw new ForbiddenError("An agent may only wake itself");
+    return c.json(await deps.agents.wakeup(companyId, id, c.req.valid("json"), actor), 202);
+  });
+  app.openapi(pauseRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.pause(companyId, id), 200);
+  });
+  app.openapi(resumeRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.resume(companyId, id), 200);
+  });
+  app.openapi(clearErrorRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.clearError(companyId, id), 200);
+  });
+  app.openapi(wakesRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.wakes(companyId, id), 200);
   });
   app.openapi(listKeysRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
