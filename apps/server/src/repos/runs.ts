@@ -34,6 +34,8 @@ export function toRun(row: RunRow): Run {
     signal: row.signal,
     usage: row.usage,
     costCents: row.costCents,
+    // Task 6 fills this from the priced ledger; until then a run carries no billed figure.
+    billedCents: null,
     outcome: row.outcome as Run["outcome"],
     effects: row.effects,
     failureCode: row.failureCode as Run["failureCode"],

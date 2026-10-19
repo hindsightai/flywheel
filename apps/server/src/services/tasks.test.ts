@@ -9,6 +9,7 @@ const comment = (id: string, at: number): CommentRow => ({
   authorKind: "user",
   authorId: "u",
   body: `body ${id}`,
+  sourceTrust: null,
   createdAt: new Date(at),
   updatedAt: new Date(at),
   editedAt: null,
@@ -23,7 +24,9 @@ const activity = (id: string, at: number, kind: ActivityRow["kind"] = "status_ch
   data: {},
   createdAt: new Date(at),
 });
-const describeItems = (items: ReturnType<typeof mergeThread>) => items.map((item) => (item.type === "comment" ? `comment:${item.comment.id}` : `activity:${item.activity.id}`));
+// `mergeThread` merges comments and activity only; Task 5 adds the `interaction` member of the union, which never comes from here.
+const describeItems = (items: ReturnType<typeof mergeThread>) =>
+  items.map((item) => (item.type === "comment" ? `comment:${item.comment.id}` : item.type === "activity" ? `activity:${item.activity.id}` : `interaction:${item.interaction.id}`));
 
 describe("mergeThread", () => {
   it("orders by time ascending and breaks a same-timestamp tie by id ascending across both kinds", () => {

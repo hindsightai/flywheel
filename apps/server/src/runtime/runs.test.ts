@@ -23,7 +23,7 @@ describe("run records", () => {
     await runs.start(run.id);
     expect((await runs.get(companyId, run.id)).status).toBe("running");
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).status).toBe("in_progress");
-    await runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake", provider: "fake" }, costCents: 1, summary: "done", outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
+    await runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake", provider: "fake" }, costCents: 1, summary: "done", outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
     const finished = await runs.get(companyId, run.id);
     expect(finished).toMatchObject({ status: "completed", costCents: 1, outcome: "advanced", exitCode: 0 });
     expect(finished.finishedAt).not.toBeNull();

@@ -1,12 +1,12 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { CLAIMS, type AgentApiKey, type AgentApiKeyIssued } from "@hindsight-os/shared";
+import type { AgentApiKey, AgentApiKeyIssued } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { NotFoundError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { insertAgentApiKey, listAgentApiKeys, revokeAgentApiKey, toAgentApiKey } from "../repos/agent-api-keys";
 
-/** Every claim the tool catalog declares (packages/shared/src/domain/claims.ts); P3 narrows per key. */
-export const DEFAULT_AGENT_CLAIMS = [...CLAIMS] as const;
+/** A key caps nothing: the agent's preset decides what it may do, and the route is the one place that checks (P3). */
+export const DEFAULT_AGENT_CLAIMS = ["*"] as const;
 
 export function createAgentKeyService(deps: { db: Database }) {
   const { db } = deps;

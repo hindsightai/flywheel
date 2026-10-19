@@ -11,7 +11,7 @@ describe("codex JSONL parser", () => {
     const r = p.result();
     expect(r.sessionId).toBe("01a153c1-ec55-7c11-a90e-fb0eda657b1c");
     expect(r.summary).toBe("Posted the hook as a comment.");
-    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, model: null, provider: "openai" });
+    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 0, model: null, provider: "openai" });
     expect(r.started).toBe(true);
     expect(r.terminal).toBe(true);
     expect(r.failureCode).toBeNull();

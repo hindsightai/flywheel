@@ -77,22 +77,19 @@ export function agentMeRoutes(deps: { principal: PrincipalResolver; agentApi: Ag
 
   app.openapi(createTaskRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "tasks:create");
+    requireClaim(p, "delegation:tasks:create");
     return c.json(await deps.agentApi.createTask(p, c.req.valid("json")), 201);
   });
   app.openapi(upsertDocumentRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "documents:write");
     return c.json(await deps.agentApi.upsertDocument(p, c.req.valid("json")), 200);
   });
   app.openapi(requestReviewRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "tasks:write");
     return c.json(await deps.agentApi.requestReview(p, c.req.valid("param").id, c.req.valid("json").summary), 200);
   });
   app.openapi(blockRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "tasks:write");
     const body = c.req.valid("json");
     return c.json(await deps.agentApi.blockTask(p, c.req.valid("param").id, body.reason, body.blockedByTaskIds), 200);
   });
@@ -103,13 +100,12 @@ export function agentMeRoutes(deps: { principal: PrincipalResolver; agentApi: Ag
   });
   app.openapi(scheduleWakeRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "wakes:schedule");
     const body = c.req.valid("json");
     return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note), 202);
   });
   app.openapi(reassignRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    requireClaim(p, "tasks:assign");
+    requireClaim(p, "delegation:tasks:assign");
     const body = c.req.valid("json");
     return c.json(await deps.agentApi.reassign(p, c.req.valid("param").id, body.assigneeAgentId, body.reason), 200);
   });

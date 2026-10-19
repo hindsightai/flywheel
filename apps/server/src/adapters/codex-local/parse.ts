@@ -89,7 +89,7 @@ export function createCodexStreamParser(emit: Emit) {
     const cached = nonNegInt(u.cached_input_tokens) ?? 0;
     const output = nonNegInt(u.output_tokens);
     if (input === null || output === null || cached > input) return null; // Paperclip validates the triple before trusting it
-    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, model: null, provider: "openai" }; // codex counts cache hits inside input_tokens
+    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model: null, provider: "openai" }; // codex counts cache hits inside input_tokens
   }
 
   function fail(raw: string): void {

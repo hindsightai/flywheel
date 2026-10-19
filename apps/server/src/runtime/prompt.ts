@@ -45,6 +45,7 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   manual: "The operator woke you.",
   retry: "Your previous run failed; this is a retry.",
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
+  question_answered: "The operator answered what you asked.",
 };
 
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {

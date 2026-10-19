@@ -118,7 +118,6 @@ describe("OpenAPI document", () => {
       "DocumentRevisionList",
       "Inbox",
       "InboxItem",
-      "InboxHire",
       "Overview",
       "ActivityHub",
       "ActivityFeedItem",
@@ -155,7 +154,8 @@ describe("OpenAPI document", () => {
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
-    expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(2);
+    // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
+    expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

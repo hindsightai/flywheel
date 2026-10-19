@@ -82,7 +82,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         const parsed = Reply.safeParse(text.trim() ? JSON.parse(text) : {});
         if (!parsed.success) return failed("adapter_failed", "Malformed agent response", { exitCode: res.status });
         const body = parsed.data;
-        const usage = body.usage ? { inputTokens: body.usage.inputTokens, outputTokens: body.usage.outputTokens, cachedInputTokens: body.usage.cachedInputTokens ?? 0, model: null, provider: "http" } : null;
+        const usage = body.usage ? { inputTokens: body.usage.inputTokens, outputTokens: body.usage.outputTokens, cachedInputTokens: body.usage.cachedInputTokens ?? 0, cacheWriteTokens: 0, model: null, provider: "http" } : null;
         return { exitCode: 0, signal: null, usage, costCents: body.costCents ?? null, summary: body.summary ?? `HTTP ${method} ${url}`, sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: body.result ?? {} };
       } catch (err) {
         if (ctx.signal.aborted) return failed("cancelled", "Cancelled");

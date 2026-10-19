@@ -116,9 +116,10 @@ describe("agent action routes", () => {
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" })).status).toBe(401);
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" }, { authorization: `Bearer ${writer.apiKey.token}` })).status).toBe(401);
     // A key narrowed to reads (P3 narrows per key; here the row is edited) is refused with the claim it lacks.
-    await ctx.db.update(agentApiKeys).set({ claims: ["tasks:read"] }).where(eq(agentApiKeys.agentId, writer.id));
-    const denied = await me(`/tasks/${task.id}/block`, { reason: "x" });
+    // `block` is always on, as Paperclip's is, so the narrowed key is shown against a route that does carry a claim.
+    await ctx.db.update(agentApiKeys).set({ claims: ["discovery:tasks:read"] }).where(eq(agentApiKeys.agentId, writer.id));
+    const denied = await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [] }, "PUT");
     expect(denied.status).toBe(403);
-    expect((await denied.json()).error.details).toMatchObject({ code: "missing_claim", claim: "tasks:write" });
+    expect((await denied.json()).error.details).toMatchObject({ code: "missing_claim", claim: "dependencies:write" });
   });
 });

@@ -39,6 +39,7 @@ export function toAgent(row: AgentRow): Agent {
     title: row.title,
     charter: row.charter,
     status: toApiStatus(row.status),
+    pauseReason: row.pauseReason,
     reportsToAgentId: row.reportsToAgentId,
     hiredByAgentId: row.hiredByAgentId,
     harness: row.harness ?? null,

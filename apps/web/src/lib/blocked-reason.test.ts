@@ -57,7 +57,7 @@ describe("blocked reason sentences", () => {
   it("every sentence that shows `{detail}` still reads as one sentence when the server could not extract a message", () => {
     const sentences = (messages as { blocked: Record<string, string> }).blocked;
     const withDetail = BLOCKED_REASON_CODES.filter((code) => sentences[code]?.includes("{detail}"));
-    expect(withDetail).toEqual(["agent_error", "adapter_failed", "run_incomplete", "retry_exhausted", "agent_blocked", "setup_invalid"]);
+    expect(withDetail).toEqual(["agent_error", "adapter_failed", "run_incomplete", "retry_exhausted", "agent_blocked", "setup_invalid", "supervisor_retried_failed"]);
     // The server drops machine output rather than passing it as a param (apps/server/src/runtime/detail.ts), so every one of these renders without it.
     for (const code of withDetail) {
       const sentence = renderBlockedSentence({ code, params: { agent: "Engineer", attempts: 3 }, since: "2026-10-19T00:00:00.000Z" });

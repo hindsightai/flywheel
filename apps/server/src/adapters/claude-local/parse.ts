@@ -106,7 +106,7 @@ export function createClaudeStreamParser(emit: Emit) {
       const totals = models.length > 0
         ? models.reduce((acc, m) => ({ input: acc.input + (modelUsage[m]!.inputTokens ?? 0) + (modelUsage[m]!.cacheCreationInputTokens ?? 0), output: acc.output + (modelUsage[m]!.outputTokens ?? 0), cached: acc.cached + (modelUsage[m]!.cacheReadInputTokens ?? 0) }), { input: 0, output: 0, cached: 0 })
         : { input: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0 };
-      state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic" };
+      state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, cacheWriteTokens: 0, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic" };
       state.costCents = typeof record.total_cost_usd === "number" ? Math.round(record.total_cost_usd * 100) : null;
       emit("usage", { ...state.usage, costUsd: record.total_cost_usd, durationMs: record.duration_ms, numTurns: state.numTurns });
       if (state.isError) {

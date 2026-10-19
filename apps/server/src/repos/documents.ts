@@ -18,6 +18,7 @@ export function toDocument(row: DocumentRow): Document {
     title: row.title,
     format: row.format,
     currentRevisionId: row.currentRevisionId,
+    sourceTrust: row.sourceTrust ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -67,9 +67,9 @@ describe("the stdio MCP server against a served app", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
-    const hires = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json()).hires;
-    expect(hires).toHaveLength(1);
-    expect(hires[0]).toMatchObject({ agent: { name: "Designer", status: "pending_approval" }, requestedBy: { id: writer.id } });
+    // The hire is parked for the operator; Task 4 asserts it as the approval row the inbox shows.
+    const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
+    expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toMatchObject([{ name: "Designer", hiredByAgentId: writer.id }]);
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

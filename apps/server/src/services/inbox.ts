@@ -1,7 +1,6 @@
 import type { Database } from "@hindsight-os/db";
-import { isNeedsYou, type Inbox, type InboxHire, type InboxItem, type InboxReason, type Task, type User } from "@hindsight-os/shared";
+import { isNeedsYou, type Inbox, type InboxItem, type InboxReason, type Task, type User } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
-import { findAgent, listPendingApproval, toAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import { listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
 import { findTask, toTask } from "../repos/tasks";
@@ -42,20 +41,6 @@ export function createInboxService(deps: InboxServiceDeps) {
     if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { companyId, taskId });
   }
 
-  /**
-   * The hires an agent asked for and the operator has not answered, oldest first, each with the agent that asked —
-   * one question with two buttons, answerable without leaving the inbox.
-   */
-  async function listHires(companyId: string): Promise<InboxHire[]> {
-    const pending = await listPendingApproval(db, companyId);
-    return Promise.all(
-      pending.map(async (row) => {
-        const hiredBy = row.hiredByAgentId ? await findAgent(db, companyId, row.hiredByAgentId) : null;
-        return { agent: toAgent(row), requestedBy: hiredBy ? toAgent(hiredBy) : null };
-      }),
-    );
-  }
-
   /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
   async function listForCompany(companyId: string, user: User): Promise<Inbox> {
     const items: InboxItem[] = [];
@@ -65,11 +50,12 @@ export function createInboxService(deps: InboxServiceDeps) {
       if (reason) items.push({ task, reason, unread: row.unread });
     }
     items.sort(compareInboxItems);
-    return { items, unreadCount: items.filter((item) => item.unread).length, hires: await listHires(companyId) };
+    // Task 8 fills `decisions`; a hire is one of the approvals it builds, so P1's own hires query is gone.
+    return { items, unreadCount: items.filter((item) => item.unread).length, decisions: [] };
   }
 
   return {
-    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag, plus (P1) the hires waiting for the operator. */
+    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag, plus (P3) the decisions waiting for the operator. */
     async list(companyId: string, user: User): Promise<Inbox> {
       await requireCompany(companyId);
       return listForCompany(companyId, user);

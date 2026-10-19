@@ -7,15 +7,17 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -50,6 +52,14 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   "released",
   "wake_refused",
   "comment_queued",
+  // ---- P3 governance and money ----
+  "approval_requested",
+  "approval_decided",
+  "question_asked",
+  "question_answered",
+  "budget_incident",
+  "supervisor_action",
+  "promoted",
 ]);
 export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "goal", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
@@ -58,6 +68,8 @@ export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "
 export const wakeReason = hos.enum("wake_reason", [
   "assigned", "reassigned", "commented", "mentioned", "children_completed", "continuation", "dependency_cleared", "reopened", "cancelled",
   "approval_approved", "checked_out", "scheduled", "timer", "manual", "retry", "recovery",
+  /** P3: the answer-delivery wake. A real ALTER TYPE in 0006; P2 reserved `approval_approved` and nothing else. */
+  "question_answered",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -68,6 +80,23 @@ export const watchdogDecisionKind = hos.enum("watchdog_decision_kind", ["snooze"
 export const queuedCommentMode = hos.enum("queued_comment_mode", ["steer", "interrupt"]);
 export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", "delivered", "discarded"]);
 export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
+
+// ---- P3 governance and money ----
+export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic"]);
+export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
+export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
+export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn"]);
+export const deliveryStatus = hos.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
+export const budgetScopeKind = hos.enum("budget_scope_kind", ["company", "project", "agent"]);
+export const budgetWindowKind = hos.enum("budget_window_kind", ["day", "week", "month"]);
+export const unpricedUsagePolicy = hos.enum("unpriced_usage_policy", ["block", "allow"]);
+export const reservationState = hos.enum("reservation_state", ["held", "settled", "released"]);
+export const thresholdKind = hos.enum("threshold_kind", ["warn", "hard"]);
+export const incidentStatus = hos.enum("incident_status", ["open", "resolved", "dismissed"]);
+export const incidentResolution = hos.enum("incident_resolution", ["keep_paused", "raise_budget_and_resume"]);
+export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced"]);
+export const pauseReason = hos.enum("pause_reason", ["manual", "budget"]);
+export const supervisorActionKind = hos.enum("supervisor_action_kind", ["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -100,6 +129,7 @@ export const companies = hos.table(
     taskKey: text("task_key").notNull(),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     hindsightBankId: text("hindsight_bank_id"),
+    pauseReason: pauseReason("pause_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -134,8 +164,14 @@ export const agents = hos.table(
     /** P1: set when the hiring actor was an agent, which is also what makes the hire `pending_approval`. */
     hiredByAgentId: uuid("hired_by_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
+    /** P3 trust: the preset, the extras and revocations on top of it, the low-trust boundary, and the assignment rule. */
+    permissions: jsonb("permissions")
+      .$type<AgentPermissions>()
+      .notNull()
+      .default(sql`'{"preset":"standard","extraClaims":[],"revokedClaims":[],"boundary":null,"assignment":{"mode":"company_default","blockAssignment":false}}'::jsonb`),
     heartbeat: jsonb("heartbeat").$type<HeartbeatPolicy>().notNull().default(sql`'{"enabled":true,"intervalSec":0,"wakeOnDemand":true,"maxConcurrentRuns":1,"skipTimerWhenNoActionableWork":true,"maxDailyRuns":null,"maxDailyCostCents":null}'::jsonb`),
     pausedAt: tz("paused_at"),
+    pauseReason: pauseReason("pause_reason"),
     lastError: text("last_error"),
     blockedReasonCode: text("blocked_reason_code"),
     blockedReasonParams: jsonb("blocked_reason_params").$type<BlockedReasonParams>(),
@@ -190,6 +226,7 @@ export const documents = hos.table(
     format: documentFormat("format").notNull().default("markdown"),
     // Nullable: set in the same transaction that inserts revision 1 (spec §5).
     currentRevisionId: uuid("current_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
+    sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -238,6 +275,7 @@ export const projects = hos.table(
     startDate: date("start_date"),
     targetDate: date("target_date"),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
+    pauseReason: pauseReason("pause_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -321,6 +359,7 @@ export const taskComments = hos.table(
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
     body: text("body").notNull(),
+    sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     editedAt: tz("edited_at"),
@@ -611,6 +650,240 @@ export const agentTaskSessions = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.taskId] })],
+);
+
+// ---- P3 governance and money tables ----
+
+export const approvals = hos.table(
+  "approvals",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    kind: approvalKind("kind").notNull(),
+    status: approvalStatus("status").notNull().default("pending"),
+    title: text("title").notNull(),
+    rationale: text("rationale").notNull().default(""),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    requestedByKind: actorKind("requested_by_kind"),
+    requestedById: uuid("requested_by_id"),
+    decisionNote: text("decision_note"),
+    decidedByKind: actorKind("decided_by_kind"),
+    decidedById: uuid("decided_by_id"),
+    decidedAt: tz("decided_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("approvals_company_status_idx").on(t.companyId, t.status, t.kind),
+    actorPair("approvals_requested_by_pair", t.requestedByKind, t.requestedById),
+    actorPair("approvals_decided_by_pair", t.decidedByKind, t.decidedById),
+  ],
+);
+
+export const taskApprovals = hos.table(
+  "task_approvals",
+  {
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    approvalId: uuid("approval_id")
+      .notNull()
+      .references(() => approvals.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.approvalId] }), index("task_approvals_approval_idx").on(t.approvalId)],
+);
+
+export const approvalComments = hos.table(
+  "approval_comments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    approvalId: uuid("approval_id")
+      .notNull()
+      .references(() => approvals.id, { onDelete: "cascade" }),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("approval_comments_approval_idx").on(t.approvalId, t.createdAt), actorPair("approval_comments_author_pair", t.authorKind, t.authorId)],
+);
+
+export const taskInteractions = hos.table(
+  "task_interactions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    kind: interactionKind("kind").notNull(),
+    status: interactionStatus("status").notNull().default("pending"),
+    title: text("title").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    requestedByAgentId: uuid("requested_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    sourceRunId: uuid("source_run_id"),
+    idempotencyKey: text("idempotency_key"),
+    resolvedByKind: actorKind("resolved_by_kind"),
+    resolvedById: uuid("resolved_by_id"),
+    resolvedAt: tz("resolved_at"),
+    delivery: deliveryStatus("delivery").notNull().default("not_applicable"),
+    deliveryAttempts: integer("delivery_attempts").notNull().default(0),
+    deliveredAt: tz("delivered_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("task_interactions_task_idx").on(t.taskId, t.createdAt),
+    index("task_interactions_company_status_idx").on(t.companyId, t.status),
+    uniqueIndex("task_interactions_idempotency_unique").on(t.companyId, t.taskId, t.idempotencyKey).where(sql`${t.idempotencyKey} IS NOT NULL`),
+    actorPair("task_interactions_resolved_by_pair", t.resolvedByKind, t.resolvedById),
+  ],
+);
+
+export const budgetPolicies = hos.table(
+  "budget_policies",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    scopeKind: budgetScopeKind("scope_kind").notNull(),
+    scopeId: uuid("scope_id").notNull(),
+    windowKind: budgetWindowKind("window_kind").notNull().default("month"),
+    amountCents: integer("amount_cents").notNull().default(0),
+    reservationCents: integer("reservation_cents").notNull().default(0),
+    warnPercent: integer("warn_percent").notNull().default(80),
+    hardStopEnabled: boolean("hard_stop_enabled").notNull().default(true),
+    unpricedUsagePolicy: unpricedUsagePolicy("unpriced_usage_policy").notNull().default("block"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("budget_policies_scope_window_unique").on(t.companyId, t.scopeKind, t.scopeId, t.windowKind),
+    check("budget_policies_warn_range", sql`${t.warnPercent} BETWEEN 1 AND 99`),
+    check("budget_policies_amounts", sql`${t.amountCents} >= 0 AND ${t.reservationCents} >= 0`),
+  ],
+);
+
+export const budgetReservations = hos.table(
+  "budget_reservations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    policyId: uuid("policy_id")
+      .notNull()
+      .references(() => budgetPolicies.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    projectId: uuid("project_id"),
+    amountCents: integer("amount_cents").notNull().default(0),
+    state: reservationState("state").notNull().default("held"),
+    createdAt: createdAt(),
+    settledAt: tz("settled_at"),
+  },
+  (t) => [unique("budget_reservations_policy_run_unique").on(t.policyId, t.runId), index("budget_reservations_held_idx").on(t.policyId, t.state)],
+);
+
+export const budgetIncidents = hos.table(
+  "budget_incidents",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    policyId: uuid("policy_id")
+      .notNull()
+      .references(() => budgetPolicies.id, { onDelete: "cascade" }),
+    scopeKind: budgetScopeKind("scope_kind").notNull(),
+    scopeId: uuid("scope_id").notNull(),
+    windowKind: budgetWindowKind("window_kind").notNull(),
+    windowStart: tz("window_start").notNull(),
+    windowEnd: tz("window_end").notNull(),
+    thresholdKind: thresholdKind("threshold_kind").notNull(),
+    amountLimitCents: integer("amount_limit_cents").notNull(),
+    amountObservedCents: numeric("amount_observed_cents", { precision: 20, scale: 6 }).notNull(),
+    status: incidentStatus("status").notNull().default("open"),
+    resolution: incidentResolution("resolution"),
+    resolvedAt: tz("resolved_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("budget_incidents_open_unique").on(t.policyId, t.windowStart, t.thresholdKind).where(sql`${t.status} = 'open'`),
+    index("budget_incidents_company_status_idx").on(t.companyId, t.status),
+  ],
+);
+
+export const costEvents = hos.table(
+  "cost_events",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** No FK: the ledger outlives a pruned run row. */
+    runId: uuid("run_id"),
+    responsibleUserId: uuid("responsible_user_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    cachedInputTokens: integer("cached_input_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    costCents: numeric("cost_cents", { precision: 20, scale: 6 }).notNull().default("0"),
+    status: costStatus("status").notNull(),
+    pricingVersion: text("pricing_version"),
+    pricing: jsonb("pricing").$type<Record<string, unknown>>(),
+    occurredAt: tz("occurred_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("cost_events_company_key_unique").on(t.companyId, t.idempotencyKey),
+    index("cost_events_company_occurred_idx").on(t.companyId, t.occurredAt),
+    index("cost_events_agent_occurred_idx").on(t.agentId, t.occurredAt),
+    index("cost_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    index("cost_events_task_idx").on(t.taskId),
+    index("cost_events_run_idx").on(t.runId),
+    check("cost_events_non_negative", sql`${t.costCents} >= 0`),
+  ],
+);
+
+export const runUsageReceipts = hos.table(
+  "run_usage_receipts",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    runId: uuid("run_id").notNull(),
+    sequence: integer("sequence").notNull(),
+    receipt: jsonb("receipt").$type<Record<string, unknown>>().notNull(),
+    complete: boolean("complete").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("run_usage_receipts_run_sequence_unique").on(t.runId, t.sequence), check("run_usage_receipts_sequence_positive", sql`${t.sequence} >= 1`)],
+);
+
+export const supervisorActions = hos.table(
+  "supervisor_actions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    runId: uuid("run_id"),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    cause: text("cause").notNull(),
+    action: supervisorActionKind("action").notNull(),
+    /** The blocked-reason code the task now carries and the params its sentence needs; the web renders them, nothing is stored as prose. */
+    code: text("code").notNull(),
+    params: jsonb("params").$type<Record<string, string | number>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("supervisor_actions_company_recent_idx").on(t.companyId, t.createdAt),
+    index("supervisor_actions_task_idx").on(t.taskId),
+    index("supervisor_actions_run_idx").on(t.runId),
+  ],
 );
 
 // ---- P1 install and onboarding ----

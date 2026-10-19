@@ -12,7 +12,7 @@ describe("claude stream-json parser", () => {
     expect(r.sessionId).toBe("2a48f336-5708-440b-ac15-e465e9c77e10");
     expect(r.model).toBe("claude-fable-5-1");
     expect(r.apiKeySource).toBe("none");
-    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, model: "claude-fable-5-1", provider: "anthropic" });
+    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 0, model: "claude-fable-5-1", provider: "anthropic" });
     expect(r.costCents).toBe(4); // 0.0373 USD rounds to 4 cents
     expect(r.summary).toBe("Posted the hook as a comment.");
     expect(r.isError).toBe(false);

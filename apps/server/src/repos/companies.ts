@@ -23,6 +23,7 @@ export function toCompany(row: CompanyRow): Company {
     settings: row.settings,
     taskKey: row.taskKey,
     nextTaskNumber: row.nextTaskNumber,
+    pauseReason: row.pauseReason,
     hindsightBankId: row.hindsightBankId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

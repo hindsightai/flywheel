@@ -43,6 +43,13 @@
       "when": 1792427488835,
       "tag": "0005_p1_hire_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792442853235,
+      "tag": "0006_governance_money",
+      "breakpoints": true
     }
   ]
 }

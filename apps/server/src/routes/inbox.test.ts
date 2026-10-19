@@ -97,30 +97,3 @@ describe("GET .../inbox", () => {
     expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/nope/read`)).status).toBe(400);
   });
 });
-
-describe("hires waiting for approval", () => {
-  const asAgent = (agent: { apiKey: { token: string } }) => ({ authorization: `Bearer ${agent.apiKey.token}` });
-
-  it("lists pending hires with the agent that asked, and awaitingYou counts them", async () => {
-    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents`, { role: "engineer" }, asAgent(ceo))).status).toBe(201);
-    const body = await inbox();
-    expect(body.hires).toHaveLength(1);
-    expect(body.hires[0]).toMatchObject({ agent: { name: "Engineer", status: "pending_approval" }, requestedBy: { id: ceo.id, name: "CEO" } });
-    // The charter the CEO wrote travels with the hire, so the operator can see what they are approving without navigating.
-    expect(typeof body.hires[0].agent.charter).toBe("string");
-    const overview = await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json();
-    expect(overview.awaitingYou).toBe(1);
-  });
-
-  it("drops a hire from the inbox once it is approved or declined", async () => {
-    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
-    const a = await (await ctx.request("POST", `/api/v1/companies/${companyId}/agents`, { name: "Ada" }, asAgent(ceo))).json();
-    const b = await (await ctx.request("POST", `/api/v1/companies/${companyId}/agents`, { name: "Bea" }, asAgent(ceo))).json();
-    expect((await inbox()).hires).toHaveLength(2);
-    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${a.id}/approve`);
-    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${b.id}/decline`);
-    expect((await inbox()).hires).toEqual([]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).awaitingYou).toBe(0);
-  });
-});

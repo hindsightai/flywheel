@@ -198,9 +198,20 @@
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
-    "hire_pending_approval": "{agent} is waiting for your approval before it can start."
+    "hire_pending_approval": "{agent} is waiting for your approval before it can start.",
+    "approval_pending": "{agent} is waiting for you to approve: {title}.",
+    "question_pending": "{agent} is waiting for an answer: {title}.",
+    "confirmation_pending": "{agent} is waiting for a yes or no: {title}.",
+    "budget_hard_stop": "{scope} has spent its budget for the {window} and is paused. Keep it paused, or raise the budget to carry on.",
+    "budget_would_exceed": "The next run would take {scope} over its budget for the {window}; raise the budget to carry on.",
+    "budget_unpriced": "Some of this {window}'s usage could not be priced, so {scope} is holding until you allow unpriced usage.",
+    "supervisor_retried": "The last run failed, so it was retried automatically; nothing is needed from you.",
+    "supervisor_retried_failed": "The run failed again after an automatic retry: {detail}. Change {agent}'s setup, reassign the task, or close it.",
+    "supervisor_reconciled": "A run was left behind by a restart; it was tidied up and will be tried again.",
+    "supervisor_released": "{agent} was stuck holding this task, so it was handed back and started again.",
+    "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login" },
+  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login", "title": "something", "scope": "This company", "window": "month" },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",
@@ -257,7 +268,8 @@
       "timer": "Check-in",
       "manual": "Woken",
       "retry": "Retry",
-      "recovery": "After restart"
+      "recovery": "After restart",
+      "question_answered": "Answered"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
