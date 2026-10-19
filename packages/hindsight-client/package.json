@@ -10,5 +10,5 @@
     "@vectorize-io/hindsight-client": "link:../../../hindsight/hindsight-clients/typescript",
     "zod": "^4.6.7"
   },
-  "devDependencies": { "vitest": "^5.0.5" }
+  "devDependencies": { "@types/node": "^24.10.0", "vitest": "^5.0.5" }
 }
