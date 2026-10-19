@@ -104,9 +104,12 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       const current = await load(id);
       // Spec §5: the bank goes only on explicit confirmation, and before the row, so a Hindsight
       // failure leaves the company intact for a retry.
-      if (options.deleteBank && current.hindsightBankId) await hindsight.deleteBank(current.hindsightBankId);
-      await repo.deleteCompany(db, id); // ON DELETE CASCADE removes members, agents, and every company-scoped row
-      log.info("company deleted", { companyId: id, bankDeleted: options.deleteBank });
+      const bankId = options.deleteBank ? current.hindsightBankId : null;
+      if (bankId !== null) await hindsight.deleteBank(bankId);
+      // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
+      // may have won the race since load(); report that as 404 rather than a silent success.
+      if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Company not found", { companyId: id });
+      log.info("company deleted", { companyId: id, bankDeleted: bankId !== null });
     },
 
     async memory(id: string): Promise<CompanyMemory> {

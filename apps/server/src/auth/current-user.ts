@@ -1,13 +1,15 @@
+import type { Context } from "hono";
 import type { Database } from "@hindsight-os/db";
 import type { User } from "@hindsight-os/shared";
+import type { AppEnv } from "../env";
 import { findOperator } from "../repos/users";
 
 /**
  * Resolves the acting user for a request. Local mode (spec §5) returns the seeded operator;
- * an authenticated mode later swaps this function for one that reads the session. Nothing
- * else in the server knows the difference.
+ * an authenticated mode later swaps this function for one that reads the session from the
+ * request context. Nothing else in the server knows the difference.
  */
-export type CurrentUserResolver = () => Promise<User>;
+export type CurrentUserResolver = (c: Context<AppEnv>) => Promise<User>;
 
 export function localOperatorResolver(db: Database): CurrentUserResolver {
   return async () => {

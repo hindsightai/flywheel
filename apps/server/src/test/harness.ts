@@ -5,6 +5,7 @@ import { createApp, type App } from "../app";
 import { localOperatorResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
+import { findOperator } from "../repos/users";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -33,14 +34,19 @@ export async function createTestContext(configOverrides: Partial<Config> = {}): 
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();
-  const currentUser = localOperatorResolver(t.db);
+  // Outside a request there is no Hono context, so the harness reads the seeded operator directly.
+  const operator = async (): Promise<User> => {
+    const user = await findOperator(t.db);
+    if (!user) throw new Error("test database has no seeded operator");
+    return user;
+  };
   const app = createApp({
     config,
     deps: {
       log: silentLog,
       db: t.db,
       hindsight,
-      currentUser,
+      currentUser: localOperatorResolver(t.db),
       pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
       pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     },
@@ -50,13 +56,11 @@ export async function createTestContext(configOverrides: Partial<Config> = {}): 
     app,
     db: t.db,
     hindsight,
-    operator: await currentUser(),
+    operator: await operator(),
     async reset() {
       await t.reset();
-      hindsight.banks.clear();
-      hindsight.calls.length = 0;
-      hindsight.setUnreachable(null);
-      ctx.operator = await currentUser();
+      hindsight.reset();
+      ctx.operator = await operator();
     },
     async close() {
       await t.close();

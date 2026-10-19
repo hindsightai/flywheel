@@ -100,8 +100,8 @@ const memoryRoute = createRoute({
 
 export function companyRoutes(deps: CompanyRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  app.openapi(listRoute, async (c) => c.json({ items: await deps.companies.list(await deps.currentUser()) }, 200));
-  app.openapi(createCompanyRoute, async (c) => c.json(await deps.companies.create(c.req.valid("json"), await deps.currentUser()), 201));
+  app.openapi(listRoute, async (c) => c.json({ items: await deps.companies.list(await deps.currentUser(c)) }, 200));
+  app.openapi(createCompanyRoute, async (c) => c.json(await deps.companies.create(c.req.valid("json"), await deps.currentUser(c)), 201));
   app.openapi(bySlugRoute, async (c) => c.json(await deps.companies.getBySlug(c.req.valid("param").slug), 200));
   app.openapi(getRoute, async (c) => c.json(await deps.companies.get(c.req.valid("param").id), 200));
   app.openapi(patchRoute, async (c) => c.json(await deps.companies.patch(c.req.valid("param").id, c.req.valid("json")), 200));

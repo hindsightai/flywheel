@@ -67,7 +67,7 @@ const retireRoute = createRoute({
   tags,
   summary: "Retire an agent and re-parent its direct reports",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: agentJson("Retired"), 404: errorResponse("Not found") },
+  responses: { 200: agentJson("Retired"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
 
 const orgChartRoute = createRoute({

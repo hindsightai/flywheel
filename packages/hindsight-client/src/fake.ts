@@ -21,6 +21,8 @@ export interface FakeHindsight extends HindsightBanks {
   readonly calls: FakeCall[];
   /** While set, every operation throws HindsightError as if Hindsight were down; `null` restores it. */
   setUnreachable(reason: string | null): void;
+  /** Forget every bank and recorded call and clear the unreachable flag. Call between tests. */
+  reset(): void;
   /** Test helper: a document with these tags exists in the bank (creating the bank if needed). */
   addDocument(bankId: string, tags: readonly string[]): void;
   setMentalModels(bankId: string, count: number): void;
@@ -66,6 +68,11 @@ export function createFakeHindsight(): FakeHindsight {
     calls,
     setUnreachable(reason) {
       unreachable = reason;
+    },
+    reset() {
+      banks.clear();
+      calls.length = 0;
+      unreachable = null;
     },
     addDocument(bankId, tags) {
       const bank = bankOrNew(bankId);

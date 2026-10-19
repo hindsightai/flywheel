@@ -63,4 +63,15 @@ describe("createFakeHindsight", () => {
     await expect(hs.deleteBank("hos-acme")).resolves.toBeUndefined();
     expect(hs.banks.has("hos-acme")).toBe(false);
   });
+
+  it("reset forgets banks and calls and clears the unreachable flag", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    hs.setUnreachable("down");
+    hs.reset();
+    expect(hs.banks.size).toBe(0);
+    expect(hs.calls).toEqual([]);
+    await expect(hs.getBankStats("hos-acme")).resolves.toMatchObject({ totalDocuments: 0 });
+    expect(hs.calls).toEqual([{ operation: "getBankStats", bankId: "hos-acme" }]);
+  });
 });

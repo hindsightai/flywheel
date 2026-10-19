@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { companies, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import {
   deriveAgentScope,
@@ -86,7 +87,17 @@ export function createAgentService(deps: AgentServiceDeps) {
 
   const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
 
-  /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. */
+  /**
+   * Serializes org-chart writes per company: `SELECT ... FOR UPDATE` on the company row makes a
+   * concurrent hire/patch/retire wait, so the manager, cycle, and retired checks that follow see
+   * committed state rather than racing each other. Doubles as the company existence check.
+   */
+  async function lockCompany(tx: Executor, companyId: string): Promise<void> {
+    const [row] = await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for("update");
+    if (!row) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. Call under lockCompany. */
   async function validateManager(tx: Executor, companyId: string, agentId: string | null, managerId: string): Promise<void> {
     if (managerId === agentId) throw new ConflictError("An agent cannot report to itself", { field: "reportsToAgentId" });
     const manager = await repo.findAgent(tx, companyId, managerId);
@@ -114,7 +125,10 @@ export function createAgentService(deps: AgentServiceDeps) {
       }
       if (await repo.findAgentBySlug(db, companyId, slug)) throw slugTaken(slug);
       const row = await db.transaction(async (tx) => {
-        if (input.reportsToAgentId) await validateManager(tx, companyId, null, input.reportsToAgentId);
+        if (input.reportsToAgentId) {
+          await lockCompany(tx, companyId);
+          await validateManager(tx, companyId, null, input.reportsToAgentId);
+        }
         const id = newId();
         try {
           return await repo.insertAgent(tx, {
@@ -142,9 +156,11 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     async patch(companyId: string, id: string, patch: AgentPatch): Promise<Agent> {
-      const current = await load(companyId, id);
-      if (current.status === "retired") throw new ConflictError("Retired agents cannot be edited", { status: "retired" });
       const row = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status === "retired") throw new ConflictError("Retired agents cannot be edited", { status: "retired" });
         const changes: repo.AgentChanges = {};
         if (patch.name !== undefined) changes.name = patch.name;
         if (patch.title !== undefined) changes.title = patch.title;
@@ -163,9 +179,11 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
     async retire(companyId: string, id: string): Promise<Agent> {
-      const current = await load(companyId, id);
-      if (current.status === "retired") return repo.toAgent(current);
       const row = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status === "retired") return current;
         const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
         const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });

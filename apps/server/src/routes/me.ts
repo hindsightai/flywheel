@@ -25,7 +25,7 @@ const route = createRoute({
 export function meRoutes(deps: MeDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(route, async (c) => {
-    const user = await deps.currentUser();
+    const user = await deps.currentUser(c);
     const memberships = await listMemberships(deps.db, user.id);
     return c.json({ user, memberships }, 200);
   });

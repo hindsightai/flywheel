@@ -128,6 +128,23 @@ describe("PATCH .../agents/{id}", () => {
     expect((await (await ctx.request("GET", `${base(companyId)}/${cmo.id}`)).json()).reportsToAgentId).toBeNull();
   });
 
+  it("serializes concurrent reporting-line changes so a two-agent cycle cannot form", async () => {
+    const a = (await hire({ name: "Alpha", title: "T" })).body;
+    const b = (await hire({ name: "Bravo", title: "T" })).body;
+    expect([a.slug, b.slug]).toEqual(["alpha", "bravo"]);
+    // Warm the connection pool so both writes start together instead of the second one paying a connect.
+    await Promise.all(Array.from({ length: 4 }, () => ctx.request("GET", base(companyId))));
+    const results = await Promise.all([
+      ctx.request("PATCH", `${base(companyId)}/${a.id}`, { reportsToAgentId: b.id }),
+      ctx.request("PATCH", `${base(companyId)}/${b.id}`, { reportsToAgentId: a.id }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const chart = await (await ctx.request("GET", `/api/v1/companies/${companyId}/org-chart`)).json();
+    expect(chart.roots).toHaveLength(1);
+    expect(chart.roots[0].reports).toHaveLength(1);
+    expect(chart.roots[0].reports[0].reports).toEqual([]);
+  });
+
   it("rejects an empty patch, status retired, a slug change, a manager from another company, and edits to a retired agent", async () => {
     const { w1 } = await team();
     const url = `${base(companyId)}/${w1.id}`;

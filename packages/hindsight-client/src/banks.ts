@@ -28,6 +28,7 @@ export interface BankStats {
 export interface HindsightBanks {
   /** createBank (PUT, create-or-update) then updateBankConfig; idempotent, so no existence probe. */
   ensureBank(input: EnsureBankInput): Promise<void>;
+  /** Resolves when the bank is absent; a real implementation must treat Hindsight's 404 as success. */
   deleteBank(bankId: string): Promise<void>;
   getBankStats(bankId: string): Promise<BankStats>;
   /** listMentalModels with limit 1, reading `total`. */
