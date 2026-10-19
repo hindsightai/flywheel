@@ -1,0 +1,109 @@
+import { sql as raw } from "drizzle-orm";
+import { agents, companies, goals, users } from "./schema";
+import { migrate } from "./migrate";
+import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
+import { newId } from "./ids";
+import { createTestDatabase, type TestDatabase } from "./testing";
+
+const EXPECTED_TABLES = [
+  "agents",
+  "companies",
+  "company_members",
+  "document_revisions",
+  "documents",
+  "goals",
+  "hindsight_links",
+  "projects",
+  "task_activity",
+  "task_comments",
+  "task_relations",
+  "tasks",
+  "users",
+];
+
+function pgCode(err: unknown): string | undefined {
+  let cursor: unknown = err;
+  while (cursor instanceof Error) {
+    const code = (cursor as Error & { code?: string }).code;
+    if (code) return code;
+    cursor = (cursor as Error & { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+let t: TestDatabase;
+
+beforeAll(async () => {
+  // fresh: drop and recreate, so this file proves the migration applies to an empty database.
+  t = await createTestDatabase({ fresh: true });
+});
+
+afterAll(async () => {
+  await t.close();
+});
+
+describe("migrate", () => {
+  it("creates every §5 table in schema hindsight_os", async () => {
+    const rows = await t.sql<{ table_name: string }[]>`
+      select table_name from information_schema.tables
+      where table_schema = 'hindsight_os' and table_type = 'BASE TABLE' order by table_name`;
+    expect(rows.map((r) => r.table_name)).toEqual(EXPECTED_TABLES);
+  });
+
+  it("is idempotent", async () => {
+    await expect(migrate(t.db)).resolves.toBeUndefined();
+  });
+
+  it("seeds exactly one operator user and leaves it alone afterwards", async () => {
+    const first = await seed(t.db);
+    expect(first.created).toBe(false); // createTestDatabase already seeded
+    expect(first.userId).toBe(t.operatorId);
+    const all = await t.db.select().from(users);
+    expect(all).toHaveLength(1);
+    expect(all[0]?.displayName).toBe(OPERATOR_DISPLAY_NAME);
+  });
+});
+
+describe("constraints", () => {
+  const company = () => ({
+    id: newId(),
+    slug: `acme-${newId().slice(-6)}`,
+    name: "Acme",
+    settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
+    taskKey: "ACME",
+  });
+
+  beforeEach(async () => {
+    await t.reset();
+  });
+
+  it("enforces the actor pair (both set or both null)", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const half = { id: newId(), companyId: c.id, slug: "video-1", title: "Video 1", ownerKind: "user" as const, ownerId: null };
+    await expect(t.db.insert(goals).values(half)).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.db.insert(goals).values({ ...half, ownerId: t.operatorId })).resolves.toBeDefined();
+    await expect(t.db.insert(goals).values({ ...half, id: newId(), slug: "video-2", ownerKind: null, ownerId: null })).resolves.toBeDefined();
+  });
+
+  it("enforces unique company slugs and unique agent slugs per company", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    await expect(t.db.insert(companies).values({ ...c, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    const agent = { id: newId(), companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" };
+    await t.db.insert(agents).values(agent);
+    await expect(t.db.insert(agents).values({ ...agent, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+  });
+
+  it("rejects a malformed task key", async () => {
+    await expect(t.db.insert(companies).values({ ...company(), taskKey: "ab" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
+  });
+
+  it("cascades a company delete to its agents", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" });
+    await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
+    expect(await t.db.select().from(agents)).toHaveLength(0);
+  });
+});
