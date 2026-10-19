@@ -43,7 +43,8 @@
 14. **Migration.** `0005_governance_money.sql` after P1's `0004_p1_onboarding.sql` (Task 2).
 15. **One new wake reason.** `WakeReason` and the `wake_reason` Postgres enum gain `question_answered` — the only value P3 adds to a P2 enum, and what the answer-delivery wake carries. P2 reserved `approval_approved` and nothing else, so this one is a real `ALTER TYPE` in `0005` (Task 1, Task 2). Two maps keyed by the enum move with it, both in Task 2 Step 4 because that is the step that has to make `pnpm check` green again: `WAKE_WORDS` in `apps/server/src/runtime/prompt.ts` (a `Record<WakeReason, string>`, so a missing entry fails the server typecheck) and `runs.trigger` in `en.json` (untyped, so a missing entry is a bare key in the Runs table).
 16. **Runtime handle.** `createRuntime`'s `RuntimeDeps` gains `budgets` and `costs` (the scheduler needs both), its return exposes them, and it gains a late-bound `supervisor` slot filled by `attachSupervisor` after the service is built (Tasks 7, 9).
-17. **Approval subjects.** `Approval.subject` is a typed `ApprovalSubject` union (post, document, task action, hire, budget override, unrenderable) and the web renders it through one `ApprovalSubject` component on the inbox row, the card, and the detail page, so the operator decides from the thing itself; identifiers and evidence stay collapsed. Roadmap allowed enhancement 2: **Task 10**, which runs before Task 11 renders it. Migration `0006_approval_subject.sql`.
+17. **The answer in the prompt.** `PromptInput` gains `answers: AnsweredInteraction[]` and `buildRunPrompt` renders `## What the operator answered` right under the wake reason, with every sentence a person typed in its own `fence`; `executor.ts`'s `buildContext` fills it from `listInteractionsForTask`, skipping `pending` and `withdrawn`. The prompt's `thread` is comments-only and does not run through `mergeThread`, so Task 5's `interaction` `ThreadItem` reaches the web and not the agent — this is how a `question_answered` wake becomes something the agent can read, and there is no tool to call for it (Task 5 Step 6).
+18. **Approval subjects.** `Approval.subject` is a typed `ApprovalSubject` union (post, document, task action, hire, budget override, unrenderable) and the web renders it through one `ApprovalSubject` component on the inbox row, the card, and the detail page, so the operator decides from the thing itself; identifiers and evidence stay collapsed. Roadmap allowed enhancement 2: **Task 10**, which runs before Task 11 renders it. Migration `0006_approval_subject.sql`.
 
 ## Library facts verified before writing
 
@@ -66,6 +67,8 @@
 **A finish has two listener hooks, and a budget is never evaluated inside the transaction that finishes a run.** `runs.onFinished(listener: (run, tx) => Promise<void>)` is called inside `finish`'s `apply` on that transaction and may only *write* the rows that must commit with the run — the `run:{runId}` cost event and the reservation settle, so the ledger can never drift from the runs it bills and a throw rolls the finish back; `runs.afterFinished(listener: (run) => Promise<void>)` is called once that transaction has committed, before `finish` returns, and owns everything that reads back or takes another lock — evaluating every covering policy, opening the warn or hard incident, and pausing the scope (which cancels the agent's other runs and therefore locks run rows the finish transaction was still holding). A failure in an `afterFinished` listener is logged and swallowed: the run has already finished, and the next supervisor sweep sees the same state.
 
 **An unanswered question ages in the inbox and is never answered for the user.** One pending interaction = one `question_pending` / `confirmation_pending` blocker and one inbox row; rows are ordered oldest first; after 24 hours the row carries `params.days` and the web appends the aged suffix. Nothing expires it; the only ways out are the operator's answer or the asking agent's withdrawal. Paperclip's interaction verbs are ask/respond/accept/reject/skip/withdraw/cancel/verdicts (inventory A2, `routes/issues.ts`), so it *does* offer the operator a cancel and a skip; both are dropped here under standing rule 2, because each is a third button on a row whose whole point is one question with one or two answers, and neither tells the asking agent anything the answer or the withdrawal does not. Nothing is added to replace them.
+
+**The answer is in the prompt, not behind a tool call.** A `question_answered` wake exists because the answer is ready, so the woken agent reads it in the document it is already given: `buildRunPrompt` renders `## What the operator answered` directly under the wake reason, with the question the agent asked, what the operator chose, ticked, declined or created, and every sentence the person typed in its own `fence` (Task 5 Step 6). It is not the thread: the prompt's `thread` is comments only, filled in `executor.ts` from `listCommentsForTask` and never through `mergeThread`, so Task 5's `interaction` `ThreadItem` is the web's and the API's, not the agent's. And it is not a tool: a `get_my_answer` would add a step and a decision the agent can get wrong — standing rule 2 — in exactly the case where there is nothing left to decide.
 
 **Low-trust quarantine covers documents and comments.** Stored with `sourceTrust.state = "quarantined"`; agent-facing reads replace the body with one fixed sentence; user-facing reads show it with a badge; Publish / Keep hidden is the one question.
 
@@ -109,7 +112,7 @@ apps/server/src/
   repos/approvals.ts, interactions.ts, cost-events.ts, usage-receipts.ts, budget-policies.ts, budget-reservations.ts, budget-incidents.ts, supervisor-actions.ts
   routes/trust.ts, approvals.ts, interactions.ts, costs.ts, budgets.ts, supervisor.ts, agent-governance.ts
   runtime/admission.ts, scheduler.ts, index.ts, runs.ts, recovery.ts, executor.ts  (seams above)
-  runtime/prompt.ts            + the new wake reason's wake word (Task 2)
+  runtime/prompt.ts            + the new wake reason's wake word (Task 2), + AnsweredInteraction and the "What the operator answered" section (Task 5)
   test/fixtures.ts             + asAgent, wakesFor, startRun, finishRun, boundAgent
 apps/web/src/
   lib/decisions.ts             renderDecisionSentence
@@ -2826,7 +2829,7 @@ git commit -m "feat(server): approvals with comments and linked tasks, the gover
 
 **Files:**
 - Create: `apps/server/src/repos/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/routes/interactions.ts`
-- Modify: `apps/server/src/app.ts`, `apps/server/src/runtime/index.ts` (`registerPhase`), `apps/server/src/runtime/scheduler.ts` (run the phases at the end of `tick`), `apps/server/src/services/tasks.ts` (`thread` merges interactions), `apps/server/src/routes/agent-governance.ts` (the ask and withdraw entries), `packages/agent-mcp/src/catalog.ts` and `catalog.test.ts` (`ask_user_questions` unstubbed and `suggest_tasks` repointed; the `ask_user_questions` exclusion deleted), `apps/server/src/routes/openapi.test.ts`
+- Modify: `apps/server/src/app.ts`, `apps/server/src/runtime/index.ts` (`registerPhase`), `apps/server/src/runtime/scheduler.ts` (run the phases at the end of `tick`), `apps/server/src/runtime/prompt.ts` and `prompt.test.ts` (the answered-interaction section), `apps/server/src/runtime/executor.ts` and `executor.test.ts` (`buildContext` loads the answers), `apps/server/src/services/tasks.ts` (`thread` merges interactions), `apps/server/src/routes/agent-governance.ts` (the ask and withdraw entries), `packages/agent-mcp/src/catalog.ts` and `catalog.test.ts` (`ask_user_questions` unstubbed and `suggest_tasks` repointed; the `ask_user_questions` exclusion deleted), `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/services/interactions.test.ts`, `apps/server/src/routes/interactions.test.ts`, `apps/server/src/runtime/phases.test.ts`
 
 - [ ] **Step 1: Write the failing tests**
@@ -3397,11 +3400,218 @@ The name list in the first case is unchanged from Task 4's — nothing is added 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm --filter @hindsight-os/agent-mcp test`
 Expected: **server baseline + 27** (interactions 6, phases 2, on top of Task 4's 19); **agent-mcp baseline + 0**, with the `ask_user_questions` exclusion deleted and the case renamed — its loop covers the newly live tool; typecheck exits 0. The P2 thread test still passes: it asserts comments and activity, and no interaction exists in it.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 6: The answer in the agent's prompt**
+
+Everything above delivers a *wake*; this step is what the woken agent actually **reads**. Without it the feature is dead on arrival: Task 2 Step 4's wake word says "The operator answered what you asked," and the agent would have nowhere to see the answer.
+
+The decision, and why it is not the thread: `apps/server/src/runtime/prompt.ts` takes `thread: { author; body; createdAt }[]`, and `apps/server/src/runtime/executor.ts`'s `buildContext` fills it from `listCommentsForTask` alone. It never calls `services/tasks.ts`'s `mergeThread`, so Step 5's `interaction` `ThreadItem` — the one the web renders — reaches the API and the task page and **not** the prompt. Pushing interactions through `thread` would mean flattening a typed card into one `body` string and losing the pairing between the question the agent asked and the answer the operator gave. So the answer gets its own rendered section, written in the prompt builder like P2's `## Thread` and `## Documents`, and **no MCP tool**: a `get_my_answer` call would add a step and a decision to a run that exists *because* the answer is already ready, and an agent that forgot to call it would act blind.
+
+Written first, in `apps/server/src/runtime/prompt.test.ts` — `base` gains one line, `answers: [],` after `thread`, and the existing "omits empty sections" case gains `"## What the operator answered"` to its `absent` list (a four-backtick fence, because the expectations below contain three-backtick runs):
+````ts
+  it("renders the operator's answer to a question under the wake reason, with their own words fenced", () => {
+    const { prompt } = buildRunPrompt({
+      ...base,
+      wakeReason: "question_answered" as const,
+      answers: [
+        {
+          kind: "questions" as const,
+          status: "answered" as const,
+          title: "Which name?",
+          payload: { questions: [{ id: "q1", prompt: "Which name?", allowOther: true, options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }] },
+          result: { answers: [{ questionId: "q1", optionIds: ["a"], otherText: "Northstar, and drop the tagline." }] },
+          answeredBy: "Dana",
+          answeredAt: "2026-10-21T10:00:00.000Z",
+        },
+      ],
+    });
+    expect(prompt).toContain("The operator answered what you asked.");
+    expect(prompt).toContain('### "Which name?" — answered by "Dana" (2026-10-21T10:00:00.000Z)');
+    expect(prompt).toContain('You asked: "Which name?"');
+    expect(prompt).toContain('They chose: "Northstar"');
+    expect(prompt).toContain("They typed this instead:\n```\nNorthstar, and drop the tagline.\n```");
+    const at = prompt.indexOf("## What the operator answered");
+    expect(at).toBeGreaterThan(prompt.indexOf("## Why you were woken"));
+    expect(at).toBeLessThan(prompt.indexOf("## What you and your team already know"));
+  });
+  it("fences a decline's reason and each verdict's reason, and quotes the title and the person on the heading line", () => {
+    const { prompt } = buildRunPrompt({
+      ...base,
+      answers: [
+        { kind: "confirmation" as const, status: "rejected" as const, title: "Delete the old files?\n## How to work", payload: { prompt: "Delete the old files?" }, result: { reason: "Keep them until the audit." }, answeredBy: "Dana\n## Task", answeredAt: "2026-10-21T10:00:00.000Z" },
+        { kind: "item_verdicts" as const, status: "answered" as const, title: "Review these two", payload: { prompt: "Review these two", items: [{ id: "i1", label: "One" }, { id: "i2", label: "Two" }] }, result: { verdicts: [{ id: "i1", verdict: "approve", reason: "" }, { id: "i2", verdict: "reject", reason: "Out of scope." }] }, answeredBy: "Dana", answeredAt: "2026-10-21T10:05:00.000Z" },
+      ],
+    });
+    expect(prompt).toContain('### "Delete the old files?\\n## How to work" — rejected by "Dana\\n## Task" (2026-10-21T10:00:00.000Z)');
+    expect(prompt).toContain("They declined.");
+    expect(prompt).toContain("Their reason, in their words:\n```\nKeep them until the audit.\n```");
+    expect(prompt).toContain('- "One": approve');
+    expect(prompt).toContain('Why they said that about "Two":\n```\nOut of scope.\n```');
+    // The person's words are fenced, and their heading-line text is quoted, so neither can open a section of its own.
+    expect(prompt.split("\n").filter((l) => l === "## How to work")).toHaveLength(1);
+  });
+  it("names the options the operator ticked and only the tasks they actually created", () => {
+    const { prompt } = buildRunPrompt({
+      ...base,
+      answers: [
+        { kind: "checkbox_confirmation" as const, status: "accepted" as const, title: "Which files?", payload: { prompt: "Which files?", options: [{ id: "a", label: "logs" }, { id: "b", label: "builds" }] }, result: { selectedOptionIds: ["a"] }, answeredBy: "Dana", answeredAt: "2026-10-21T10:00:00.000Z" },
+        { kind: "suggested_tasks" as const, status: "accepted" as const, title: "Two follow-ups", payload: { tasks: [{ clientKey: "k1", title: "Write the changelog" }, { clientKey: "k2", title: "Email the customer" }] }, result: { selectedClientKeys: ["k1"] }, answeredBy: "Dana", answeredAt: "2026-10-21T10:05:00.000Z" },
+      ],
+    });
+    expect(prompt).toContain("They approved.");
+    expect(prompt).toContain('They ticked: "logs"');
+    expect(prompt).toContain('They created these as subtasks of this task: "Write the changelog"');
+    expect(prompt).not.toContain("Email the customer");
+  });
+````
+and the end-to-end case in `apps/server/src/runtime/executor.test.ts` (which proves the wiring, not just the renderer; add `asAgent` to its fixtures import):
+````ts
+  it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
+    const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
+    const t = await createTask(ctx, companyId, { title: "Pick a name", assignee: { kind: "agent", id: asker.id }, status: "todo" });
+    await run(); // drains the `assigned` wake, so the next call is the answer's
+    const asked = await (
+      await ctx.request(
+        "POST",
+        `/api/v1/agents/me/tasks/${t.id}/interactions`,
+        { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", allowOther: true, options: [{ id: "a", label: "Northstar" }] }] } },
+        asAgent(asker.apiKey.token),
+      )
+    ).json();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"], otherText: "Northstar, and drop the tagline." }] });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.HOS_WAKE_REASON).toBe("question_answered");
+    expect(call.prompt).toContain("## What the operator answered");
+    expect(call.prompt).toContain('They chose: "Northstar"');
+    expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");
+  });
+````
+
+`apps/server/src/runtime/prompt.ts` — the import line gains `InteractionKind` (`import type { InteractionKind, TaskStatus, WakeReason } from "@hindsight-os/shared";`), `PromptInput` gains `answers: AnsweredInteraction[];` right after `thread`, and this goes above `buildRunPrompt`, beside `fence` and `WAKE_WORDS`:
+```ts
+/** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
+export interface AnsweredInteraction {
+  kind: InteractionKind;
+  /** `pending` and `withdrawn` rows never get here: the first has no answer yet and the second is the agent's own retraction. */
+  status: "answered" | "accepted" | "rejected";
+  title: string;
+  /** The row's `payload` and `result` verbatim — `Record<string, unknown>` on the wire, so every read below is defensive. */
+  payload: Record<string, unknown>;
+  result: Record<string, unknown>;
+  answeredBy: string;
+  answeredAt: string;
+}
+
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The label the asking agent wrote for an id, quoted; an id whose option the payload no longer carries shows as the id. */
+function labelFor(options: unknown, id: string): string {
+  const hit = arr(options).find((o) => typeof o === "object" && o !== null && str((o as { id?: unknown }).id) === id) as { label?: unknown } | undefined;
+  return JSON.stringify(hit ? str(hit.label) : id);
+}
+
+/**
+ * Rendered the way this file already renders people's text: our labels on the outside, and every sentence a person typed
+ * in its own `fence`. Titles, names and the labels the asking agent wrote are `JSON.stringify`d on their label line, so
+ * none of them can open a section of its own.
+ */
+function renderAnswer(a: AnsweredInteraction): string[] {
+  const out: string[] = ["", `### ${JSON.stringify(a.title)} — ${a.status} by ${JSON.stringify(a.answeredBy)} (${a.answeredAt})`];
+  switch (a.kind) {
+    case "questions": {
+      for (const raw of arr(a.payload.questions)) {
+        const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
+        const given = arr(a.result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
+        out.push("", `You asked: ${JSON.stringify(str(q.prompt))}`);
+        const chosen = arr(given?.optionIds).map((id) => labelFor(q.options, str(id)));
+        out.push(chosen.length > 0 ? `They chose: ${chosen.join(", ")}` : "They chose none of the options.");
+        const other = str(given?.otherText).trim();
+        if (other) out.push("They typed this instead:", fence(other));
+      }
+      break;
+    }
+    case "confirmation":
+    case "checkbox_confirmation": {
+      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`, a.status === "rejected" ? "They declined." : "They approved.");
+      if (a.kind === "checkbox_confirmation") {
+        const ticked = arr(a.result.selectedOptionIds).map((id) => labelFor(a.payload.options, str(id)));
+        out.push(ticked.length > 0 ? `They ticked: ${ticked.join(", ")}` : "They ticked nothing.");
+      }
+      break;
+    }
+    case "item_verdicts": {
+      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`);
+      for (const raw of arr(a.result.verdicts)) {
+        const v = raw as { id?: unknown; verdict?: unknown; reason?: unknown };
+        const label = labelFor(a.payload.items, str(v.id));
+        out.push(`- ${label}: ${str(v.verdict)}`);
+        const why = str(v.reason).trim();
+        // The fence opens at column 0, never indented under the bullet, so the backtick run is the only thing that ends it.
+        if (why) out.push(`Why they said that about ${label}:`, fence(why));
+      }
+      break;
+    }
+    case "suggested_tasks": {
+      // `accept` with no `selectedClientKeys` created every suggestion (the service's `selected ?? payload.tasks`).
+      const keys = a.result.selectedClientKeys === undefined ? null : arr(a.result.selectedClientKeys).map((k) => str(k));
+      const taken = arr(a.payload.tasks)
+        .filter((t) => keys === null || keys.includes(str((t as { clientKey?: unknown }).clientKey)))
+        .map((t) => JSON.stringify(str((t as { title?: unknown }).title)));
+      out.push("", a.status === "rejected" || taken.length === 0 ? "They created none of the tasks you suggested." : `They created these as subtasks of this task: ${taken.join(", ")}`);
+      break;
+    }
+  }
+  // Every verb but `verdicts` can carry one reason, and a decline usually does; `item_verdicts` carries one per item instead.
+  const reason = str(a.result.reason).trim();
+  if (reason) out.push("Their reason, in their words:", fence(reason));
+  return out;
+}
+```
+and in `buildRunPrompt`, immediately after the `wakeComments` loop and before the memory section:
+```ts
+  if (input.answers.length > 0) {
+    // Directly under the wake reason, above everything older: for a `question_answered` run this is why the run exists.
+    lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
+    for (const a of input.answers) lines.push(...renderAnswer(a));
+  }
+```
+
+`apps/server/src/runtime/executor.ts`: the prompt import becomes `import { buildRunPrompt, type AnsweredInteraction } from "./prompt";`, add `import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";`, and in `buildContext` — after the `documents` loop, where `label` is already in scope — read the rows:
+```ts
+    const answers: AnsweredInteraction[] = [];
+    if (task) {
+      // Every interaction a person has resolved on this task, oldest first. A `pending` row holds the task blocked
+      // (there is nothing to read yet) and a `withdrawn` one is the agent's own retraction, so neither is rendered.
+      for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
+        const i = toTaskInteraction(row);
+        if (i.status === "pending" || i.status === "withdrawn") continue;
+        answers.push({
+          kind: i.kind,
+          status: i.status,
+          title: i.title,
+          payload: i.payload,
+          result: i.result ?? {},
+          answeredBy: await label(i.resolvedBy?.kind ?? null, i.resolvedBy?.id ?? null),
+          answeredAt: i.resolvedAt ?? i.updatedAt,
+        });
+      }
+    }
+```
+and the `buildRunPrompt` call gains one line after `thread: thread.slice(-30),`:
+```ts
+      answers: answers.slice(-10),
+```
+The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for it, so an agent that was interrupted still reads what the operator said, and a task with a long history cannot crowd out its own description. `metrics` is left alone — it is a log line, and no caller reads a field that is not there.
+
+Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck`
+Expected: **server baseline + 31** (Step 5's 27, plus prompt 3 and executor 1); typecheck exits 0. Before the two files are edited the four new cases fail on `answers` not existing in `PromptInput` and on `## What the operator answered` being absent.
+
+- [ ] **Step 7: Commit**
 
 ```bash
 git add apps/server packages/agent-mcp packages/shared
-git commit -m "feat(server): thread interactions with delivery tracking and re-wake, and runtime phases"
+git commit -m "feat(server): thread interactions with delivery tracking, re-wake, runtime phases, and the answer in the agent's prompt"
 ```
 
 ---
@@ -4100,7 +4310,7 @@ git commit -m "feat(server): usage receipts, the priced cost ledger, run billing
 
 **Files:**
 - Create: `apps/server/src/repos/budget-policies.ts`, `budget-reservations.ts`, `budget-incidents.ts`, `apps/server/src/services/budgets.ts`, `apps/server/src/routes/budgets.ts`
-- Modify: `apps/server/src/runtime/admission.ts` (two fields, two lines), `apps/server/src/runtime/scheduler.ts` (the snapshot and `budgets.hold`), `apps/server/src/runtime/index.ts` (`RuntimeDeps.services` gains `budgets` and `costs`; the return exposes them — written out in Task 9 Step 3b), `apps/server/src/services/agents.ts` (`pause` / `resume` take a reason), `apps/server/src/routes/agents.ts` (the pause route), `apps/server/src/services/projects.ts` and `companies.ts` (`pauseReason` in the mapping), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
+- Modify: `apps/server/src/runtime/admission.ts` (two fields, two lines), `apps/server/src/runtime/scheduler.ts` (the snapshot and `budgets.hold`), `apps/server/src/runtime/index.ts` (`RuntimeDeps.services` gains `budgets` and `costs`; the return exposes them — written out in Task 9 Step 3b), `apps/server/src/services/agents.ts` (`pause` / `resume` take a reason), `apps/server/src/repos/agents.ts` (`AgentChanges.pauseReason`), `apps/server/src/repos/projects.ts` and `repos/companies.ts` (`setPauseReason`), `apps/server/src/routes/agents.ts` (the pause route), `apps/server/src/services/projects.ts` and `companies.ts` (`pauseReason` in the mapping), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/runtime/admission.test.ts` (extend), `apps/server/src/services/budgets.test.ts`, `apps/server/src/routes/budgets.test.ts`
 
 - [ ] **Step 1: Write the failing tests**
@@ -4748,6 +4958,14 @@ export type BudgetService = ReturnType<typeof createBudgetService>;
 One note for the implementer: `costs.spentCentsInWindowForScope(tx, companyId, scope, from, to)` arrives in Task 6, written beside `spentCentsForAgentToday` in the cost service, over `repos/cost-events.ts`'s `sumInWindowForScope`; nothing new is written here.
 
 - [ ] **Step 5: Pause propagation**
+
+`apps/server/src/repos/agents.ts` first, because every write below goes through it and `AgentChanges` has no index signature: a `pauseReason` key on an object literal passed to `repo.updateAgent` is TS2345 until the field exists. `AgentRow` is declared above `AgentChanges` in the same file and `AgentRow["pauseReason"]` is exactly the `pause_reason` enum Task 2 Step 2 added, so the two labels are not spelled a second time here:
+```ts
+  pausedAt?: Date | null;
+  /** Why it is paused: the operator's hand, or a budget hard stop (the two answer different sentences). `null` clears it on resume. */
+  pauseReason?: AgentRow["pauseReason"];
+```
+`updateAgent` itself needs no change — it spreads `changes` into `.set()`, and `pauseReason` maps to `pause_reason`. Under `exactOptionalPropertyTypes` the key is still only ever assigned conditionally, as the comment above `AgentChanges` says; `{ pauseReason: null }` is a value, not an absent key, so the resume below type-checks.
 
 `apps/server/src/services/agents.ts`:
 ```ts
