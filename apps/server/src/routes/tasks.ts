@@ -87,6 +87,15 @@ const patchRoute = createRoute({
   },
 });
 
+const deleteRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/tasks/{id}",
+  tags,
+  summary: "Delete a task and everything attached to it",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Deleted" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
 const addRelationRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tasks/{id}/relations",
@@ -178,6 +187,11 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     const actor = userActor(await deps.currentUser(c));
     return c.json(await deps.tasks.patch(companyId, id, c.req.valid("json"), actor), 200);
+  });
+  app.openapi(deleteRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.remove(companyId, id, userActor(await deps.currentUser(c)));
+    return c.body(null, 204);
   });
   app.openapi(addRelationRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

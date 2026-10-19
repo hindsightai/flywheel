@@ -23,6 +23,8 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
+import { deleteDocumentsByOwner } from "../repos/documents";
+import { deleteLinks } from "../repos/hindsight-links";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { insertActivity, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
@@ -326,6 +328,34 @@ export function createTaskService(deps: TaskServiceDeps) {
       await load(db, companyId, taskId);
       const [commentRows, activityRows] = await Promise.all([comments.listCommentsForTask(db, companyId, taskId), listActivityForTask(db, companyId, taskId)]);
       return { items: mergeThread(commentRows, activityRows) };
+    },
+
+    /**
+     * Spec §5: no soft delete. Comments, activity, and relations go through the FK cascade; children
+     * keep their rows with parent_task_id set to null; documents have no FK to their owner and links
+     * none to their entity, so both are deleted here, all in one transaction. The surviving end of
+     * every relation gets a relation_removed row so its thread stays coherent. Counters only move
+     * forward, so a deleted identifier is never reused.
+     */
+    async remove(companyId: string, id: string, actor: Actor): Promise<void> {
+      await requireCompany(companyId);
+      await db.transaction(async (tx) => {
+        await load(tx, companyId, id);
+        for (const relation of await relations.listRelationsForTask(tx, companyId, id)) {
+          const survivor = relation.taskId === id ? relation.relatedTaskId : relation.taskId;
+          await record(tx, companyId, survivor, actor, {
+            kind: "relation_removed",
+            data: { relationId: relation.id, kind: relation.kind, taskId: relation.taskId, relatedTaskId: relation.relatedTaskId },
+          });
+        }
+        const commentIds = (await comments.listCommentsForTask(tx, companyId, id)).map((row) => row.id);
+        const documentIds = await deleteDocumentsByOwner(tx, companyId, "task", id);
+        await deleteLinks(tx, companyId, "task", [id]);
+        await deleteLinks(tx, companyId, "comment", commentIds);
+        await deleteLinks(tx, companyId, "document", documentIds);
+        if (!(await repo.deleteTask(tx, companyId, id))) throw new NotFoundError("Task not found", { companyId, taskId: id });
+      });
+      log.info("task deleted", { companyId, taskId: id });
     },
   };
 }

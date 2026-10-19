@@ -141,3 +141,12 @@ export async function listInboxTasks(db: Executor, companyId: string, userId: st
 export async function countTasksByStatus(db: Executor, companyId: string): Promise<{ status: TaskStatus; n: number }[]> {
   return db.select({ status: tasks.status, n: count() }).from(tasks).where(eq(tasks.companyId, companyId)).groupBy(tasks.status);
 }
+
+/** Comments, activity, and relations cascade; children keep their rows with `parent_task_id` set to null (FK rules). */
+export async function deleteTask(db: Executor, companyId: string, id: string): Promise<boolean> {
+  const rows = await db
+    .delete(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
+    .returning({ id: tasks.id });
+  return rows.length > 0;
+}
