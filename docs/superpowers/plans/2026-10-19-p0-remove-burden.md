@@ -1,6 +1,6 @@
 # P0: Remove the burden this build added — Implementation Plan
 
-**Status:** Proposed. Sub-project P0 of `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`; ships first, on branch `p0-remove-burden` from `main` at `44c9847`.
+**Status:** Implemented on branch `p0-remove-burden`; merged to main.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -134,7 +134,7 @@ hindsight-os/
 - Create: `packages/shared/src/domain/roles.ts`, `packages/shared/src/domain/roles.test.ts`, `packages/db/migrations/0001_p0_roles_and_defaults.sql` (generated, then one statement appended), `packages/db/migrations/meta/0001_snapshot.json` (generated)
 - Modify: `packages/shared/src/index.ts`, `packages/shared/src/api/agents.ts`, `packages/shared/src/api/agents.test.ts`, `packages/shared/src/api/tasks.ts`, `packages/shared/src/api/tasks.test.ts`, `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts`, `packages/db/migrations/meta/_journal.json` (generated), `apps/server/src/repos/agents.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/services/agents.test.ts`, `apps/server/src/services/overview.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agents.test.ts`, `apps/server/src/routes/overview.test.ts`, `apps/server/src/routes/tasks.test.ts`, `apps/server/src/routes/task-thread.test.ts`, `apps/web/src/test/fixtures.ts`, `apps/web/src/components/agent-status-badge.tsx`
 
-- [ ] **Step 1: Write the failing shared tests**
+- [x] **Step 1: Write the failing shared tests**
 
 `packages/shared/src/domain/roles.test.ts`:
 ```ts
@@ -210,7 +210,7 @@ In `packages/shared/src/api/tasks.test.ts` change the first test's title to `"de
 Run: `pnpm --filter @hindsight-os/shared test`
 Expected: `roles.test.ts` fails to resolve `./roles`; `agents.test.ts` fails on `role` and `draft`; `tasks.test.ts` fails on `"todo"`. 3 files failed.
 
-- [ ] **Step 2: The role data and the schema changes**
+- [x] **Step 2: The role data and the schema changes**
 
 `packages/shared/src/domain/roles.ts`:
 ```ts
@@ -422,7 +422,7 @@ In `packages/shared/src/api/tasks.ts` change `TaskCreate`'s status line to:
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck`
 Expected: `Test Files  12 passed (12)`, `Tests  54 passed (54)`; typecheck exits 0.
 
-- [ ] **Step 3: Schema, migration, and the db test**
+- [x] **Step 3: Schema, migration, and the db test**
 
 In `packages/db/src/schema.ts` add the role enum after `agentStatus` and change the two defaults:
 ```ts
@@ -489,7 +489,7 @@ import { agents, companies, goals, tasks, users } from "./schema";
 Run: `pnpm db:up && pnpm --filter @hindsight-os/db test`
 Expected: `Test Files  2 passed (2)`, `Tests  10 passed (10)` (the migrate file recreates `hindsight_os_test` from scratch, which proves 0000 and 0001 apply to an empty database).
 
-- [ ] **Step 4: Write the failing server tests**
+- [x] **Step 4: Write the failing server tests**
 
 In `apps/server/src/services/agents.test.ts` add `role: "general" as const,` to the object `row()` returns (after `name: id,`), import `uniqueAgentName` alongside `buildOrgChart`, and append:
 ```ts
@@ -587,7 +587,7 @@ In `apps/server/src/routes/task-thread.test.ts` change the thread test's first P
 Run: `pnpm --filter @hindsight-os/server test`
 Expected: `agents.test.ts` (routes and services), `overview.test.ts`, `tasks.test.ts`, and `task-thread.test.ts` fail; typecheck-level failures surface as vitest import errors for `uniqueAgentName`.
 
-- [ ] **Step 5: Server implementation**
+- [x] **Step 5: Server implementation**
 
 `apps/server/src/repos/agents.ts`: add after the type aliases, and use in `toAgent`:
 ```ts
@@ -683,7 +683,7 @@ and replace `hire`:
 Run: `pnpm --filter @hindsight-os/server typecheck && pnpm --filter @hindsight-os/server test`
 Expected: typecheck exits 0; `Test Files  21 passed | 1 skipped (22)`, `Tests  135 passed | 1 skipped (136)`.
 
-- [ ] **Step 6: Keep the web app compiling**
+- [x] **Step 6: Keep the web app compiling**
 
 `apps/web/src/test/fixtures.ts`: add `role: "cmo",` to `agent()` (after `name`), `role: "engineer",` to `writer()`'s overrides (before `name`), `role: "general",` to `retiredAgent()`, and change `overview()`'s `agentsByStatus` to `{ active: 2, paused: 0, retired: 1 }`.
 
@@ -695,7 +695,7 @@ const VARIANT: Record<AgentStatus, BadgeProps["variant"]> = { active: "success",
 Run: `pnpm typecheck && pnpm --filter @hindsight-os/web test`
 Expected: typecheck exits 0 for every package; web `Tests: 106 passed, 106 total` (the Hire dialog still sends `name`, `title`, `charter`, and `reportsToAgentId`, all of which `AgentHire` still accepts).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git checkout -b p0-remove-burden
@@ -711,7 +711,7 @@ git commit -m "feat(agents): hire by role with seeded name, title, charter, and 
 - Create: `apps/web/src/components/disclosure.tsx`, `apps/web/src/components/disclosure.test.tsx`, `apps/web/src/components/agent-role-badge.tsx`, `apps/web/src/components/agents/role-picker.tsx`
 - Modify: `apps/web/src/messages/en.json`, `apps/web/src/components/agents/hire-agent-dialog.tsx`, `apps/web/src/components/agents/agents-table.tsx`, `apps/web/src/components/agents/agent-page.tsx`, `apps/web/src/components/agents/agents-page.test.tsx`, `apps/web/src/components/agents/agent-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/disclosure.test.tsx`:
 ```tsx
@@ -863,7 +863,7 @@ In `apps/web/src/components/agents/agent-page.test.tsx` extend `"renders the pro
 Run: `pnpm --filter @hindsight-os/web test -- agents disclosure`
 Expected: `disclosure.test.tsx` cannot resolve `./disclosure`; four `agents-page` tests fail (no radios, no "More", the old body shape, the old hint); the `agent-page` profile test fails on `"Engineer"`.
 
-- [ ] **Step 2: The message catalog**
+- [x] **Step 2: The message catalog**
 
 In `apps/web/src/messages/en.json` replace the `agents` namespace with:
 ```json
@@ -935,7 +935,7 @@ In `apps/web/src/messages/en.json` replace the `agents` namespace with:
 ```
 Then: `grep -n '"draft"\|openTasks\|once runs arrive' apps/web/src/messages/en.json` prints nothing.
 
-- [ ] **Step 3: Disclosure, the role badge, the role picker**
+- [x] **Step 3: Disclosure, the role badge, the role picker**
 
 `apps/web/src/components/disclosure.tsx`:
 ```tsx
@@ -1047,7 +1047,7 @@ export function RolePicker({ value, onChange, label }: { value: AgentRole; onCha
 Run: `pnpm --filter @hindsight-os/web test -- disclosure`
 Expected: `Tests: 1 passed`.
 
-- [ ] **Step 4: The Hire dialog, the table, the agent page**
+- [x] **Step 4: The Hire dialog, the table, the agent page**
 
 `apps/web/src/components/agents/hire-agent-dialog.tsx`:
 ```tsx
@@ -1160,7 +1160,7 @@ export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: {
 Run: `pnpm --filter @hindsight-os/web test && pnpm lint:tokens`
 Expected: `Tests: 109 passed, 109 total`; `token lint: ok (apps/web/src, packages/ui/src)`.
 
-- [ ] **Step 5: Visual check and commit**
+- [x] **Step 5: Visual check and commit**
 
 With the running `pnpm dev` (`http://localhost:3200`), open a company's Agents page: Hire agent shows twelve tiles in three columns, CEO checked when there is no CEO, the Name placeholder equal to the tile label, "More" folding the Manager select; hiring with nothing typed produces a row whose role badge, title, and manager are filled in. Check dark mode. Then:
 ```bash
@@ -1175,7 +1175,7 @@ git commit -m "feat(web): hire dialog is a role picker with an optional name; ro
 **Files:**
 - Modify: `apps/web/src/messages/en.json`, `apps/web/src/components/tasks/new-task-dialog.tsx`, `apps/web/src/components/companies/create-company-form.tsx`, `apps/web/src/components/settings/company-form.tsx`, `apps/web/src/components/tasks/tasks-page.test.tsx`, `apps/web/src/components/companies/create-company-form.test.tsx`, `apps/web/src/components/settings/settings-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `apps/web/src/components/tasks/tasks-page.test.tsx`, in `"creates a task from the dialog with the defaults the server expects"`, after `const dialog = …` add:
 ```tsx
@@ -1243,11 +1243,11 @@ In `apps/web/src/components/settings/settings-page.test.tsx`, in `"saves name, d
 Run: `pnpm --filter @hindsight-os/web test -- tasks-page create-company settings-page`
 Expected: the two tasks-page dialog tests, the first three create-company tests, and the settings save test fail (no "More"/"Advanced" buttons; too many textboxes).
 
-- [ ] **Step 2: Copy**
+- [x] **Step 2: Copy**
 
 In `en.json`: under `tasks.newDialog` change `"description"` to `"Give the task a title. It starts in Todo; everything else can change later."` and add `"more": "More"`; under `companies.create` add `"more": "More"`; under `settings.company` add `"advanced": "Advanced"`.
 
-- [ ] **Step 3: The three forms**
+- [x] **Step 3: The three forms**
 
 `apps/web/src/components/tasks/new-task-dialog.tsx`: import `Disclosure` from `@/components/disclosure`; change the doc comment to `/** Roadmap P0 Create task: title and description; project, goal, priority, assignee, parent, and due date behind More. Status is the server default, todo. */`; after `const errors = …` add
 ```tsx
@@ -1287,7 +1287,7 @@ The field order is now Name, Description, Mission, Advanced (Slug, Task key), Sa
 Run: `pnpm --filter @hindsight-os/web test && pnpm lint:tokens`
 Expected: `Tests: 110 passed, 110 total`; token lint ok.
 
-- [ ] **Step 4: Visual check and commit**
+- [x] **Step 4: Visual check and commit**
 
 In the running app: Create task shows Title, Description, "More"; Create company shows Name, "More"; Settings shows Name, Description, Mission, "Advanced". Then:
 ```bash
@@ -1303,7 +1303,7 @@ git commit -m "feat(web): create task, create company, and settings show only th
 - Create: `apps/server/src/repos/inbox.ts`, `packages/db/migrations/0002_p0_inbox_read_states.sql` and `meta/0002_snapshot.json` (generated)
 - Modify: `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts`, `packages/db/migrations/meta/_journal.json` (generated), `packages/shared/src/api/inbox.ts`, `packages/shared/src/api/inbox-overview.test.ts`, `apps/server/src/repos/tasks.ts`, `apps/server/src/services/inbox.ts`, `apps/server/src/routes/inbox.ts`, `apps/server/src/routes/inbox.test.ts`, `apps/server/src/routes/openapi.test.ts`, `apps/web/src/test/fixtures.ts`, `apps/web/src/components/inbox/inbox-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/shared/src/api/inbox-overview.test.ts`, the `Inbox` block:
 ```ts
@@ -1377,7 +1377,7 @@ In the three existing inbox tests nothing changes (they compare `task` and `reas
 
 Run: `pnpm --filter @hindsight-os/shared test` → `inbox-overview.test.ts` fails on `unreadCount`. `pnpm --filter @hindsight-os/server test -- inbox openapi` → the three new inbox tests fail with 404 (no route) and the openapi test fails on the path list.
 
-- [ ] **Step 2: Shared schema**
+- [x] **Step 2: Shared schema**
 
 `packages/shared/src/api/inbox.ts`:
 ```ts
@@ -1405,7 +1405,7 @@ export type Inbox = z.infer<typeof Inbox>;
 
 Run: `pnpm --filter @hindsight-os/shared test` → `Tests  54 passed (54)`.
 
-- [ ] **Step 3: Tables and migration**
+- [x] **Step 3: Tables and migration**
 
 Append to `packages/db/src/schema.ts` after `taskActivity`:
 ```ts
@@ -1449,7 +1449,7 @@ Expected: `migrations/0002_p0_inbox_read_states.sql` with `CREATE TABLE "hindsig
 
 Run: `pnpm --filter @hindsight-os/db test` → `Tests  10 passed (10)` (`EXPECTED_TABLES` now matches fifteen tables).
 
-- [ ] **Step 4: Repo, service, routes**
+- [x] **Step 4: Repo, service, routes**
 
 `apps/server/src/repos/inbox.ts`:
 ```ts
@@ -1619,7 +1619,7 @@ Rename `route` to `listRoute` and update its summary to `"Work that needs the cu
 Run: `pnpm --filter @hindsight-os/server typecheck && pnpm --filter @hindsight-os/server test`
 Expected: typecheck 0; `Tests  138 passed | 1 skipped (139)`.
 
-- [ ] **Step 5: Keep the web app compiling, then commit**
+- [x] **Step 5: Keep the web app compiling, then commit**
 
 `apps/web/src/test/fixtures.ts`, replace `inbox()`:
 ```ts
@@ -1654,7 +1654,7 @@ git commit -m "feat(inbox): per-user read state and dismissals, decided in SQL a
 **Files:**
 - Modify: `apps/web/src/messages/en.json`, `apps/web/src/lib/api/inbox.ts`, `apps/web/src/components/inbox/inbox-page.tsx`, `apps/web/src/components/sidebar-with-inbox.tsx`, `apps/web/src/components/app-sidebar.tsx`, `apps/web/src/components/tasks/task-page.tsx`, `apps/web/src/components/inbox/inbox-page.test.tsx`, `apps/web/src/components/sidebar-with-inbox.test.tsx`, `apps/web/src/components/tasks/task-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/inbox/inbox-page.test.tsx`: add `waitFor` to the RTL import, `import userEvent from "@testing-library/user-event";`, `import { toast } from "sonner";`; extend the grouping test (rename it `"groups items by reason, review first, with a reason chip, unread styling, and a dismiss control on every row"`) after the `review` assertions:
 ```tsx
@@ -1743,7 +1743,7 @@ describe("SidebarWithInbox", () => {
 Run: `pnpm --filter @hindsight-os/web test -- inbox sidebar-with-inbox task-page`
 Expected: the grouping, dismiss, both sidebar, and the read-mark tests fail.
 
-- [ ] **Step 2: Copy, hooks, components**
+- [x] **Step 2: Copy, hooks, components**
 
 `en.json`, `inbox`:
 ```json
@@ -1865,7 +1865,7 @@ function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; co
 Run: `pnpm --filter @hindsight-os/web test && pnpm lint:tokens`
 Expected: `Tests: 113 passed, 113 total`; token lint ok.
 
-- [ ] **Step 3: Visual check and commit**
+- [x] **Step 3: Visual check and commit**
 
 In the running app: assign a task to yourself, open the inbox (dot, bold title, count in the sidebar), open the task, return (plain row, no count), dismiss (row gone), comment on the task from its page, return (row back, unread). Then:
 ```bash
@@ -1881,7 +1881,7 @@ git commit -m "feat(web): inbox marks unread rows and dismisses them; the sideba
 - Create: `apps/web/src/lib/env.ts`, `apps/web/src/app/[locale]/dev/layout.tsx`, `apps/web/src/app/[locale]/dev/layout.test.tsx`
 - Modify: `apps/web/src/messages/en.json`, `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/components/overview/overview-page.test.tsx`, `README.md`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/overview/overview-page.test.tsx`: import `userEvent` and `waitFor`; replace the empty-feed test with:
 ```tsx
@@ -1931,7 +1931,7 @@ describe("DevLayout", () => {
 Run: `pnpm --filter @hindsight-os/web test -- overview dev/layout`
 Expected: the overview test fails on the hint text; the layout test fails to resolve `./layout`.
 
-- [ ] **Step 2: Copy, the overview page, the gate**
+- [x] **Step 2: Copy, the overview page, the gate**
 
 `en.json`, `overview`:
 ```json
@@ -2007,7 +2007,7 @@ export default function DevLayout({ children }: { children: React.ReactNode }) {
 Run: `pnpm --filter @hindsight-os/web test && pnpm lint:tokens`
 Expected: `Tests: 115 passed, 115 total`; token lint ok.
 
-- [ ] **Step 3: README**
+- [x] **Step 3: README**
 
 Only line 56 of `README.md` changes (the agents, inbox, and `/dev/design` mentions are all on it). Three replacements on that line: `Agents and Org chart` → `Agents (hired by role; the name, title, charter, and manager are filled in) and Org chart`; `Inbox (tasks assigned to you and tasks in review, with the count in the sidebar)` → `Inbox (tasks assigned to you and tasks in review, unread until you open them, dismissable, with the unread count in the sidebar)`; the last sentence `` `/dev/design` shows every design-system primitive in the current theme. `` → `` `/dev/design` shows every design-system primitive in the current theme; it exists in development builds only. ``
 
@@ -2016,7 +2016,7 @@ grep -n "hired by role.*unread until.*development builds only" README.md
 ```
 Expected: one line, `56:`.
 
-- [ ] **Step 4: Build check and commit**
+- [x] **Step 4: Build check and commit**
 
 Run: `HOS_NEXT_DIST_DIR=.next-p0 pnpm --filter @hindsight-os/web build`
 (`next.config.ts` reads `HOS_NEXT_DIST_DIR`; the running `next dev` on `:3200` owns `.next`, so every build in this plan writes to `.next-p0` instead.)
@@ -2033,7 +2033,7 @@ git commit -m "feat(web): overview's empty state hires and creates in place; the
 **Files:**
 - Modify: `apps/web/e2e/foundation.spec.ts`
 
-- [ ] **Step 1: Rewrite the flow**
+- [x] **Step 1: Rewrite the flow**
 
 `apps/web/e2e/foundation.spec.ts`:
 ```ts
@@ -2263,18 +2263,18 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
 });
 ```
 
-- [ ] **Step 2: Run the flow**
+- [x] **Step 2: Run the flow**
 
 Run: `pnpm db:up && HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p0 pnpm e2e` (Hindsight on `:8888` is used as is; the script starts its own server on `:4810` and web on `:3210` into `.next-e2e`, never touching `pnpm dev`). Without the override `pnpm e2e` migrates and runs against `.env`'s `hindsight_os`, the live dev database; migrations 0001 and 0002 are additive (a new enum, a column with a default, two defaults, two empty tables, one `UPDATE` that touches only `draft` rows) and harmless there, but a private database keeps the flow's company out of the dev data. Create it once with `psql postgresql://hos:hos@localhost:5440/postgres -c 'create database hindsight_os_p0'` (or any client); `scripts/e2e.mjs` migrates it. If the real Hindsight instance is unavailable, add `HOS_HINDSIGHT_MODE=fake`.
 Expected: `1 passed`, with the nine step names in the list reporter; afterwards `curl -s -o /dev/null -w '%{http_code}' http://localhost:4810/api/v1/companies/by-slug/<company.slug>` is not needed because the server has exited; the cleanup ran if the final step passed (`expect.soft` would otherwise report).
 
-- [ ] **Step 3: Run the whole gate**
+- [x] **Step 3: Run the whole gate**
 
 Run: `HOS_NEXT_DIST_DIR=.next-p0 pnpm check`
 (`pnpm check` ends in `pnpm build`, which runs `next build`; the prefix keeps it out of the running `next dev`'s `.next`.)
 Expected: every step exits 0. Totals: shared **54**, db **10**, hindsight-client 27 (+1 skipped), server **138** (+1 skipped), ui 16, web **115**, scripts 14; `token lint: ok (apps/web/src, packages/ui/src)`; `next build` lists the same routes as before, `/[locale]/dev/design` included.
 
-- [ ] **Step 4: Walk the acceptance path**
+- [x] **Step 4: Walk the acceptance path**
 
 With the existing `pnpm dev` running on the existing dev database, after `pnpm db:migrate` (never `pnpm db:reset`: it is `docker compose down -v`, which destroys the compose volume that also holds the Hindsight database on `:5440`). Walk the path in a fresh company:
 1. `http://localhost:3200` → Create company (from the switcher, or `/companies/new`): one field. Type "P0 Acme Video" → Create company. Overview: "No activity yet" with Hire agent and Create task.
@@ -2287,7 +2287,7 @@ With the existing `pnpm dev` running on the existing dev database, after `pnpm d
 8. Toggle dark mode on the Hire dialog (tiles), the inbox (unread rows), and the folded forms.
 9. Delete "P0 Acme Video" from its Settings page so the dev database is as it was.
 
-- [ ] **Step 5: Commit and open the pull request**
+- [x] **Step 5: Commit and open the pull request**
 
 ```bash
 git add apps/web/e2e/foundation.spec.ts
