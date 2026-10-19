@@ -5,3 +5,4 @@ export * from "./api/companies";
 export * from "./api/agents";
 export * from "./errors/describe";
 export * from "./domain/slug";
+export * from "./domain/scope";
