@@ -38,4 +38,10 @@ describe("loadConfig", () => {
     expect(c.hindsightUiUrl).toBeUndefined();
     expect(c.serverPort).toBe(4800);
   });
+
+  it("defaults HOS_HINDSIGHT_MODE to real and accepts fake", () => {
+    expect(loadConfig(valid).hindsightMode).toBe("real");
+    expect(loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "fake" }).hindsightMode).toBe("fake");
+    expect(() => loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "auto" })).toThrow(/HOS_HINDSIGHT_MODE/);
+  });
 });

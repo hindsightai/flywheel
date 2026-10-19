@@ -70,4 +70,12 @@ Server and `packages/db` tests use a separate `hindsight_os_test` database deriv
 pnpm check                  # typecheck, lint, token lint, unit tests, script tests
 ```
 
+Two tests need a live Hindsight and are skipped otherwise: the client contract test and the server's live route test.
+Run them with the URL in the shell (the `.env` value is not read by vitest):
+
+```bash
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live
+```
+
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.

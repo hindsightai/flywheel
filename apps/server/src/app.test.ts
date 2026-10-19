@@ -16,6 +16,7 @@ const config: Config = {
   hindsightUrl: "http://hs.test",
   hindsightApiKey: undefined,
   hindsightUiUrl: undefined,
+  hindsightMode: "fake",
   logLevel: "error",
 };
 
