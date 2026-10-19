@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, lt, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, lt, notInArray, or, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -119,4 +119,25 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   }
   if (beforeId) conditions.push(lt(tasks.id, beforeId));
   return db.select().from(tasks).where(and(...conditions)).orderBy(desc(tasks.id)).limit(limit);
+}
+
+/** Spec §6 inbox: open tasks assigned to the user, plus every in_review task; newest first, the service orders by reason and priority. */
+export async function listInboxTasks(db: Executor, companyId: string, userId: string): Promise<TaskRow[]> {
+  return db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        or(
+          and(eq(tasks.assigneeKind, "user"), eq(tasks.assigneeId, userId), notInArray(tasks.status, ["done", "cancelled"])),
+          eq(tasks.status, "in_review"),
+        ),
+      ),
+    )
+    .orderBy(desc(tasks.id));
+}
+
+export async function countTasksByStatus(db: Executor, companyId: string): Promise<{ status: TaskStatus; n: number }[]> {
+  return db.select({ status: tasks.status, n: count() }).from(tasks).where(eq(tasks.companyId, companyId)).groupBy(tasks.status);
 }

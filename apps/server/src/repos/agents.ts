@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import type { Agent, AgentStatus } from "@hindsight-os/shared";
 
@@ -69,4 +69,8 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
     .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
     .returning({ id: agents.id });
   return rows.length;
+}
+
+export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentStatus; n: number }[]> {
+  return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
 }

@@ -12,13 +12,17 @@ import { companyRoutes } from "./routes/companies";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
 import { healthRoutes, type HealthDeps } from "./routes/health";
+import { inboxRoutes } from "./routes/inbox";
 import { meRoutes } from "./routes/me";
+import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { taskRoutes } from "./routes/tasks";
 import { createAgentService } from "./services/agents";
 import { createCompanyService } from "./services/companies";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
+import { createInboxService } from "./services/inbox";
+import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createTaskService } from "./services/tasks";
 
@@ -63,6 +67,10 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   app.route("/", taskRoutes({ tasks, currentUser: deps.currentUser }));
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   app.route("/", documentRoutes({ documents, currentUser: deps.currentUser }));
+  const inbox = createInboxService({ db: deps.db });
+  app.route("/", inboxRoutes({ inbox, currentUser: deps.currentUser }));
+  const overview = createOverviewService({ db: deps.db, inbox });
+  app.route("/", overviewRoutes({ overview, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

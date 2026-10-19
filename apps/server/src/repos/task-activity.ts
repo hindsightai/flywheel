@@ -1,7 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
-import { taskActivity, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { taskActivity, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskActivity } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import type { TaskRow } from "./tasks";
 
 export type ActivityRow = typeof taskActivity.$inferSelect;
 export type NewActivityRow = typeof taskActivity.$inferInsert;
@@ -30,4 +31,15 @@ export async function listActivityForTask(db: Executor, companyId: string, taskI
     .from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId)))
     .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
+}
+
+/** Newest first with the task each row belongs to (spec §6 overview). */
+export async function listRecentActivity(db: Executor, companyId: string, limit: number): Promise<{ activity: ActivityRow; task: TaskRow }[]> {
+  return db
+    .select({ activity: taskActivity, task: tasks })
+    .from(taskActivity)
+    .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
+    .where(eq(taskActivity.companyId, companyId))
+    .orderBy(desc(taskActivity.createdAt), desc(taskActivity.id))
+    .limit(limit);
 }

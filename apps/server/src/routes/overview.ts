@@ -1,0 +1,30 @@
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { Overview } from "@hindsight-os/shared";
+import type { CurrentUserResolver } from "../auth/current-user";
+import type { AppEnv } from "../env";
+import type { OverviewService } from "../services/overview";
+import { CompanyIdParam } from "./params";
+import { errorResponse } from "./responses";
+
+export interface OverviewRouteDeps {
+  overview: OverviewService;
+  currentUser: CurrentUserResolver;
+}
+
+const route = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/overview",
+  tags: ["Overview"],
+  summary: "Counts by status, the inbox size, and the 20 most recent activity rows",
+  request: { params: CompanyIdParam },
+  responses: {
+    200: { description: "Overview", content: { "application/json": { schema: Overview } } },
+    404: errorResponse("Company not found"),
+  },
+});
+
+export function overviewRoutes(deps: OverviewRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  app.openapi(route, async (c) => c.json(await deps.overview.get(c.req.valid("param").companyId, await deps.currentUser(c)), 200));
+  return app;
+}
