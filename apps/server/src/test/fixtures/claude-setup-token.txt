@@ -1,0 +1,4 @@
+Opening browser to sign in…
+https://claude.ai/oauth/authorize?client_id=REDACTED&response_type=code&scope=REDACTED&code=true
+Paste code here if prompted >
+Success! Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-REDACTED

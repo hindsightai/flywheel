@@ -1,4 +1,4 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Project, ProjectCreate, ProjectPatch } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
@@ -25,45 +25,55 @@ export function createProjectService(deps: ProjectServiceDeps) {
 
   const keyTaken = (key: string) => new ConflictError(`Project key "${key}" is already in use in this company`, { field: "key" });
 
+  /**
+   * Everything a project create does inside its transaction: the key checks, the lead and goal checks, the insert.
+   * P1's onboarding calls it inside its own transaction.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: ProjectCreate): Promise<Project> {
+    const company = await findCompanyById(tx, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    // Spec §5: a project key equal to the company task key would let the two counters mint the same identifier.
+    if (input.key === company.taskKey) {
+      throw new ConflictError(`Project key "${input.key}" is this company's task key`, { field: "key", taskKey: company.taskKey });
+    }
+    if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
+    await validateActor(tx, companyId, input.lead, "lead");
+    if (input.goalId) await requireGoal(tx, companyId, input.goalId);
+    const lead = actorPair(input.lead);
+    let row: repo.ProjectRow;
+    try {
+      row = await repo.insertProject(tx, {
+        id: newId(),
+        companyId,
+        key: input.key,
+        name: input.name,
+        summary: input.summary,
+        status: input.status,
+        goalId: input.goalId,
+        leadKind: lead.kind,
+        leadId: lead.id,
+        startDate: input.startDate,
+        targetDate: input.targetDate,
+      });
+    } catch (err) {
+      // Lost a race with a concurrent create of the same key; the pre-check above handles the common case.
+      if (isUniqueViolation(err)) throw keyTaken(input.key);
+      throw err;
+    }
+    log.info("project created", { companyId, projectId: row.id, key: row.key });
+    return repo.toProject(row);
+  }
+
   return {
+    createWithin,
+
     async list(companyId: string): Promise<Project[]> {
       await requireCompany(companyId);
       return (await repo.listProjects(db, companyId)).map(repo.toProject);
     },
 
     async create(companyId: string, input: ProjectCreate): Promise<Project> {
-      const company = await requireCompany(companyId);
-      // Spec §5: a project key equal to the company task key would let the two counters mint the same identifier.
-      if (input.key === company.taskKey) {
-        throw new ConflictError(`Project key "${input.key}" is this company's task key`, { field: "key", taskKey: company.taskKey });
-      }
-      if (await repo.findProjectByKey(db, companyId, input.key)) throw keyTaken(input.key);
-      const row = await db.transaction(async (tx) => {
-        await validateActor(tx, companyId, input.lead, "lead");
-        if (input.goalId) await requireGoal(tx, companyId, input.goalId);
-        const lead = actorPair(input.lead);
-        try {
-          return await repo.insertProject(tx, {
-            id: newId(),
-            companyId,
-            key: input.key,
-            name: input.name,
-            summary: input.summary,
-            status: input.status,
-            goalId: input.goalId,
-            leadKind: lead.kind,
-            leadId: lead.id,
-            startDate: input.startDate,
-            targetDate: input.targetDate,
-          });
-        } catch (err) {
-          // Lost a race with a concurrent create of the same key; the pre-check above handles the common case.
-          if (isUniqueViolation(err)) throw keyTaken(input.key);
-          throw err;
-        }
-      });
-      log.info("project created", { companyId, projectId: row.id, key: row.key });
-      return repo.toProject(row);
+      return db.transaction((tx) => createWithin(tx, companyId, input));
     },
 
     async get(companyId: string, id: string): Promise<Project> {

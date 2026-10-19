@@ -1,4 +1,5 @@
 import { AGENT_ROLE_CHARTERS } from "@hindsight-os/shared";
+import { hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -96,12 +97,12 @@ describe("POST .../agents (hire)", () => {
     expect((await hire({ name: "Yves", title: "T", reportsToAgentId: gone.id })).res.status).toBe(409);
   });
 
-  it("never produces draft: hire and patch reject it, and the overview counts three statuses", async () => {
+  it("never produces draft: hire and patch reject it, and the overview counts every status the API has", async () => {
     expect((await hire({ role: "qa", status: "draft" })).res.status).toBe(400);
     const agent = (await hire({ role: "qa" })).body;
     expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { status: "draft" })).status).toBe(400);
     const overview = await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json();
-    expect(Object.keys(overview.agentsByStatus).sort()).toEqual(["active", "paused", "retired"]);
+    expect(Object.keys(overview.agentsByStatus).sort()).toEqual(["active", "paused", "pending_approval", "retired"]);
   });
 });
 
@@ -222,5 +223,51 @@ describe("POST .../agents/{id}/retire", () => {
     expect(again.status).toBe(200);
     expect((await again.json()).status).toBe("retired");
     expect((await ctx.request("POST", `${base(companyId)}/${UNKNOWN}/retire`)).status).toBe(404);
+  });
+});
+
+describe("hires by an agent", () => {
+  // P2: an agent acts with its standing API key; the 201 of a hire carries its plaintext once.
+  const asAgent = (agent: { apiKey: { token: string } }) => ({ authorization: `Bearer ${agent.apiKey.token}` });
+  const hireAsAgent = async (agent: { apiKey: { token: string } }, body: Record<string, unknown>) => {
+    const res = await ctx.request("POST", base(companyId), body, asAgent(agent));
+    return { res, body: await res.json() };
+  };
+
+  it("land pending_approval, record who asked, and stay out of the org chart", async () => {
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    const { res, body } = await hireAsAgent(ceo, { role: "engineer", reportsToAgentId: ceo.id });
+    expect(res.status).toBe(201);
+    expect(body).toMatchObject({ status: "pending_approval", role: "engineer", hiredByAgentId: ceo.id, reportsToAgentId: ceo.id });
+    const chart = await (await ctx.request("GET", `/api/v1/companies/${companyId}/org-chart`)).json();
+    expect(chart.roots.map((r: { id: string }) => r.id)).toEqual([ceo.id]);
+    expect(chart.roots[0].reports).toEqual([]);
+  });
+
+  it("approve makes the agent active and shows it in the org chart; decline retires it", async () => {
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    const a = (await hireAsAgent(ceo, { name: "Ada", reportsToAgentId: ceo.id })).body;
+    const b = (await hireAsAgent(ceo, { name: "Bea", reportsToAgentId: ceo.id })).body;
+    const approved = await ctx.request("POST", `${base(companyId)}/${a.id}/approve`);
+    expect(approved.status).toBe(200);
+    expect((await approved.json()).status).toBe("active");
+    const declined = await ctx.request("POST", `${base(companyId)}/${b.id}/decline`);
+    expect(declined.status).toBe(200);
+    expect(await declined.json()).toMatchObject({ status: "retired", reportsToAgentId: null });
+    const chart = await (await ctx.request("GET", `/api/v1/companies/${companyId}/org-chart`)).json();
+    expect(chart.roots[0].reports.map((r: { name: string }) => r.name)).toEqual(["Ada"]);
+  });
+
+  it("approve and decline are 409 on an agent that is not pending, and 404 on an unknown one", async () => {
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    expect((await ctx.request("POST", `${base(companyId)}/${ceo.id}/approve`)).status).toBe(409);
+    expect((await ctx.request("POST", `${base(companyId)}/${ceo.id}/decline`)).status).toBe(409);
+    expect((await ctx.request("POST", `${base(companyId)}/${UNKNOWN}/approve`)).status).toBe(404);
+    expect((await ctx.request("POST", `${base(companyId)}/${UNKNOWN}/decline`)).status).toBe(404);
+  });
+
+  it("an operator's hire is active as before, and nobody can ask for pending_approval by hand", async () => {
+    expect((await hire({ name: "Writer" })).body.status).toBe("active");
+    expect((await hire({ name: "Pending", status: "pending_approval" })).res.status).toBe(400);
   });
 });

@@ -29,7 +29,7 @@ describe("GET .../overview", () => {
     const res = await ctx.request("GET", `${base()}/overview`);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.agentsByStatus).toEqual({ active: 1, paused: 1, retired: 1 });
+    expect(body.agentsByStatus).toEqual({ active: 1, paused: 1, retired: 1, pending_approval: 0 });
     expect(body.tasksByStatus).toEqual({ triage: 0, backlog: 0, todo: 2, in_progress: 0, in_review: 1, blocked: 0, done: 1, cancelled: 0 });
     expect(body.awaitingYou).toBe(1);
   });
@@ -48,7 +48,7 @@ describe("GET .../overview", () => {
 
   it("is all zeros for a fresh company and 404 for an unknown one", async () => {
     expect(await overview()).toEqual({
-      agentsByStatus: { active: 0, paused: 0, retired: 0 },
+      agentsByStatus: { active: 0, paused: 0, retired: 0, pending_approval: 0 },
       tasksByStatus: { triage: 0, backlog: 0, todo: 0, in_progress: 0, in_review: 0, blocked: 0, done: 0, cancelled: 0 },
       awaitingYou: 0,
       recentActivity: [],

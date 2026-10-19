@@ -1,4 +1,4 @@
-import { createCompany, hireAgent } from "../test/fixtures";
+import { createCompany, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -16,7 +16,18 @@ afterAll(() => ctx.close());
 describe("harness registry", () => {
   it("lists the registered harnesses with status, config schemas, and the recommendation (none under the test registry, which never probes)", async () => {
     const body = await (await ctx.request("GET", "/api/v1/instance/harnesses")).json();
-    expect(body.items.map((h: { kind: string; status: string }) => [h.kind, h.status])).toEqual([["claude_local", "missing"], ["codex_local", "missing"], ["process", "ready"], ["http", "ready"], ["fake", "ready"]]);
+    expect(body.items.map((h: { kind: string; status: string }) => [h.kind, h.status])).toEqual([
+      ["claude_local", "missing"],
+      ["codex_local", "missing"],
+      ["process", "ready"],
+      ["http", "ready"],
+      ["fake", "ready"],
+      // Detected, but no adapter can run them yet, so they are reported and never offered as a tile.
+      ["opencode_local", "missing"],
+      ["gemini_local", "missing"],
+      ["cursor", "missing"],
+    ]);
+    expect(body.items.filter((h: { adapter: boolean }) => h.adapter).map((h: { kind: string }) => h.kind)).toEqual(["claude_local", "codex_local", "process", "http", "fake"]);
     expect(body.items.find((h: { kind: string }) => h.kind === "process").fields.map((f: { key: string }) => f.key)).toEqual(["command", "args", "cwd", "timeoutSec"]);
     expect(body.items.find((h: { kind: string }) => h.kind === "claude_local")).toMatchObject({ binary: "claude", install: expect.stringContaining("claude"), apiKeyEnv: "ANTHROPIC_API_KEY", adapter: true });
     expect(body.recommended).toBeNull();
@@ -29,5 +40,48 @@ describe("harness registry", () => {
     expect((await patched.json()).harness).toEqual({ kind: "process", config: { command: process.execPath } });
     const test = await (await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/test-environment`)).json();
     expect(test).toMatchObject({ harness: "process", status: "pass" });
+  });
+});
+
+describe("detection and the stored keys of the company being onboarded", () => {
+  it("reports a CLI that is installed but not signed in, and counts a stored key for it as a sign-in", async () => {
+    ctx.harnessesWith({ binary: "cursor-agent", path: "/bin/cursor-agent", version: "2025.09.18", loggedIn: false });
+    const before = await (await ctx.request("GET", "/api/v1/instance/harnesses")).json();
+    expect(before.items.find((h: { kind: string }) => h.kind === "cursor")).toMatchObject({ status: "needs_login", path: "/bin/cursor-agent", version: "2025.09.18", adapter: false });
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/CURSOR_API_KEY`, { value: "key-1" });
+    const after = await (await ctx.request("GET", `/api/v1/instance/harnesses?companyId=${companyId}`)).json();
+    expect(after.items.find((h: { kind: string }) => h.kind === "cursor")).toMatchObject({ status: "ready" });
+    // A harness with no adapter is never recommended, however well signed in it is.
+    expect(after.recommended).toBeNull();
+  });
+});
+
+describe("the Claude Code sign-in session", () => {
+  it("walks start → url → code → token through the routes and stores the token as a company secret", async () => {
+    const started = await (await ctx.request("POST", "/api/v1/instance/harnesses/claude_local/login", { companyId })).json();
+    expect(started.status).toBe("starting");
+    ctx.claudePty.emit("data", "https://claude.ai/oauth/authorize?client_id=x&code=true\nPaste code here if prompted > ");
+    const waiting = await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${started.id}`)).json();
+    expect(waiting).toMatchObject({ status: "waiting_for_code", url: "https://claude.ai/oauth/authorize?client_id=x&code=true" });
+    expect((await ctx.request("POST", "/api/v1/instance/harnesses/claude_local/login", { companyId })).status).toBe(409);
+    expect((await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${started.id}/code`, { code: "abcdefghij" })).status).toBe(200);
+    expect(ctx.claudePty.written).toEqual(["abcdefghij", "\r"]);
+    ctx.claudePty.emit("data", "Success! Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-tok\n");
+    await new Promise((r) => setTimeout(r, 20));
+    const done = await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${started.id}`)).json();
+    expect(done).toMatchObject({ status: "completed", url: null });
+    expect(JSON.stringify(done)).not.toContain("sk-ant-oat01-tok");
+    const keys = await (await ctx.request("GET", `/api/v1/companies/${companyId}/secrets`)).json();
+    expect(keys.items.map((s: { key: string }) => s.key)).toEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);
+  });
+
+  it("cancels a sign-in, and an unknown session is 404", async () => {
+    const started = await (await ctx.request("POST", "/api/v1/instance/harnesses/claude_local/login", { companyId })).json();
+    const cancelled = await (await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${started.id}/cancel`)).json();
+    expect(cancelled.status).toBe("cancelled");
+    expect(ctx.claudePty.killed).toBe(true);
+    expect((await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${UNKNOWN_ID}`)).status).toBe(404);
+    expect((await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${UNKNOWN_ID}/code`, { code: "abcdefghij" })).status).toBe(404);
+    expect((await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${started.id}/code`, { code: "abcdefghij" })).status).toBe(409);
   });
 });

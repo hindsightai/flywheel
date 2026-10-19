@@ -35,7 +35,8 @@ export function createOverviewService(deps: OverviewServiceDeps) {
       return {
         agentsByStatus: countsByKey(AgentStatus.options, agentRows.map((row) => ({ key: toApiStatus(row.status), n: row.n }))),
         tasksByStatus: countsByKey(TaskStatus.options, taskRows.map((row) => ({ key: row.status, n: row.n }))),
-        awaitingYou: inboxResult.items.length,
+        // A hire waiting for approval is work only the operator can clear, so it counts here like an inbox item.
+        awaitingYou: inboxResult.items.length + inboxResult.hires.length,
         recentActivity: recent.map((row) => ({ activity: toTaskActivity(row.activity), task: toTaskSummary(row.task) })),
       };
     },

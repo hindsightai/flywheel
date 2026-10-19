@@ -83,3 +83,12 @@ describe("buildClaudeEnv", () => {
     expect(buildClaudeEnv({ ANTHROPIC_API_KEY: "sk" }, {}, { useApiKeyFromEnvironment: true }).ANTHROPIC_API_KEY).toBe("sk");
   });
 });
+
+describe("a key the company chose", () => {
+  it("arrives through the run environment and survives, while the server's own key is still dropped", () => {
+    const env = buildClaudeEnv({ HOME: "/Users/me", PATH: "/bin", ANTHROPIC_API_KEY: "sk-server" }, { ANTHROPIC_API_KEY: "sk-company", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-company" }, {});
+    expect(env.ANTHROPIC_API_KEY).toBe("sk-company");
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-company");
+    expect(buildClaudeEnv({ HOME: "/Users/me", ANTHROPIC_API_KEY: "sk-server" }, {}, {}).ANTHROPIC_API_KEY).toBeUndefined();
+  });
+});

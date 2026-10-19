@@ -14,6 +14,7 @@ export interface AgentChanges {
   charter?: string;
   status?: AgentStatus;
   reportsToAgentId?: string | null;
+  hiredByAgentId?: string | null;
   pausedAt?: Date | null;
   lastError?: string | null;
   heartbeat?: HeartbeatPolicy;
@@ -39,6 +40,7 @@ export function toAgent(row: AgentRow): Agent {
     charter: row.charter,
     status: toApiStatus(row.status),
     reportsToAgentId: row.reportsToAgentId,
+    hiredByAgentId: row.hiredByAgentId,
     harness: row.harness ?? null,
     heartbeat,
     runtime: {
@@ -109,6 +111,15 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
     .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
     .returning({ id: agents.id });
   return rows.length;
+}
+
+/** The hires waiting for the operator, oldest first — the order the inbox lists them in. */
+export async function listPendingApproval(db: Executor, companyId: string): Promise<AgentRow[]> {
+  return db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.companyId, companyId), eq(agents.status, "pending_approval")))
+    .orderBy(asc(agents.createdAt), asc(agents.slug));
 }
 
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {

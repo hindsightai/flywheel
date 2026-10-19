@@ -1,3 +1,21 @@
 packages:
   - apps/*
   - packages/*
+
+# The embedded-postgres platform packages ship the PostgreSQL binaries with their shared
+# libraries stored under versioned names only; their `postinstall`
+# (`node scripts/hydrate-symlinks.js`) recreates the unversioned symlinks the binaries load
+# through `@loader_path/../lib/...`. Without it `initdb` and `postgres` die with a dyld
+# "Library not loaded" error, so the build script is mandatory, not an optimisation.
+# npm (the `npx hindsight-os` path) runs it by default; pnpm needs this approval.
+# packages/cli/src/postgres.ts hydrates the symlinks itself as a second line of defence for
+# installers that skip lifecycle scripts.
+onlyBuiltDependencies:
+  - "@embedded-postgres/darwin-arm64"
+  - "@embedded-postgres/darwin-x64"
+  - "@embedded-postgres/linux-arm"
+  - "@embedded-postgres/linux-arm64"
+  - "@embedded-postgres/linux-ia32"
+  - "@embedded-postgres/linux-ppc64"
+  - "@embedded-postgres/linux-x64"
+  - "@embedded-postgres/windows-x64"

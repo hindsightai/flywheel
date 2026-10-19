@@ -1,0 +1,98 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { fakeExec, tempHome } from "../test/helpers";
+import { instancePaths } from "./home";
+import { LaunchdManager, SystemdManager, detectServiceManager, launchdLabel, renderLaunchdPlist, renderSystemdUnit, servicePath, systemdUnitName } from "./service-manager";
+
+const { home, cleanup } = tempHome();
+after(cleanup);
+const paths = instancePaths(home, "default");
+
+test("names: io.hindsight.os.<instance> and hindsight-os-<instance>.service", () => {
+  assert.equal(launchdLabel("default"), "io.hindsight.os.default");
+  assert.equal(systemdUnitName("work"), "hindsight-os-work.service");
+});
+
+test("the launchd plist runs the managed CLI at login with KeepAlive, the user's PATH, and the instance's logs", () => {
+  const plist = renderLaunchdPlist({ instanceId: "default", cli: "/u/.hindsight-os/bin/hindsight-os", home: "/u/.hindsight-os", path: "/opt/homebrew/bin:/usr/bin", logDir: "/u/.hindsight-os/default/logs" });
+  assert.match(plist, /<key>Label<\/key><string>io\.hindsight\.os\.default<\/string>/);
+  assert.match(plist, /<string>\/u\/\.hindsight-os\/bin\/hindsight-os<\/string><string>start<\/string><string>--instance<\/string><string>default<\/string><string>--foreground<\/string>/);
+  assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
+  assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
+  assert.match(plist, /<key>PATH<\/key><string>\/opt\/homebrew\/bin:\/usr\/bin<\/string>/);
+  assert.match(plist, /<key>HOS_HOME<\/key><string>\/u\/\.hindsight-os<\/string>/);
+  assert.match(plist, /<key>StandardErrorPath<\/key><string>\/u\/\.hindsight-os\/default\/logs\/service\.log<\/string>/);
+  assert.ok(!plist.includes("&"), "values are XML-escaped");
+});
+
+test("the systemd unit is a user unit with Restart=always and the same command", () => {
+  const unit = renderSystemdUnit({ instanceId: "default", cli: "/u/.hindsight-os/bin/hindsight-os", home: "/u/.hindsight-os", path: "/usr/local/bin:/usr/bin", logDir: "/u/logs" });
+  assert.match(unit, /ExecStart="\/u\/\.hindsight-os\/bin\/hindsight-os" start --instance "default" --foreground/);
+  assert.match(unit, /Restart=always/);
+  assert.match(unit, /Environment="HOS_HOME=\/u\/\.hindsight-os"/);
+  assert.match(unit, /WantedBy=default\.target/);
+});
+
+test("install writes the definition under the user's home and bootstraps it; status reads it back", async () => {
+  const exec = fakeExec({
+    [`launchctl bootstrap gui/501 ${join(home, "Library/LaunchAgents/io.hindsight.os.default.plist")}`]: {},
+    "launchctl enable gui/501/io.hindsight.os.default": {},
+    "launchctl print gui/501/io.hindsight.os.default": { stdout: "state = running\npid = 4242\n" },
+  });
+  const m = new LaunchdManager({ instanceId: "default", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  const result = await m.install({ startNow: true, startOnLogin: true });
+  assert.equal(result.changed, true);
+  assert.ok(existsSync(m.definitionPath));
+  assert.match(readFileSync(m.definitionPath, "utf8"), /io\.hindsight\.os\.default/);
+  const status = await m.status();
+  assert.deepEqual(status, { platform: "launchd", name: "io.hindsight.os.default", installed: true, active: true, pid: 4242, definitionPath: m.definitionPath });
+  assert.equal((await m.install({ startNow: false, startOnLogin: true })).changed, false);
+});
+
+test("uninstall boots the job out and removes the definition, so nothing is left to start at login", async () => {
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.gone": {}, "launchctl disable gui/501/io.hindsight.os.gone": {} });
+  const m = new LaunchdManager({ instanceId: "gone", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  await m.install({ startNow: false, startOnLogin: false });
+  assert.ok(existsSync(m.definitionPath));
+  await m.uninstall();
+  assert.ok(!existsSync(m.definitionPath));
+  assert.ok(exec.calls.includes("launchctl bootout gui/501/io.hindsight.os.gone"));
+  assert.ok(exec.calls.includes("launchctl disable gui/501/io.hindsight.os.gone"), "the installed service is told not to come back at login");
+});
+
+test("uninstall leaves no launchd override behind for a service it never installed", async () => {
+  const exec = fakeExec({ "launchctl bootout gui/501/io.hindsight.os.absent": {} });
+  const m = new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec });
+  assert.ok(!existsSync(m.definitionPath));
+  await m.uninstall();
+  // `launchctl disable` writes a permanent override into launchd's database, even for a label with no job.
+  assert.ok(!exec.calls.some((c) => c.includes("disable")), `nothing was disabled: ${exec.calls.join(", ")}`);
+});
+
+test("servicePath dedupes PATH, resolves symlinked entries, and drops directories that no longer exist", () => {
+  const real = join(home, "node-versions", "v22", "bin");
+  mkdirSync(real, { recursive: true });
+  const transient = join(home, "fnm_multishells", "48213_1760000000000");
+  mkdirSync(transient, { recursive: true });
+  symlinkSync(real, join(transient, "bin"));
+  const resolved = realpathSync(real);
+  const path = servicePath({ PATH: `${join(transient, "bin")}:${real}:${real}:/usr/bin:${join(home, "gone")}:${join(home, "checkout", "node_modules", ".bin")}` });
+  const parts = path.split(":");
+  assert.equal(parts.filter((p) => p === resolved).length, 1, "the symlink and the two literal copies collapse to one real path");
+  assert.ok(!path.includes("fnm_multishells"), "fnm's per-shell directory is replaced by the version it points at");
+  assert.ok(!path.includes(join(home, "gone")));
+  assert.ok(!path.includes("node_modules"), "a checkout's binaries are not what a login service should resolve");
+  assert.equal(parts.filter((p) => p === "/usr/bin").length, 1, "the standard directories are appended once");
+  assert.ok(parts.includes("/bin"));
+});
+
+test("detectServiceManager picks launchd on darwin, systemd on linux with a user manager, and nothing elsewhere", async () => {
+  const base = { instanceId: "default", userHome: home, cli: paths.managedCli, hosHome: home, logDir: paths.logs };
+  assert.equal((await detectServiceManager({ ...base, platform: "darwin", exec: fakeExec({}) }))?.platform, "launchd");
+  assert.equal((await detectServiceManager({ ...base, platform: "linux", exec: fakeExec({ "systemctl --user show-environment": {} }) }))?.platform, "systemd");
+  assert.equal(await detectServiceManager({ ...base, platform: "linux", exec: fakeExec({}) }), null);
+  assert.equal(await detectServiceManager({ ...base, platform: "win32", exec: fakeExec({}) }), null);
+  assert.ok(SystemdManager);
+});

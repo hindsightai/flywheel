@@ -65,7 +65,49 @@ export function createGoalService(deps: GoalServiceDeps) {
     return { ...repo.toGoal(row), tasks: groupTasksByStatus(await listTasksByGoal(db, companyId, row.id)) };
   }
 
+  /**
+   * Everything a goal create does inside its transaction: the slug, the owner and parent checks, the insert.
+   * Call it under the company lock. P1's onboarding calls it inside its own transaction.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: GoalCreate): Promise<Goal> {
+    const slug = input.slug ?? slugify(input.title);
+    const parsedSlug = Slug.safeParse(slug);
+    if (!parsedSlug.success) {
+      // Only a derived slug can land here: an explicit one is validated by the request schema.
+      const why = parsedSlug.error.issues.map((issue) => issue.message).join("; ");
+      throw new ValidationError("Request validation failed", {
+        fields: [{ path: "slug", message: `Provide a slug; "${slug}" derived from the title is not valid: ${why}` }],
+      });
+    }
+    if (await repo.findGoalBySlug(tx, companyId, slug)) throw slugTaken(slug);
+    await validateActor(tx, companyId, input.owner, "owner");
+    if (input.parentGoalId) await validateParent(tx, companyId, null, input.parentGoalId);
+    const owner = actorPair(input.owner);
+    let row: repo.GoalRow;
+    try {
+      row = await repo.insertGoal(tx, {
+        id: newId(),
+        companyId,
+        slug,
+        title: input.title,
+        description: input.description,
+        status: input.status,
+        parentGoalId: input.parentGoalId,
+        ownerKind: owner.kind,
+        ownerId: owner.id,
+        targetDate: input.targetDate,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken(slug);
+      throw err;
+    }
+    log.info("goal created", { companyId, goalId: row.id, slug });
+    return repo.toGoal(row);
+  }
+
   return {
+    createWithin,
+
     async list(companyId: string): Promise<Goal[]> {
       await requireCompany(companyId);
       return (await repo.listGoals(db, companyId)).map(repo.toGoal);
@@ -73,41 +115,10 @@ export function createGoalService(deps: GoalServiceDeps) {
 
     async create(companyId: string, input: GoalCreate): Promise<Goal> {
       await requireCompany(companyId);
-      const slug = input.slug ?? slugify(input.title);
-      const parsedSlug = Slug.safeParse(slug);
-      if (!parsedSlug.success) {
-        // Only a derived slug can land here: an explicit one is validated by the request schema.
-        const why = parsedSlug.error.issues.map((issue) => issue.message).join("; ");
-        throw new ValidationError("Request validation failed", {
-          fields: [{ path: "slug", message: `Provide a slug; "${slug}" derived from the title is not valid: ${why}` }],
-        });
-      }
-      if (await repo.findGoalBySlug(db, companyId, slug)) throw slugTaken(slug);
-      const row = await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         await requireLockedCompany(tx, companyId);
-        await validateActor(tx, companyId, input.owner, "owner");
-        if (input.parentGoalId) await validateParent(tx, companyId, null, input.parentGoalId);
-        const owner = actorPair(input.owner);
-        try {
-          return await repo.insertGoal(tx, {
-            id: newId(),
-            companyId,
-            slug,
-            title: input.title,
-            description: input.description,
-            status: input.status,
-            parentGoalId: input.parentGoalId,
-            ownerKind: owner.kind,
-            ownerId: owner.id,
-            targetDate: input.targetDate,
-          });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw slugTaken(slug);
-          throw err;
-        }
+        return createWithin(tx, companyId, input);
       });
-      log.info("goal created", { companyId, goalId: row.id, slug });
-      return repo.toGoal(row);
     },
 
     async get(companyId: string, id: string): Promise<GoalDetail> {

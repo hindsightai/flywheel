@@ -1,4 +1,4 @@
-import { CLAIMS, type Claim } from "@hindsight-os/shared";
+import { AGENT_ROLES, CLAIMS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import type { ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -18,6 +18,8 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
 }
 
 const Id = z.string().min(1);
+/** The roles the product knows; a role is the only thing the model has to decide, exactly as for a hire made by hand. */
+const AgentRole = z.enum(AGENT_ROLES);
 const taskId = (env: AgentMcpEnv, given?: string) => {
   const id = given ?? env.taskId;
   if (!id) throw new Error("No task in this run; pass taskId");
@@ -68,7 +70,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "set_dependencies", title: "Set dependencies", description: "Replace the set of tasks that must finish before this one.", input: { taskId: Id.optional(), blockedByTaskIds: z.array(Id).max(200) }, claims: ["dependencies:write"], sideEffect: "write", call: (a, api, env) => api("PUT", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/dependencies`, { blockedByTaskIds: a.blockedByTaskIds }) }),
   define({ name: "schedule_wake", title: "Schedule a wake", description: "Come back to this task after a delay (seconds) instead of now.", input: { taskId: Id.optional(), delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).optional() }, claims: ["wakes:schedule"], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/schedule-wake`, { delaySec: a.delaySec, note: a.note ?? null }) }),
   define({ name: "reassign_task", title: "Reassign task", description: "Hand a task to another agent with a reason; the new assignee is woken. Not for the task you are running on (delegate with create_task).", input: { taskId: Id, assigneeAgentId: Id, reason: z.string().min(1).max(20000) }, claims: ["tasks:assign"], sideEffect: "write", call: (a, api) => api("POST", `/api/v1/agents/me/tasks/${a.taskId}/reassign`, { assigneeAgentId: a.assigneeAgentId, reason: a.reason }) }),
-  define({ name: "hire_agent", title: "Hire agent", description: "Hire a new agent (needs the operator's approval).", input: { name: z.string().min(1).max(120), role: z.string().optional(), instructions: z.string().max(20000).optional() }, claims: ["delegation:agents:create"], sideEffect: "write", stub: "P3", call: async () => ({ ok: false, reason: "not_available_yet", availableIn: "P3" }) }),
+  define({ name: "hire_agent", title: "Hire agent", description: "Hire a teammate. The hire waits for the operator's approval in their inbox; say so in your comment. The role fills in the name, title, and charter, so pass only what you want to differ.", input: { role: AgentRole, name: z.string().min(1).max(120).optional(), charter: z.string().max(20000).optional(), reportsToAgentId: Id.optional() }, claims: ["delegation:agents:create"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, "/agents"), a) }),
   define({ name: "ask_user_questions", title: "Ask the operator", description: "Ask the operator questions and wait for answers.", input: { questions: z.array(z.string().min(1)).min(1).max(10) }, claims: ["questions:ask"], sideEffect: "write", stub: "P3", call: async () => ({ ok: false, reason: "not_available_yet", availableIn: "P3" }) }),
   define({ name: "api_request", title: "API request", description: "Any Hindsight OS API call under /api/v1 with your key.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);

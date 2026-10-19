@@ -1,0 +1,62 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempHome } from "../test/helpers";
+import { childEnv, defaultConfig, readConfig, writeConfig } from "./config";
+import { instancePaths } from "./home";
+
+const { home, cleanup } = tempHome();
+after(cleanup);
+const paths = instancePaths(home, "default");
+
+test("defaultConfig is embedded Postgres, managed Hindsight, loopback ports", () => {
+  const c = defaultConfig("default");
+  assert.equal(c.version, 1);
+  assert.deepEqual(c.server, { port: 4800 });
+  assert.deepEqual(c.web, { port: 3200 });
+  assert.deepEqual(c.database, { mode: "embedded", port: 54330 });
+  assert.deepEqual(c.hindsight, { mode: "managed", port: 8888, package: "hindsight-api==1.0.0", llmProvider: "openai", pg0Instance: "hindsight-os-default", pg0Port: 54331 });
+});
+
+test("writeConfig creates the instance directory and readConfig validates what it reads back", () => {
+  writeConfig(paths, defaultConfig("default"));
+  assert.ok(existsSync(paths.config));
+  const raw = JSON.parse(readFileSync(paths.config, "utf8"));
+  assert.equal(typeof raw.updatedAt, "string");
+  assert.equal(readConfig(paths)?.database.mode, "embedded");
+  assert.equal(readConfig(instancePaths(home, "other")), null);
+  writeFileSync(paths.config, "{ \"version\": 1 }");
+  assert.throws(() => readConfig(paths), /config\.json/);
+});
+
+test("childEnv maps the config to HOS_* variables and lets .env and the process environment override it", () => {
+  const config = { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, port: 8890 } };
+  writeFileSync(paths.envFile, "HOS_LOG_LEVEL=debug\nHINDSIGHT_API_LLM_API_KEY=sk-test\n");
+  const env = childEnv(paths, config, { PATH: "/usr/bin", HOS_LOG_LEVEL: "warn" });
+  assert.equal(env.HOS_SERVER_PORT, "4800");
+  assert.equal(env.HOS_WEB_PORT, "3200");
+  assert.equal(env.PORT, undefined, "PORT and HOSTNAME are the web server's own; `start` pins them on that child");
+  assert.equal(env.HOSTNAME, undefined);
+  assert.equal(env.HOS_API_URL, "http://127.0.0.1:4800");
+  assert.equal(env.HOS_DATABASE_URL, "postgresql://hos:hos@127.0.0.1:54330/hindsight_os");
+  assert.equal(env.HOS_HINDSIGHT_URL, "http://127.0.0.1:8890");
+  assert.equal(env.HOS_HINDSIGHT_MODE, "real");
+  assert.equal(env.HOS_SECRETS_KEY_FILE, paths.secretsKey);
+  assert.equal(env.HOS_INSTANCE_DIR, paths.root);
+  assert.equal(env.HOS_MIGRATIONS_DIR, undefined);
+  assert.equal(env.HOS_LOG_LEVEL, "warn", "the process environment wins over .env");
+  assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "sk-test");
+  assert.equal(env.PATH, join(home, "bin") + ":/usr/bin");
+});
+
+test("childEnv honours an external database and an external Hindsight", () => {
+  const config = {
+    ...defaultConfig("default"),
+    database: { mode: "external" as const, url: "postgresql://u:p@db.local:5432/hos" },
+    hindsight: { ...defaultConfig("default").hindsight, mode: "external" as const, url: "http://memory.local:8888" },
+  };
+  const env = childEnv(paths, config, {});
+  assert.equal(env.HOS_DATABASE_URL, "postgresql://u:p@db.local:5432/hos");
+  assert.equal(env.HOS_HINDSIGHT_URL, "http://memory.local:8888");
+});

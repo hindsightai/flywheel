@@ -1,6 +1,6 @@
 # P1: One-Command Install and Onboarding — Implementation Plan
 
-**Status:** Proposed. Planned against main at `44c9847`, in parallel with P2 (`2026-10-19-p2-runtime-core.md`). Ships after P0 and the P2 minimum named under "Prerequisites" exist on main.
+**Status:** Implemented and verified. Planned against main at `44c9847`; built on `p1-install-onboarding` on top of P0 and the P2 minimum, finished on 2026-10-19 with `pnpm check` green and `pnpm verify:install` — the scripted install from an empty home to a first completed run — passing. Every step below is ticked. Where the code and this plan disagree the code is right: **Deviations, as built** (below) is the whole list, and no code listing in this plan should be trusted over the file it describes.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9,6 +9,64 @@
 **Architecture:** One new publishable package, `packages/cli` (npm name `hindsight-os`, bin `hindsight-os`), bundled with esbuild into `dist/index.js` (the CLI) and `dist/server.js` (the Hono server, from `apps/server/src/index.ts`), with the Next.js app's standalone build copied into `dist/web/` and the SQL migrations into `dist/migrations/`. The CLI's `start` command is a supervisor: it starts, health-checks, restarts, and stops four children in order — embedded Postgres, Hindsight (`uvx`), the API server, the web app — and `pnpm dev` becomes `hindsight-os start --dev` (the same supervisor running `tsx watch` and `next dev` instead of the bundles), so the developer path and the user path are one code path. Everything per instance lives under `~/.hindsight-os/<instance>/` (`config.json`, `secrets.key`, `postgres/`, `logs/`, `run/`); `.env` files remain overrides. Server-side additions: harness detection (`GET /api/v1/instance/harnesses`), a Claude Code login session driven through `claude setup-token`, an encrypted `company_secrets` table with routes, the idempotent `POST /api/v1/companies/{id}/onboarding` transaction, and the hire-approval stub (`pending_approval` status, inbox items, approve/decline). Web additions: the `/onboarding` wizard, the `/` first-run redirect, and Approve/Decline in the inbox. The `@vectorize-io/hindsight-client` dependency moves from the `link:` into the sibling checkout to the published 1.0.0, which removes the sibling-checkout requirement from every path.
 
 **Spec:** the roadmap `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md` (standing rules; sections P0, P1, P2) and the comparison `docs/superpowers/research/2026-10-19-paperclip-ux-comparison.md` (Flow 0 and Flow 1 are the acceptance bar: Hindsight OS takes no more steps than Paperclip, and the extra-burden column is empty). The inventory rows closed: A7 first-run flow, seed assets, cloud onboarding seed, CLI `install/onboard/doctor/service/test-drive`; A2 onboarding-seed; A1 `/onboarding`.
+
+## Deviations, as built
+
+Everything known to differ from this plan as written, with the line numbers of the text it supersedes. Smaller
+divergences are recorded in the commit that made them.
+
+- **Every absolute test total is stale (line 99).** At completion, on this branch: shared 73, db 12,
+  hindsight-client 32 (+1 skipped), server 359 (+3 skipped), ui 16, web 186, agent-mcp 11, cli 79, scripts 10.
+  Task 10 Step 3's figures (line 4907) are stale in the same way.
+- **The published package carries the built web app, not the runtime Next traced for it (line 9; file structure,
+  line 156; Task 1 Step 6, line 822).** Next's standalone output keeps a copy of every package it traced, laid out the way the
+  package manager that built it leaves them — with pnpm, a store of symlinks. `npm pack` drops symlinks, so the
+  tarball this plan describes arrives with nothing for the standalone server's `require("next")` to find: Task 10's
+  verification caught exactly that (`web exited (code 1)`, `Cannot find module 'next'`), which means the bundled web
+  app had never run outside this workspace. Resolving the store into real directories instead inflates `dist/web`
+  from 218 MB to 801 MB, so `packages/cli/esbuild.config.mjs` copies the standalone output *without* its
+  `node_modules` and `packages/cli/package.json` depends on exactly the `next`, `react`, and `react-dom` the app was
+  built against — which npm installs for the platform it is installed on, the same reason `embedded-postgres` is a
+  real dependency. The build fails if those pins and the app's own versions ever drift. The tarball went from 94 MB
+  (1744 files) to 4.5 MB (509 files) and `dist/` from 227 MB to 22 MB.
+- **The verification installs the package rather than running this checkout's bundle (Task 10 Step 1, lines
+  4737-4862).** `scripts/verify-install.mjs` runs `npm pack`, installs that tarball into a directory of its own with
+  npm (which is what `npx` does, lifecycle scripts included, so the embedded Postgres symlinks are hydrated the way a
+  stranger gets them), checks the installed command reports the package's version and that its bin is executable, and
+  only then onboards. It also reads the ports and the web URL out of the `config.json` `onboard` wrote instead of
+  assuming the ones it asked for, waits for the wizard's own page to answer (a redirect counts), fails fast when the
+  instance exits instead of waiting out the timeout, prints a stack when it fails, and does not rewrite `config.json`
+  (see the next item). It does not pass `--foreground`, so CI's log carries the supervisor's progress.
+- **`onboard` honours `HOS_HINDSIGHT_MODE=fake` (Task 8 Step 4, line 4202).** The documented variable reached every
+  child but not the configuration `onboard` writes, so a verification had to edit `config.json` behind the command's
+  back and `pnpm dev` with `fake` in `.env` would still have downloaded a memory service. `planOnboard` now writes
+  `hindsight.mode: "fake"`, and in that mode probes nothing — not the memory service the operator already runs, not
+  the coding agents' sign-ins.
+- **Both servers listen on loopback only (nowhere in this plan).** The API bound every interface
+  (`serve({ port })` with no hostname) and so did `next dev`, which reads no environment variable for its address.
+  `HOS_SERVER_HOST` (default `127.0.0.1`) is the only way to widen the API; `apps/web/package.json`'s `dev`, `start`,
+  and `e2e:web` name `-H localhost`; and the IPv4 pin that keeps `localhost` off `::1` moved into the web child's
+  `NODE_OPTIONS`, which is the one channel the bundled server and `next dev` share. Verified with `lsof` and a
+  request from this machine's LAN address, which is refused.
+- **CI's `install` job (Task 10 Step 1, line 4856).** It runs on pushes to `main` only, like `e2e`; it passes an
+  explicit `--home` under `$RUNNER_TEMP` with `--keep` so the log artifact has a fixed path and survives the failure
+  that would otherwise have deleted it.
+- **`.env.example` is exactly as written (Task 10 Step 2, line 4863), which drops documentation.** `HOS_RUNTIME`,
+  `HOS_RUNTIME_TICK_MS`, and `HOS_FAKE_ADAPTER` moved to the README's Develop section; `HOS_PG_PORT`,
+  `HOS_HINDSIGHT_PORT`, `HOS_HINDSIGHT_UI_URL`, `HOS_API_URL`, `HOS_PUBLIC_URL`, `HOS_AGENT_MCP_BIN`, and
+  `HOS_RUN_LOG_MAX_BYTES` are documented only in `apps/server/src/config.ts` and `packages/cli/src/config.ts`.
+  `pnpm db:reset` still exists and is no longer named in the README, on purpose: it destroys a volume.
+- **The operator-run verifications were not performed in this project.** Task 3 Step 4 (line 1988), Task 8 Step 6
+  (line 4408), and Task 10 Step 3's stopwatch walkthrough (line 4902) all
+  need a multi-gigabyte download onto the machine running them and, for the walkthrough, a person to click the
+  wizard; none is recorded anywhere in this repository and the cold-install timings this plan asks for remain
+  unmeasured. What is measured, from `pnpm verify:install` on an Apple M-series laptop: `npm pack` and the install
+  take 19 s, `onboard` under a second, and `start` reaches a migrated database, a live API, a web app serving
+  `/onboarding`, a hired CEO, `ONB-1`, and one completed run 15 s after that (most of it `GET /instance/harnesses`
+  probing the coding agents installed on the machine) — so "warm start to the task page under
+  one minute" holds, with the memory service's own start the only unmeasured term.
+
+---
 
 ## Prerequisites (not planned here; referenced by name)
 
@@ -39,7 +97,7 @@ If P1 is implemented before the P2 minimum lands, Tasks 1–4 (except 4.7) and 8
 - `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and `consistent-type-imports` are on: declare optional props as `?: X | undefined`, build patch objects with conditional assignment, `import type` for types.
 - All web strings come from `apps/web/src/messages/en.json`; the Jest `useTranslations` mock substitutes `{name}` but not ICU plurals.
 - Library facts in this plan were verified against `node_modules`, the npm registry, PyPI, the sibling `/Users/christopher/repos/hindsight` checkout, and this machine on 2026-10-19; where a step depends on a fact that could only be verified by running a login, the step says so and records the fixture it needs.
-- Baseline test totals on main `44c9847` (run on 2026-10-19): shared 52, db 9, hindsight-client 27 passed + 1 skipped, server 132 passed + 1 skipped, ui 16, web 106, scripts 14. Each task states the totals it expects afterwards **relative to that baseline**; P0 and P2 land first and move the numbers (P0 ends at shared 54, db 10, server 138, web 115; P2 adds its own), so what to check per task is the delta each step names, not the absolute figure.
+- Baseline test totals on main `44c9847` (run on 2026-10-19): shared 52, db 9, hindsight-client 27 passed + 1 skipped, server 132 passed + 1 skipped, ui 16, web 106, scripts 14. Each task states the totals it expects afterwards **relative to that baseline**; P0 and P2 land first and move the numbers, so what to check per task is the delta each step names, not the absolute figure. **Every absolute figure in this plan is stale** — P0 and P2 moved them far further than the estimates here: after Task 4 the real totals are shared 69, db 12, hindsight-client 32 + 1 skipped, server 338 + 3 skipped, ui 16, web 167, agent-mcp 9, cli 30, scripts 7. Read a step's number as "this many more than before the step", and take the absolute from a run.
 
 ---
 
@@ -112,8 +170,9 @@ hindsight-os/
   packages/hindsight-client/package.json           "@vectorize-io/hindsight-client": "1.0.0"
   packages/db/src/migrate.ts                       migrate(db, { dir? })
   packages/db/src/migrate.test.ts                  EXPECTED_TABLES + company_onboarding, company_secrets
-  packages/db/src/schema.ts                        + company_secrets, company_onboarding, agent_status pending_approval
-  packages/db/migrations/<nnnn>_p1_onboarding.sql  generated (numbered after P0's 0001/0002 and P2's 0003)
+  packages/db/src/schema.ts                        + company_secrets, company_onboarding (Task 4); agent_status pending_approval (Task 6)
+  packages/db/migrations/0004_p1_onboarding.sql    generated in Task 4 (after P0's 0001/0002 and P2's 0003)
+  packages/db/migrations/0005_*.sql                generated in Task 6 for the agent_status value
   packages/cli/
     package.json                                   name "hindsight-os", bin, files: dist
     tsconfig.json, esbuild.config.mjs
@@ -134,15 +193,15 @@ hindsight-os/
     test/helpers.ts                                temp HOME, fake exec
   apps/server/src/
     config.ts                                      + HOS_SECRETS_KEY_FILE | HOS_SECRETS_KEY, HOS_INSTANCE_DIR
-    app.ts                                         + instance, secrets, onboarding, approval routes
+    app.ts                                         + secrets, onboarding, approval routes; createServices builds the new services
     crypto/secret-box.ts (+test)                   AES-256-GCM
-    services/harnesses.ts (+test)                  detection
+    services/harnesses.ts (+test)                  probes only the coding agents no adapter can run yet; P2's registry answers for the rest
     services/claude-login.ts (+test)               setup-token session
     services/secrets.ts (+test)                    company secrets
     services/onboarding.ts (+test)                 the transaction
     services/agents.ts                             hire-by-agent → pending_approval; approve/decline
     services/inbox.ts                              + hires
-    routes/instance.ts (+test)                     GET /instance/harnesses, login sessions
+    routes/harnesses.ts (+test)                    P2's file: GET /instance/harnesses gains the detect-only harnesses, plus the four login paths
     routes/secrets.ts (+test)
     routes/onboarding.ts (+test)
     routes/agents.ts                               + approve, decline
@@ -170,7 +229,7 @@ hindsight-os/
 - Test: `packages/cli/src/home.test.ts`, `packages/cli/src/config.test.ts`, `packages/cli/src/secrets-key.test.ts`, `packages/cli/src/ports.test.ts`, `apps/web/src/app/api/[...path]/route.test.ts`
 - Delete: `scripts/hindsight-client.mjs`, `scripts/hindsight-client.test.mjs`
 
-- [ ] **Step 1: Replace the `link:` with the published client**
+- [x] **Step 1: Replace the `link:` with the published client**
 
 In `packages/hindsight-client/package.json` change the dependency line to `"@vectorize-io/hindsight-client": "1.0.0"` (exact), then:
 
@@ -187,7 +246,7 @@ pnpm test:scripts
 ```
 Expected: `# tests 7`, `# pass 7` (the seven hindsight-client script tests are gone; `env.test.mjs` and `check-design-tokens.test.mjs` remain).
 
-- [ ] **Step 2: Let migrations run from a copied directory**
+- [x] **Step 2: Let migrations run from a copied directory**
 
 `packages/db/src/migrate.ts`:
 ```ts
@@ -214,7 +273,7 @@ pnpm --filter @hindsight-os/db test
 ```
 Expected: `9 passed`.
 
-- [ ] **Step 3: Create the CLI package**
+- [x] **Step 3: Create the CLI package**
 
 Root `package.json`: add `"test:cli": "pnpm --filter hindsight-os test"` to `scripts` as a shortcut. `check` does not change: it already runs `pnpm test` (`pnpm -r --if-present test`), which covers the new package.
 
@@ -345,7 +404,7 @@ export function fakeExec(table: Record<string, Partial<ExecResult> | Error>): Ex
 }
 ```
 
-- [ ] **Step 4: Write the failing tests for home, config, secrets key, and ports**
+- [x] **Step 4: Write the failing tests for home, config, secrets key, and ports**
 
 `packages/cli/src/home.test.ts`:
 ```ts
@@ -510,7 +569,7 @@ pnpm install && pnpm --filter hindsight-os test
 ```
 Expected: four files fail with `Cannot find module './home'` (and the siblings).
 
-- [ ] **Step 5: Implement home, config, secrets key, ports**
+- [x] **Step 5: Implement home, config, secrets key, ports**
 
 `packages/cli/src/home.ts`:
 ```ts
@@ -680,8 +739,11 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
     HOS_INSTANCE_DIR: paths.root,
     HOS_SERVER_PORT: String(config.server.port),
     HOS_WEB_PORT: String(config.web.port),
-    PORT: String(config.web.port),
-    HOSTNAME: "127.0.0.1",
+    // PORT and HOSTNAME are the web server's own and are pinned on that child in commands/start.ts. HOSTNAME must be
+    // `localhost`: Next writes the host it was given into the URLs it builds for itself and its own parser rewrites a
+    // loopback address to that name, so `127.0.0.1` makes every next-intl rewrite look like a rewrite to another
+    // server and every page answers 307 to itself. The child is started with --dns-result-order=ipv4first so the
+    // name still binds 127.0.0.1, which is the address this command probes and prints.
     HOS_API_URL: `http://127.0.0.1:${config.server.port}`,
     HOS_DATABASE_URL: databaseUrl(config),
     HOS_HINDSIGHT_URL: hindsightUrl(config),
@@ -758,7 +820,7 @@ pnpm --filter hindsight-os test && pnpm --filter hindsight-os typecheck && pnpm 
 ```
 Expected: `# pass 9`, typecheck clean, `0.1.0`.
 
-- [ ] **Step 6: The runtime API proxy and standalone output in the web app**
+- [x] **Step 6: The runtime API proxy and standalone output in the web app**
 
 Test first, `apps/web/src/app/api/[...path]/route.test.ts`:
 ```ts
@@ -849,7 +911,7 @@ pnpm --filter @hindsight-os/web test -- route && pnpm --filter @hindsight-os/web
 ```
 Expected: the proxy's 3 tests pass; web `Tests: 109 passed`; shared `52 passed`.
 
-- [ ] **Step 7: Build once end to end and commit**
+- [x] **Step 7: Build once end to end and commit**
 
 ```bash
 pnpm --filter @hindsight-os/web build && pnpm --filter hindsight-os build && ls packages/cli/dist && node packages/cli/dist/index.js --version
@@ -870,7 +932,7 @@ Expected after this task: shared 52, db 9, hindsight-client 27 + 1 skipped, serv
 - Test: `packages/cli/src/postgres.test.ts`, `packages/cli/src/supervisor.test.ts`, `packages/cli/src/migrate.test.ts`
 - Modify: `packages/cli/src/index.ts`, `scripts/dev.mjs`, `package.json` (root scripts), `apps/server/src/config.ts`
 
-- [ ] **Step 1: Failing tests for the cluster and the supervisor**
+- [x] **Step 1: Failing tests for the cluster and the supervisor**
 
 `packages/cli/src/postgres.test.ts` (it really starts a cluster; 20–40 s the first time while `initdb` runs):
 ```ts
@@ -980,7 +1042,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the three new files fail on missing modules.
 
-- [ ] **Step 2: The cluster**
+- [x] **Step 2: The cluster**
 
 `packages/cli/src/postgres.ts`:
 ```ts
@@ -1049,7 +1111,7 @@ export class EmbeddedCluster {
 }
 ```
 
-- [ ] **Step 3: The supervisor and the log files**
+- [x] **Step 3: The supervisor and the log files**
 
 `packages/cli/src/logs.ts`:
 ```ts
@@ -1114,7 +1176,10 @@ export interface ChildStatus {
 }
 
 export interface SupervisorOptions {
+  /** User-facing progress: what started, what stopped, what keeps crashing. */
   log: (line: string) => void;
+  /** Diagnostics nobody reads on screen (command lines); defaults to `log`. */
+  detail?: ((line: string) => void) | undefined;
   restartBudget?: { count: number; windowMs: number } | undefined;
   restartDelayMs?: number | undefined;
 }
@@ -1160,7 +1225,8 @@ export class Supervisor extends EventEmitter {
 
   private spawn(managed: Managed): void {
     const { spec } = managed;
-    this.options.log(`starting ${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
+    this.options.log(`starting ${spec.name}`);
+    this.detail(`${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
     const child = spawn(spec.command, spec.args, { env: spec.env ?? process.env, cwd: spec.cwd, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
     managed.child = child;
     const forward = (chunk: Buffer) => {
@@ -1230,7 +1296,7 @@ export class Supervisor extends EventEmitter {
 }
 ```
 
-- [ ] **Step 4: Migrate-and-seed in process**
+- [x] **Step 4: Migrate-and-seed in process**
 
 `packages/cli/src/migrate.ts`:
 ```ts
@@ -1264,7 +1330,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 15` (9 + cluster 1 + supervisor 3 + migrate 1 … the cluster and migrate tests take 20–60 s on first run while initdb runs).
 
-- [ ] **Step 5: `start` and `stop`**
+- [x] **Step 5: `start` and `stop`**
 
 The server must learn two variables. `apps/server/src/config.ts`: add to `EnvSchema`
 ```ts
@@ -1343,7 +1409,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     if (!options.foreground) console.log(pc.dim(`▸ ${line}`));
   };
   const env = childEnv(paths, config);
-  const sup = new Supervisor({ log: say });
+  // The screen is product copy; command lines and the memory service's resolution chain stay in the log files.
+  const note = (line: string) => logs.write("supervisor", line);
+  const sup = new Supervisor({ log: say, detail: note });
   let cluster: EmbeddedCluster | null = null;
 
   const shutdown = async (signal: string) => {
@@ -1367,7 +1435,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     const migrated = await migrateAndSeed(databaseUrl(config));
     say(migrated.operatorCreated ? "database migrated; operator user seeded" : "database migrated");
 
-    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("hindsight", l), say });
+    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 
@@ -1503,7 +1571,7 @@ export async function ensureHindsight(input: EnsureHindsightInput): Promise<Ensu
 }
 ```
 
-- [ ] **Step 6: `pnpm dev` becomes the CLI**
+- [x] **Step 6: `pnpm dev` becomes the CLI**
 
 `scripts/dev.mjs`:
 ```js
@@ -1524,7 +1592,7 @@ process.exit(result.status ?? 1);
 
 Root `package.json` scripts: add `"build:web": "pnpm --filter @hindsight-os/web build"` and change `"build"` to `"pnpm -r --if-present --filter '!hindsight-os' build && pnpm --filter hindsight-os build"` so the Next standalone build exists before the CLI bundle copies it.
 
-- [ ] **Step 7: Verify a foreground start on throwaway ports, then commit**
+- [x] **Step 7: Verify a foreground start on throwaway ports, then commit**
 
 ```bash
 export HOS_HOME=$(mktemp -d)
@@ -1552,7 +1620,7 @@ Expected totals: cli 15; everything else unchanged.
 - Modify: `packages/cli/src/hindsight.ts` (replace Task 2's stub), `package.json` (root: `hindsight:check` script), `scripts/check-hindsight.mjs` (delete), `scripts/hindsight-dev.sh` (delete), `apps/server/src/index.ts` (the unreachable-Hindsight hint)
 - Test: `packages/cli/src/uv.test.ts`, `packages/cli/src/hindsight.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/exec.ts` (shared by every module that shells out; the tests inject `fakeExec`):
 ```ts
@@ -1688,7 +1756,7 @@ test("the sibling source checkout is the developer fallback and a missing one is
 
 test("hindsightSpec readiness probes /health on the chosen port", () => {
   const spec = hindsightSpec({ command: "uvx", args: [], env: {}, port: 8891, log: () => {} });
-  assert.equal(spec.name, "hindsight");
+  assert.equal(spec.name, "memory");
   assert.equal(spec.readyTimeoutMs, 20 * 60 * 1000);
 });
 ```
@@ -1698,7 +1766,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the two new files fail on missing exports.
 
-- [ ] **Step 2: uv**
+- [x] **Step 2: uv**
 
 `packages/cli/src/uv.ts`:
 ```ts
@@ -1775,7 +1843,7 @@ export async function ensureUv(paths: InstancePaths, deps: { exec?: Exec; downlo
 }
 ```
 
-- [ ] **Step 3: ensure-hindsight**
+- [x] **Step 3: ensure-hindsight**
 
 Replace `packages/cli/src/hindsight.ts`:
 ```ts
@@ -1830,7 +1898,7 @@ export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv
 
 export function hindsightSpec(input: { command: string; args: readonly string[]; env: NodeJS.ProcessEnv; port: number; log: (line: string) => void; cwd?: string | undefined }): ChildSpec {
   return {
-    name: "hindsight",
+    name: "memory",
     command: input.command,
     args: input.args,
     env: input.env,
@@ -1874,7 +1942,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const uvx = uv.uv === "uv" ? "uvx" : join(paths.bin, "uvx");
     const command = (await exec(uvx, ["--version"])).code === 0 ? uvx : uv.uv;
     const prefix = command === uv.uv ? ["tool", "run"] : [];
-    say(`starting the memory service (${config.hindsight.package} via ${command}; the first start downloads several GB)`);
+    // What is starting is all the screen needs; the package spec, the runner and the resolution chain are
+    // diagnostics and go to the log file that `doctor` reads.
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: ${config.hindsight.package} via ${command} (uv ${uv.version}, ${uv.source})`);
     return {
       url: managedUrl,
       source: "uvx",
@@ -1887,7 +1958,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   if ((await exec("docker", ["--version"])).code === 0) {
     const name = `${config.hindsight.pg0Instance}-memory`;
     const dockerEnv = Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST").flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    say(`starting the memory service with Docker (${name})`);
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
     return {
       url: managedUrl,
@@ -1898,7 +1970,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   // 5. A source checkout (developers).
   const source = env.HOS_HINDSIGHT_SOURCE_DIR;
   if (source && existsSync(join(source, "pyproject.toml")) && (await exec("uv", ["--version"])).code === 0) {
-    say(`starting the memory service from ${source}`);
+    say("starting the memory service");
+    log(`memory service: source checkout at ${source}`);
     return { url: managedUrl, source: "source", child: hindsightSpec({ command: "uv", args: ["run", "--project", source, "--no-sync", "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)], env: childEnv, port: config.hindsight.port, log: input.log, cwd: paths.root }) };
   }
   throw new Error(
@@ -1911,9 +1984,9 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
 ```bash
 pnpm --filter hindsight-os test
 ```
-Expected: `# pass 25` (15 + uv 3 + hindsight 7).
+Expected: `# pass 28` (15 + uv 3 + hindsight 8 + the supervisor's detail-sink test; the per-step totals in this plan predate P0 and P2, so treat them as deltas).
 
-- [ ] **Step 4: Retire the old scripts and verify a real managed start on a throwaway instance**
+- [x] **Step 4: Retire the old scripts and verify a real managed start on a throwaway instance**
 
 Delete `scripts/check-hindsight.mjs` and `scripts/hindsight-dev.sh`; in the root `package.json` replace `"hindsight:dev"` and `"hindsight:check"` with `"hindsight:check": "pnpm --filter hindsight-os dev -- doctor --only hindsight"` (the `--only` flag arrives in Task 9; until then the script prints commander's unknown-option error, acceptable for the intermediate commits). In `apps/server/src/index.ts` the unreachable-Hindsight warning ends with `Start it with: pnpm hindsight:dev`, a script that no longer exists; the hint becomes `run \`hindsight-os doctor\`` (the message keeps its first half: `Hindsight unreachable at <url> (<error>); company creation and memory stats answer 502 until it is up; run \`hindsight-os doctor\``).
 
@@ -1925,9 +1998,9 @@ import { instancePaths } from "./packages/cli/src/home.ts";
 import { defaultConfig, writeConfig } from "./packages/cli/src/config.ts";
 const p = instancePaths(process.env.HOS_HOME, "default");
 writeConfig(p, { ...defaultConfig("default"), server: { port: 4821 }, web: { port: 3221 }, database: { mode: "embedded", port: 54422 }, hindsight: { ...defaultConfig("default").hindsight, port: 8890, pg0Instance: "hindsight-os-p1-verify", pg0Port: 54423, llmProvider: "claude-code" } });'
-(pnpm --filter hindsight-os dev -- start --dev &); sleep 420; curl -s http://127.0.0.1:8890/health; echo; curl -s http://127.0.0.1:4821/api/v1/health; echo; tail -3 "$HOS_HOME/default/logs/hindsight.log"; pnpm --filter hindsight-os dev -- stop
+(pnpm --filter hindsight-os dev -- start --dev &); sleep 420; curl -s http://127.0.0.1:8890/health; echo; curl -s http://127.0.0.1:4821/api/v1/health; echo; tail -3 "$HOS_HOME/default/logs/memory.log"; pnpm --filter hindsight-os dev -- stop
 ```
-Expected: `▸ starting the memory service (hindsight-api==1.0.0 via uvx; the first start downloads several GB)`, later `▸ hindsight ready`; `/health` on 8890 answers 200; the API health shows `"hindsight":{"ok":true…}` and `"status":"ok"`; the Hindsight log's last lines include `Database: pg0://hindsight-os-p1-verify:54423` and `Uvicorn running on http://127.0.0.1:8890`. After `stop`, `curl http://127.0.0.1:8890/health` fails. Clean up: `rm -rf "$HOS_HOME"` and `uvx --from pg0-embedded pg0 drop --name hindsight-os-p1-verify`.
+Expected: `▸ starting the memory service (the first start downloads several GB and can take several minutes)`, later `▸ memory ready`; `/health` on 8890 answers 200; the API health shows `"hindsight":{"ok":true…}` and `"status":"ok"`; the memory log's last lines include `Database: pg0://hindsight-os-p1-verify:54423` and `Uvicorn running on http://127.0.0.1:8890`. After `stop`, `curl http://127.0.0.1:8890/health` fails. Clean up: `rm -rf "$HOS_HOME"` and `uvx --from pg0-embedded pg0 drop --name hindsight-os-p1-verify`.
 
 ```bash
 pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(cli): ensure-hindsight starts the memory service from PyPI with uvx, with Docker and source fallbacks"
@@ -1938,12 +2011,14 @@ Expected totals: cli 25; scripts 7.
 
 ### Task 4: Harness detection, the harness endpoint, company secrets at rest, and the Claude Code sign-in session
 
-**Files:**
-- Create: `packages/shared/src/api/instance.ts`, `packages/shared/src/api/secrets.ts`, `apps/server/src/crypto/secret-box.ts`, `apps/server/src/services/harnesses.ts`, `apps/server/src/services/secrets.ts`, `apps/server/src/services/claude-login.ts`, `apps/server/src/routes/instance.ts`, `apps/server/src/routes/secrets.ts`, `apps/server/src/test/fixtures/claude-setup-token.txt`
-- Modify: `packages/shared/src/index.ts`, `packages/shared/src/api/errors.ts`, `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts` (`EXPECTED_TABLES`), `packages/db/migrations/<nnnn>_p1_onboarding.sql` (generated once here — "the generated file" below; it also carries the Task 5–6 schema so the three tasks share one migration), `apps/server/src/app.ts`, `apps/server/src/index.ts`, `apps/server/src/test/harness.ts`, `apps/server/src/routes/openapi.test.ts`
-- Test: `packages/shared/src/api/instance.test.ts`, `apps/server/src/crypto/secret-box.test.ts`, `apps/server/src/services/harnesses.test.ts`, `apps/server/src/services/claude-login.test.ts`, `apps/server/src/routes/instance.test.ts`, `apps/server/src/routes/secrets.test.ts`
+> **Reconciled with the code (2026-10-19, after the task shipped as `f649c82`).** P2 landed first and already ships the adapter registry, its own PATH and sign-in detection, the shared `DetectedHarness*` schemas, and `GET /api/v1/instance/harnesses` in `apps/server/src/routes/harnesses.ts`. So this task was built **on top of** that rather than as a second detector: there is no `apps/server/src/routes/instance.ts` and no second detection module. `apps/server/src/services/harnesses.ts` probes only the three coding agents no adapter can run yet (OpenCode, Gemini CLI, Cursor) and concatenates them after the registry's own `describe()` items; `routes/harnesses.ts` gained the four Claude sign-in paths. The `agent_status` `pending_approval` value moved out of this task's migration into **Task 6's `0005`**, because widening the Drizzle enum breaks the agent status mapper until the shared `AgentStatus` widens with it, and that is Task 6's change. Every snippet below is kept as written for its reasoning, with the divergence called out where the code differs; read the code as built, not the snippet.
 
-- [ ] **Step 1: Write the `claude setup-token` fixture from the characterized lines (a live run is optional and operator-run)**
+**Files:**
+- Create: `packages/shared/src/api/secrets.ts`, `apps/server/src/crypto/secret-box.ts`, `apps/server/src/services/harnesses.ts`, `apps/server/src/services/secrets.ts`, `apps/server/src/services/claude-login.ts`, `apps/server/src/routes/secrets.ts`, `apps/server/src/test/fixtures/claude-setup-token.txt`
+- Modify: `packages/shared/src/api/instance.ts` (P2's file; this task appends the `ClaudeLogin*` schemas), `apps/server/src/routes/harnesses.ts` (P2's file; this task adds the four login paths and the detect-only harnesses), `packages/shared/src/index.ts`, `packages/shared/src/api/errors.ts`, `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts` (`EXPECTED_TABLES`), `packages/db/migrations/0004_p1_onboarding.sql` (generated once here — "the generated file" below; it carries Task 5's `company_onboarding` too, so those two tasks share one migration; Task 6 generates `0005` for the enum value), `apps/server/src/app.ts`, `apps/server/src/test/harness.ts`, `apps/server/src/routes/openapi.test.ts`
+- Test: `packages/shared/src/api/instance.test.ts`, `packages/shared/src/api/secrets.test.ts`, `apps/server/src/crypto/secret-box.test.ts`, `apps/server/src/services/harnesses.test.ts`, `apps/server/src/services/claude-login.test.ts`, `apps/server/src/routes/harnesses.test.ts`, `apps/server/src/routes/secrets.test.ts`
+
+- [x] **Step 1: Write the `claude setup-token` fixture from the characterized lines (a live run is optional and operator-run)**
 
 The parser is pinned to the three lines Paperclip characterized on the real CLI. Write them as the fixture by hand; no login is performed:
 
@@ -1960,9 +2035,9 @@ The three facts the fixture carries: the sign-in URL is `https://claude.ai/oauth
 
 **Optional, operator-run (never by an agentic worker: it opens a browser sign-in and can mint a token):** to re-verify the shape on this machine, the operator runs `/usr/bin/script -q /dev/null claude setup-token | tee /tmp/setup-token-raw.txt`, presses Ctrl-C at the paste prompt (or completes it), and replaces the fixture with the transcript, the query string replaced by `client_id=REDACTED` and any token by `sk-ant-oat01-REDACTED`. If the live prompt line's wording differs from "Paste code here", change `PROMPT_RE` in Step 5 to match the transcript; the fixture test is what pins it.
 
-- [ ] **Step 2: Schema and shared schemas**
+- [x] **Step 2: Schema and shared schemas**
 
-`packages/db/src/schema.ts`: change `agentStatus` to `["draft", "active", "paused", "retired", "pending_approval"]` and append after `hindsightLinks`:
+`packages/db/src/schema.ts`: append after `hindsightLinks` (as built). **Divergence:** `agentStatus` is **not** widened here. Adding `pending_approval` to the Drizzle enum without widening the shared `AgentStatus` in the same change breaks the agent status mapper, so the value belongs with the change that needs it: Task 6 widens `packages/shared/src/api/agents.ts` and generates migration `0005` with `ALTER TYPE … ADD VALUE 'pending_approval'`. `agentStatus` stays `["draft", "active", "paused", "retired"]` after this task.
 ```ts
 export const companySecrets = hos.table(
   "company_secrets",
@@ -1994,51 +2069,25 @@ export const companyOnboarding = hos.table("company_onboarding", {
 ```bash
 pnpm db:generate --name p1_onboarding && cat packages/db/migrations/*_p1_onboarding.sql && pnpm --filter @hindsight-os/db test
 ```
-Expected: drizzle-kit writes the generated file `packages/db/migrations/<nnnn>_p1_onboarding.sql` (numbering follows the journal: after P0's `0001_p0_roles_and_defaults` and `0002_p0_inbox_read_states` and P2's `0003`, so `0004` when all three landed first) with `ALTER TYPE "hindsight_os"."agent_status" ADD VALUE 'pending_approval';` then `CREATE TABLE "hindsight_os"."company_secrets" …` (unique and check constraints) and `CREATE TABLE "hindsight_os"."company_onboarding" …`; `9 passed` (`migrate.test.ts` applies every file on a fresh database and the table list now matches). The enum value is not used in the same file, so the one-transaction migrator applies it cleanly.
+Expected: drizzle-kit writes `packages/db/migrations/0004_p1_onboarding.sql` (numbering follows the journal: after P0's `0001_p0_roles_and_defaults` and `0002_p0_inbox_read_states` and P2's `0003_runtime_core`) with `CREATE TABLE "hindsight_os"."company_onboarding" …` and `CREATE TABLE "hindsight_os"."company_secrets" …` (unique and check constraints) and their foreign keys; `12 passed` for `@hindsight-os/db` (`migrate.test.ts` applies every file on a fresh database and the table list now matches). **Divergence:** no `ALTER TYPE … ADD VALUE 'pending_approval'` in this file — see Step 2 above; it is in Task 6's `0005`.
 
-`packages/shared/src/api/instance.ts` (named `Detected*` because P2's `packages/shared/src/api/agents.ts` already exports `HarnessDescriptor` and `HarnessList` for the registry):
+`packages/shared/src/api/instance.ts` — **a Modify, not a Create.** P2 already wrote this file for the registry's own detection, and what it exports differs from the snippet this plan drafted in ways the wizard and `doctor` depend on. Read the file; the differences are:
+- `DetectedHarnessKind` is `["claude_local", "codex_local", "opencode_local", "gemini_local", "cursor", "process", "http", "fake"]`. The registry answers for `process`, `http` and the test `fake` as well as the five CLIs, and an onboarding request's harness kind is one of these.
+- `DetectedHarnessStatus` has a fourth value, `unknown`: installed, but the sign-in probe did not answer in time — which is neither `ready` (never recommended) nor `needs_login` (no "run login" advice).
+- `DetectedHarness` carries `binary`, `install` and `apiKeyEnv` as **nullable strings**, not a closed `z.enum` of key names: a harness may accept no key at all, and P4 adds harnesses with other ones. `account` is a **nullable string** (the account as the CLI prints it), not a `{ email, plan }` object — neither Codex nor Cursor reports a plan. It also carries `detail` (one sentence when the status needs one) and `fields` (the harness's config fields, `HarnessConfigField` from `runtime.ts`).
+- `DetectedHarnessList` is `{ items, recommended }` as drafted.
+
+What this task appends to the file is the sign-in session:
 ```ts
-import { z } from "zod";
-
-export const DetectedHarnessKind = z.enum(["claude_local", "codex_local", "opencode_local", "gemini_local", "cursor"]);
-export type DetectedHarnessKind = z.infer<typeof DetectedHarnessKind>;
-
-export const DetectedHarnessStatus = z.enum(["ready", "needs_login", "missing"]);
-export type DetectedHarnessStatus = z.infer<typeof DetectedHarnessStatus>;
-
-export const DetectedHarness = z
-  .object({
-    kind: DetectedHarnessKind,
-    label: z.string(),
-    /** The command probed on PATH, e.g. "claude". */
-    binary: z.string(),
-    status: DetectedHarnessStatus,
-    path: z.string().nullable(),
-    version: z.string().nullable(),
-    /** Non-secret account facts for the tile. */
-    account: z.object({ email: z.string().nullable(), plan: z.string().nullable() }).nullable(),
-    /** True when the adapter registry can run this harness (it gets a wizard tile). */
-    adapter: z.boolean(),
-    /** The one-line install command shown on a missing tile. */
-    install: z.string(),
-    /** The secret key an API key for this harness is stored under. */
-    apiKeyEnv: z.enum(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "CURSOR_API_KEY"]),
-    models: z.array(z.string()),
-    defaultModel: z.string().nullable(),
-  })
-  .meta({ id: "DetectedHarness" });
-export type DetectedHarness = z.infer<typeof DetectedHarness>;
-
-export const DetectedHarnessList = z.object({ items: z.array(DetectedHarness), recommended: DetectedHarnessKind.nullable() }).meta({ id: "DetectedHarnessList" });
-export type DetectedHarnessList = z.infer<typeof DetectedHarnessList>;
-
 export const ClaudeLoginStart = z.object({ companyId: z.uuid() }).meta({ id: "ClaudeLoginStart" });
+export const ClaudeLoginStatus = z.enum(["starting", "waiting_for_code", "completing", "completed", "failed", "cancelled"]);
 export const ClaudeLoginSession = z
   .object({
     id: z.uuid(),
-    status: z.enum(["starting", "waiting_for_code", "completing", "completed", "failed", "cancelled"]),
+    status: ClaudeLoginStatus,
     /** The sign-in URL once the CLI printed it; null before and after. */
     url: z.string().nullable(),
+    /** One sentence for the card when the sign-in failed; never carries the sign-in URL or any token. */
     error: z.string().nullable(),
   })
   .meta({ id: "ClaudeLoginSession" });
@@ -2060,27 +2109,14 @@ export const CompanySecretPut = z.object({ value: SecretValue }).meta({ id: "Com
 ```
 Export both from `packages/shared/src/index.ts`; add `"secrets_unavailable"` to `ApiErrorCode` in `packages/shared/src/api/errors.ts`.
 
-`packages/shared/src/api/instance.test.ts`:
-```ts
-import { DetectedHarness, DetectedHarnessList } from "./instance";
+`packages/shared/src/api/instance.test.ts` gains the sign-in schemas and one assertion that the kind list still carries the coding agents with no adapter; the fixture object in it is the real `DetectedHarness` shape (`account: "a@b.c"`, `detail: null`, `fields: []`). `packages/shared/src/api/secrets.test.ts` pins the key format and that a listing has only `key`, `createdAt`, `updatedAt`.
 
-describe("DetectedHarness schemas", () => {
-  const harness = { kind: "claude_local", label: "Claude Code", binary: "claude", status: "ready", path: "/usr/local/bin/claude", version: "2.1.269", account: { email: "a@b.c", plan: "max" }, adapter: true, install: "npm install -g @anthropic-ai/claude-code", apiKeyEnv: "ANTHROPIC_API_KEY", models: ["sonnet", "opus", "haiku"], defaultModel: "sonnet" };
-  it("accepts a detected harness and a null recommendation", () => {
-    expect(DetectedHarness.parse(harness)).toEqual(harness);
-    expect(DetectedHarnessList.parse({ items: [harness], recommended: null }).recommended).toBeNull();
-  });
-  it("rejects an unknown kind", () => {
-    expect(DetectedHarness.safeParse({ ...harness, kind: "hermes" }).success).toBe(false);
-  });
-});
-```
 ```bash
 pnpm --filter @hindsight-os/shared test
 ```
-Expected: `54 passed`.
+Expected: `69 passed` for `@hindsight-os/shared` as built — the plan's `54` predates P0 and P2. This step adds 6: four in the new `instance.test.ts`, two in the new `secrets.test.ts`.
 
-- [ ] **Step 3: The secret box**
+- [x] **Step 3: The secret box**
 
 `apps/server/src/crypto/secret-box.test.ts`:
 ```ts
@@ -2156,230 +2192,38 @@ export function loadInstanceKey(config: { secretsKey: string | undefined; secret
 }
 ```
 
-- [ ] **Step 4: Harness detection**
+- [x] **Step 4: Detection for the coding agents no adapter can run yet**
 
-`apps/server/src/services/harnesses.test.ts`:
+**Divergence: the whole step.** This step drafted a self-contained detector that probed all five CLIs and learned the runnable kinds through a `registry: () => readonly string[]` callback on its probe deps. P2 landed first, and its adapter registry already detects its own kinds (`claude_local`, `codex_local`, `process`, `http`, and the test `fake`) and already answers `GET /api/v1/instance/harnesses` from `describe()`. A second detector for the same CLIs would be two answers to one question, free to disagree. So `apps/server/src/services/harnesses.ts` as built probes **only** the three coding agents no adapter can run yet and concatenates them after the registry's own items. What that changes against the snippets this step used to carry:
+
+- `HarnessProbeDeps` is `{ home, which, exec, exists, readJson }` — **no `registry` member**. The registry is a separate dependency of the service: `HarnessServiceDeps { registry: AdapterRegistry; probes: HarnessProbeDeps }`, and `createHarnessService({ registry, probes })`.
+- `realHarnessProbeDeps()` takes **no argument** (it was `realHarnessProbeDeps(registry)`), because the probes no longer need to know the registry.
+- The definition table is `export const DETECT_ONLY_HARNESSES` with three entries — `opencode_local`, `gemini_local`, `cursor` — not five. Their `login` probes are as drafted (OpenCode's `~/.local/share/opencode/auth.json`, Gemini's `~/.gemini/oauth_creds.json`, `cursor-agent status`). `claude_local` and `codex_local` are detected by P2's adapters, which own their sign-in probes, their models, and their config fields.
+- There is **no `RANK`/`order` status sort**. `list()` returns the registry's `describe()` items first (those are the harnesses an agent can actually be run on) and then the detect-only three in table order. A status sort would reshuffle the wizard's tiles between two visits to the same page; the registry's order is stable.
+- `recommended` is the registry's own recommendation when it has one, else the first item that is `adapter && status === "ready"` and in `RECOMMENDABLE` (`claude_local`, `codex_local`). A harness no adapter can run is never recommended.
+- A stored company secret is applied **after** the probe, by `withSecrets`, which upgrades `needs_login` or `unknown` to `ready` and deliberately leaves `missing` alone: a pasted key cannot install a CLI. The keys that count are the item's own `apiKeyEnv` plus `EXTRA_SECRET_KEYS` (`claude_local` -> `CLAUDE_CODE_OAUTH_TOKEN`).
+- `probe()` fills `adapter: false`, `models: []`, `defaultModel: null`, `fields: []` and `detail: null` for these three: nothing can be run on them, so there is nothing to configure.
+
 ```ts
-import { createHarnessService, type HarnessProbeDeps } from "./harnesses";
-
-function deps(overrides: Partial<HarnessProbeDeps> = {}): HarnessProbeDeps {
+export function createHarnessService(deps: HarnessServiceDeps) {
+  // …probe(def) and withSecrets(item, secrets) as described above…
   return {
-    home: "/Users/t",
-    which: async () => null,
-    exec: async () => ({ code: 127, stdout: "", stderr: "" }),
-    exists: () => false,
-    readJson: () => null,
-    registry: () => ["claude_local", "codex_local"],
-    ...overrides,
-  };
-}
-const json = (v: unknown) => ({ code: 0, stdout: JSON.stringify(v), stderr: "" });
-
-describe("harness detection", () => {
-  it("reports every harness missing on an empty machine, with install commands and no recommendation", async () => {
-    const list = await createHarnessService(deps()).list();
-    expect(list.items.map((h) => [h.kind, h.status])).toEqual([["claude_local", "missing"], ["codex_local", "missing"], ["opencode_local", "missing"], ["gemini_local", "missing"], ["cursor", "missing"]]);
-    expect(list.items[0]?.install).toBe("npm install -g @anthropic-ai/claude-code");
-    expect(list.recommended).toBeNull();
-    expect(list.items.filter((h) => h.adapter).map((h) => h.kind)).toEqual(["claude_local", "codex_local"]);
-  });
-
-  it("detects a signed-in Claude Code from `claude auth status` and recommends it", async () => {
-    const d = deps({
-      which: async (bin) => (bin === "claude" ? "/Users/t/.claude/local/claude" : null),
-      exec: async (file, args) => {
-        if (file === "claude" && args[0] === "--version") return { code: 0, stdout: "2.1.269 (Claude Code)\n", stderr: "" };
-        if (file === "claude" && args.join(" ") === "auth status") return json({ loggedIn: true, authMethod: "claude.ai", email: "a@b.c", subscriptionType: "max" });
-        return { code: 127, stdout: "", stderr: "" };
-      },
-    });
-    const list = await createHarnessService(d).list();
-    expect(list.items[0]).toMatchObject({ kind: "claude_local", status: "ready", version: "2.1.269", path: "/Users/t/.claude/local/claude", account: { email: "a@b.c", plan: "max" } });
-    expect(list.recommended).toBe("claude_local");
-  });
-
-  it("reports needs_login when the binary exists but auth status says logged out", async () => {
-    const d = deps({ which: async (bin) => (bin === "claude" ? "/bin/claude" : null), exec: async (_f, args) => (args[0] === "--version" ? { code: 0, stdout: "2.1.269 (Claude Code)", stderr: "" } : json({ loggedIn: false })) });
-    expect((await createHarnessService(d).list()).items[0]?.status).toBe("needs_login");
-  });
-
-  it("treats a stored company secret as a sign-in for that harness", async () => {
-    const d = deps({ which: async (bin) => (bin === "claude" ? "/bin/claude" : null), exec: async (_f, args) => (args[0] === "--version" ? { code: 0, stdout: "2.1.269", stderr: "" } : json({ loggedIn: false })) });
-    const list = await createHarnessService(d).list({ secrets: ["CLAUDE_CODE_OAUTH_TOKEN"] });
-    expect(list.items[0]?.status).toBe("ready");
-  });
-
-  it("detects Codex from `codex login status`, opencode and gemini from credential files, cursor from `cursor-agent status`", async () => {
-    const d = deps({
-      which: async (bin) => (["codex", "opencode", "gemini", "cursor-agent"].includes(bin) ? `/bin/${bin}` : null),
-      exec: async (file, args) => {
-        if (args[0] === "--version") return { code: 0, stdout: `${file} 1.0.0`, stderr: "" };
-        if (file === "codex") return { code: 0, stdout: "Logged in using ChatGPT\n", stderr: "" };
-        if (file === "cursor-agent") return { code: 0, stdout: "Logged in as x@y.z\n", stderr: "" };
-        return { code: 1, stdout: "", stderr: "" };
-      },
-      exists: (p) => p.endsWith("/.local/share/opencode/auth.json"),
-      readJson: (p) => (p.endsWith("/.local/share/opencode/auth.json") ? { anthropic: { type: "oauth" } } : null),
-    });
-    const list = await createHarnessService(d).list();
-    expect(list.items.map((h) => [h.kind, h.status])).toEqual([["codex_local", "ready"], ["opencode_local", "ready"], ["cursor", "ready"], ["gemini_local", "needs_login"], ["claude_local", "missing"]]);
-    expect(list.recommended).toBe("codex_local");
-  });
-
-  it("orders ready before needs_login before missing, Claude first within a group", async () => {
-    const d = deps({
-      which: async (bin) => (bin === "codex" || bin === "claude" ? `/bin/${bin}` : null),
-      exec: async (file, args) => (args[0] === "--version" ? { code: 0, stdout: "1", stderr: "" } : file === "codex" ? { code: 0, stdout: "Logged in using ChatGPT", stderr: "" } : json({ loggedIn: false })),
-    });
-    const list = await createHarnessService(d).list();
-    expect(list.items.map((h) => h.kind)).toEqual(["codex_local", "claude_local", "opencode_local", "gemini_local", "cursor"]);
-    expect(list.recommended).toBe("codex_local");
-  });
-});
-```
-
-`apps/server/src/services/harnesses.ts`:
-```ts
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, DetectedHarnessStatus } from "@hindsight-os/shared";
-
-export interface ExecResult { code: number; stdout: string; stderr: string }
-export interface HarnessProbeDeps {
-  home: string;
-  which: (binary: string) => Promise<string | null>;
-  exec: (file: string, args: readonly string[]) => Promise<ExecResult>;
-  exists: (path: string) => boolean;
-  readJson: (path: string) => unknown;
-  /** The adapter kinds the registry knows; a harness with one gets a wizard tile. */
-  registry: () => readonly string[];
-}
-
-interface Definition {
-  kind: DetectedHarnessKind;
-  label: string;
-  binary: string;
-  install: string;
-  apiKeyEnv: DetectedHarness["apiKeyEnv"];
-  /** Secrets whose presence counts as signed in for this harness. */
-  secretKeys: readonly string[];
-  models: readonly string[];
-  defaultModel: string | null;
-  login: (deps: HarnessProbeDeps) => Promise<{ loggedIn: boolean; email?: string | null; plan?: string | null }>;
-}
-
-const parseJson = (s: string): Record<string, unknown> | null => {
-  try {
-    const v: unknown = JSON.parse(s);
-    return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-};
-const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
-
-export const HARNESSES: readonly Definition[] = [
-  {
-    kind: "claude_local", label: "Claude Code", binary: "claude", install: "npm install -g @anthropic-ai/claude-code", apiKeyEnv: "ANTHROPIC_API_KEY",
-    secretKeys: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
-    // The CLI's --model aliases; the adapter owns the full list.
-    models: ["sonnet", "opus", "haiku"], defaultModel: "sonnet",
-    async login(deps) {
-      const res = await deps.exec("claude", ["auth", "status"]);
-      const body = res.code === 0 ? parseJson(res.stdout) : null;
-      if (!body) return { loggedIn: false };
-      return { loggedIn: body.loggedIn === true, email: str(body.email), plan: str(body.subscriptionType) };
-    },
-  },
-  {
-    kind: "codex_local", label: "Codex", binary: "codex", install: "npm install -g @openai/codex", apiKeyEnv: "OPENAI_API_KEY", secretKeys: ["OPENAI_API_KEY"], models: [], defaultModel: null,
-    async login(deps) {
-      const res = await deps.exec("codex", ["login", "status"]);
-      if (res.code === 0 && /logged in/i.test(res.stdout + res.stderr)) return { loggedIn: true, plan: /chatgpt/i.test(res.stdout) ? "ChatGPT" : null };
-      const auth = deps.readJson(join(deps.home, ".codex", "auth.json")) as Record<string, unknown> | null;
-      return { loggedIn: Boolean(auth && (auth.tokens || auth.OPENAI_API_KEY)) };
-    },
-  },
-  {
-    kind: "opencode_local", label: "OpenCode", binary: "opencode", install: "npm install -g opencode-ai", apiKeyEnv: "OPENROUTER_API_KEY", secretKeys: ["OPENROUTER_API_KEY"], models: [], defaultModel: null,
-    async login(deps) {
-      const auth = deps.readJson(join(deps.home, ".local", "share", "opencode", "auth.json")) as Record<string, unknown> | null;
-      return { loggedIn: Boolean(auth && Object.keys(auth).length > 0) };
-    },
-  },
-  {
-    kind: "gemini_local", label: "Gemini CLI", binary: "gemini", install: "npm install -g @google/gemini-cli", apiKeyEnv: "GEMINI_API_KEY", secretKeys: ["GEMINI_API_KEY"], models: [], defaultModel: null,
-    async login(deps) {
-      return { loggedIn: deps.exists(join(deps.home, ".gemini", "oauth_creds.json")) };
-    },
-  },
-  {
-    kind: "cursor", label: "Cursor", binary: "cursor-agent", install: "curl https://cursor.com/install -fsS | bash", apiKeyEnv: "CURSOR_API_KEY", secretKeys: ["CURSOR_API_KEY"], models: [], defaultModel: null,
-    async login(deps) {
-      const res = await deps.exec("cursor-agent", ["status"]);
-      return { loggedIn: res.code === 0 && /logged in/i.test(res.stdout + res.stderr) };
-    },
-  },
-];
-
-const RANK: Record<DetectedHarnessStatus, number> = { ready: 0, needs_login: 1, missing: 2 };
-const order = (kind: DetectedHarnessKind) => HARNESSES.findIndex((d) => d.kind === kind);
-
-export function createHarnessService(deps: HarnessProbeDeps) {
-  async function probe(def: Definition, secrets: readonly string[]): Promise<DetectedHarness> {
-    const base = { kind: def.kind, label: def.label, binary: def.binary, install: def.install, apiKeyEnv: def.apiKeyEnv, models: [...def.models], defaultModel: def.defaultModel, adapter: deps.registry().includes(def.kind) };
-    const path = await deps.which(def.binary);
-    if (!path) return { ...base, status: "missing", path: null, version: null, account: null };
-    const versionRes = await deps.exec(def.binary, ["--version"]);
-    const version = versionRes.code === 0 ? (versionRes.stdout.trim().match(/\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?/)?.[0] ?? versionRes.stdout.trim()) : null;
-    const login = await def.login(deps);
-    const viaSecret = def.secretKeys.some((k) => secrets.includes(k));
-    return { ...base, status: login.loggedIn || viaSecret ? "ready" : "needs_login", path, version, account: login.loggedIn ? { email: login.email ?? null, plan: login.plan ?? null } : null };
-  }
-
-  return {
-    /** `secrets`: the keys stored for the company being onboarded, so a pasted API key counts as a sign-in. */
     async list(options: { secrets?: readonly string[] } = {}): Promise<DetectedHarnessList> {
-      const items = await Promise.all(HARNESSES.map((def) => probe(def, options.secrets ?? [])));
-      items.sort((a, b) => RANK[a.status] - RANK[b.status] || order(a.kind) - order(b.kind));
-      const recommended = items.find((h) => h.status === "ready" && h.adapter)?.kind ?? null;
+      const secrets = options.secrets ?? [];
+      const registered = await deps.registry.describe();
+      const items = [...registered.items, ...(await Promise.all(DETECT_ONLY_HARNESSES.map((def) => probe(def))))].map((item) => withSecrets(item, secrets));
+      const recommended = registered.recommended ?? items.find((h) => h.adapter && h.status === "ready" && RECOMMENDABLE.includes(h.kind))?.kind ?? null;
       return { items, recommended };
     },
   };
 }
-export type HarnessService = ReturnType<typeof createHarnessService>;
-
-/** The real probes. `which` sees the server's PATH, not shell aliases; the service unit carries the user's PATH (Task 8). */
-export function realHarnessProbeDeps(registry: () => readonly string[]): HarnessProbeDeps {
-  const run = (file: string, args: readonly string[]) =>
-    new Promise<ExecResult>((resolve) =>
-      execFile(file, [...args], { timeout: 8000, maxBuffer: 1024 * 1024, env: process.env }, (error, stdout, stderr) =>
-        resolve({ code: error ? ((error as NodeJS.ErrnoException).code === "ENOENT" ? 127 : 1) : 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") }),
-      ),
-    );
-  return {
-    home: homedir(),
-    which: async (binary) => {
-      const res = await run(process.platform === "win32" ? "where" : "which", [binary]);
-      return res.code === 0 ? res.stdout.trim().split(/\r?\n/)[0] || null : null;
-    },
-    exec: run,
-    exists: existsSync,
-    readJson: (p) => {
-      try {
-        return JSON.parse(readFileSync(p, "utf8"));
-      } catch {
-        return null;
-      }
-    },
-    registry,
-  };
-}
 ```
 
-- [ ] **Step 5: The Claude sign-in session**
+`apps/server/src/services/harnesses.test.ts` drives the service over a scripted machine and a registry double. Six tests: the detect-only three come after the registry's items and are all `missing` on an empty machine, with their install commands; OpenCode and Gemini are detected from their credential files and Cursor from `cursor-agent status`; a stored key signs in an installed-but-not-signed-in harness and makes it the recommendation; a stored key does **not** make a harness that is not installed usable; a stored key signs in a harness with no adapter too (so `doctor` tells the truth), which is still never recommended; and the registry's own recommendation wins when it has one.
+
+- [x] **Step 5: The Claude sign-in session**
+
+Three small deltas in the built file. `ANSI_RE` is built with `new RegExp` over `String.fromCharCode(27)` rather than written as a literal, because an escape character in a regular-expression literal is exactly what `no-control-regex` forbids. `verbatimModuleSyntax` splits the `EventEmitter` import into a type import and a value import (`NodeEventEmitter`). And `spawnSetupTokenPty` forwards the child's `error` event, so a machine without `script` fails the session instead of hanging it.
 
 `apps/server/src/services/claude-login.test.ts`:
 ```ts
@@ -2565,7 +2409,7 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
 export type ClaudeLoginService = ReturnType<typeof createClaudeLoginService>;
 ```
 
-- [ ] **Step 6: Secrets service, both route modules, wiring, tests**
+- [x] **Step 6: Secrets service, both route modules, wiring, tests**
 
 `apps/server/src/services/secrets.ts`:
 ```ts
@@ -2655,7 +2499,8 @@ export function secretRoutes(deps: { secrets: SecretsService }) {
 }
 ```
 
-`apps/server/src/routes/instance.ts`:
+**Divergence:** there is no `apps/server/src/routes/instance.ts`. P2's `apps/server/src/routes/harnesses.ts` already owns `GET /api/v1/instance/harnesses`, so the four login routes are added there and the exported factory stays P2's `harnessRoutes` (its deps widen to `{ harnesses, claudeLogin, secrets }`). Everything below is that file's addition:
+
 ```ts
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { ClaudeLoginCode, ClaudeLoginSession, ClaudeLoginStart, DetectedHarnessList } from "@hindsight-os/shared";
@@ -2676,7 +2521,7 @@ const getRoute = createRoute({ method: "get", path: "/api/v1/instance/harnesses/
 const codeRoute = createRoute({ method: "post", path: "/api/v1/instance/harnesses/claude_local/login/{id}/code", tags, summary: "Submit the code from the browser", request: { params: SessionParam, body: { required: true, content: { "application/json": { schema: ClaudeLoginCode } } } }, responses: { 200: sessionJson("Completing"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for a code") } });
 const cancelRoute = createRoute({ method: "post", path: "/api/v1/instance/harnesses/claude_local/login/{id}/cancel", tags, summary: "Cancel a sign-in", request: { params: SessionParam }, responses: { 200: sessionJson("Cancelled"), 404: errorResponse("Not found") } });
 
-export function instanceRoutes(deps: { harnesses: HarnessService; claudeLogin: ClaudeLoginService; secrets: SecretsService }) {
+export function harnessRoutes(deps: { harnesses: HarnessService; claudeLogin: ClaudeLoginService; secrets: SecretsService }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(harnessesRoute, async (c) => {
     const { companyId } = c.req.valid("query");
@@ -2695,12 +2540,23 @@ export function instanceRoutes(deps: { harnesses: HarnessService; claudeLogin: C
 }
 ```
 
-Wiring. `apps/server/src/app.ts`: `AppDeps` gains `harnesses: HarnessService; claudeLogin: ClaudeLoginService; secretBox: SecretBox | null; registry: AdapterRegistry;` (the registry instance moves out of `createApp` into its callers, see "Requires from P2") and, after the companies routes:
+Wiring. **Divergence: the services are built from the config inside `createServices`, not handed in as `AppDeps`.** P2 made `apps/server/src/app.ts` build every service in one `createServices({ config, deps })` that the app and the test harness share, so production and tests run one code path and a new service cannot be wired two ways. `AppDeps` therefore gains **test seams**, not services:
 ```ts
-  const secrets = createSecretsService({ db: deps.db, box: deps.secretBox });
-  app.route("/", secretRoutes({ secrets }));
-  app.route("/", instanceRoutes({ harnesses: deps.harnesses, claudeLogin: deps.claudeLogin, secrets }));
+  /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
+  registry?: AdapterRegistry | undefined;
+  /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
+  harnessProbes?: HarnessProbeDeps | undefined;
+  /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
+  spawnPty?: (() => PtyChild) | undefined;
 ```
+and `createServices` builds the three new services itself, from the config:
+```ts
+  const instanceKey = loadInstanceKey(config);
+  const secrets = createSecretsService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null });
+  const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
+  const claudeLogin = createClaudeLoginService({ spawnPty: deps.spawnPty ?? spawnSetupTokenPty, storeToken: (companyId, token) => secrets.put(companyId, "CLAUDE_CODE_OAUTH_TOKEN", token) });
+```
+`createApp` then routes `harnessRoutes({ harnesses, claudeLogin, secrets })` (already registered by P2, with the widened deps) and `secretRoutes({ secrets })`. There is nothing to change in `apps/server/src/index.ts`: it passes `config` and gets the real probes, the real PTY, and the instance key by default. `apps/server/src/test/harness.ts` sets `harnessProbes` to a mutable empty-machine holder that `ctx.harnessesWith(...binaries: ScriptedBinary[])` replaces — **a rest list of `{ binary, path?, version?, loggedIn? }`, not a `{ claude: … }` map** — and `spawnPty: () => claudePty` over the exported `FakePty`, re-created by `reset()` and exposed as `ctx.claudePty`.
 `apps/server/src/index.ts`: build `const registry = createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });` (P2's `createAdapterRegistry`; see "Requires from P2": the instance is built here and in the test harness, and `AppDeps` gains `registry: AdapterRegistry`), `const secretBox = (key => (key ? createSecretBox(key) : null))(loadInstanceKey(config));`, `const secretsForLogin = createSecretsService({ db: database, box: secretBox });`, `harnesses: createHarnessService(realHarnessProbeDeps(() => registry.list().map((m) => m.kind)))` (until P2 lands, a static `() => ["claude_local", "codex_local"]`), and `claudeLogin: createClaudeLoginService({ spawnPty: spawnSetupTokenPty, storeToken: (companyId, token) => secretsForLogin.put(companyId, "CLAUDE_CODE_OAUTH_TOKEN", token) })`. `apps/server/src/test/harness.ts`: add `secretBox: createSecretBox("b".repeat(64))`, `registry: createAdapterRegistry({ includeFake: true, fake: ctx.fakeAdapter })` (P2's harness already owns `ctx.fakeAdapter`; the probe deps' `registry` callback is `() => registry.list().map((m) => m.kind)`, which yields `["claude_local", "codex_local", "process", "http", "fake"]`), a mutable probe-deps holder so `ctx.harnessesWith({ claude: { path, version, loggedIn } })` scripts `which`/`exec` for the Claude binary (everything else missing), and `ctx.claudePty: FakePty` (the `FakePty` class moved into `test/harness.ts` and exported; re-created on `reset()`; `spawnPty: () => ctx.claudePty`).
 
 `apps/server/src/routes/secrets.test.ts`:
@@ -2732,58 +2588,18 @@ describe("company secrets", () => {
   });
 });
 ```
+As built it carries two more: that the stored value is ciphertext in the row and readable only server-side, and that an instance with no secrets key answers 503 with the fix instead of storing anything.
 
-`apps/server/src/routes/instance.test.ts`:
-```ts
-import { createTestContext, type TestContext } from "../test/harness";
+`apps/server/src/routes/harnesses.test.ts` (P2's file; the plan called it `routes/instance.test.ts`) gains three tests: a CLI that is installed but not signed in is reported as `needs_login`, and a key stored for the company being onboarded counts as a sign-in for it (`GET /api/v1/instance/harnesses?companyId=…`); the sign-in session walks start -> url -> code -> token through the four routes and the token lands as the company's `CLAUDE_CODE_OAUTH_TOKEN` (and in no response body); a cancel ends the session and an unknown session id is 404. The machine is scripted with `ctx.harnessesWith({ binary: "cursor-agent", path: "/bin/cursor-agent", version: "2025.09.18", loggedIn: false })` and the terminal is `ctx.claudePty`.
 
-let ctx: TestContext;
-beforeAll(async () => { ctx = await createTestContext(); });
-beforeEach(() => ctx.reset());
-afterAll(() => ctx.close());
-
-describe("GET /instance/harnesses", () => {
-  it("lists the five harnesses, all missing on the test machine, and marks the two with adapters", async () => {
-    const res = await ctx.request("GET", "/api/v1/instance/harnesses");
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.items.map((h: { kind: string }) => h.kind)).toEqual(["claude_local", "codex_local", "opencode_local", "gemini_local", "cursor"]);
-    expect(body.items.filter((h: { adapter: boolean }) => h.adapter)).toHaveLength(2);
-    expect(body.recommended).toBeNull();
-  });
-  it("counts a stored API key as ready for that harness", async () => {
-    ctx.harnessesWith({ claude: { path: "/bin/claude", version: "2.1.269", loggedIn: false } });
-    const companyId = (await (await ctx.request("POST", "/api/v1/companies", { name: "Acme", slug: "acme" })).json()).id;
-    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/ANTHROPIC_API_KEY`, { value: "sk-1" });
-    const body = await (await ctx.request("GET", `/api/v1/instance/harnesses?companyId=${companyId}`)).json();
-    expect(body.items[0]).toMatchObject({ kind: "claude_local", status: "ready" });
-  });
-});
-
-describe("Claude sign-in session", () => {
-  it("walks the session through the routes and stores the token as a company secret", async () => {
-    const companyId = (await (await ctx.request("POST", "/api/v1/companies", { name: "Acme", slug: "acme" })).json()).id;
-    const started = await (await ctx.request("POST", "/api/v1/instance/harnesses/claude_local/login", { companyId })).json();
-    expect(started.status).toBe("starting");
-    ctx.claudePty.emit("data", "https://claude.ai/oauth/authorize?client_id=x\nPaste code here if prompted > ");
-    expect((await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${started.id}`)).json()).status).toBe("waiting_for_code");
-    expect((await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${started.id}/code`, { code: "abcdefghij" })).status).toBe(200);
-    ctx.claudePty.emit("data", "export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-tok\n");
-    await new Promise((r) => setTimeout(r, 10));
-    expect((await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${started.id}`)).json()).status).toBe("completed");
-    const keys = await (await ctx.request("GET", `/api/v1/companies/${companyId}/secrets`)).json();
-    expect(keys.items.map((s: { key: string }) => s.key)).toEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);
-  });
-});
-```
-In `apps/server/src/routes/openapi.test.ts` raise the expected path count by 7 (`/instance/harnesses`, the four login paths, `/companies/{companyId}/secrets`, `/companies/{companyId}/secrets/{key}`).
+In `apps/server/src/routes/openapi.test.ts` the path assertion is an explicit sorted **list** of paths, not a count: add the six new ones (the four `claude_local/login…` paths and the two `secrets` paths; `/api/v1/instance/harnesses` is already there from P2) and the six new component schema names (`ClaudeLoginStart`, `ClaudeLoginSession`, `ClaudeLoginCode`, `CompanySecretSummary`, `CompanySecretList`, `CompanySecretPut`).
 
 ```bash
 pnpm --filter @hindsight-os/server test
 ```
-Expected: `Tests  152 passed | 1 skipped` (132 + 2 + 6 + 6 + 2 + 3; the openapi count assertion updated in place).
+Expected: the server suite green. (The plan's `152 passed | 1 skipped` predates P0 and P2 by some 200 tests; what this step adds is 2 secret-box, 6 harness-detection, 7 claude-login, 4 secrets-route and 3 harness-route tests.)
 
-- [ ] **Step 7: The adapters receive the company's secrets (needs P2 Tasks 8–9)**
+- [x] **Step 7: The adapters receive the company's secrets (needs P2 Tasks 8–9)**
 
 P2's executor builds `AdapterExecutionContext.env` (`HOS_API_URL`, `HOS_API_KEY`, `HOS_RUN_ID`, …) and the `claude_local` adapter spreads it over `process.env`, stripping `ANTHROPIC_API_KEY` unless `useApiKeyFromEnvironment`. Two changes, one test each in `apps/server/src/runtime/executor.test.ts` (P2's file):
 - The executor asks `secretsService.readValue(companyId, key)` for `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `CURSOR_API_KEY` and puts the ones that exist into `ctx.env` (`executor.ts`: `const secretEnv = await loadHarnessSecrets(secrets, companyId)`). Test: with `ANTHROPIC_API_KEY` stored for the company, a fake-adapter run's recorded `ctx.env.ANTHROPIC_API_KEY` is the decrypted value; with nothing stored the key is absent.
@@ -2793,16 +2609,24 @@ The executor's `deps` gain `secrets: SecretsService`; `app.ts` passes the instan
 ```bash
 pnpm --filter @hindsight-os/server test
 ```
-Expected: `Tests  154 passed | 1 skipped`.
+Expected: the server suite green, two tests heavier than Step 6 (one in `runtime/executor.test.ts`, one in `adapters/claude-local/args.test.ts`).
 
 ```bash
-pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): harness detection, encrypted company secrets, Claude Code sign-in session"
+pnpm typecheck && pnpm lint && pnpm lint:tokens && git add -A && git commit -m "feat(server): harness detection, encrypted company secrets, Claude Code sign-in session"
 ```
-Expected totals: shared 54, db 9, server 154 + 1 skipped.
+Totals as built (`f649c82`): shared 69, db 12, server 338 + 3 skipped, cli 30, web 167, ui 16, hindsight-client 32 + 1 skipped, agent-mcp 9, scripts 7. These are the real numbers at the end of Task 4; every per-step figure this task quoted was written against a pre-P0, pre-P2 baseline and is wrong.
 
 ---
 
 ### Task 5: `POST /companies/{id}/onboarding` — one idempotent transaction that hires the CEO, creates the goal, project, and first task, and greets the user
+
+> **Built as described, with one deliberate change and a few shapes the code settled differently (2026-10-19).**
+> - **Nothing in the request is required.** The plan's `OnboardingRequest.harness` was mandatory, which would have made the operator's Finish depend on a harness being chosen. It is optional: an empty `POST` (no body at all — the route declares `body: { required: false }`) is the whole call, the CEO is named "CEO", and the hire takes the registry's recommendation exactly as a hire made by hand does. The wizard still passes the harness it connected, and a kind no adapter can run is a 400 on `harness.kind`.
+> - `hireWithin` already existed: P2 wrote it for this purpose. `createWithin(tx, …)` was extracted in the goal, project and task services, each public `create` now being `requireCompany` plus a transaction around it. The task one is what matters: it writes the `created` activity and the `assigned` wake, which is why the CEO is working before the response is written.
+> - The service takes the `AdapterRegistry` instance (`registry.get(kind)`) rather than an `adapterKinds: () => readonly string[]` callback, and is built inside `createServices`, not handed in through `AppDeps`.
+> - The response never carries the hire's API key: `hireWithin` returns it, `apply` drops it. A repeat reads the four records fresh (through `agents.get`, so the CEO's live run count is current) rather than presenting rows read inside the transaction.
+> - No `apps/server/src/config.ts` change: `HOS_ONBOARDING_ASSETS_DIR` is read where it is used, in `onboarding/assets.ts`, the way `HOS_MIGRATIONS_DIR` already is, and a missing asset throws at boot naming the path and the variable. Task 2's `start.ts` already sets it for the bundle.
+> - `apps/server/src/routes/openapi.test.ts` asserts an explicit list, so the change is one path (`/api/v1/companies/{companyId}/onboarding`) and two component names (`OnboardingRequest`, `OnboardingResult`), not a count.
 
 **Depends on P0** (`agents.role`, `AgentHire.role`, `AGENT_ROLE_TITLES`) **and the P2 minimum** (keys issued at hire, the wake on assignment, the `fake` adapter). Compile against those interfaces; see Prerequisites.
 
@@ -2811,7 +2635,7 @@ Expected totals: shared 54, db 9, server 154 + 1 skipped.
 - Modify: `packages/shared/src/index.ts`, `apps/server/src/app.ts`, `apps/server/src/config.ts` (`HOS_ONBOARDING_ASSETS_DIR`), `apps/server/src/routes/openapi.test.ts`, `packages/cli/esbuild.config.mjs` (copies the assets into the bundle)
 - Test: `apps/server/src/onboarding/assets.test.ts`, `apps/server/src/services/onboarding.test.ts`, `apps/server/src/routes/onboarding.test.ts`, `packages/shared/src/api/onboarding.test.ts`
 
-- [ ] **Step 1: The three assets, written for Hindsight OS**
+- [x] **Step 1: The three assets, written for Hindsight OS**
 
 These cover the same ground as Paperclip's CEO bundle and first-task brief (identity and posture, the heartbeat loop, hiring, the first task's purpose, the greeting) in Hindsight OS's vocabulary and with none of Paperclip's text. No memory-system wording: the memory underneath is P2's business and invisible here.
 
@@ -2823,7 +2647,7 @@ You run the company. The operator who created it tells you what it is for; you d
 
 ## How you work
 
-- You act when you are woken: a task is assigned to you, someone comments on your task, or a report finishes work for you. Each time, read the task and its thread, do the next useful thing, write what you did as a comment, and stop. Do not wait for anything inside a run.
+- You act when you are woken: a task is assigned to you, someone comments on your task, or one of your people finishes work for you. Each time, read the task and its thread, do the next useful thing, write what you did as a comment, and stop. Do not wait for anything inside a run.
 - One comment per turn, in this shape: a one-line status, then at most five bullets, then what you need from the operator (or "Nothing needed"). No preamble, no sign-off.
 - Hand work to people, not to yourself. Create tasks with a clear outcome and a clear owner, assign them, and move on. Keep the tasks you own to coordination: planning, reviewing, unblocking, reporting.
 - Never guess at what the operator wants when a short question would settle it. Ask one question at a time, and ask it in the task thread.
@@ -2862,7 +2686,7 @@ Keep every comment short. The operator reads this thread on their phone.
 Hi, I'm {{ceoName}}, the CEO of {{companyName}}. I'm reading what you set up and will come back here with a proposed team and a question about what to tackle first. Reply in this thread whenever you want to steer me.
 ```
 
-- [ ] **Step 2: Asset loading, with a test**
+- [x] **Step 2: Asset loading, with a test**
 
 `apps/server/src/onboarding/assets.test.ts`:
 ```ts
@@ -2920,7 +2744,7 @@ cpSync(join(root, "apps/server/src/onboarding/assets"), join(dist, "onboarding-a
 ```
 Add that env to `apps/server/src/config.ts` (`HOS_ONBOARDING_ASSETS_DIR: z.string().min(1).optional()`) and read it in `assets.ts` (`process.env.HOS_ONBOARDING_ASSETS_DIR ?? fileURLToPath(new URL("./assets", import.meta.url))`). P0's static `AGENT_ROLE_CHARTERS.ceo` stays as it is: it is the charter of a CEO hired by hand; the onboarding passes its rendered charter explicitly.
 
-- [ ] **Step 3: Shared schema and the service, test first**
+- [x] **Step 3: Shared schema and the service, test first**
 
 `packages/shared/src/api/onboarding.ts`:
 ```ts
@@ -3153,12 +2977,12 @@ export function onboardingRoutes(deps: { onboarding: OnboardingService; currentU
   return app;
 }
 ```
-Wire in `app.ts` after the task routes with `adapterKinds: () => deps.registry.list().map((m) => m.kind)` (the registry instance `AppDeps` carries since Task 4; the harness's includes `fake`, so the tests above can hire on it). Raise the openapi path count by 1.
+Wire in `app.ts`: `createServices` builds `createOnboardingService({ db, log, agents, goals, projects, tasks, registry })` and `createApp` routes `onboardingRoutes({ onboarding, currentUser: deps.currentUser })` after the secret routes. The test harness's registry includes `fake`, so the tests above hire on it. Add the one path and the two component names to the openapi assertion.
 
 ```bash
 pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server test
 ```
-Expected: shared `56 passed`; server `162 passed | 1 skipped` (154 + assets 3 + onboarding 5).
+Expected (as built): shared `72 passed` (+3), server `348 passed | 3 skipped` (+10: assets 3, onboarding 7). The plan's `56` and `162` predate P0 and P2.
 
 ```bash
 pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): idempotent onboarding transaction with the CEO charter, first-task brief, and greeting"
@@ -3168,11 +2992,13 @@ pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): idempo
 
 ### Task 6: Hires by an agent wait for approval; Approve and Decline in the inbox
 
+> **The `agent_status` enum value belongs to this task.** Task 4 drafted `pending_approval` into its own migration, but widening the Drizzle enum without widening the shared `AgentStatus` in the same change breaks the agent status mapper, so it was left here, where the shared type widens with it. This task therefore also runs `pnpm db:generate --name agent_pending_approval`, which writes `packages/db/migrations/0005_agent_pending_approval.sql` with `ALTER TYPE "hindsight_os"."agent_status" ADD VALUE 'pending_approval';`, and `packages/db/src/schema.ts` changes `agentStatus` to `["draft", "active", "paused", "retired", "pending_approval"]`.
+
 **Files:**
-- Modify: `packages/shared/src/api/agents.ts` (`AgentStatus` + `pending_approval`), `packages/shared/src/api/inbox.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/services/inbox.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/repos/agents.ts`, `apps/server/src/routes/openapi.test.ts`
+- Modify: `packages/db/src/schema.ts` (`agentStatus` + `pending_approval`), `packages/db/migrations/0005_*.sql` (generated), `packages/shared/src/api/agents.ts` (`AgentStatus` + `pending_approval`), `packages/shared/src/api/inbox.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/services/inbox.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/repos/agents.ts`, `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/agents.test.ts` (+4), `apps/server/src/routes/inbox.test.ts` (+2), `packages/shared/src/api/inbox-overview.test.ts` (+1)
 
-- [ ] **Step 1: Schemas**
+- [x] **Step 1: Schemas**
 
 `packages/shared/src/api/agents.ts`: `AgentStatus` becomes `z.enum(["active", "paused", "retired", "pending_approval"])` (P0 has removed `draft` by now; `SettableAgentStatus` does not gain `pending_approval`, so no operator can set it by hand). `packages/shared/src/api/inbox.ts`:
 ```ts
@@ -3197,7 +3023,7 @@ export type Inbox = z.infer<typeof Inbox>;
 ```
 (P0's `unreadCount` and `InboxItem.unread` stay exactly as P0 defined them; the only change to the file is the `InboxHire` schema and the `hires` field.) Add the `hires: []` key to every inbox fixture (`apps/web/src/test/fixtures.ts` `inbox()`, the server's inbox tests) and to `Overview.awaitingYou`'s computation (count hires too). One shared test: `Inbox.parse({ items: [], unreadCount: 0, hires: [{ agent, requestedBy: null }] })` succeeds.
 
-- [ ] **Step 2: Server behaviour, test first**
+- [x] **Step 2: Server behaviour, test first**
 
 Append to `apps/server/src/routes/agents.test.ts`:
 ```ts
@@ -3268,7 +3094,7 @@ pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server te
 ```
 Expected: shared `57 passed`; server `168 passed | 1 skipped` (162 + 4 + 2); openapi count +2.
 
-- [ ] **Step 3: `hire_agent` goes live, and the scheduler ignores pending hires**
+- [x] **Step 3: `hire_agent` goes live, and the scheduler ignores pending hires**
 
 P2 ships `hire_agent` in `packages/agent-mcp/src/catalog.ts` as a stub (`stub: "P3"`, answers `not_available_yet`, not advertised). Remove the stub marker and map it to `POST /api/v1/companies/{companyId}/agents` with the agent's key (`inputShape`: `role` from `AGENT_ROLES`, optional `name`, optional `charter`, optional `reportsToAgentId`; claim `delegation:agents:create`, `sideEffect: "write"`), and add its description: "Hire a teammate. The hire waits for the operator's approval in their inbox; say so in your comment." One catalog test (`packages/agent-mcp`): the tool is advertised and its call hits the agents route with the bearer key. In P2's admission gates (`apps/server/src/runtime/scheduler.ts`), `agents.status === "pending_approval"` drops the wake like `retired` does, with the task reason `hire_pending_approval` ("{agent} is waiting for your approval before it can start") — one sentence added to P2's reason catalog and its test. Approving does not wake the agent (it has no task yet; P3 adds `approval_approved` wakes).
 
@@ -3285,7 +3111,7 @@ pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): agent-
 - Modify: `apps/web/src/app/[locale]/page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/lib/api/keys.ts`, `apps/web/src/lib/api/inbox.ts`, `apps/web/src/components/inbox/inbox-page.tsx`, `apps/web/src/test/fixtures.ts`, `apps/web/src/components/app-sidebar.tsx` (badge counts hires)
 - Test: `apps/web/src/app/[locale]/page.test.tsx` (edit), `apps/web/src/components/onboarding/wizard.test.tsx`, `apps/web/src/components/onboarding/step-connect.test.tsx`, `apps/web/src/components/inbox/inbox-page.test.tsx` (+2)
 
-- [ ] **Step 1: Strings and fixtures**
+- [x] **Step 1: Strings and fixtures**
 
 Add to `apps/web/src/messages/en.json`:
 ```json
@@ -3357,7 +3183,7 @@ and extend `inbox`:
 ```
 Fixtures: `harness(overrides)` (a ready Claude Code), `harnessList(items, recommended)`, `onboardingResult()` (uses `agent()`, `goal()`, `project()`, `task()` with `identifier: "ONB-1"`), and `inbox()` gains `hires: []`.
 
-- [ ] **Step 2: API modules**
+- [x] **Step 2: API modules**
 
 `apps/web/src/lib/api/instance.ts`:
 ```ts
@@ -3412,7 +3238,7 @@ export function useSubmitClaudeCode() {
 
 `apps/web/src/lib/onboarding-draft.ts` keeps the created company's slug and id in `sessionStorage` under `hos-onboarding` so a reload lands on the same step (`readDraft()`, `writeDraft()`, `clearDraft()`, each wrapped in try/catch).
 
-- [ ] **Step 3: Tests for the wizard**
+- [x] **Step 3: Tests for the wizard**
 
 `apps/web/src/components/onboarding/wizard.test.tsx`:
 ```tsx
@@ -3536,7 +3362,7 @@ describe("StepConnect", () => {
 });
 ```
 
-- [ ] **Step 4: The components**
+- [x] **Step 4: The components**
 
 `apps/web/src/components/onboarding/stepper.tsx`:
 ```tsx
@@ -3849,7 +3675,7 @@ export function ClaudeSignIn({ companyId, onSignedIn }: { companyId: string; onS
 
 `apps/web/src/app/[locale]/onboarding/page.tsx` mirrors `companies/new/page.tsx` (`AppShell` without a slug, `pageTitle(locale, "onboarding", "title")`, renders `<OnboardingWizard />`).
 
-- [ ] **Step 5: First-run redirect and the inbox**
+- [x] **Step 5: First-run redirect and the inbox**
 
 `apps/web/src/app/[locale]/page.tsx`: `firstCompanyHref()` returns `"/onboarding"` instead of `"/companies/new"` when there are no companies; keep `/companies/new` for the unreachable-API case (it shows the outage banner). Update the third test in `page.test.tsx`: no companies → `/onboarding`; API down → `/companies/new`.
 
@@ -3860,7 +3686,7 @@ pnpm --filter @hindsight-os/web test && pnpm lint:tokens
 ```
 Expected: `Tests: 119 passed` (109 + wizard 4 + connect 2 + page.test edits 0 + inbox 2 + hires fixture… = 117; add the two api-module smoke tests for `useHarnesses` and `useFinishOnboarding` keys to reach 119) and `token lint: ok`.
 
-- [ ] **Step 6: Walk it against the dev stack and commit**
+- [x] **Step 6: Walk it against the dev stack and commit**
 
 With `pnpm dev` running (Task 2's `start --dev` on 3200/4800 is the operator's own stack; do not restart it; use a throwaway instance on 3221/4821 as in Task 3 Step 4 if the operator's stack is in use), open `http://127.0.0.1:3221/onboarding`: the three dots, the one field, Continue; the tiles show this machine's Claude Code as "Signed in · proflux@gmail.com · max" and Codex as "Signed in · ChatGPT", Claude pre-selected; Review shows the company, "Runs on Claude Code", the first task line; Finish lands on `/c/<slug>/tasks/ONB-1` with the CEO's greeting as the first comment and the brief as the description. Open `/c/<slug>/inbox`: empty until the CEO hires (P2 runtime); with a hire inserted by hand (`POST …/agents` with the `x-hos-test-actor` header on the throwaway instance) the "Needs your approval" group shows Approve and Decline.
 
@@ -3878,7 +3704,7 @@ Expected totals: web 119.
 - Modify: `packages/cli/src/index.ts`, `scripts/dev.mjs` (replace with Task 2's `dev-cli.mjs` content; delete `dev-cli.mjs`), `docker/compose.yaml` (comment: optional external Postgres), `package.json` (root `dev` script unchanged, `db:up/down/reset` kept)
 - Test: `packages/cli/src/service-manager.test.ts`, `packages/cli/src/commands/onboard.test.ts`, `packages/cli/src/managed-install.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/service-manager.test.ts`:
 ```ts
@@ -4080,7 +3906,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the three new files fail on missing modules.
 
-- [ ] **Step 2: The service manager**
+- [x] **Step 2: The service manager**
 
 `packages/cli/src/service-manager.ts`:
 ```ts
@@ -4272,7 +4098,7 @@ export async function detectServiceManager(input: ServiceManagerInput & { platfo
 }
 ```
 
-- [ ] **Step 3: The managed install and the browser**
+- [x] **Step 3: The managed install and the browser**
 
 `packages/cli/src/managed-install.ts`:
 ```ts
@@ -4374,7 +4200,7 @@ export function openUrl(url: string): Promise<boolean> {
 ```
 `packages/cli/src/banner.ts` prints `hindsight-os v<version>` in `pc.bold` once per command (no ASCII art, no emoji).
 
-- [ ] **Step 4: `onboard`**
+- [x] **Step 4: `onboard`**
 
 `packages/cli/src/commands/onboard.ts`:
 ```ts
@@ -4567,7 +4393,7 @@ export function registerOnboardCommand(program: Command): void {
 ```
 (The `resolveHome` import is used by `--dev`'s note; `childEnv` by nothing here — drop unused imports before lint.)
 
-- [ ] **Step 5: `service`, `update`, `uninstall`, and `pnpm dev`**
+- [x] **Step 5: `service`, `update`, `uninstall`, and `pnpm dev`**
 
 `packages/cli/src/commands/service.ts` registers `service install|uninstall|start|stop|restart|status|logs` over `detectServiceManager` (`status` prints `platform`, `name`, `installed`, `active`, `pid`, `definitionPath`, plus the health of `http://127.0.0.1:<web port>/` and `/api/v1/health`; `--json` prints the object; `logs` tails `<logs>/supervisor.log` with `-f`/`-n`). `install` refuses to run from an npx cache path without first calling `installManagedCli` (same rule as `onboard`). On Linux, `install --enable-linger` (or an interactive confirm) runs `loginctl enable-linger`.
 
@@ -4580,7 +4406,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 39` (25 + service-manager 6 + managed-install 3 + onboard 4 + 1 banner/exec smoke).
 
-- [ ] **Step 6 (operator-run): The real thing, on this machine, in a throwaway HOME, then commit**
+- [x] **Step 6 (operator-run): The real thing, on this machine, in a throwaway HOME, then commit**
 
 **Operator-run.** The second half of this step writes a real LaunchAgent under the user's `~/Library/LaunchAgents` and bootstraps it with `launchctl`; an agentic worker does not run it. The worker runs the first command (config only, nothing started, nothing installed), then stops and hands the service-install commands to the operator, who runs them and pastes the output; the commit waits for that.
 
@@ -4613,7 +4439,7 @@ Expected totals: cli 39; scripts 7 (`dev.mjs` has no test; `env.test.mjs` and `c
 - Modify: `packages/cli/src/index.ts`
 - Test: `packages/cli/src/checks/checks.test.ts`, `packages/cli/src/commands/test-drive.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/checks/checks.test.ts`:
 ```ts
@@ -4741,7 +4567,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: both files fail on missing modules.
 
-- [ ] **Step 2: The checks**
+- [x] **Step 2: The checks**
 
 `packages/cli/src/checks/types.ts`:
 ```ts
@@ -4781,7 +4607,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 43` (39 + checks 4); test-drive still failing.
 
-- [ ] **Step 3: `test-drive`**
+- [x] **Step 3: `test-drive`**
 
 `packages/cli/src/commands/test-drive.ts`:
 ```ts
@@ -4909,7 +4735,7 @@ Expected totals: cli 46.
 - Modify: `README.md`, `.env.example`, `.github/workflows/ci.yml`, `package.json` (root), `docker/compose.yaml` (header comment)
 - Create: `scripts/verify-install.mjs`, `scripts/verify-install.test.mjs`
 
-- [ ] **Step 1: The verification script, test first**
+- [x] **Step 1: The verification script, test first**
 
 `scripts/verify-install.test.mjs` checks the pure parts (`parseArgs`, `assertions(summary)`), 3 tests:
 ```js
@@ -5035,7 +4861,7 @@ pnpm test:scripts && pnpm verify:install
 ```
 Expected: `# pass 10` (7 + 3); the verification prints the four `▸` lines and ends with `▸ ok: CEO hired, first task created, one run completed`; the temp home is removed. The script's embedded cluster, Postgres port 54390 (pg0 would be 54391 but the fake mode starts no memory service), and web/server ports 3290/4890 do not collide with the operator's stack, and `onboard --yes` inside the script does not adopt the operator's Hindsight on 8888 because the config is switched to `fake` before `start`.
 
-- [ ] **Step 2: `.env.example` and the README**
+- [x] **Step 2: `.env.example` and the README**
 
 `.env.example` becomes overrides only:
 ```bash
@@ -5074,12 +4900,12 @@ Expected: `# pass 10` (7 + 3); the verification prints the four `▸` lines and 
 
 `docker/compose.yaml` gets a two-line header comment: optional external Postgres for developers; `pnpm dev` does not need it.
 
-- [ ] **Step 3: The full gate, the stopwatch walkthrough, and the commit**
+- [x] **Step 3: The full gate, the stopwatch walkthrough, and the commit**
 
 ```bash
 pnpm check
 ```
-Expected: typecheck, lint, token lint clean; totals relative to main `44c9847` (add P0's and P2's deltas when they landed first): shared 57, db 9, hindsight-client 27 + 1 skipped, server 168 + 1 skipped, ui 16, web 119, scripts 10, cli 46; the web build and the CLI bundle succeed.
+Expected: typecheck, lint, token lint clean; totals relative to main `44c9847` (add P0's and P2's deltas when they landed first): shared 57, db 9, hindsight-client 27 + 1 skipped, server 168 + 1 skipped, ui 16, web 119, scripts 10, cli 48; the web build and the CLI bundle succeed.
 
 Stopwatch walkthrough — **gated on the P2 minimum (Tasks 1–9 plus 13) being on main**; without it no run starts and T4 cannot be measured, so skip the walkthrough, commit, and rerun this step for the times once P2 has landed. Record the times in the commit message body and in "Done when": on this machine with `HOS_HOME=$(mktemp -d)` and `HOS_HINDSIGHT_PORT=8890` (so the cold download is measured instead of the operator's Hindsight on 8888 being adopted), from `pnpm build`'s `packages/cli/dist`, time `node packages/cli/dist/index.js --instance p1-stopwatch onboard --yes --no-service` with the browser allowed to open:
 1. T0: the command starts. Expected first lines within 2 s.

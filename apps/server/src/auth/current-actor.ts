@@ -35,6 +35,8 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
     } else {
       const found = await findLiveKeyByHash(db, hashAgentKey(token));
       if (!found || found.agent.status === "retired") throw new UnauthorizedError("Invalid or revoked agent key");
+      // A hire the operator has not approved yet holds a key but may not act with it: approval is what starts it.
+      if (found.agent.status === "pending_approval") throw new UnauthorizedError("This agent is waiting for the operator's approval");
       await touchAgentApiKey(db, found.key.id);
       const runHeader = c.req.header(RUN_ID_HEADER) ?? null;
       let taskId: string | null = null;

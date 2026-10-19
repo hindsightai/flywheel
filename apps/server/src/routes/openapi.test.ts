@@ -28,7 +28,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/agents/{id}",
       "/api/v1/companies/{companyId}/agents/{id}/api-keys",
       "/api/v1/companies/{companyId}/agents/{id}/api-keys/{keyId}",
+      "/api/v1/companies/{companyId}/agents/{id}/approve",
       "/api/v1/companies/{companyId}/agents/{id}/clear-error",
+      "/api/v1/companies/{companyId}/agents/{id}/decline",
       "/api/v1/companies/{companyId}/agents/{id}/memory",
       "/api/v1/companies/{companyId}/agents/{id}/pause",
       "/api/v1/companies/{companyId}/agents/{id}/resume",
@@ -48,6 +50,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/goals/{id}",
       "/api/v1/companies/{companyId}/inbox",
       "/api/v1/companies/{companyId}/memory",
+      "/api/v1/companies/{companyId}/onboarding",
       "/api/v1/companies/{companyId}/org-chart",
       "/api/v1/companies/{companyId}/overview",
       "/api/v1/companies/{companyId}/projects",
@@ -63,6 +66,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/runs/{id}/log",
       "/api/v1/companies/{companyId}/runs/{id}/retry-now",
       "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
+      "/api/v1/companies/{companyId}/secrets",
+      "/api/v1/companies/{companyId}/secrets/{key}",
       "/api/v1/companies/{companyId}/tasks",
       "/api/v1/companies/{companyId}/tasks/by-identifier/{identifier}",
       "/api/v1/companies/{companyId}/tasks/{id}",
@@ -80,6 +85,10 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{id}",
       "/api/v1/health",
       "/api/v1/instance/harnesses",
+      "/api/v1/instance/harnesses/claude_local/login",
+      "/api/v1/instance/harnesses/claude_local/login/{id}",
+      "/api/v1/instance/harnesses/claude_local/login/{id}/cancel",
+      "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
     ]);
     const components = [
@@ -109,6 +118,7 @@ describe("OpenAPI document", () => {
       "DocumentRevisionList",
       "Inbox",
       "InboxItem",
+      "InboxHire",
       "Overview",
       "ActivityHub",
       "ActivityFeedItem",
@@ -133,6 +143,15 @@ describe("OpenAPI document", () => {
       "DetectedHarness",
       "DetectedHarnessList",
       "EnvironmentTest",
+      // P1 install and onboarding: the sign-in session and the secret keys a company has stored.
+      "ClaudeLoginStart",
+      "ClaudeLoginSession",
+      "ClaudeLoginCode",
+      "CompanySecretSummary",
+      "CompanySecretList",
+      "CompanySecretPut",
+      "OnboardingRequest",
+      "OnboardingResult",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

@@ -10,6 +10,10 @@ export const ApiErrorCode = z.enum([
   "forbidden",
   "run_not_active",
   "missing_claim",
+  /** The web app's /api proxy could not reach the server (apps/web/src/app/api/[...path]/route.ts). */
+  "api_unreachable",
+  /** This instance has no secrets key, so a secret cannot be stored (the CLI's `onboard` generates one). */
+  "secrets_unavailable",
 ]);
 
 export const ApiError = z

@@ -33,6 +33,33 @@ export function useMarkTaskRead(companyId: string) {
   });
 }
 
+export function approveHire(companyId: string, agentId: string): Promise<void> {
+  return apiFetch(`/companies/${companyId}/agents/${agentId}/approve`, { method: "POST" });
+}
+
+export function declineHire(companyId: string, agentId: string): Promise<void> {
+  return apiFetch(`/companies/${companyId}/agents/${agentId}/decline`, { method: "POST" });
+}
+
+/** The operator's answer to a hire an agent asked for. Both invalidate the whole company: the inbox, the badge, the agents list, and the org chart all change. */
+export function useApproveHire(companyId: string) {
+  return useHireAnswer(companyId, approveHire);
+}
+
+export function useDeclineHire(companyId: string) {
+  return useHireAnswer(companyId, declineHire);
+}
+
+function useHireAnswer(companyId: string, answer: (companyId: string, agentId: string) => Promise<void>) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (agentId: string) => answer(companyId, agentId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
 export function useDismissInboxTask(companyId: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();

@@ -32,6 +32,7 @@ describe("BlockedReasonCode", () => {
       "setup_invalid",
       "upstream_error",
       "stopped_inactive",
+      "hire_pending_approval",
     ]);
     expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
   });
@@ -48,6 +49,7 @@ describe("BlockedReasonCode", () => {
     expect(isNeedsYou({ code: "admission_lock", params: { agent: "Writer", attempts: 3 }, since: at })).toBe(true);
     expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
+    expect(isNeedsYou({ code: "hire_pending_approval", params: {}, since: at })).toBe(true);
   });
 
   it("parses a reason with params and a since timestamp", () => {

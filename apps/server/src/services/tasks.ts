@@ -256,6 +256,49 @@ export function createTaskService(deps: TaskServiceDeps) {
     return comments.toTaskComment(inserted);
   }
 
+  /**
+   * Everything a task create does inside its transaction: the assignee, goal and parent checks, the identifier (last,
+   * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
+   * assignment to an agent is. P1's onboarding calls this inside its own transaction, which is what makes the CEO
+   * start working on the first task with nothing for the operator to trigger.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
+    await validateActor(tx, companyId, input.assignee, "assignee");
+    if (input.goalId) await requireGoal(tx, companyId, input.goalId);
+    if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+    const identifier = await allocateIdentifier(tx, companyId, input.projectId);
+    const id = newId();
+    const assignee = actorPair(input.assignee);
+    const inserted = await repo.insertTask(tx, {
+      id,
+      companyId,
+      projectId: input.projectId,
+      identifier,
+      title: input.title,
+      description: input.description,
+      status: input.status,
+      priority: input.priority,
+      assigneeKind: assignee.kind,
+      assigneeId: assignee.id,
+      parentTaskId: input.parentTaskId,
+      goalId: input.goalId,
+      dueDate: input.dueDate,
+      createdByKind: actor.kind,
+      createdById: actor.id,
+      createdByRunId: actor.runId ?? null,
+      completedAt: input.status === "done" ? new Date() : null,
+    });
+    await record(tx, companyId, id, actor, {
+      kind: "created",
+      data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
+    });
+    if (input.assignee?.kind === "agent" && !isClosed(input.status)) {
+      await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
+    }
+    log.info("task created", { companyId, taskId: inserted.id, identifier: inserted.identifier });
+    return repo.toTask(inserted);
+  }
+
   return {
     async list(companyId: string, query: TaskListQuery): Promise<TaskList> {
       await requireCompany(companyId);
@@ -275,46 +318,11 @@ export function createTaskService(deps: TaskServiceDeps) {
       return { items: page.map(repo.toTask), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
+    createWithin,
+
     async create(companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
       await requireCompany(companyId);
-      const row = await db.transaction(async (tx) => {
-        await validateActor(tx, companyId, input.assignee, "assignee");
-        if (input.goalId) await requireGoal(tx, companyId, input.goalId);
-        if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
-        // Last, so a rejected request never consumes a number.
-        const identifier = await allocateIdentifier(tx, companyId, input.projectId);
-        const id = newId();
-        const assignee = actorPair(input.assignee);
-        const inserted = await repo.insertTask(tx, {
-          id,
-          companyId,
-          projectId: input.projectId,
-          identifier,
-          title: input.title,
-          description: input.description,
-          status: input.status,
-          priority: input.priority,
-          assigneeKind: assignee.kind,
-          assigneeId: assignee.id,
-          parentTaskId: input.parentTaskId,
-          goalId: input.goalId,
-          dueDate: input.dueDate,
-          createdByKind: actor.kind,
-          createdById: actor.id,
-          createdByRunId: actor.runId ?? null,
-          completedAt: input.status === "done" ? new Date() : null,
-        });
-        await record(tx, companyId, id, actor, {
-          kind: "created",
-          data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
-        });
-        if (input.assignee?.kind === "agent" && !isClosed(input.status)) {
-          await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
-        }
-        return inserted;
-      });
-      log.info("task created", { companyId, taskId: row.id, identifier: row.identifier });
-      return repo.toTask(row);
+      return db.transaction((tx) => createWithin(tx, companyId, input, actor));
     },
 
     async get(companyId: string, id: string): Promise<TaskDetail> {

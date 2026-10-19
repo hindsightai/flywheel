@@ -43,7 +43,7 @@ if (mode === "real") {
     clearTimeout(timer);
   }
   if (!ok) {
-    console.error(`Hindsight is not reachable at ${env.HOS_HINDSIGHT_URL}. Start it with \`pnpm hindsight:dev\`, or run the flow against the in-memory fake with HOS_HINDSIGHT_MODE=fake pnpm e2e.`);
+    console.error(`Hindsight is not reachable at ${env.HOS_HINDSIGHT_URL}. Start it with \`hindsight-os start\`, or run the flow against the in-memory fake with HOS_HINDSIGHT_MODE=fake pnpm e2e.`);
     process.exit(1);
   }
 }

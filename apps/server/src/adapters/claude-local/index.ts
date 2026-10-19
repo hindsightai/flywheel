@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
-import { failed, summarizeChecks } from "../contract";
+import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { writeClaudeMcpConfig } from "../mcp-config";
 import { spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude, type ClaudeBinaryOptions, type ClaudeConfig } from "./args";
@@ -91,7 +91,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
         version = null;
       }
       const probe = await helloProbe(path, {}, probeTimeoutMs);
-      if (probe.timedOut) return { status: "unknown", path, version, account: null, detail: `Installed, but the sign-in check did not answer within ${Math.round(probeTimeoutMs / 1000)} s; test the setup from an agent's page.` };
+      if (probe.timedOut) return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
       if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
       return { status: "ready", path, version, account: probe.apiKeySource && probe.apiKeySource !== "none" ? probe.apiKeySource : null, detail: null };
     },

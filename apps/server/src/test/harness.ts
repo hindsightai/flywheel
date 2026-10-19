@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
@@ -11,8 +12,40 @@ import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
 import type { Runtime } from "../runtime";
+import type { PtyChild } from "../services/claude-login";
+import type { ExecResult, HarnessProbeDeps } from "../services/harnesses";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** The pseudo-terminal `claude setup-token` would get: tests emit its lines and read back what was typed. */
+export class FakePty extends EventEmitter implements PtyChild {
+  written: string[] = [];
+  killed = false;
+  write(input: string) {
+    this.written.push(input);
+  }
+  kill() {
+    this.killed = true;
+    this.emit("exit", 0);
+  }
+}
+
+/** What a harness probe sees on a machine with nothing installed; `ctx.harnessesWith` replaces parts of it. */
+const emptyMachine = (): HarnessProbeDeps => ({
+  home: "/home/hos-test",
+  which: async () => null,
+  exec: async () => ({ code: 127, stdout: "", stderr: "" }),
+  exists: () => false,
+  readJson: () => null,
+});
+
+/** One CLI the probes should find, with the version it reports and whether its login check passes. */
+export interface ScriptedBinary {
+  binary: string;
+  path?: string;
+  version?: string;
+  loggedIn?: boolean;
+}
 
 export interface TestContext {
   app: App;
@@ -26,6 +59,10 @@ export interface TestContext {
   runtime: Runtime;
   /** The steerable fake harness every hire lands on: `behave()` before a tick, `releaseAll()` to let sleeping runs finish, `calls` to inspect what agents saw. */
   fakeAdapter: ReturnType<typeof createFakeAdapter>;
+  /** The terminal the Claude sign-in would run on; replaced by reset(). */
+  claudePty: FakePty;
+  /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
+  harnessesWith(...binaries: ScriptedBinary[]): void;
   /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -55,11 +92,14 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const t = await createTestDatabase();
   const config: Config = {
     serverPort: 0,
+    serverHost: "127.0.0.1",
     databaseUrl: "postgresql://unused",
     hindsightUrl: "http://hs.test",
     hindsightApiKey: undefined,
     hindsightUiUrl: undefined,
     hindsightMode: "fake",
+    // A key is configured, so secret writes work; it is this suite's own, never an instance's.
+    secretsKey: "b".repeat(64),
     logLevel: "error",
     runLogMaxBytes: 8_388_608,
     runtime: "off",
@@ -67,9 +107,23 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeAdapter: true,
     publicUrl: "http://hos.test",
     agentMcpBin: undefined,
+    instanceDir: undefined,
+    secretsKeyFile: undefined,
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();
+  // No PATH probe and no CLI ever spawned: detection answers from what a test scripted, nothing from the machine.
+  let probes = emptyMachine();
+  const probeDeps: HarnessProbeDeps = {
+    get home() {
+      return probes.home;
+    },
+    which: (binary) => probes.which(binary),
+    exec: (file, args) => probes.exec(file, args),
+    exists: (path) => probes.exists(path),
+    readJson: (path) => probes.readJson(path),
+  };
+  let claudePty = new FakePty();
   // Outside a request there is no Hono context, so the harness reads the seeded operator directly.
   const operator = async (): Promise<User> => {
     const user = await findOperator(t.db);
@@ -90,6 +144,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsight: options.hindsight ?? hindsight,
     currentUser: localOperatorResolver(t.db),
     registry,
+    harnessProbes: probeDeps,
+    spawnPty: () => claudePty,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
@@ -125,9 +181,26 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     operator: await operator(),
     runtime: services.runtime,
     fakeAdapter,
+    claudePty,
+    harnessesWith(...binaries) {
+      const found = new Map(binaries.map((b) => [b.binary, b]));
+      probes = {
+        ...emptyMachine(),
+        which: async (binary) => found.get(binary)?.path ?? (found.has(binary) ? `/bin/${binary}` : null),
+        exec: async (file, args): Promise<ExecResult> => {
+          const scripted = found.get(file);
+          if (!scripted) return { code: 127, stdout: "", stderr: "" };
+          if (args[0] === "--version") return { code: 0, stdout: `${file} ${scripted.version ?? "1.0.0"}\n`, stderr: "" };
+          return scripted.loggedIn ? { code: 0, stdout: "Logged in as scripted@example.com\n", stderr: "" } : { code: 1, stdout: "", stderr: "" };
+        },
+      };
+    },
     async reset() {
       await settle();
       fakeAdapter.behave({});
+      probes = emptyMachine();
+      claudePty = new FakePty();
+      ctx.claudePty = claudePty;
       await t.reset();
       hindsight.reset();
       ctx.operator = await operator();

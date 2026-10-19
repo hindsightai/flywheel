@@ -1,0 +1,206 @@
+import * as p from "@clack/prompts";
+import type { Command } from "commander";
+import pc from "picocolors";
+import { printBanner } from "../banner";
+import { openUrl } from "../browser";
+import { defaultConfig, readConfig, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
+import { realExec, type Exec } from "../exec";
+import { healthy as realHealthy } from "../hindsight";
+import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
+import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
+import { isPortFree as realIsPortFree } from "../ports";
+import { ensureSecretsKey } from "../secrets-key";
+import { detectServiceManager, type ServiceManager } from "../service-manager";
+import { VERSION } from "../version";
+import { httpAnswers, runStart } from "./start";
+
+export interface OnboardOptions {
+  instanceId: string;
+  yes: boolean;
+  /** Install the login-start service (default true outside --dev; asked when interactive). */
+  service: boolean;
+  browser: boolean;
+  /** Start now in the foreground when no service was installed (default true). */
+  start: boolean;
+  dev?: boolean | undefined;
+  env: NodeJS.ProcessEnv;
+}
+
+export interface OnboardDeps {
+  paths?: InstancePaths | undefined;
+  isPortFree?: ((port: number) => Promise<boolean>) | undefined;
+  healthy?: ((url: string) => Promise<boolean>) | undefined;
+  /** The model provider the bundled memory service should use, from the sign-ins on this machine. */
+  harnessLogin?: ((exec: Exec) => Promise<HindsightLlmProvider | null>) | undefined;
+  exec?: Exec | undefined;
+  start?: ((opts: { instance: string; dev: boolean }) => Promise<void>) | undefined;
+  installService?: ((manager: ServiceManager) => Promise<void>) | undefined;
+  /** Polls until the wizard answers; the tests settle it at once so nothing waits on a real port. */
+  waitForUrl?: ((url: string, timeoutMs: number) => Promise<boolean>) | undefined;
+  openBrowser?: ((url: string) => Promise<boolean>) | undefined;
+  say?: ((line: string) => void) | undefined;
+}
+
+/** `claude auth status` → claude-code; `codex login status` → openai-codex; else null (openai with a key from .env). */
+export async function detectHarnessLogin(exec: Exec): Promise<HindsightLlmProvider | null> {
+  const claude = await exec("claude", ["auth", "status"], { timeoutMs: 8000 });
+  if (claude.code === 0) {
+    try {
+      if ((JSON.parse(claude.stdout) as { loggedIn?: boolean }).loggedIn === true) return "claude-code";
+    } catch {
+      /* not JSON */
+    }
+  }
+  const codex = await exec("codex", ["login", "status"], { timeoutMs: 8000 });
+  if (codex.code === 0 && /logged in/i.test(codex.stdout + codex.stderr)) return "openai-codex";
+  return null;
+}
+
+async function pickPort(preferred: number, isPortFree: (p: number) => Promise<boolean>): Promise<number> {
+  for (let port = preferred; port < preferred + 100; port += 1) if (await isPortFree(port)) return port;
+  throw new Error(`No free port near ${preferred}`);
+}
+
+const hidePassword = (url: string) => url.replace(/:[^:@/]+@/, ":***@");
+
+/** The configuration `onboard` would write: defaults, free ports, an external database or memory service when the environment names one. */
+export async function planOnboard(
+  input: { instanceId: string; env: NodeJS.ProcessEnv; dev: boolean },
+  deps: Pick<OnboardDeps, "isPortFree" | "healthy" | "harnessLogin" | "exec"> = {},
+): Promise<{ config: InstanceConfig; notes: string[] }> {
+  const isPortFree = deps.isPortFree ?? realIsPortFree;
+  const healthy = deps.healthy ?? realHealthy;
+  const exec = deps.exec ?? realExec;
+  const notes: string[] = [];
+  const config = defaultConfig(input.instanceId);
+  config.server.port = await pickPort(Number(input.env.HOS_SERVER_PORT) || config.server.port, isPortFree);
+  config.web.port = await pickPort(Number(input.env.HOS_WEB_PORT) || config.web.port, isPortFree);
+  if (input.env.HOS_DATABASE_URL) {
+    config.database = { mode: "external", url: input.env.HOS_DATABASE_URL };
+    notes.push(`database: ${hidePassword(input.env.HOS_DATABASE_URL)} (HOS_DATABASE_URL)`);
+  } else {
+    config.database = { mode: "embedded", port: await pickPort(Number(input.env.HOS_PG_PORT) || 54330, isPortFree) };
+    notes.push(`database: embedded Postgres on :${config.database.port}`);
+  }
+  // The memory service's own cluster: the first free port above the control plane's database.
+  config.hindsight.pg0Port = await pickPort((config.database.mode === "embedded" ? config.database.port : 54330) + 1, isPortFree);
+  // Memory simulated in memory, which is what CI, offline work on the web app, and the install verification ask for.
+  // Nothing is probed and no model is needed: there is no memory service to find or to give one to.
+  if (input.env.HOS_HINDSIGHT_MODE === "fake") {
+    config.hindsight.mode = "fake";
+    notes.push("memory service: simulated in memory (HOS_HINDSIGHT_MODE=fake)");
+    return { config, notes };
+  }
+  // The memory service, in order: something the operator named, then one already answering on the conventional port
+  // (the user's own is used, never replaced, and nothing is downloaded), else the bundled one.
+  const preferredPort = Number(input.env.HOS_HINDSIGHT_PORT) || 8888;
+  const external = input.env.HOS_HINDSIGHT_URL;
+  const local = `http://127.0.0.1:${preferredPort}`;
+  if (external && (await healthy(external))) {
+    config.hindsight = { ...config.hindsight, mode: "external", url: external };
+    notes.push(`memory service: ${external} (already running)`);
+  } else if (await healthy(local)) {
+    config.hindsight = { ...config.hindsight, mode: "external", url: local };
+    notes.push(`memory service: ${local} (already running; your own instance is used, not replaced)`);
+  } else {
+    config.hindsight.port = await pickPort(preferredPort, isPortFree);
+    notes.push(`memory service: bundled, on :${config.hindsight.port}`);
+  }
+  const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
+  if (login) {
+    config.hindsight.llmProvider = login;
+    notes.push(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
+  } else {
+    // Nothing is signed in yet; the wizard's own sign-in is picked up by the supervisor when it happens.
+    notes.push("memory model: whatever you sign in with next");
+  }
+  return { config, notes };
+}
+
+async function waitFor(check: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return true;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+// Answering is enough: the wizard's page redirects to the visitor's language, and a redirect is not a failure.
+const webReachable = (url: string, timeoutMs: number) => waitFor(() => httpAnswers(url), timeoutMs);
+/** The first start of a bundled memory service resolves several GB of wheels, so the wait is generous. */
+const READY_TIMEOUT_MS = 20 * 60 * 1000;
+
+export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}): Promise<void> {
+  const paths = deps.paths ?? currentPaths(options.instanceId, options.env);
+  const say = deps.say ?? ((line: string) => p.log.message(line));
+  const exec = deps.exec ?? realExec;
+  const interactive = !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  printBanner(VERSION, say);
+  say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
+
+  let config = readConfig(paths);
+  if (config) {
+    say(pc.dim(`Existing configuration kept. Edit it at ${paths.config}, or remove it to start over.`));
+  } else {
+    const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false }, { ...deps, exec });
+    config = plan.config;
+    writeConfig(paths, config);
+    for (const note of plan.notes) say(note);
+  }
+  const key = ensureSecretsKey(paths);
+  say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
+  if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
+
+  // The service runs a managed copy, never an npx cache path.
+  let manager: ServiceManager | null = null;
+  if (options.service && !options.dev) {
+    manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+    if (!manager) say(pc.yellow(`No background service manager on this platform; start it with ${pc.cyan("hindsight-os start")} in a terminal.`));
+  }
+  let installService = manager !== null;
+  if (manager && interactive) {
+    const answer = await p.confirm({ message: "Start Hindsight OS at login and keep it running in the background?", initialValue: true });
+    installService = !p.isCancel(answer) && answer;
+  }
+  const url = `http://127.0.0.1:${config.web.port}/onboarding`;
+  if (manager && installService) {
+    if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
+      const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
+      say(`Installed hindsight-os ${manifest.version} at ${pc.dim(paths.managedCli)}`);
+    }
+    await (deps.installService ?? (async (m: ServiceManager) => void (await m.install({ startNow: true, startOnLogin: true }))))(manager);
+    say(`Running in the background from now on, and after every login (${manager.name}).`);
+    const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
+    if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`hindsight-os doctor\` checks the rest.`);
+    if (options.browser) await (deps.openBrowser ?? openUrl)(url);
+    say(`Open ${pc.cyan(url)} to name your company.`);
+    return;
+  }
+  if (!options.start) {
+    say(`Configured. Start it with ${pc.cyan("hindsight-os start")}.`);
+    return;
+  }
+  if (options.browser) {
+    // The browser opens when there is something to show; `start` below does not return until it is stopped.
+    void (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS).then((ok) => (ok ? (deps.openBrowser ?? openUrl)(url) : false));
+  }
+  say(`Starting here in this terminal; open ${pc.cyan(url)} to name your company.`);
+  await (deps.start ?? ((o) => runStart({ instance: o.instance, dev: o.dev, foreground: false })))({ instance: paths.instanceId, dev: options.dev ?? false });
+}
+
+export function registerOnboardCommand(program: Command): void {
+  program
+    .command("onboard")
+    .description("Set up this computer: embedded database, bundled memory service, generated secrets, background service, and the browser on the wizard")
+    .option("-y, --yes", "accept every default without asking", false)
+    .option("--no-service", "do not install the login-start background service")
+    .option("--no-browser", "do not open the browser")
+    .option("--no-start", "configure only; do not start")
+    .option("--dev", "developer mode: workspace sources with hot reload, no service", false)
+    .action(async (opts: { yes: boolean; service: boolean; browser: boolean; start: boolean; dev: boolean }) => {
+      // The developer stack has its own instance, so it never shares a directory with a real install.
+      const instanceId = resolveInstanceId(process.env, program.opts<{ instance?: string }>().instance ?? (opts.dev ? "dev" : undefined));
+      await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, start: opts.start, dev: opts.dev, env: process.env });
+    });
+}

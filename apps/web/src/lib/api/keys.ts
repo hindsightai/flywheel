@@ -47,6 +47,7 @@ export const queryKeys = {
   agentRuns: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "runs"] as const,
   agentKeys: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "api-keys"] as const,
   activity: (companyId: string) => ["company", companyId, "activity"] as const,
-  /** Instance-wide, not company-scoped: which coding tools this machine has. */
-  harnesses: ["instance", "harnesses"] as const,
+  /** Instance-wide, not company-scoped: which coding tools this machine has. Keyed by company because the company's stored keys count as a sign-in. */
+  harnesses: (companyId: string | null) => ["instance", "harnesses", companyId ?? "none"] as const,
+  claudeLogin: (id: string) => ["instance", "claude-login", id] as const,
 };

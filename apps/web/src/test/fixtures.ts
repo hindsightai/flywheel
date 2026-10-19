@@ -21,6 +21,7 @@ import type {
   Inbox,
   LiveRun,
   MeResponse,
+  OnboardingResult,
   OrgChart,
   Overview,
   Project,
@@ -43,6 +44,7 @@ export const ids = {
   cmo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f60",
   writer: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f61",
   retired: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62",
+  ceo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f63",
   operator: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01",
   project: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
   goal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f80",
@@ -102,6 +104,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     charter: "Own the channel strategy.",
     status: "active",
     reportsToAgentId: null,
+    hiredByAgentId: null,
     harness: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
@@ -337,13 +340,14 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
       { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
     ],
     unreadCount: 1,
+    hires: [],
     ...overrides,
   };
 }
 
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
-    agentsByStatus: { active: 2, paused: 0, retired: 1 },
+    agentsByStatus: { active: 2, paused: 0, retired: 1, pending_approval: 0 },
     tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, blocked: 0, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [
@@ -447,14 +451,58 @@ export function detectedHarness(overrides: Partial<DetectedHarness> = {}): Detec
   };
 }
 
-/** Claude Code detected and signed in, then the plain command harness. */
-export function harnessList(): DetectedHarnessList {
+/** Claude Code, installed and signed in: what onboarding recommends on a machine that has it. */
+export function harness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return detectedHarness({
+    kind: "claude_local",
+    label: "Claude Code",
+    binary: "claude",
+    status: "ready",
+    path: "/usr/local/bin/claude",
+    version: "2.1.269",
+    account: "a@b.c \u00b7 max",
+    install: "npm install -g @anthropic-ai/claude-code",
+    apiKeyEnv: "ANTHROPIC_API_KEY",
+    models: ["sonnet", "opus"],
+    defaultModel: "sonnet",
+    fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }],
+    ...overrides,
+  });
+}
+
+/** Codex, installed but not signed in. */
+export function codexHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return harness({
+    kind: "codex_local",
+    label: "Codex",
+    binary: "codex",
+    status: "needs_login",
+    path: "/usr/local/bin/codex",
+    version: "0.145.0",
+    account: null,
+    install: "npm install -g @openai/codex",
+    apiKeyEnv: "OPENAI_API_KEY",
+    models: [],
+    defaultModel: null,
+    fields: [],
+    ...overrides,
+  });
+}
+
+/** Claude Code detected and signed in, the plain command harness, and a coding agent that is installed but has no adapter. */
+export function harnessList(items: DetectedHarness[] = [harness(), detectedHarness(), detectedHarness({ kind: "cursor", label: "Cursor", binary: "cursor-agent", status: "needs_login", path: "/bin/cursor-agent", adapter: false, fields: [] })], recommended: DetectedHarnessList["recommended"] = "claude_local"): DetectedHarnessList {
+  return { items, recommended };
+}
+
+/** What Finish answers with: the CEO, the goal, the Onboarding project, and ONB-1. */
+export function onboardingResult(overrides: Partial<OnboardingResult> = {}): OnboardingResult {
   return {
-    items: [
-      detectedHarness({ kind: "claude_local", label: "Claude Code", binary: "claude", status: "ready", path: "/usr/local/bin/claude", version: "2.1.269", fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }] }),
-      detectedHarness(),
-    ],
-    recommended: "claude_local",
+    changed: true,
+    ceo: agent({ id: ids.ceo, slug: "ceo", name: "CEO", role: "ceo", title: "Chief Executive Officer", charter: "You are the CEO of Acme Video." }),
+    goal: goal({ title: "Get Acme Video running", owner: { kind: "agent", id: ids.ceo } }),
+    project: project({ key: "ONB", name: "Onboarding", summary: "", startDate: null, lead: { kind: "agent", id: ids.ceo } }),
+    task: task({ identifier: "ONB-1", title: "Getting started", projectId: ids.project, assignee: { kind: "agent", id: ids.ceo }, dueDate: null }),
+    ...overrides,
   };
 }
 

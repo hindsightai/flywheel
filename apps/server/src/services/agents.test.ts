@@ -14,6 +14,7 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     charter: "",
     status: "active",
     reportsToAgentId,
+    hiredByAgentId: null,
     harness: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     pausedAt: null,

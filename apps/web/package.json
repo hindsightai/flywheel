@@ -3,13 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p ${HOS_WEB_PORT:-${PORT:-3200}}",
+    "dev": "next dev -H localhost -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "build": "next build",
-    "start": "next start -p ${HOS_WEB_PORT:-${PORT:-3200}}",
+    "start": "next start -H localhost -p ${HOS_WEB_PORT:-${PORT:-3200}}",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "e2e": "playwright test",
-    "e2e:web": "next build && next start -p ${HOS_WEB_PORT:-3210}"
+    "e2e:web": "next build && next start -H localhost -p ${HOS_WEB_PORT:-3210}"
   },
   "dependencies": {
     "@hindsight-os/shared": "workspace:*",

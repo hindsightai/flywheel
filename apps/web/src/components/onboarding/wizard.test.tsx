@@ -1,0 +1,109 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRouter } from "@/i18n/navigation";
+import { api, codexHarness, company, harness, harnessList, ids, onboardingResult } from "@/test/fixtures";
+import { mockFetch } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { OnboardingWizard } from "./wizard";
+
+const onboarding = api(`/companies/${ids.company}/onboarding`);
+
+beforeEach(() => window.sessionStorage.clear());
+
+describe("OnboardingWizard", () => {
+  it("walks name → connect (Claude Code already selected) → review → the first task", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      { method: "POST", path: api("/companies"), body: company() },
+      { path: /instance\/harnesses/, body: harnessList([harness(), codexHarness()], "claude_local") },
+      { method: "POST", path: onboarding, body: onboardingResult() },
+    ]);
+    renderWithProviders(<OnboardingWizard />);
+    expect(screen.getByRole("heading", { name: "Name your organization" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "Connect a model" })).toBeInTheDocument();
+    const claude = await screen.findByRole("radio", { name: /Claude Code/ });
+    expect(claude).toBeChecked();
+    expect(within(claude).getByText("Signed in")).toBeInTheDocument();
+    expect(within(claude).getByText("a@b.c · max")).toBeInTheDocument();
+    expect(within(screen.getByRole("radio", { name: /Codex/ })).getByText("Not signed in")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
+    expect(screen.getByText("Acme Video")).toBeInTheDocument();
+    expect(screen.getByText("Runs on Claude Code")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ONB-1"));
+    expect(calls.find((c) => c.url.endsWith("/onboarding"))?.body).toEqual({ harness: { kind: "claude_local" } });
+  });
+
+  it("creates the company with the derived slug and task key, like the create form", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      { method: "POST", path: api("/companies"), body: company() },
+      { path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") },
+    ]);
+    renderWithProviders(<OnboardingWizard />);
+    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "Connect a model" });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Acme Video", slug: "acme-video", taskKey: "ACMEVI" });
+  });
+
+  /** The whole point of this screen: one answer from the operator, and everything else detected or defaulted. */
+  it("asks for the organization name and nothing else: no CEO to name, no model to choose", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "POST", path: api("/companies"), body: company() },
+      { path: /instance\/harnesses/, body: harnessList([harness(), codexHarness()], "claude_local") },
+      { method: "POST", path: onboarding, body: onboardingResult() },
+    ]);
+    renderWithProviders(<OnboardingWizard />);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    await screen.findByRole("heading", { name: "Connect a model" });
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    await screen.findByRole("heading", { name: "Review" });
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+  });
+
+  it("shows install commands and no way forward when nothing is installed", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "POST", path: api("/companies"), body: company() },
+      { path: /instance\/harnesses/, body: harnessList([harness({ status: "missing", path: null, version: null, account: null }), codexHarness({ status: "missing", path: null, version: null })], null) },
+    ]);
+    renderWithProviders(<OnboardingWizard />);
+    await user.type(screen.getByLabelText("Organization name"), "Acme");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("No coding agent found. Install one of these, then check again.")).toBeInTheDocument();
+    expect(screen.getByText("npm install -g @anthropic-ai/claude-code")).toBeInTheDocument();
+    expect(screen.getByText("npm install -g @openai/codex")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
+  /** Detection can take 15 s on a cold instance and the server caches it for a minute; spend that while they type. */
+  it("warms harness detection while the operator is still typing", async () => {
+    const calls = mockFetch([{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
+    renderWithProviders(<OnboardingWizard />);
+    await waitFor(() => expect(calls.some((c) => c.url === api("/instance/harnesses"))).toBe(true));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("comes back to the connect step after a reload, for the company it already created", async () => {
+    window.sessionStorage.setItem("hos-onboarding", JSON.stringify({ company: company() }));
+    const calls = mockFetch([{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
+    renderWithProviders(<OnboardingWizard />);
+    expect(await screen.findByRole("heading", { name: "Connect a model" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+});

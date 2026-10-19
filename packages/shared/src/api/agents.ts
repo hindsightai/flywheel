@@ -3,11 +3,19 @@ import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
 import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy, HeartbeatPolicyPatch } from "./runtime";
 
-/** `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing writes it, so the API never returns it. */
-export const AgentStatus = z.enum(["active", "paused", "retired"]);
+/**
+ * `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing
+ * writes it, so the API never returns it. `pending_approval` is a hire an agent made, waiting in the operator's inbox:
+ * it takes no wakes and appears in no org chart until the operator approves it.
+ */
+export const AgentStatus = z.enum(["active", "paused", "retired", "pending_approval"]);
 export type AgentStatus = z.infer<typeof AgentStatus>;
 
-/** The only status a hire or patch may set; `paused` goes through POST .../pause (so the cancel-and-refuse side effects run) and `retired` through POST .../retire. */
+/**
+ * The only status a hire or patch may set; `paused` goes through POST .../pause (so the cancel-and-refuse side effects
+ * run), `retired` through POST .../retire, and `pending_approval` is never settable by hand — the server sets it when
+ * the hiring actor is an agent, and POST .../approve or .../decline is the only way out of it.
+ */
 export const SettableAgentStatus = z.enum(["active"]);
 
 /** How the agent runs: an adapter kind from the registry and its config. */
@@ -31,6 +39,8 @@ export const Agent = z
     charter: Charter,
     status: AgentStatus,
     reportsToAgentId: Id.nullable(),
+    /** The agent that hired this one, when an agent did; null for every hire the operator made. */
+    hiredByAgentId: Id.nullable(),
     harness: AgentHarness.nullable(),
     heartbeat: HeartbeatPolicy,
     runtime: AgentRuntimeState,

@@ -3,11 +3,15 @@ import { AppHeader } from "@/components/app-header";
 import { HindsightBanner } from "@/components/hindsight-banner";
 import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 
-/** Header on top, the outage banner under it, the sidebar on the left when a company is open, a scrolling main area. */
-export function AppShell({ slug, children }: { slug?: string | undefined; children: React.ReactNode }) {
+/**
+ * Header on top, the outage banner under it, the sidebar on the left when a company is open, a scrolling main area.
+ * `bare`: the wordmark and the theme toggle only, for onboarding — a company switcher and a search box over an
+ * instance with no company yet are controls that cannot do anything, and they are the first thing a new user sees.
+ */
+export function AppShell({ slug, bare = false, children }: { slug?: string | undefined; bare?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <AppHeader slug={slug} />
+      <AppHeader slug={slug} bare={bare} />
       <HindsightBanner />
       <div className="flex min-h-0 flex-1">
         {slug ? <SidebarWithInbox slug={slug} /> : null}

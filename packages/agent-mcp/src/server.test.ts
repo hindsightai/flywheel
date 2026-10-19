@@ -30,7 +30,8 @@ describe("agent MCP server", () => {
     const client = await connect(recordingFetch({}).impl);
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name)).toContain("hos_report_progress");
-    expect(tools.tools.map((t) => t.name)).not.toContain("hos_hire_agent");
+    expect(tools.tools.map((t) => t.name)).toContain("hos_hire_agent");
+    expect(tools.tools.map((t) => t.name)).not.toContain("hos_ask_user_questions");
     expect(tools.tools.find((t) => t.name === "hos_me")?.description).toMatch(/who you are/i);
   });
   it("me calls GET /agents/me with the bearer key and the run id header", async () => {
@@ -59,6 +60,14 @@ describe("agent MCP server", () => {
       ["POST", "/api/v1/companies/c1/tasks/t9/comments", { body: "FYI" }],
     ]);
   });
+  it("hire_agent posts the hire to the company's agents route with the agent's own key", async () => {
+    const { impl, calls } = recordingFetch({ "POST /api/v1/companies/c1/agents": { id: "a2", name: "Engineer", status: "pending_approval" } });
+    const client = await connect(impl);
+    const r = await client.callTool({ name: "hos_hire_agent", arguments: { role: "engineer", charter: "Ship the thing." } });
+    expect(r.isError).toBeFalsy();
+    expect(calls[0]).toMatchObject({ method: "POST", url: "http://hos.test/api/v1/companies/c1/agents", body: { role: "engineer", charter: "Ship the thing." }, headers: { authorization: "Bearer hos_ak_x" } });
+    expect(JSON.parse((r.content as { text: string }[])[0]!.text)).toMatchObject({ status: "pending_approval" });
+  });
   it("an API error comes back as a tool result with isError, not a protocol failure; a stub says not_available_yet", async () => {
     const client = await connect(recordingFetch({}).impl);
     const r = await client.callTool({ name: "hos_get_task", arguments: { taskId: "nope" } });
@@ -69,7 +78,7 @@ describe("agent MCP server", () => {
     await server.connect(s);
     const client2 = new Client({ name: "t", version: "0" });
     await client2.connect(c);
-    const stub = await client2.callTool({ name: "hos_hire_agent", arguments: { name: "X" } });
+    const stub = await client2.callTool({ name: "hos_ask_user_questions", arguments: { questions: ["Which first?"] } });
     expect(JSON.parse((stub.content as { text: string }[])[0]!.text)).toEqual({ ok: false, reason: "not_available_yet", availableIn: "P3" });
   });
   it("a non-JSON body (an HTML 502 from a proxy) is a bad_response tool error, not a SyntaxError", async () => {

@@ -21,6 +21,15 @@ describe("CommandPalette", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/org");
   });
 
+  /** Below `sm` the label and the keyboard hint are off (a phone has no ⌘K anyway), so the button carries its own name. */
+  it("keeps its name when the label and the shortcut hint are hidden at phone width", () => {
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    renderWithProviders(<CommandPalette slug="acme" />);
+    const button = screen.getByRole("button", { name: "Search" });
+    expect(button).toHaveAttribute("aria-label", "Search");
+    expect(button.querySelector("kbd")).toHaveClass("hidden");
+  });
+
   it("searches tasks by title or identifier through the tasks route", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([

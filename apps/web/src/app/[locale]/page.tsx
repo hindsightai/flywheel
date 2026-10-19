@@ -6,8 +6,8 @@ import { apiFetch } from "@/lib/api/client";
 import { LAST_COMPANY_COOKIE } from "@/lib/last-company";
 
 /**
- * Spec §8: `/` redirects to the last company, or to /companies/new on first run. The cookie is
- * written by the client (see lib/last-company.ts); when it is absent the server asks the API for
+ * Spec §8: `/` redirects to the last company, or to the onboarding wizard on first run. The cookie
+ * is written by the client (see lib/last-company.ts); when it is absent the server asks the API for
  * the first company, and when the API is down the create page's shell shows the outage banner.
  */
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
@@ -22,7 +22,9 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 async function firstCompanyHref(): Promise<string> {
   try {
     const first = (await apiFetch("/companies", { schema: CompanyList })).items[0];
-    return first ? `/c/${first.slug}/overview` : "/companies/new";
+    // First run: the wizard, which is the whole install-to-first-result path. An unreachable API cannot be onboarded
+    // through, so that case still lands on the create form, whose shell carries the outage banner.
+    return first ? `/c/${first.slug}/overview` : "/onboarding";
   } catch {
     return "/companies/new";
   }

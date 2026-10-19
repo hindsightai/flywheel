@@ -78,6 +78,66 @@
       "created": "{name} created"
     }
   },
+  "onboarding": {
+    "title": "Set up your company",
+    "steps": {
+      "organization": "Name your organization",
+      "connect": "Connect a model",
+      "review": "Review"
+    },
+    "stepOf": "Step {n} of 3",
+    "organization": {
+      "heading": "Name your organization",
+      "hint": "You can change this later in Settings.",
+      "name": "Organization name",
+      "continue": "Continue",
+      "creating": "Creating\u2026"
+    },
+    "connect": {
+      "heading": "Connect a model",
+      "hint": "Your CEO runs on a coding agent already installed on this computer.",
+      "status": {
+        "ready": "Signed in",
+        "needs_login": "Not signed in",
+        "missing": "Not installed",
+        "unknown": "Sign-in unknown"
+      },
+      "install": "Install it with",
+      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO\u2019s first task says so.",
+      "checkAgain": "Check again",
+      "signIn": "Sign in",
+      "signingIn": "Signing in\u2026",
+      "signInHint": "A sign-in page opens. Paste the code it shows you here.",
+      "openSignIn": "Open the sign-in page",
+      "code": "Code",
+      "submitCode": "Finish sign-in",
+      "signedIn": "Signed in",
+      "signInFailed": "The sign-in did not finish. Try again, or sign in from a terminal and check again.",
+      "orTerminal": "Or run {command} in a terminal, then check again.",
+      "useApiKey": "Use an API key instead",
+      "apiKey": "API key",
+      "apiKeyHint": "Stored encrypted on this computer and used only by this company\u2019s agents.",
+      "saveApiKey": "Save key",
+      "savingApiKey": "Saving\u2026",
+      "apiKeySaved": "API key saved",
+      "apiKeyNeedsHarness": "An API key needs the coding agent installed as well.",
+      "noHarness": "No coding agent found. Install one of these, then check again.",
+      "continue": "Continue",
+      "back": "Back"
+    },
+    "review": {
+      "heading": "Review",
+      "hint": "Here is what will be created.",
+      "company": "Company",
+      "ceo": "CEO",
+      "runsOn": "Runs on {harness}",
+      "firstTask": "First task",
+      "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
+      "finish": "Finish",
+      "finishing": "Finishing\u2026",
+      "back": "Back"
+    }
+  },
   "overview": {
     "title": "Overview",
     "subtitle": "What the company is doing right now.",
@@ -99,7 +159,14 @@
     "unread": "Unread",
     "dismiss": "Dismiss {identifier}",
     "dismissed": "{identifier} dismissed",
-    "reason": { "needs_you": "Needs you", "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you", "waiting": "Waiting" }
+    "reason": { "needs_you": "Needs you", "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you", "waiting": "Waiting" },
+    "hires": "Needs your approval",
+    "hireLine": "{requester} wants to hire {name} as {title}",
+    "hireLineNoRequester": "{name}, {title}",
+    "approve": "Approve",
+    "decline": "Decline",
+    "approved": "{name} hired",
+    "declined": "{name} declined"
   },
   "blocked": {
     "heartbeat_disabled": "{agent} is set to never check in, so nothing will happen here until you turn check-ins on or start it from its page.",
@@ -130,7 +197,8 @@
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
-    "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried."
+    "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
+    "hire_pending_approval": "{agent} is waiting for your approval before it can start."
   },
   "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login" },
   "runs": {
@@ -519,7 +587,7 @@
     "emptyHint": "Hire your first agent. Pick a role; the rest is filled in.",
     "columns": { "name": "Name", "role": "Role", "title": "Title", "status": "Status", "manager": "Manager" },
     "noManager": "No manager",
-    "status": { "active": "Active", "paused": "Paused", "retired": "Retired" },
+    "status": { "active": "Active", "paused": "Paused", "retired": "Retired", "pending_approval": "Waiting for you" },
     "roles": {
       "ceo": { "label": "CEO", "description": "Sets the goals, hires the team, and decides what comes first." },
       "cto": { "label": "CTO", "description": "Owns technical direction, standards, and engineering review." },
@@ -590,6 +658,7 @@
       "ready": "ready",
       "needsLogin": "sign-in needed",
       "missing": "not installed",
+      "probeTimeoutNext": "Test setup to find out.",
       "test": "Test setup",
       "testing": "Testing…",
       "save": "Save harness",

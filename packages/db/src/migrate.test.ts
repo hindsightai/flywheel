@@ -1,13 +1,13 @@
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES } from "@hindsight-os/shared";
-import { agents, companies, goals, tasks, users } from "./schema";
+import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
 import { migrate } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
-  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "companies", "company_members", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_watchdog_decisions", "runs", "task_activity", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_read_states", "task_relations", "tasks", "users",
+  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "companies", "company_members", "company_onboarding", "company_secrets", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_watchdog_decisions", "runs", "task_activity", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_read_states", "task_relations", "tasks", "users",
 ];
 
 function pgCode(err: unknown): string | undefined {
@@ -96,7 +96,7 @@ describe("constraints", () => {
     await expect(t.db.insert(companies).values({ ...company(), taskKey: "ab" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
   });
 
-  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles", async () => {
+  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles; a hire by an agent can be pending_approval", async () => {
     const c = company();
     await t.db.insert(companies).values(c);
     const [agent] = await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "ceo", name: "CEO", title: "Chief Executive Officer", avatarSeed: "c" }).returning();
@@ -111,6 +111,29 @@ describe("constraints", () => {
       where n.nspname = 'hindsight_os' and ty.typname = 'agent_role'
       order by e.enumsortorder`;
     expect(labels.map((row) => row.enumlabel)).toEqual([...AGENT_ROLES]);
+    // P1: the status an agent's hire lands in, and the column that records who asked for it.
+    const statuses = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'agent_status'`;
+    expect(statuses.map((row) => row.enumlabel)).toContain("pending_approval");
+    const [hire] = await t.db
+      .insert(agents)
+      .values({ id: newId(), companyId: c.id, slug: "engineer", name: "Engineer", title: "Engineer", avatarSeed: "e", status: "pending_approval", hiredByAgentId: agent!.id })
+      .returning();
+    expect(hire).toMatchObject({ status: "pending_approval", hiredByAgentId: agent!.id });
+  });
+
+  it("keeps one secret per company and key, rejects a malformed key, and cascades on company delete", async () => {
+    const c = company();
+    await t.db.insert(companies).values(c);
+    const row = { id: newId(), companyId: c.id, key: "ANTHROPIC_API_KEY", ciphertext: "v1:a:b:c" };
+    await t.db.insert(companySecrets).values(row);
+    await expect(t.db.insert(companySecrets).values({ ...row, id: newId() })).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    await expect(t.db.insert(companySecrets).values({ ...row, id: newId(), key: "lower_case" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
+    expect(await t.db.select().from(companySecrets)).toHaveLength(0);
   });
 
   it("cascades a company delete to its agents", async () => {

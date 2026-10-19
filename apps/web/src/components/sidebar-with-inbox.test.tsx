@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { api, company, ids, inbox } from "@/test/fixtures";
+import { agent, api, company, ids, inbox } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { SidebarWithInbox } from "./sidebar-with-inbox";
@@ -16,6 +16,14 @@ describe("SidebarWithInbox", () => {
     const link = await screen.findByRole("link", { name: /Inbox/ });
     expect(await within(link).findByText("1")).toBeInTheDocument();
     expect(within(link).queryByText("2")).toBeNull();
+  });
+
+  it("counts a hire waiting for approval too: it is one more thing only the operator can clear", async () => {
+    const read = inbox({ unreadCount: 0, items: inbox().items.map((item) => ({ ...item, unread: false })) });
+    mockFetch(routes({ ...read, hires: [{ agent: agent({ status: "pending_approval", hiredByAgentId: ids.cmo }), requestedBy: null }] }));
+    renderWithProviders(<SidebarWithInbox slug="acme" />);
+    const link = await screen.findByRole("link", { name: /Inbox/ });
+    expect(await within(link).findByText("1")).toBeInTheDocument();
   });
 
   it("shows no count when nothing is unread", async () => {

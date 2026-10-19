@@ -25,7 +25,7 @@ export const memberRole = hos.enum("member_role", ["owner", "admin", "member"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
 export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
-export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired"]);
+export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
 export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned"]);
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
@@ -131,6 +131,8 @@ export const agents = hos.table(
     charter: text("charter").notNull().default(""),
     status: agentStatus("status").notNull().default("active"),
     reportsToAgentId: uuid("reports_to_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    /** P1: set when the hiring actor was an agent, which is also what makes the hire `pending_approval`. */
+    hiredByAgentId: uuid("hired_by_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
     heartbeat: jsonb("heartbeat").$type<HeartbeatPolicy>().notNull().default(sql`'{"enabled":true,"intervalSec":0,"wakeOnDemand":true,"maxConcurrentRuns":1,"skipTimerWhenNoActionableWork":true,"maxDailyRuns":null,"maxDailyCostCents":null}'::jsonb`),
     pausedAt: tz("paused_at"),
@@ -610,3 +612,38 @@ export const agentTaskSessions = hos.table(
   },
   (t) => [primaryKey({ columns: [t.agentId, t.taskId] })],
 );
+
+// ---- P1 install and onboarding ----
+
+/**
+ * Provider credentials a company's agents run with, encrypted with the instance key
+ * (`apps/server/src/crypto/secret-box.ts`). No route ever returns a value; only adapters read them, server-side.
+ */
+export const companySecrets = hos.table(
+  "company_secrets",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    /** `v1:<iv>:<tag>:<ciphertext>`, bound to this company and key by the cipher's associated data. */
+    ciphertext: text("ciphertext").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique("company_secrets_company_key_unique").on(t.companyId, t.key), check("company_secrets_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9_]{1,63}$'`)],
+);
+
+/** One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids. */
+export const companyOnboarding = hos.table("company_onboarding", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  ceoAgentId: uuid("ceo_agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  harnessKind: text("harness_kind").notNull(),
+  completedAt: tz("completed_at").notNull().defaultNow(),
+});

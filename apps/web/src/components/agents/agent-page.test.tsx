@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentKey, api, blocked, cmo, company, environmentTest, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
+import { agentKey, api, blocked, cmo, company, environmentTest, harness, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
@@ -13,7 +13,7 @@ const routes = (current = writer()): MockRoute[] => [
   { path: `${base}/agents`, body: { items: [cmo(), current] } },
   { path: `${agentPath}/runs`, body: { items: [], nextCursor: null } },
   { path: `${agentPath}/api-keys`, body: { items: [agentKey()] } },
-  { path: api("/instance/harnesses"), body: harnessList() },
+  { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList() },
 ];
 
 describe("AgentPage", () => {
@@ -156,6 +156,29 @@ describe("AgentPage", () => {
     await user.click(screen.getByRole("button", { name: "Save harness" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Harness saved"));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ harness: { kind: "process", config: { command: "/usr/local/bin/my-agent" } } });
+  });
+
+  it("offers only the harnesses an agent can actually be run on", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes(writer({ harness: { kind: "process", config: {} } })));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("combobox", { name: "Harness" }));
+    expect(await screen.findByRole("option", { name: /Claude Code/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Command/ })).toBeInTheDocument();
+    // Detected on the machine, but nothing can run it yet, so it is not a choice to make.
+    expect(screen.queryByRole("option", { name: /Cursor/ })).toBeNull();
+  });
+
+  /** The same detection the wizard reads, read where there IS an agent: here the next step is the button on this card. */
+  it("says what the sign-in check could not answer for the chosen harness, and what to do about it here", async () => {
+    const detail = "Installed, but the sign-in check did not answer within 15 s.";
+    mockFetch([
+      ...routes(writer({ harness: { kind: "claude_local", config: {} } })).filter((r) => !(r.path instanceof RegExp)),
+      { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList([harness({ status: "unknown", account: null, detail, detailCode: "probe_timeout" })], "claude_local") },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.getByText("Test setup to find out.")).toBeInTheDocument();
   });
 
   it("tests the setup and lists each check as a sentence", async () => {

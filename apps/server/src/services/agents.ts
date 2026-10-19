@@ -167,6 +167,9 @@ export function createAgentService(deps: AgentServiceDeps) {
    * Everything a hire does inside its transaction: the company lock (which doubles as the existence check), the
    * name numbering and slug check against committed state, the manager default and validation, the insert, and
    * the standing API key. P1's onboarding seed calls this inside its own transaction.
+   *
+   * An agent's hire waits for the operator: it lands `pending_approval`, records who asked, and takes no wakes and
+   * appears in no org chart until Approve. The operator's own hires are `active` the moment they are made.
    */
   async function hireWithin(tx: Executor, companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
     await lockCompany(tx, companyId);
@@ -193,8 +196,9 @@ export function createAgentService(deps: AgentServiceDeps) {
         role: input.role,
         title: input.title ?? AGENT_ROLE_TITLES[input.role],
         charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
-        status: input.status,
+        status: actor.kind === "agent" ? "pending_approval" : input.status,
         reportsToAgentId: managerId,
+        hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness: input.harness ? validateHarness(input.harness) : await deps.defaultHarness(),
         avatarSeed: id,
       });
@@ -206,6 +210,30 @@ export function createAgentService(deps: AgentServiceDeps) {
     const apiKey = await deps.keys.issue(tx, companyId, id, "default");
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
     return { ...(await present(tx, row)), apiKey };
+  }
+
+  /**
+   * The one way out of `pending_approval`, both ways. Declining retires rather than deletes, so the hire stays in the
+   * record of what was asked for, and it gives up its reporting line and its key the way a retirement does.
+   */
+  async function transition(companyId: string, id: string, to: "active" | "retired"): Promise<Agent> {
+    const row = await db.transaction(async (tx) => {
+      await lockCompany(tx, companyId);
+      const current = await repo.findAgent(tx, companyId, id);
+      if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+      if (current.status !== "pending_approval") {
+        throw new ConflictError("Only an agent waiting for approval can be approved or declined", { status: repo.toApiStatus(current.status) });
+      }
+      const updated = await repo.updateAgent(tx, companyId, id, to === "active" ? { status: "active" } : { status: "retired", reportsToAgentId: null });
+      if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+      if (to === "retired") {
+        await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
+        await revokeAllAgentApiKeys(tx, companyId, id);
+      }
+      log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
+      return updated;
+    });
+    return present(db, row);
   }
 
   return {
@@ -365,9 +393,19 @@ export function createAgentService(deps: AgentServiceDeps) {
       return present(db, row);
     },
 
+    /** The operator's answer to a hire an agent asked for: it starts working, or it never does. */
+    async approve(companyId: string, id: string): Promise<Agent> {
+      return transition(companyId, id, "active");
+    },
+
+    async decline(companyId: string, id: string): Promise<Agent> {
+      return transition(companyId, id, "retired");
+    },
+
+    /** A hire the operator has not answered is nobody's manager and nobody's report: the chart shows the company as it works today. */
     async orgChart(companyId: string): Promise<OrgChart> {
       await requireCompany(companyId);
-      const active = (await repo.listAgents(db, companyId)).filter((row) => row.status !== "retired");
+      const active = (await repo.listAgents(db, companyId)).filter((row) => row.status !== "retired" && row.status !== "pending_approval");
       return { roots: buildOrgChart(active) };
     },
 
