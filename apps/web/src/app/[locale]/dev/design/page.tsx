@@ -400,8 +400,8 @@ export default function DesignShowcasePage() {
       {outageVisible ? (
         <AnnouncementBanner
           tone="warning"
-          title="Hindsight unreachable"
-          description="The web shell shows this when the API reports Hindsight down."
+          title="Sample warning banner"
+          description="A static example of the warning tone. Live Hindsight status is on the home page."
           onDismiss={() => setOutageVisible(false)}
         />
       ) : null}
@@ -419,7 +419,7 @@ export default function DesignShowcasePage() {
         {outageVisible ? null : (
           <div>
             <Button variant="outline" onClick={() => setOutageVisible(true)}>
-              Show outage banner
+              Show sample warning banner
             </Button>
           </div>
         )}

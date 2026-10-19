@@ -1,13 +1,43 @@
 {
-  "app": { "name": "Hindsight OS" },
+  "app": {
+    "name": "Hindsight OS"
+  },
   "home": {
     "title": "Hindsight OS",
     "subtitle": "A company of agents with Hindsight as its memory.",
-    "designLink": "Open the design showcase"
+    "designLink": "Open the design showcase",
+    "status": "Status"
   },
-  "theme": { "toggle": "Toggle theme" },
+  "theme": {
+    "toggle": "Toggle theme"
+  },
   "design": {
     "title": "Design showcase",
     "subtitle": "Every primitive, in the current theme. Toggle the theme to check both."
+  },
+  "health": {
+    "hindsightDown": "Hindsight unreachable",
+    "apiDown": "API unreachable",
+    "apiDownHint": "Start it with pnpm dev and reload."
+  },
+  "shell": {
+    "home": "Home",
+    "companyHint": "Company switching arrives with the org model",
+    "noCompany": "No company yet",
+    "operator": "Local operator"
+  },
+  "nav": {
+    "sidebar": "Navigation",
+    "companySection": "Company",
+    "inbox": "Inbox",
+    "overview": "Overview",
+    "agents": "Agents",
+    "org": "Org chart",
+    "tasks": "Tasks",
+    "projects": "Projects",
+    "goals": "Goals",
+    "settings": "Settings",
+    "expand": "Expand sidebar",
+    "collapse": "Collapse sidebar"
   }
 }

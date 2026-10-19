@@ -2,6 +2,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { HealthStatus } from "@/components/health-status";
 
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -15,6 +16,10 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         <ThemeToggle />
       </div>
       <p className="text-[13px] leading-[19px] text-muted-foreground">{t("subtitle")}</p>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("status")}</h2>
+        <HealthStatus />
+      </section>
       <div>
         <Button variant="gradient" asChild>
           <Link href="/dev/design">{t("designLink")}</Link>

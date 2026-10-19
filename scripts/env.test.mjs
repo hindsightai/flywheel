@@ -22,3 +22,9 @@ test("loadDotEnv fills only keys that are not already set", () => {
   assert.equal(env.HOS_PG_PORT, "5440");
   assert.equal(env.HOS_LOG_LEVEL, "debug");
 });
+
+test("derives HOS_API_URL from HOS_SERVER_PORT so the web proxy follows the server", () => {
+  assert.equal(withDefaults({}).HOS_API_URL, "http://localhost:4800");
+  assert.equal(withDefaults({ HOS_SERVER_PORT: "5000" }).HOS_API_URL, "http://localhost:5000");
+  assert.equal(withDefaults({ HOS_API_URL: "http://api.local:1" }).HOS_API_URL, "http://api.local:1");
+});
