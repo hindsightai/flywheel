@@ -1,0 +1,194 @@
+import { z } from "zod";
+import { CalendarDate } from "../domain/dates";
+import { Id } from "../domain/slug";
+import { Actor } from "./actors";
+
+export const TaskStatus = z.enum(["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"]);
+export type TaskStatus = z.infer<typeof TaskStatus>;
+
+/** 0 none, 1 urgent, 2 high, 3 medium, 4 low (spec §5). */
+export const TaskPriority = z.number().int().min(0).max(4);
+export type TaskPriority = z.infer<typeof TaskPriority>;
+
+/** `KEY-N`: a company task key or project key, a hyphen, and a 1-based number without leading zeros. */
+export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use the form KEY-N");
+export type TaskIdentifier = z.infer<typeof TaskIdentifier>;
+
+const TaskTitle = z.string().trim().min(1).max(200);
+const TaskDescription = z.string().max(50000);
+
+const taskShape = {
+  id: Id,
+  companyId: Id,
+  projectId: Id.nullable(),
+  identifier: TaskIdentifier,
+  title: TaskTitle,
+  description: TaskDescription,
+  status: TaskStatus,
+  priority: TaskPriority,
+  assignee: Actor.nullable(),
+  parentTaskId: Id.nullable(),
+  goalId: Id.nullable(),
+  dueDate: CalendarDate.nullable(),
+  createdBy: Actor.nullable(),
+  completedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+};
+
+export const Task = z.object(taskShape).meta({ id: "Task" });
+export type Task = z.infer<typeof Task>;
+
+/** The slice of a task other resources embed (goal groups, parent and children, inbox-free feeds). */
+export const TaskSummary = z
+  .object({ id: Id, identifier: TaskIdentifier, title: TaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable() })
+  .meta({ id: "TaskSummary" });
+export type TaskSummary = z.infer<typeof TaskSummary>;
+
+/** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
+export const TaskCreate = z
+  .object({
+    title: TaskTitle,
+    description: TaskDescription.default(""),
+    status: TaskStatus.default("triage"),
+    priority: TaskPriority.default(0),
+    assignee: Actor.nullable().default(null),
+    projectId: Id.nullable().default(null),
+    parentTaskId: Id.nullable().default(null),
+    goalId: Id.nullable().default(null),
+    dueDate: CalendarDate.nullable().default(null),
+  })
+  .meta({ id: "TaskCreate" });
+export type TaskCreate = z.infer<typeof TaskCreate>;
+export type TaskCreateInput = z.input<typeof TaskCreate>;
+
+/** The identifier is immutable; moving a task to another project keeps it (spec §5). */
+export const TaskPatch = z
+  .object({
+    title: TaskTitle.optional(),
+    description: TaskDescription.optional(),
+    status: TaskStatus.optional(),
+    priority: TaskPriority.optional(),
+    assignee: Actor.nullable().optional(),
+    projectId: Id.nullable().optional(),
+    parentTaskId: Id.nullable().optional(),
+    goalId: Id.nullable().optional(),
+    dueDate: CalendarDate.nullable().optional(),
+  })
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
+  .meta({ id: "TaskPatch" });
+export type TaskPatch = z.infer<typeof TaskPatch>;
+
+/** Query-string form of an actor: `agent:<id>` or `user:<id>`. Ids are minted lowercase, so the pattern is case-sensitive and renders cleanly into the OpenAPI `pattern`. */
+export const ActorParam = z
+  .string()
+  .regex(/^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "Use agent:<id> or user:<id>")
+  .transform((value, ctx) => {
+    const separator = value.indexOf(":");
+    const parsed = Actor.safeParse({ kind: value.slice(0, separator), id: value.slice(separator + 1) });
+    if (!parsed.success) {
+      ctx.addIssue({ code: "custom", message: "Use agent:<id> or user:<id>" });
+      return z.NEVER;
+    }
+    return parsed.data;
+  });
+
+/** Hono hands a repeated query key through as an array and a single one as a string; accept both. */
+const StatusFilter = z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(TaskStatus).min(1));
+
+/** Spec §6 task filters. No `.meta`: query objects become OpenAPI parameters, not a component. */
+export const TaskListQuery = z.object({
+  status: StatusFilter.optional(),
+  assignee: ActorParam.optional(),
+  projectId: Id.optional(),
+  goalId: Id.optional(),
+  parentTaskId: Id.optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** Opaque; returned as `nextCursor` by the previous page. */
+  cursor: z.string().min(1).optional(),
+});
+export type TaskListQuery = z.infer<typeof TaskListQuery>;
+
+export const TaskList = z.object({ items: z.array(Task), nextCursor: z.string().nullable() }).meta({ id: "TaskList" });
+export type TaskList = z.infer<typeof TaskList>;
+
+export const TaskRelationKind = z.enum(["blocks", "relates_to", "duplicates"]);
+export type TaskRelationKind = z.infer<typeof TaskRelationKind>;
+
+/** `blocks` reads "taskId blocks relatedTaskId"; `relates_to` and `duplicates` are stored once with taskId < relatedTaskId. */
+export const TaskRelation = z
+  .object({ id: Id, companyId: Id, taskId: Id, relatedTaskId: Id, kind: TaskRelationKind, createdAt: z.iso.datetime() })
+  .meta({ id: "TaskRelation" });
+export type TaskRelation = z.infer<typeof TaskRelation>;
+
+export const TaskRelationCreate = z.object({ relatedTaskId: Id, kind: TaskRelationKind }).meta({ id: "TaskRelationCreate" });
+export type TaskRelationCreate = z.infer<typeof TaskRelationCreate>;
+
+/** Spec §6 task `get`: the task with its relations, parent, and children summary. */
+export const TaskDetail = z
+  .object({ ...taskShape, parent: TaskSummary.nullable(), children: z.array(TaskSummary), relations: z.array(TaskRelation) })
+  .meta({ id: "TaskDetail" });
+export type TaskDetail = z.infer<typeof TaskDetail>;
+
+const CommentBody = z.string().trim().min(1).max(50000);
+
+export const TaskComment = z
+  .object({
+    id: Id,
+    companyId: Id,
+    taskId: Id,
+    author: Actor.nullable(),
+    body: CommentBody,
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    editedAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: "TaskComment" });
+export type TaskComment = z.infer<typeof TaskComment>;
+
+export const TaskCommentCreate = z.object({ body: CommentBody }).meta({ id: "TaskCommentCreate" });
+export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
+
+export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });
+export type TaskCommentPatch = z.infer<typeof TaskCommentPatch>;
+
+export const TaskActivityKind = z.enum([
+  "created",
+  "status_changed",
+  "assigned",
+  "priority_changed",
+  "relation_added",
+  "relation_removed",
+  "parent_changed",
+  "project_changed",
+  "commented",
+]);
+export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
+
+/** Append-only (spec §5). `data` carries before/after values, or the comment id, or the relation ends. */
+export const TaskActivity = z
+  .object({
+    id: Id,
+    companyId: Id,
+    taskId: Id,
+    actor: Actor.nullable(),
+    kind: TaskActivityKind,
+    data: z.record(z.string(), z.unknown()),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "TaskActivity" });
+export type TaskActivity = z.infer<typeof TaskActivity>;
+
+/** Spec §5 thread view: comments and activity merged by time, ascending; `commented` rows are suppressed because the comment itself is shown. */
+export const ThreadItem = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("comment"), comment: TaskComment }),
+    z.object({ type: z.literal("activity"), activity: TaskActivity }),
+  ])
+  .meta({ id: "ThreadItem" });
+export type ThreadItem = z.infer<typeof ThreadItem>;
+
+export const TaskThread = z.object({ items: z.array(ThreadItem) }).meta({ id: "TaskThread" });
+export type TaskThread = z.infer<typeof TaskThread>;
