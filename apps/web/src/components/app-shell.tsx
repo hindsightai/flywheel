@@ -1,7 +1,7 @@
 import { cn } from "@hindsight-os/ui";
 import { AppHeader } from "@/components/app-header";
-import { AppSidebar } from "@/components/app-sidebar";
 import { HindsightBanner } from "@/components/hindsight-banner";
+import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 
 /** Header on top, the outage banner under it, the sidebar on the left when a company is open, a scrolling main area. */
 export function AppShell({ slug, children }: { slug?: string | undefined; children: React.ReactNode }) {
@@ -10,7 +10,7 @@ export function AppShell({ slug, children }: { slug?: string | undefined; childr
       <AppHeader slug={slug} />
       <HindsightBanner />
       <div className="flex min-h-0 flex-1">
-        {slug ? <AppSidebar slug={slug} /> : null}
+        {slug ? <SidebarWithInbox slug={slug} /> : null}
         <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>
