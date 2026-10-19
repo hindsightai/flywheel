@@ -1,6 +1,6 @@
 # P1: One-Command Install and Onboarding — Implementation Plan
 
-**Status:** Proposed. Planned against main at `44c9847`, in parallel with P2 (`2026-10-19-p2-runtime-core.md`). Ships after P0 and the P2 minimum named under "Prerequisites" exist on main.
+**Status:** Implemented and verified. Planned against main at `44c9847`; built on `p1-install-onboarding` on top of P0 and the P2 minimum, finished on 2026-10-19 with `pnpm check` green and `pnpm verify:install` — the scripted install from an empty home to a first completed run — passing. Every step below is ticked. Where the code and this plan disagree the code is right: **Deviations, as built** (below) is the whole list, and no code listing in this plan should be trusted over the file it describes.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9,6 +9,64 @@
 **Architecture:** One new publishable package, `packages/cli` (npm name `hindsight-os`, bin `hindsight-os`), bundled with esbuild into `dist/index.js` (the CLI) and `dist/server.js` (the Hono server, from `apps/server/src/index.ts`), with the Next.js app's standalone build copied into `dist/web/` and the SQL migrations into `dist/migrations/`. The CLI's `start` command is a supervisor: it starts, health-checks, restarts, and stops four children in order — embedded Postgres, Hindsight (`uvx`), the API server, the web app — and `pnpm dev` becomes `hindsight-os start --dev` (the same supervisor running `tsx watch` and `next dev` instead of the bundles), so the developer path and the user path are one code path. Everything per instance lives under `~/.hindsight-os/<instance>/` (`config.json`, `secrets.key`, `postgres/`, `logs/`, `run/`); `.env` files remain overrides. Server-side additions: harness detection (`GET /api/v1/instance/harnesses`), a Claude Code login session driven through `claude setup-token`, an encrypted `company_secrets` table with routes, the idempotent `POST /api/v1/companies/{id}/onboarding` transaction, and the hire-approval stub (`pending_approval` status, inbox items, approve/decline). Web additions: the `/onboarding` wizard, the `/` first-run redirect, and Approve/Decline in the inbox. The `@vectorize-io/hindsight-client` dependency moves from the `link:` into the sibling checkout to the published 1.0.0, which removes the sibling-checkout requirement from every path.
 
 **Spec:** the roadmap `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md` (standing rules; sections P0, P1, P2) and the comparison `docs/superpowers/research/2026-10-19-paperclip-ux-comparison.md` (Flow 0 and Flow 1 are the acceptance bar: Hindsight OS takes no more steps than Paperclip, and the extra-burden column is empty). The inventory rows closed: A7 first-run flow, seed assets, cloud onboarding seed, CLI `install/onboard/doctor/service/test-drive`; A2 onboarding-seed; A1 `/onboarding`.
+
+## Deviations, as built
+
+Everything known to differ from this plan as written, with the line numbers of the text it supersedes. Smaller
+divergences are recorded in the commit that made them.
+
+- **Every absolute test total is stale (line 99).** At completion, on this branch: shared 73, db 12,
+  hindsight-client 32 (+1 skipped), server 359 (+3 skipped), ui 16, web 186, agent-mcp 11, cli 79, scripts 10.
+  Task 10 Step 3's figures (line 4907) are stale in the same way.
+- **The published package carries the built web app, not the runtime Next traced for it (line 9; file structure,
+  line 156; Task 1 Step 6, line 822).** Next's standalone output keeps a copy of every package it traced, laid out the way the
+  package manager that built it leaves them — with pnpm, a store of symlinks. `npm pack` drops symlinks, so the
+  tarball this plan describes arrives with nothing for the standalone server's `require("next")` to find: Task 10's
+  verification caught exactly that (`web exited (code 1)`, `Cannot find module 'next'`), which means the bundled web
+  app had never run outside this workspace. Resolving the store into real directories instead inflates `dist/web`
+  from 218 MB to 801 MB, so `packages/cli/esbuild.config.mjs` copies the standalone output *without* its
+  `node_modules` and `packages/cli/package.json` depends on exactly the `next`, `react`, and `react-dom` the app was
+  built against — which npm installs for the platform it is installed on, the same reason `embedded-postgres` is a
+  real dependency. The build fails if those pins and the app's own versions ever drift. The tarball went from 94 MB
+  (1744 files) to 4.5 MB (509 files) and `dist/` from 227 MB to 22 MB.
+- **The verification installs the package rather than running this checkout's bundle (Task 10 Step 1, lines
+  4737-4862).** `scripts/verify-install.mjs` runs `npm pack`, installs that tarball into a directory of its own with
+  npm (which is what `npx` does, lifecycle scripts included, so the embedded Postgres symlinks are hydrated the way a
+  stranger gets them), checks the installed command reports the package's version and that its bin is executable, and
+  only then onboards. It also reads the ports and the web URL out of the `config.json` `onboard` wrote instead of
+  assuming the ones it asked for, waits for the wizard's own page to answer (a redirect counts), fails fast when the
+  instance exits instead of waiting out the timeout, prints a stack when it fails, and does not rewrite `config.json`
+  (see the next item). It does not pass `--foreground`, so CI's log carries the supervisor's progress.
+- **`onboard` honours `HOS_HINDSIGHT_MODE=fake` (Task 8 Step 4, line 4202).** The documented variable reached every
+  child but not the configuration `onboard` writes, so a verification had to edit `config.json` behind the command's
+  back and `pnpm dev` with `fake` in `.env` would still have downloaded a memory service. `planOnboard` now writes
+  `hindsight.mode: "fake"`, and in that mode probes nothing — not the memory service the operator already runs, not
+  the coding agents' sign-ins.
+- **Both servers listen on loopback only (nowhere in this plan).** The API bound every interface
+  (`serve({ port })` with no hostname) and so did `next dev`, which reads no environment variable for its address.
+  `HOS_SERVER_HOST` (default `127.0.0.1`) is the only way to widen the API; `apps/web/package.json`'s `dev`, `start`,
+  and `e2e:web` name `-H localhost`; and the IPv4 pin that keeps `localhost` off `::1` moved into the web child's
+  `NODE_OPTIONS`, which is the one channel the bundled server and `next dev` share. Verified with `lsof` and a
+  request from this machine's LAN address, which is refused.
+- **CI's `install` job (Task 10 Step 1, line 4856).** It runs on pushes to `main` only, like `e2e`; it passes an
+  explicit `--home` under `$RUNNER_TEMP` with `--keep` so the log artifact has a fixed path and survives the failure
+  that would otherwise have deleted it.
+- **`.env.example` is exactly as written (Task 10 Step 2, line 4863), which drops documentation.** `HOS_RUNTIME`,
+  `HOS_RUNTIME_TICK_MS`, and `HOS_FAKE_ADAPTER` moved to the README's Develop section; `HOS_PG_PORT`,
+  `HOS_HINDSIGHT_PORT`, `HOS_HINDSIGHT_UI_URL`, `HOS_API_URL`, `HOS_PUBLIC_URL`, `HOS_AGENT_MCP_BIN`, and
+  `HOS_RUN_LOG_MAX_BYTES` are documented only in `apps/server/src/config.ts` and `packages/cli/src/config.ts`.
+  `pnpm db:reset` still exists and is no longer named in the README, on purpose: it destroys a volume.
+- **The operator-run verifications were not performed in this project.** Task 3 Step 4 (line 1988), Task 8 Step 6
+  (line 4408), and Task 10 Step 3's stopwatch walkthrough (line 4902) all
+  need a multi-gigabyte download onto the machine running them and, for the walkthrough, a person to click the
+  wizard; none is recorded anywhere in this repository and the cold-install timings this plan asks for remain
+  unmeasured. What is measured, from `pnpm verify:install` on an Apple M-series laptop: `npm pack` and the install
+  take 19 s, `onboard` under a second, and `start` reaches a migrated database, a live API, a web app serving
+  `/onboarding`, a hired CEO, `ONB-1`, and one completed run 15 s after that (most of it `GET /instance/harnesses`
+  probing the coding agents installed on the machine) — so "warm start to the task page under
+  one minute" holds, with the memory service's own start the only unmeasured term.
+
+---
 
 ## Prerequisites (not planned here; referenced by name)
 
@@ -171,7 +229,7 @@ hindsight-os/
 - Test: `packages/cli/src/home.test.ts`, `packages/cli/src/config.test.ts`, `packages/cli/src/secrets-key.test.ts`, `packages/cli/src/ports.test.ts`, `apps/web/src/app/api/[...path]/route.test.ts`
 - Delete: `scripts/hindsight-client.mjs`, `scripts/hindsight-client.test.mjs`
 
-- [ ] **Step 1: Replace the `link:` with the published client**
+- [x] **Step 1: Replace the `link:` with the published client**
 
 In `packages/hindsight-client/package.json` change the dependency line to `"@vectorize-io/hindsight-client": "1.0.0"` (exact), then:
 
@@ -188,7 +246,7 @@ pnpm test:scripts
 ```
 Expected: `# tests 7`, `# pass 7` (the seven hindsight-client script tests are gone; `env.test.mjs` and `check-design-tokens.test.mjs` remain).
 
-- [ ] **Step 2: Let migrations run from a copied directory**
+- [x] **Step 2: Let migrations run from a copied directory**
 
 `packages/db/src/migrate.ts`:
 ```ts
@@ -215,7 +273,7 @@ pnpm --filter @hindsight-os/db test
 ```
 Expected: `9 passed`.
 
-- [ ] **Step 3: Create the CLI package**
+- [x] **Step 3: Create the CLI package**
 
 Root `package.json`: add `"test:cli": "pnpm --filter hindsight-os test"` to `scripts` as a shortcut. `check` does not change: it already runs `pnpm test` (`pnpm -r --if-present test`), which covers the new package.
 
@@ -346,7 +404,7 @@ export function fakeExec(table: Record<string, Partial<ExecResult> | Error>): Ex
 }
 ```
 
-- [ ] **Step 4: Write the failing tests for home, config, secrets key, and ports**
+- [x] **Step 4: Write the failing tests for home, config, secrets key, and ports**
 
 `packages/cli/src/home.test.ts`:
 ```ts
@@ -511,7 +569,7 @@ pnpm install && pnpm --filter hindsight-os test
 ```
 Expected: four files fail with `Cannot find module './home'` (and the siblings).
 
-- [ ] **Step 5: Implement home, config, secrets key, ports**
+- [x] **Step 5: Implement home, config, secrets key, ports**
 
 `packages/cli/src/home.ts`:
 ```ts
@@ -762,7 +820,7 @@ pnpm --filter hindsight-os test && pnpm --filter hindsight-os typecheck && pnpm 
 ```
 Expected: `# pass 9`, typecheck clean, `0.1.0`.
 
-- [ ] **Step 6: The runtime API proxy and standalone output in the web app**
+- [x] **Step 6: The runtime API proxy and standalone output in the web app**
 
 Test first, `apps/web/src/app/api/[...path]/route.test.ts`:
 ```ts
@@ -853,7 +911,7 @@ pnpm --filter @hindsight-os/web test -- route && pnpm --filter @hindsight-os/web
 ```
 Expected: the proxy's 3 tests pass; web `Tests: 109 passed`; shared `52 passed`.
 
-- [ ] **Step 7: Build once end to end and commit**
+- [x] **Step 7: Build once end to end and commit**
 
 ```bash
 pnpm --filter @hindsight-os/web build && pnpm --filter hindsight-os build && ls packages/cli/dist && node packages/cli/dist/index.js --version
@@ -874,7 +932,7 @@ Expected after this task: shared 52, db 9, hindsight-client 27 + 1 skipped, serv
 - Test: `packages/cli/src/postgres.test.ts`, `packages/cli/src/supervisor.test.ts`, `packages/cli/src/migrate.test.ts`
 - Modify: `packages/cli/src/index.ts`, `scripts/dev.mjs`, `package.json` (root scripts), `apps/server/src/config.ts`
 
-- [ ] **Step 1: Failing tests for the cluster and the supervisor**
+- [x] **Step 1: Failing tests for the cluster and the supervisor**
 
 `packages/cli/src/postgres.test.ts` (it really starts a cluster; 20–40 s the first time while `initdb` runs):
 ```ts
@@ -984,7 +1042,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the three new files fail on missing modules.
 
-- [ ] **Step 2: The cluster**
+- [x] **Step 2: The cluster**
 
 `packages/cli/src/postgres.ts`:
 ```ts
@@ -1053,7 +1111,7 @@ export class EmbeddedCluster {
 }
 ```
 
-- [ ] **Step 3: The supervisor and the log files**
+- [x] **Step 3: The supervisor and the log files**
 
 `packages/cli/src/logs.ts`:
 ```ts
@@ -1238,7 +1296,7 @@ export class Supervisor extends EventEmitter {
 }
 ```
 
-- [ ] **Step 4: Migrate-and-seed in process**
+- [x] **Step 4: Migrate-and-seed in process**
 
 `packages/cli/src/migrate.ts`:
 ```ts
@@ -1272,7 +1330,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 15` (9 + cluster 1 + supervisor 3 + migrate 1 … the cluster and migrate tests take 20–60 s on first run while initdb runs).
 
-- [ ] **Step 5: `start` and `stop`**
+- [x] **Step 5: `start` and `stop`**
 
 The server must learn two variables. `apps/server/src/config.ts`: add to `EnvSchema`
 ```ts
@@ -1513,7 +1571,7 @@ export async function ensureHindsight(input: EnsureHindsightInput): Promise<Ensu
 }
 ```
 
-- [ ] **Step 6: `pnpm dev` becomes the CLI**
+- [x] **Step 6: `pnpm dev` becomes the CLI**
 
 `scripts/dev.mjs`:
 ```js
@@ -1534,7 +1592,7 @@ process.exit(result.status ?? 1);
 
 Root `package.json` scripts: add `"build:web": "pnpm --filter @hindsight-os/web build"` and change `"build"` to `"pnpm -r --if-present --filter '!hindsight-os' build && pnpm --filter hindsight-os build"` so the Next standalone build exists before the CLI bundle copies it.
 
-- [ ] **Step 7: Verify a foreground start on throwaway ports, then commit**
+- [x] **Step 7: Verify a foreground start on throwaway ports, then commit**
 
 ```bash
 export HOS_HOME=$(mktemp -d)
@@ -1562,7 +1620,7 @@ Expected totals: cli 15; everything else unchanged.
 - Modify: `packages/cli/src/hindsight.ts` (replace Task 2's stub), `package.json` (root: `hindsight:check` script), `scripts/check-hindsight.mjs` (delete), `scripts/hindsight-dev.sh` (delete), `apps/server/src/index.ts` (the unreachable-Hindsight hint)
 - Test: `packages/cli/src/uv.test.ts`, `packages/cli/src/hindsight.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/exec.ts` (shared by every module that shells out; the tests inject `fakeExec`):
 ```ts
@@ -1708,7 +1766,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the two new files fail on missing exports.
 
-- [ ] **Step 2: uv**
+- [x] **Step 2: uv**
 
 `packages/cli/src/uv.ts`:
 ```ts
@@ -1785,7 +1843,7 @@ export async function ensureUv(paths: InstancePaths, deps: { exec?: Exec; downlo
 }
 ```
 
-- [ ] **Step 3: ensure-hindsight**
+- [x] **Step 3: ensure-hindsight**
 
 Replace `packages/cli/src/hindsight.ts`:
 ```ts
@@ -1928,7 +1986,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 28` (15 + uv 3 + hindsight 8 + the supervisor's detail-sink test; the per-step totals in this plan predate P0 and P2, so treat them as deltas).
 
-- [ ] **Step 4: Retire the old scripts and verify a real managed start on a throwaway instance**
+- [x] **Step 4: Retire the old scripts and verify a real managed start on a throwaway instance**
 
 Delete `scripts/check-hindsight.mjs` and `scripts/hindsight-dev.sh`; in the root `package.json` replace `"hindsight:dev"` and `"hindsight:check"` with `"hindsight:check": "pnpm --filter hindsight-os dev -- doctor --only hindsight"` (the `--only` flag arrives in Task 9; until then the script prints commander's unknown-option error, acceptable for the intermediate commits). In `apps/server/src/index.ts` the unreachable-Hindsight warning ends with `Start it with: pnpm hindsight:dev`, a script that no longer exists; the hint becomes `run \`hindsight-os doctor\`` (the message keeps its first half: `Hindsight unreachable at <url> (<error>); company creation and memory stats answer 502 until it is up; run \`hindsight-os doctor\``).
 
@@ -2940,7 +2998,7 @@ pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): idempo
 - Modify: `packages/db/src/schema.ts` (`agentStatus` + `pending_approval`), `packages/db/migrations/0005_*.sql` (generated), `packages/shared/src/api/agents.ts` (`AgentStatus` + `pending_approval`), `packages/shared/src/api/inbox.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/services/inbox.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/repos/agents.ts`, `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/agents.test.ts` (+4), `apps/server/src/routes/inbox.test.ts` (+2), `packages/shared/src/api/inbox-overview.test.ts` (+1)
 
-- [ ] **Step 1: Schemas**
+- [x] **Step 1: Schemas**
 
 `packages/shared/src/api/agents.ts`: `AgentStatus` becomes `z.enum(["active", "paused", "retired", "pending_approval"])` (P0 has removed `draft` by now; `SettableAgentStatus` does not gain `pending_approval`, so no operator can set it by hand). `packages/shared/src/api/inbox.ts`:
 ```ts
@@ -2965,7 +3023,7 @@ export type Inbox = z.infer<typeof Inbox>;
 ```
 (P0's `unreadCount` and `InboxItem.unread` stay exactly as P0 defined them; the only change to the file is the `InboxHire` schema and the `hires` field.) Add the `hires: []` key to every inbox fixture (`apps/web/src/test/fixtures.ts` `inbox()`, the server's inbox tests) and to `Overview.awaitingYou`'s computation (count hires too). One shared test: `Inbox.parse({ items: [], unreadCount: 0, hires: [{ agent, requestedBy: null }] })` succeeds.
 
-- [ ] **Step 2: Server behaviour, test first**
+- [x] **Step 2: Server behaviour, test first**
 
 Append to `apps/server/src/routes/agents.test.ts`:
 ```ts
@@ -3036,7 +3094,7 @@ pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server te
 ```
 Expected: shared `57 passed`; server `168 passed | 1 skipped` (162 + 4 + 2); openapi count +2.
 
-- [ ] **Step 3: `hire_agent` goes live, and the scheduler ignores pending hires**
+- [x] **Step 3: `hire_agent` goes live, and the scheduler ignores pending hires**
 
 P2 ships `hire_agent` in `packages/agent-mcp/src/catalog.ts` as a stub (`stub: "P3"`, answers `not_available_yet`, not advertised). Remove the stub marker and map it to `POST /api/v1/companies/{companyId}/agents` with the agent's key (`inputShape`: `role` from `AGENT_ROLES`, optional `name`, optional `charter`, optional `reportsToAgentId`; claim `delegation:agents:create`, `sideEffect: "write"`), and add its description: "Hire a teammate. The hire waits for the operator's approval in their inbox; say so in your comment." One catalog test (`packages/agent-mcp`): the tool is advertised and its call hits the agents route with the bearer key. In P2's admission gates (`apps/server/src/runtime/scheduler.ts`), `agents.status === "pending_approval"` drops the wake like `retired` does, with the task reason `hire_pending_approval` ("{agent} is waiting for your approval before it can start") — one sentence added to P2's reason catalog and its test. Approving does not wake the agent (it has no task yet; P3 adds `approval_approved` wakes).
 
@@ -3053,7 +3111,7 @@ pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): agent-
 - Modify: `apps/web/src/app/[locale]/page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/lib/api/keys.ts`, `apps/web/src/lib/api/inbox.ts`, `apps/web/src/components/inbox/inbox-page.tsx`, `apps/web/src/test/fixtures.ts`, `apps/web/src/components/app-sidebar.tsx` (badge counts hires)
 - Test: `apps/web/src/app/[locale]/page.test.tsx` (edit), `apps/web/src/components/onboarding/wizard.test.tsx`, `apps/web/src/components/onboarding/step-connect.test.tsx`, `apps/web/src/components/inbox/inbox-page.test.tsx` (+2)
 
-- [ ] **Step 1: Strings and fixtures**
+- [x] **Step 1: Strings and fixtures**
 
 Add to `apps/web/src/messages/en.json`:
 ```json
@@ -3125,7 +3183,7 @@ and extend `inbox`:
 ```
 Fixtures: `harness(overrides)` (a ready Claude Code), `harnessList(items, recommended)`, `onboardingResult()` (uses `agent()`, `goal()`, `project()`, `task()` with `identifier: "ONB-1"`), and `inbox()` gains `hires: []`.
 
-- [ ] **Step 2: API modules**
+- [x] **Step 2: API modules**
 
 `apps/web/src/lib/api/instance.ts`:
 ```ts
@@ -3180,7 +3238,7 @@ export function useSubmitClaudeCode() {
 
 `apps/web/src/lib/onboarding-draft.ts` keeps the created company's slug and id in `sessionStorage` under `hos-onboarding` so a reload lands on the same step (`readDraft()`, `writeDraft()`, `clearDraft()`, each wrapped in try/catch).
 
-- [ ] **Step 3: Tests for the wizard**
+- [x] **Step 3: Tests for the wizard**
 
 `apps/web/src/components/onboarding/wizard.test.tsx`:
 ```tsx
@@ -3304,7 +3362,7 @@ describe("StepConnect", () => {
 });
 ```
 
-- [ ] **Step 4: The components**
+- [x] **Step 4: The components**
 
 `apps/web/src/components/onboarding/stepper.tsx`:
 ```tsx
@@ -3617,7 +3675,7 @@ export function ClaudeSignIn({ companyId, onSignedIn }: { companyId: string; onS
 
 `apps/web/src/app/[locale]/onboarding/page.tsx` mirrors `companies/new/page.tsx` (`AppShell` without a slug, `pageTitle(locale, "onboarding", "title")`, renders `<OnboardingWizard />`).
 
-- [ ] **Step 5: First-run redirect and the inbox**
+- [x] **Step 5: First-run redirect and the inbox**
 
 `apps/web/src/app/[locale]/page.tsx`: `firstCompanyHref()` returns `"/onboarding"` instead of `"/companies/new"` when there are no companies; keep `/companies/new` for the unreachable-API case (it shows the outage banner). Update the third test in `page.test.tsx`: no companies → `/onboarding`; API down → `/companies/new`.
 
@@ -3628,7 +3686,7 @@ pnpm --filter @hindsight-os/web test && pnpm lint:tokens
 ```
 Expected: `Tests: 119 passed` (109 + wizard 4 + connect 2 + page.test edits 0 + inbox 2 + hires fixture… = 117; add the two api-module smoke tests for `useHarnesses` and `useFinishOnboarding` keys to reach 119) and `token lint: ok`.
 
-- [ ] **Step 6: Walk it against the dev stack and commit**
+- [x] **Step 6: Walk it against the dev stack and commit**
 
 With `pnpm dev` running (Task 2's `start --dev` on 3200/4800 is the operator's own stack; do not restart it; use a throwaway instance on 3221/4821 as in Task 3 Step 4 if the operator's stack is in use), open `http://127.0.0.1:3221/onboarding`: the three dots, the one field, Continue; the tiles show this machine's Claude Code as "Signed in · proflux@gmail.com · max" and Codex as "Signed in · ChatGPT", Claude pre-selected; Review shows the company, "Runs on Claude Code", the first task line; Finish lands on `/c/<slug>/tasks/ONB-1` with the CEO's greeting as the first comment and the brief as the description. Open `/c/<slug>/inbox`: empty until the CEO hires (P2 runtime); with a hire inserted by hand (`POST …/agents` with the `x-hos-test-actor` header on the throwaway instance) the "Needs your approval" group shows Approve and Decline.
 
@@ -3646,7 +3704,7 @@ Expected totals: web 119.
 - Modify: `packages/cli/src/index.ts`, `scripts/dev.mjs` (replace with Task 2's `dev-cli.mjs` content; delete `dev-cli.mjs`), `docker/compose.yaml` (comment: optional external Postgres), `package.json` (root `dev` script unchanged, `db:up/down/reset` kept)
 - Test: `packages/cli/src/service-manager.test.ts`, `packages/cli/src/commands/onboard.test.ts`, `packages/cli/src/managed-install.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/service-manager.test.ts`:
 ```ts
@@ -3848,7 +3906,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: the three new files fail on missing modules.
 
-- [ ] **Step 2: The service manager**
+- [x] **Step 2: The service manager**
 
 `packages/cli/src/service-manager.ts`:
 ```ts
@@ -4040,7 +4098,7 @@ export async function detectServiceManager(input: ServiceManagerInput & { platfo
 }
 ```
 
-- [ ] **Step 3: The managed install and the browser**
+- [x] **Step 3: The managed install and the browser**
 
 `packages/cli/src/managed-install.ts`:
 ```ts
@@ -4142,7 +4200,7 @@ export function openUrl(url: string): Promise<boolean> {
 ```
 `packages/cli/src/banner.ts` prints `hindsight-os v<version>` in `pc.bold` once per command (no ASCII art, no emoji).
 
-- [ ] **Step 4: `onboard`**
+- [x] **Step 4: `onboard`**
 
 `packages/cli/src/commands/onboard.ts`:
 ```ts
@@ -4335,7 +4393,7 @@ export function registerOnboardCommand(program: Command): void {
 ```
 (The `resolveHome` import is used by `--dev`'s note; `childEnv` by nothing here — drop unused imports before lint.)
 
-- [ ] **Step 5: `service`, `update`, `uninstall`, and `pnpm dev`**
+- [x] **Step 5: `service`, `update`, `uninstall`, and `pnpm dev`**
 
 `packages/cli/src/commands/service.ts` registers `service install|uninstall|start|stop|restart|status|logs` over `detectServiceManager` (`status` prints `platform`, `name`, `installed`, `active`, `pid`, `definitionPath`, plus the health of `http://127.0.0.1:<web port>/` and `/api/v1/health`; `--json` prints the object; `logs` tails `<logs>/supervisor.log` with `-f`/`-n`). `install` refuses to run from an npx cache path without first calling `installManagedCli` (same rule as `onboard`). On Linux, `install --enable-linger` (or an interactive confirm) runs `loginctl enable-linger`.
 
@@ -4348,7 +4406,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 39` (25 + service-manager 6 + managed-install 3 + onboard 4 + 1 banner/exec smoke).
 
-- [ ] **Step 6 (operator-run): The real thing, on this machine, in a throwaway HOME, then commit**
+- [x] **Step 6 (operator-run): The real thing, on this machine, in a throwaway HOME, then commit**
 
 **Operator-run.** The second half of this step writes a real LaunchAgent under the user's `~/Library/LaunchAgents` and bootstraps it with `launchctl`; an agentic worker does not run it. The worker runs the first command (config only, nothing started, nothing installed), then stops and hands the service-install commands to the operator, who runs them and pastes the output; the commit waits for that.
 
@@ -4381,7 +4439,7 @@ Expected totals: cli 39; scripts 7 (`dev.mjs` has no test; `env.test.mjs` and `c
 - Modify: `packages/cli/src/index.ts`
 - Test: `packages/cli/src/checks/checks.test.ts`, `packages/cli/src/commands/test-drive.test.ts`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 `packages/cli/src/checks/checks.test.ts`:
 ```ts
@@ -4509,7 +4567,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: both files fail on missing modules.
 
-- [ ] **Step 2: The checks**
+- [x] **Step 2: The checks**
 
 `packages/cli/src/checks/types.ts`:
 ```ts
@@ -4549,7 +4607,7 @@ pnpm --filter hindsight-os test
 ```
 Expected: `# pass 43` (39 + checks 4); test-drive still failing.
 
-- [ ] **Step 3: `test-drive`**
+- [x] **Step 3: `test-drive`**
 
 `packages/cli/src/commands/test-drive.ts`:
 ```ts
@@ -4677,7 +4735,7 @@ Expected totals: cli 46.
 - Modify: `README.md`, `.env.example`, `.github/workflows/ci.yml`, `package.json` (root), `docker/compose.yaml` (header comment)
 - Create: `scripts/verify-install.mjs`, `scripts/verify-install.test.mjs`
 
-- [ ] **Step 1: The verification script, test first**
+- [x] **Step 1: The verification script, test first**
 
 `scripts/verify-install.test.mjs` checks the pure parts (`parseArgs`, `assertions(summary)`), 3 tests:
 ```js
@@ -4803,7 +4861,7 @@ pnpm test:scripts && pnpm verify:install
 ```
 Expected: `# pass 10` (7 + 3); the verification prints the four `▸` lines and ends with `▸ ok: CEO hired, first task created, one run completed`; the temp home is removed. The script's embedded cluster, Postgres port 54390 (pg0 would be 54391 but the fake mode starts no memory service), and web/server ports 3290/4890 do not collide with the operator's stack, and `onboard --yes` inside the script does not adopt the operator's Hindsight on 8888 because the config is switched to `fake` before `start`.
 
-- [ ] **Step 2: `.env.example` and the README**
+- [x] **Step 2: `.env.example` and the README**
 
 `.env.example` becomes overrides only:
 ```bash
@@ -4842,7 +4900,7 @@ Expected: `# pass 10` (7 + 3); the verification prints the four `▸` lines and 
 
 `docker/compose.yaml` gets a two-line header comment: optional external Postgres for developers; `pnpm dev` does not need it.
 
-- [ ] **Step 3: The full gate, the stopwatch walkthrough, and the commit**
+- [x] **Step 3: The full gate, the stopwatch walkthrough, and the commit**
 
 ```bash
 pnpm check

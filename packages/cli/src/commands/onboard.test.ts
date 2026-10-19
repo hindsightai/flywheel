@@ -41,6 +41,32 @@ test("planOnboard adopts a memory service already answering on 8888 (or HOS_HIND
   assert.equal(none.config.hindsight.port, 8888);
 });
 
+/**
+ * `HOS_HINDSIGHT_MODE=fake` is the documented way to run with memory simulated in memory (CI, offline work on the
+ * web app, the scripted install verification). It has to reach the configuration `onboard` writes, or the supervisor
+ * would go and download a memory service the operator just said they did not want — and nothing on this machine,
+ * the memory service the operator already runs least of all, is probed on the way there.
+ */
+test("planOnboard writes a fake memory service when HOS_HINDSIGHT_MODE says so, and probes nothing", async () => {
+  const probed: string[] = [];
+  const plan = await planOnboard(
+    { instanceId: "default", env: { HOS_HINDSIGHT_MODE: "fake" }, dev: false },
+    {
+      isPortFree: async () => true,
+      healthy: async (u) => {
+        probed.push(u);
+        return true;
+      },
+      harnessLogin: async () => {
+        throw new Error("no coding agent is asked about when there is no memory service to give a model to");
+      },
+    },
+  );
+  assert.equal(plan.config.hindsight.mode, "fake");
+  assert.deepEqual(probed, []);
+  assert.ok(plan.notes.some((n) => n.includes("simulated")));
+});
+
 test("planOnboard honours HOS_DATABASE_URL as an external database and the ports a developer's .env names", async () => {
   const plan = await planOnboard(
     { instanceId: "dev", env: { HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os", HOS_SERVER_PORT: "4800", HOS_WEB_PORT: "3200" }, dev: true },

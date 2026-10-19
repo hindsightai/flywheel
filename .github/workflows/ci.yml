@@ -45,6 +45,31 @@ jobs:
       - run: pnpm test:scripts
       - run: pnpm build
 
+  install:
+    # The install a stranger would do: `npm pack` the published package, install that tarball into an empty
+    # directory, and drive it from nothing to a first completed run. No Postgres service and no coding agent on the
+    # runner — the installer brings its own database, memory is simulated, and agents run on the fake harness.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: install-logs
+          path: ${{ runner.temp }}/hindsight-os-verify/default/logs
+          retention-days: 7
+
   e2e:
     # Spec §11: the Playwright flow runs on main. Hindsight itself is not started here (see the phase 6 plan's
     # decisions): provisioning is simulated with HOS_HINDSIGHT_MODE=fake; the real-Hindsight run is local.

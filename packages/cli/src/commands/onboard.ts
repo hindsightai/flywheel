@@ -84,6 +84,13 @@ export async function planOnboard(
   }
   // The memory service's own cluster: the first free port above the control plane's database.
   config.hindsight.pg0Port = await pickPort((config.database.mode === "embedded" ? config.database.port : 54330) + 1, isPortFree);
+  // Memory simulated in memory, which is what CI, offline work on the web app, and the install verification ask for.
+  // Nothing is probed and no model is needed: there is no memory service to find or to give one to.
+  if (input.env.HOS_HINDSIGHT_MODE === "fake") {
+    config.hindsight.mode = "fake";
+    notes.push("memory service: simulated in memory (HOS_HINDSIGHT_MODE=fake)");
+    return { config, notes };
+  }
   // The memory service, in order: something the operator named, then one already answering on the conventional port
   // (the user's own is used, never replaced, and nothing is downloaded), else the bundled one.
   const preferredPort = Number(input.env.HOS_HINDSIGHT_PORT) || 8888;
