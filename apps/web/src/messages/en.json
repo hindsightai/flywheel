@@ -414,8 +414,6 @@
       "saved": "Charter saved",
       "unsaved": "Unsaved changes",
       "tasks": "Tasks",
-      "tasksSoon": "Tasks arrive in the next phase",
-      "tasksSoonHint": "This tab will list the tasks assigned to the agent.",
       "tasksEmpty": "No tasks assigned",
       "tasksEmptyHint": "Assign a task to {name} from the task page or the Create task dialog.",
       "documents": "Documents",
