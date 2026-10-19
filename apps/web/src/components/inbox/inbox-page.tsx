@@ -1,11 +1,12 @@
 "use client";
 
-import { Inbox as InboxIcon } from "lucide-react";
+import { Inbox as InboxIcon, X } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import type { InboxItem, InboxReason } from "@hindsight-os/shared";
-import { Badge, Button } from "@hindsight-os/ui";
+import { Badge, Button, cn, IconButton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useInbox } from "@/lib/api/inbox";
+import { useDismissInboxTask, useInbox } from "@/lib/api/inbox";
 import { ActorChip } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -60,19 +61,38 @@ function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; 
         <span className="text-[11px] tabular-nums text-muted-foreground">{items.length}</span>
       </div>
       <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
-        {items.map(({ task }) => (
-          <li key={task.id} className="flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
-            <Badge variant={reason === "awaiting_review" ? "warning" : "info"}>{t(`reason.${reason}`)}</Badge>
-            <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
-              <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{task.title}</span>
-            </Link>
-            <PriorityBadge priority={task.priority} />
-            <TaskStatusBadge status={task.status} />
-            <ActorChip actor={task.assignee} companyId={companyId} />
-          </li>
+        {items.map((item) => (
+          <InboxRow key={item.task.id} item={item} slug={slug} companyId={companyId} />
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Unread rows carry a dot, a bolder title, and the "Unread" text for assistive tech; every row can be dismissed. */
+function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; companyId: string }) {
+  const t = useTranslations("inbox");
+  const dismiss = useDismissInboxTask(companyId);
+  const { task, reason, unread } = item;
+  return (
+    <li data-unread={unread} className={cn("flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0", unread && "bg-primary/5")}>
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", unread ? "bg-primary" : "bg-transparent")} />
+      {unread ? <span className="sr-only">{t("unread")}</span> : null}
+      <Badge variant={reason === "awaiting_review" ? "warning" : "info"}>{t(`reason.${reason}`)}</Badge>
+      <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
+        <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
+        <span className={cn("min-w-0 flex-1 truncate text-[13px] text-foreground", unread ? "font-semibold" : "font-medium")}>{task.title}</span>
+      </Link>
+      <PriorityBadge priority={task.priority} />
+      <TaskStatusBadge status={task.status} />
+      <ActorChip actor={task.assignee} companyId={companyId} />
+      <IconButton
+        aria-label={t("dismiss", { identifier: task.identifier })}
+        disabled={dismiss.isPending}
+        onClick={() => dismiss.mutate(task.id, { onSuccess: () => toast.success(t("dismissed", { identifier: task.identifier })) })}
+      >
+        <X />
+      </IconButton>
+    </li>
   );
 }

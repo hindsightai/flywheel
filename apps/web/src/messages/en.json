@@ -90,10 +90,13 @@
   },
   "inbox": {
     "title": "Inbox",
-    "subtitle": "Tasks assigned to you and tasks waiting for review.",
+    "subtitle": "Tasks assigned to you and tasks waiting for review. Unread ones are marked; dismiss what you have dealt with.",
     "empty": "Nothing needs you",
     "emptyHint": "Tasks assigned to you and tasks in review land here. Create a task or assign one to yourself to start.",
     "goToTasks": "Go to tasks",
+    "unread": "Unread",
+    "dismiss": "Dismiss {identifier}",
+    "dismissed": "{identifier} dismissed",
     "reason": { "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you" }
   },
   "tasks": {

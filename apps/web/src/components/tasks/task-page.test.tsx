@@ -34,6 +34,7 @@ const shared = (): MockRoute[] => [
   { path: `${base}/projects`, body: { items: [project()] } },
   { path: `${base}/goals`, body: { items: [goal()] } },
   { path: api("/me"), body: me() },
+  { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
 ];
 
 const open = () => renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
@@ -163,5 +164,12 @@ describe("TaskPage", () => {
     expect(toast.success).toHaveBeenCalledWith("ACME-1 deleted");
     await waitFor(() => expect(calls.filter((c) => c.url === `${base}/agents`).length).toBeGreaterThanOrEqual(2)); // the invalidation refetched the rest
     expect(calls.filter((c) => c.method === "GET" && c.url === `${base}/tasks/by-identifier/ACME-1`)).toHaveLength(1); // the deleted task was evicted, not refetched
+  });
+
+  it("marks the task read for the inbox when it opens", async () => {
+    const calls = mockFetch([...liveTask(), ...shared()]);
+    open();
+    await screen.findByTestId("task-header");
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === `${base}/tasks/${ids.task1}/read`)).toBe(true));
   });
 });
