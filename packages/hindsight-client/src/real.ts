@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks } from "./banks";
+import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, RecallHit } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -39,6 +39,7 @@ const StatsBody = z.object({
 });
 const ConfigBody = z.object({ config: z.record(z.string(), z.unknown()) });
 const TotalBody = z.object({ total: z.number().int().nonnegative() });
+const RecallBody = z.object({ results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish() })) });
 
 /**
  * The HindsightBanks implementation over the sibling checkout's generated SDK (spec §7). Every call goes through
@@ -143,6 +144,39 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         sdk.listDocuments({ client, signal, path: path(bankId), query: { tags: [...tags], tags_match: "all_strict", limit: 1 } }),
       );
       return parse("countDocuments", bankId, TotalBody, body).total;
+    },
+
+    async retain(bankId, items, options = {}) {
+      await call("retain", bankId, (signal) =>
+        sdk.retainMemories({
+          client,
+          signal,
+          path: path(bankId),
+          body: {
+            items: items.map((item) => ({
+              content: item.content,
+              tags: item.tags,
+              observation_scopes: item.scopes,
+              ...(item.context !== undefined ? { context: item.context } : {}),
+              ...(item.documentId !== null ? { document_id: item.documentId } : {}),
+              ...(item.timestamp !== undefined ? { timestamp: item.timestamp } : {}),
+            })),
+            async: options.async ?? false,
+          },
+        }),
+      );
+    },
+
+    async recall(bankId, query): Promise<RecallHit[]> {
+      const body = await call("recall", bankId, (signal) =>
+        sdk.recallMemories({
+          client,
+          signal,
+          path: path(bankId),
+          body: { query: query.query, tag_groups: query.tagGroups.map((g) => ({ tags: g.tags, match: g.match })), max_tokens: query.maxTokens, budget: "mid" },
+        }),
+      );
+      return parse("recall", bankId, RecallBody, body).results.map((r) => ({ id: r.id, text: r.text, type: r.type ?? null }));
     },
   };
 }

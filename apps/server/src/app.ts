@@ -34,6 +34,7 @@ import { createCompanyService } from "./services/companies";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
 import { createInboxService } from "./services/inbox";
+import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createTaskService } from "./services/tasks";
@@ -89,17 +90,19 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     registry,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
-  const goals = createGoalService({ db: deps.db, log: deps.log });
+  // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
+  const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
+  const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi }, bus, runs, autoKick });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, registry, runtime };
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, memory, registry, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

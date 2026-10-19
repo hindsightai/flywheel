@@ -25,10 +25,11 @@ import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findAgentBySlug } from "../repos/agents";
+import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
+import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countRunsForTaskBySource } from "../repos/runs";
@@ -39,6 +40,7 @@ import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
 import type { BlockerService } from "./blockers";
 import { requireGoal } from "./goals";
+import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -50,6 +52,8 @@ export interface TaskServiceDeps {
   wakes: WakeService;
   /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
   onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
+  /** Spec §7a: operator comments and verdicts on an agent's task are retained after the commit (Task 11). */
+  memory?: MemoryService | undefined;
 }
 
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
@@ -172,6 +176,23 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deps.blockers.clear(tx, { companyId, taskId: blocked.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       }
       await unblockStatus(tx, companyId, blocked.id, actor);
+    }
+  }
+
+  /**
+   * Spec §7a feedback: an operator's words on an agent's task are retained after the commit, scoped to the assignee. An
+   * agent's own comment is not feedback. Never throws: a failure is logged and the operator's write has already landed.
+   */
+  async function retainOperatorFeedback(companyId: string, taskId: string, actor: RequestActor, text: string, context: (identifier: string) => string): Promise<void> {
+    if (!deps.memory || actor.kind !== "user") return;
+    try {
+      const task = await repo.findTask(db, companyId, taskId);
+      if (!task || task.assigneeKind !== "agent" || !task.assigneeId) return;
+      const [company, agent, goal] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, task.assigneeId), task.goalId ? findGoal(db, companyId, task.goalId) : null]);
+      if (!company || !agent) return;
+      await deps.memory.retainFeedback({ company, agent, task, goalSlug: goal?.slug ?? null, text, context: context(task.identifier) });
+    } catch (err) {
+      log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -307,6 +328,7 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
       let cancelled = false;
+      let verdict: "approved" | "changes requested" | null = null;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -321,6 +343,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           // Spec §5: completed_at is set when the status becomes done and cleared on any other status.
           changes.completedAt = patch.status === "done" ? new Date() : null;
           events.push({ kind: "status_changed", data: { before: current.status, after: patch.status } });
+          // Spec §7a: the operator's decision on work handed back for review is feedback the agent should remember.
+          if (actor.kind === "user" && current.status === "in_review" && current.assigneeKind === "agent") {
+            if (patch.status === "done") verdict = "approved";
+            else if (patch.status === "todo" || patch.status === "in_progress") verdict = "changes requested";
+          }
         }
         if (patch.priority !== undefined && patch.priority !== current.priority) {
           changes.priority = patch.priority;
@@ -387,6 +414,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       });
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
+      if (verdict) {
+        const latest = (await comments.listCommentsForTask(db, companyId, id)).filter((c) => c.authorKind === "user").at(-1);
+        const line = `Verdict on ${row.identifier}: ${verdict}`;
+        void retainOperatorFeedback(companyId, id, actor, latest ? `${line}\n\n${latest.body}` : line, (identifier) => `operator verdict on ${identifier}`);
+      }
       return repo.toTask(row);
     },
 
@@ -448,7 +480,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
       await requireCompany(companyId);
-      return db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
+      const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
+      void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);
+      return comment;
     },
     addCommentInTx,
 

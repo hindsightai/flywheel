@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EnsureBankInput, HindsightBanks } from "./banks";
+import type { BankStats, EnsureBankInput, HindsightBanks, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -9,6 +9,8 @@ export interface FakeBank {
   documents: string[][];
   mentalModels: number;
   stats: BankStats;
+  /** Every item retained into the bank, oldest first. */
+  retained: RetainItem[];
 }
 
 export interface FakeCall {
@@ -26,6 +28,8 @@ export interface FakeHindsight extends HindsightBanks {
   /** Test helper: a document with these tags exists in the bank (creating the bank if needed). */
   addDocument(bankId: string, tags: readonly string[]): void;
   setMentalModels(bankId: string, count: number): void;
+  /** Test helper: what retain() stored in the bank, oldest first (a copy). */
+  retained(bankId: string): RetainItem[];
 }
 
 const emptyStats = (): BankStats => ({
@@ -67,6 +71,7 @@ export function createFakeHindsight(): FakeHindsight {
       documents: [],
       mentalModels: 0,
       stats: emptyStats(),
+      retained: [],
     };
 
   return {
@@ -91,6 +96,9 @@ export function createFakeHindsight(): FakeHindsight {
       bank.mentalModels = count;
       banks.set(bankId, bank);
     },
+    retained(bankId) {
+      return [...(banks.get(bankId)?.retained ?? [])];
+    },
     async ensureBank(input: EnsureBankInput) {
       touch("ensureBank", input.bankId);
       const bank = bankOrNew(input.bankId);
@@ -114,6 +122,25 @@ export function createFakeHindsight(): FakeHindsight {
     },
     async countDocuments(bankId, tags) {
       return existing("countDocuments", bankId).documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
+    },
+    async retain(bankId, items) {
+      touch("retain", bankId);
+      const bank = bankOrNew(bankId);
+      bank.retained.push(...items.map((item) => ({ ...item, tags: [...item.tags], scopes: item.scopes.map((s) => [...s]) })));
+      bank.stats.totalDocuments = bank.documents.length + bank.retained.filter((item) => item.documentId !== null).length;
+      bank.stats.lastMemoryWriteAt = new Date().toISOString();
+      banks.set(bankId, bank);
+    },
+    /** Substring recall: an item matches when its tags intersect any group (any_strict) and it shares a word with the query; newest first. */
+    async recall(bankId, query) {
+      const bank = existing("recall", bankId);
+      const words = query.query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+      const inScope = (item: RetainItem) => query.tagGroups.length === 0 || query.tagGroups.some((g) => g.tags.some((t) => item.tags.includes(t)));
+      const relevant = (item: RetainItem) => words.length === 0 || words.some((w) => item.content.toLowerCase().includes(w));
+      return bank.retained
+        .filter((item) => inScope(item) && relevant(item))
+        .reverse()
+        .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world" }));
     },
   };
 }

@@ -96,4 +96,30 @@ describe("createFakeHindsight", () => {
     expect(err).toMatchObject({ operation: "getBankConfig", bankId: "hos-nope", status: 404 });
     expect(hs.calls.at(-1)).toEqual({ operation: "getBankConfig", bankId: "hos-nope" });
   });
+
+  it("retain records items with their tags and scopes, and counts document items as documents", async () => {
+    const hs = createFakeHindsight();
+    await hs.retain("hos-acme", [
+      { content: "The ICP dislikes jargon.", tags: ["agent:wren", "company", "kind:feedback"], scopes: [["agent:wren"], ["company"]], context: "operator comment on ACME-7", documentId: null },
+      { content: "# Script\n\nHook first.", tags: ["goal:video-1", "company", "kind:work"], scopes: [["company"]], documentId: "goal/video-1/task/ACME-7/script" },
+    ]);
+    expect(hs.retained("hos-acme")).toHaveLength(2);
+    expect(hs.retained("hos-acme")[0]).toMatchObject({ tags: ["agent:wren", "company", "kind:feedback"], scopes: [["agent:wren"], ["company"]] });
+    expect((await hs.getBankStats("hos-acme")).totalDocuments).toBe(1);
+    expect(hs.calls.at(0)).toEqual({ operation: "retain", bankId: "hos-acme" });
+  });
+
+  it("recall answers retained items whose tags intersect any group and whose text shares a word with the query, newest first", async () => {
+    const hs = createFakeHindsight();
+    await hs.retain("hos-acme", [
+      { content: "The ICP dislikes jargon.", tags: ["agent:wren", "company"], scopes: [["agent:wren"], ["company"]], documentId: null },
+      { content: "Hooks should name the viewer's problem.", tags: ["agent:wren", "company"], scopes: [["agent:wren"], ["company"]], documentId: null },
+      { content: "Hooks for the editor only.", tags: ["agent:kai"], scopes: [["agent:kai"]], documentId: null },
+    ]);
+    const hits = await hs.recall("hos-acme", { query: "Write some hooks", tagGroups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], maxTokens: 1500 });
+    expect(hits.map((h) => h.text)).toEqual(["Hooks should name the viewer's problem."]);
+    const all = await hs.recall("hos-acme", { query: "", tagGroups: [{ tags: ["agent:wren"], match: "any_strict" }], maxTokens: 1500 });
+    expect(all.map((h) => h.text)).toEqual(["Hooks should name the viewer's problem.", "The ICP dislikes jargon."]);
+    await expect(hs.recall("hos-nope", { query: "x", tagGroups: [], maxTokens: 10 })).rejects.toMatchObject({ operation: "recall", bankId: "hos-nope", status: 404 });
+  });
 });

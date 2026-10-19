@@ -66,6 +66,22 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
     expect(await configStatusOnceEvicted()).toBe(404);
   }, 45_000);
 
+  it("retains a fact with scope tags and recalls it by tag group; another agent's scope sees nothing", async () => {
+    // Synchronous retain runs Hindsight's extraction, so this client waits longer than the server's default.
+    const hs = createRealHindsight({ baseUrl: url, apiKey, timeoutMs: 60_000 });
+    const memBank = `${bankId}-mem`;
+    await hs.ensureBank({ bankId: memBank, reflectMission: "Ship one great video a week", disposition: { skepticism: 3, literalism: 3, empathy: 3 } });
+    try {
+      await hs.retain(memBank, [{ content: "The ICP dislikes jargon and wants the hook in the first sentence.", tags: ["agent:wren-ito", "company", "task:LIVE-1", "kind:feedback"], scopes: [["agent:wren-ito"], ["company"]], context: "operator comment on LIVE-1", documentId: null }]);
+      const hits = await hs.recall(memBank, { query: "What does the ICP want from a hook?", tagGroups: [{ tags: ["agent:wren-ito", "company"], match: "any_strict" }], maxTokens: 1500 });
+      expect(hits.length).toBeGreaterThan(0);
+      expect(hits.map((h) => h.text).join("\n")).toMatch(/jargon|hook/i);
+      expect(await hs.recall(memBank, { query: "What does the ICP want from a hook?", tagGroups: [{ tags: ["agent:someone-else"], match: "any_strict" }], maxTokens: 1500 })).toEqual([]);
+    } finally {
+      await hs.deleteBank(memBank).catch(() => undefined);
+    }
+  }, 90_000);
+
   // Hindsight caches the bank row per process (engine/bank_info_cache, HINDSIGHT_API_BANK_INFO_CACHE_TTL_SECONDS,
   // 30 s by default) and delete_bank evicts only the stats cache, so GET /config keeps answering 200 for a deleted
   // bank until that entry expires. Poll until the 404 arrives, bounded by the TTL plus a margin.
