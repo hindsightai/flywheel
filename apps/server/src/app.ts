@@ -47,6 +47,8 @@ export interface RuntimeOptions {
   autoKick?: boolean | undefined;
   /** The harness a hire gets when the request names none; defaults to the registry's recommendation (`process` when no CLI is detected). The test harness pins the fake. */
   defaultHarness?: (() => AgentHarness | Promise<AgentHarness>) | undefined;
+  /** The scheduler's claim lock_timeout; the admission_lock test shortens it from the 2 s default. */
+  claimLockTimeoutMs?: number | undefined;
 }
 
 export type AppDeps = HealthDeps & {
@@ -103,7 +105,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
   return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, runtime };
 }
@@ -133,9 +135,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
 
   app.route("/", healthRoutes(config, deps));
-  app.route("/", meRoutes(deps));
+  app.route("/", meRoutes({ db: deps.db, principal }));
   app.route("/", harnessRoutes({ registry }));
-  app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
+  app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));

@@ -6,7 +6,7 @@ import { createTestContext, type TestContext } from "../test/harness";
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  ctx = await createTestContext({}, { runtime: "manual", claimLockTimeoutMs: 200 });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -101,7 +101,7 @@ describe("scheduler tick", () => {
   it("a locked agent row makes the claim fail fast: the wake stays pending with admission_lock, and the third try refuses it", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
     const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
-    // Hold a row lock on the agent from a second connection; the tick's `SET LOCAL lock_timeout` turns the wait into 55P03.
+    // Hold a row lock on the agent from a second connection; the tick's `SET LOCAL lock_timeout` (200 ms here) turns the wait into 55P03.
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const holder = ctx.sql.begin(async (tx) => {
@@ -124,7 +124,30 @@ describe("scheduler tick", () => {
       release();
       await holder;
     }
-  }, 20_000);
+  });
+
+  it("a timed wake that comes due while a run is still on its task waits for that run (no sentence, no second run) and is admitted once it ends", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    // schedule_wake past the enqueue-time deferral: a pending wake with its own time, already due.
+    const outcome = await ctx.runtime.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason: "scheduled", detail: "run-1", requestedBy: { kind: "agent", id: agent.id }, notBefore: new Date(Date.now() - 1) });
+    expect(outcome.kind).toBe("enqueued");
+    const r = await ctx.runtime.tick();
+    expect(r).toMatchObject({ claimed: 1, admitted: 0, refused: 1 });
+    const [, timed] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id)).orderBy(agentWakeupRequests.createdAt);
+    expect(timed).toMatchObject({ status: "pending", refusedCode: "deferred", reason: "scheduled" });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json()).items).toHaveLength(1);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+    ctx.fakeAdapter.behave({});
+    await ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${task.id}`)).json();
+    expect(runs.items.map((x: { invocationSource: string; status: string }) => [x.invocationSource, x.status])).toEqual([["scheduled", "completed"], ["assigned", "completed"]]);
+  });
 });
 
 describe("scheduler kick (runtime: auto)", () => {

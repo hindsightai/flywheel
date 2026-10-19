@@ -8,7 +8,7 @@ export interface AdmissionSnapshot {
   runningRuns: number;
   runsToday: number;
   costTodayCents: number;
-  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null } | null;
+  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
   /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
   actionableTasks?: number | undefined;
   noProgressStreak: number;
@@ -18,7 +18,7 @@ export interface AdmissionSnapshot {
 
 export type AdmissionDecision =
   | { kind: "admit" }
-  | { kind: "refuse"; code: BlockedReasonCode; params: BlockedReasonParams; keep: boolean; notBefore?: Date; agentLevel?: boolean; /** Only the dependency gate moves the status (Decisions). */ setStatus?: "blocked" }
+  | { kind: "refuse"; code: BlockedReasonCode; params: BlockedReasonParams; keep: boolean; notBefore?: Date; agentLevel?: boolean; /** Only the dependency gate moves the status (Decisions). */ setStatus?: "blocked"; /** No sentence on the task: the running run already explains it. */ silent?: boolean }
   | { kind: "drop"; why: "task_closed" | "task_reassigned" | "agent_gone" };
 
 const CHILDREN_GATED: readonly WakeReason[] = ["continuation", "children_completed", "timer"];
@@ -48,6 +48,9 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     if (s.task.assigneeAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
+    // A timed wake (schedule_wake) is not deferred at enqueue; when it comes due while a run is still on the task it waits for
+    // that run to end (the finalizer's kick claims it), without a sentence and without starting a second run on the same task.
+    if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
     if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
     if (s.task.openBlockers.length > 0) {
       // Paperclip's issue_dependencies_blocked leaves the issue `blocked`; an already-blocked task keeps its status.

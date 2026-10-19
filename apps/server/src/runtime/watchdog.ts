@@ -4,13 +4,13 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findRun, listRunsByStatus, mergeMarks, updateRun, type RunRow } from "../repos/runs";
+import { findTask } from "../repos/tasks";
 import { insertDecision, listDecisions, toWatchdogDecision } from "../repos/watchdog";
 import type { BlockerService } from "../services/blockers";
 import type { RunService } from "./runs";
 
 export const SILENCE_SUSPICION_MS = 5 * 60_000; // Paperclip ACTIVE_RUN_OUTPUT_SUSPICION_THRESHOLD_MS
 export const SILENCE_CRITICAL_MS = 15 * 60_000; // ACTIVE_RUN_OUTPUT_CRITICAL_THRESHOLD_MS
-export const CONTINUE_REARM_MS = 30 * 60_000; // ACTIVE_RUN_OUTPUT_CONTINUE_REARM_MS
 export const SCAN_LIMIT = 100;
 const NO_OUTPUT_HARNESSES = new Set(["http"]);
 
@@ -31,6 +31,13 @@ export function classifySilence(r: ClockRow & Pick<RunRow, "status" | "harness" 
 
 export function createWatchdog(deps: { db: Database; log: Logger; runs: RunService; blockers: BlockerService }) {
   const { db } = deps;
+
+  /** Only the watchdog's own sentence is cleared: a task that meanwhile says `coalesced` or `agent_blocked` keeps that. */
+  async function clearInactivity(companyId: string, taskId: string, resolvedBy: "run_advanced" | "operator", runId: string): Promise<void> {
+    const task = await findTask(db, companyId, taskId);
+    if (task?.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId, taskId, resolvedBy, runId });
+  }
+
   return {
     /** Every tick (Paperclip: every scheduler interval) over at most SCAN_LIMIT running runs. */
     async evaluate(now: Date): Promise<{ suspicious: number; critical: number }> {
@@ -50,7 +57,7 @@ export function createWatchdog(deps: { db: Database; log: Logger; runs: RunServi
             await deps.blockers.block(null, { companyId: run.companyId, taskId: run.taskId, cause: "inactivity", params: { agent: agent?.name ?? "The agent", minutes, level }, runId: run.id });
           }
         } else if (run.taskId && (run.watchdog === "suspicious" || run.watchdog === "critical")) {
-          await deps.blockers.clear(null, { companyId: run.companyId, taskId: run.taskId, resolvedBy: "operator", runId: run.id });
+          await clearInactivity(run.companyId, run.taskId, "run_advanced", run.id); // output resumed: the run moved on by itself
         }
       }
       return counts;
@@ -64,9 +71,7 @@ export function createWatchdog(deps: { db: Database; log: Logger; runs: RunServi
       const row = await insertDecision(db, { id: newId(), companyId, runId, decision: input.decision, snoozedUntil, note: input.note ?? null, decidedByKind: actor.kind, decidedById: actor.id });
       if (input.decision === "snooze") await updateRun(db, runId, { watchdog: "snoozed", watchdogSnoozedUntil: snoozedUntil });
       if (input.decision === "dismiss") await updateRun(db, runId, { watchdog: "not_applicable", watchdogDismissed: true });
-      if (input.decision === "snooze" || input.decision === "dismiss") {
-        if (run.taskId) await deps.blockers.clear(null, { companyId, taskId: run.taskId, resolvedBy: "operator", runId });
-      }
+      if ((input.decision === "snooze" || input.decision === "dismiss") && run.taskId) await clearInactivity(companyId, run.taskId, "operator", runId);
       await deps.runs.appendEvent(runId, "watchdog", { decision: input.decision, snoozedUntil: snoozedUntil?.toISOString() ?? null, note: input.note ?? null });
       if (input.decision === "kill") {
         // The executor's finalize reads the mark when the abort lands: `watchdog_killed` (retryable) instead of `cancelled`.

@@ -1,3 +1,4 @@
+import { hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -14,6 +15,28 @@ async function create(body: Record<string, unknown> = acme) {
   const res = await ctx.request("POST", "/api/v1/companies", body);
   return { res, body: await res.json() };
 }
+
+describe("agent keys on the company routes", () => {
+  it("cannot list, create, resolve by slug, edit, or delete companies (401), but can read their own company", async () => {
+    const { body: company } = await create();
+    const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
+    const asAgent = { authorization: `Bearer ${agent.apiKey.token}` };
+    for (const [method, path, payload] of [
+      ["GET", "/api/v1/companies", undefined],
+      ["POST", "/api/v1/companies", { name: "Other", slug: "other" }],
+      ["PATCH", `/api/v1/companies/${company.id}`, { mission: "Take over" }],
+      ["DELETE", `/api/v1/companies/${company.id}`, undefined],
+    ] as const) {
+      const res = await ctx.request(method, path, payload, asAgent);
+      expect(res.status, `${method} ${path}`).toBe(401);
+      expect((await res.json()).error.code).toBe("unauthorized");
+    }
+    // by-slug sits under the company guard, whose `by-slug` segment is never the agent's company: refused there first (403), and by the route's requireUser behind it.
+    expect((await ctx.request("GET", `/api/v1/companies/by-slug/${acme.slug}`, undefined, asAgent)).status).toBe(403);
+    expect((await ctx.request("GET", `/api/v1/companies/${company.id}`, undefined, asAgent)).status).toBe(200);
+    expect((await ctx.request("GET", `/api/v1/companies/${company.id}`)).status).toBe(200);
+  });
+});
 
 describe("POST /api/v1/companies", () => {
   it("provisions the bank, derives the task key, inserts the row, and makes the operator its owner", async () => {

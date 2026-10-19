@@ -8,7 +8,7 @@ const base: AdmissionSnapshot = {
   runningRuns: 0,
   runsToday: 0,
   costTodayCents: 0,
-  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", openBlockers: [], openChildren: 0, checkout: null },
+  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", openBlockers: [], openChildren: 0, checkout: null, runningRunId: null },
   noProgressStreak: 0,
   lastRunFinishedAt: null,
   now: new Date("2026-10-19T12:00:00Z"),
@@ -20,6 +20,9 @@ describe("decideAdmission", () => {
   });
   it("keeps the wake pending while the slot is full, with slot_full", () => {
     expect(decideAdmission({ ...base, runningRuns: 1 })).toEqual({ kind: "refuse", code: "slot_full", params: { agent: "Writer" }, keep: true });
+  });
+  it("keeps a wake pending, silently, while a run is still on its task (a timed wake that came due mid-run)", () => {
+    expect(decideAdmission({ ...base, wake: { reason: "scheduled", taskId: "t" }, task: { ...base.task!, runningRunId: "r1" } })).toEqual({ kind: "refuse", code: "deferred", params: { agent: "Writer" }, keep: true, silent: true });
   });
   it("refuses on the daily caps (UTC day), keeping the wake for tomorrow", () => {
     expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2 } }, runsToday: 2 })).toMatchObject({ kind: "refuse", code: "daily_run_cap", keep: true });

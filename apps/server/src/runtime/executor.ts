@@ -5,6 +5,7 @@ import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
+import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
@@ -256,6 +257,24 @@ export function createExecutor(deps: ExecutorDeps) {
 
     const base = { exitCode: result.exitCode, signal: result.signal, usage: result.usage, costCents: result.costCents, summary: result.summary, effects, failureMessage: result.failureMessage, result: result.result, sessionId: result.sessionId };
 
+    try {
+      await settle(run, agent, task, failureCode, outcome, base, producedOutput, result);
+    } catch (err) {
+      // The deadline sweep (or a cancel) finalized the row between the status check above and finish(): its outcome stands.
+      if (err instanceof ConflictError) {
+        log.warn("run already finalized; keeping the earlier outcome", { runId, failureCode, detail: err.message });
+        return;
+      }
+      throw err;
+    }
+    await deps.runs.setDeadline(runId, null);
+    await releaseDeferred(run.companyId, run.taskId);
+    deps.kick();
+  }
+
+  /** The status-specific writes of finalize; finish() is first in every branch, so a lost race writes nothing else. */
+  async function settle(run: RunRow, agent: AgentRow, task: TaskRow | null, failureCode: FailureCode | null, outcome: RunOutcome, base: Omit<Parameters<RunService["finish"]>[1], "status" | "outcome" | "failureCode" | "retryAt">, producedOutput: boolean, result: FinalizeResult): Promise<void> {
+    const runId = run.id;
     if (failureCode === null) {
       await deps.runs.finish(runId, { ...base, status: "completed", outcome, failureCode: null });
       if (task) await afterSuccess(run, agent, task, outcome);
@@ -281,9 +300,6 @@ export function createExecutor(deps: ExecutorDeps) {
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, detail: result.failureMessage ?? "" }, mirrorToTasks: true });
       }
     }
-    await deps.runs.setDeadline(runId, null);
-    await releaseDeferred(run.companyId, run.taskId);
-    deps.kick();
   }
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {

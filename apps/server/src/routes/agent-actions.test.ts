@@ -81,6 +81,13 @@ describe("agent action routes", () => {
     expect(body.wake).toMatchObject({ reason: "scheduled", status: "pending" });
     expect(Date.parse(body.wake.notBefore)).toBeGreaterThan(Date.now() + 500_000);
     expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ wakeScheduled: true });
+    // Keyed on the minute: the same time again is told to the agent as a duplicate; another time is another wake.
+    const again = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600 });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details.code).toBe("duplicate");
+    expect((await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 7200 })).status).toBe(202);
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${writer.id}/wakes`)).json();
+    expect(wakes.items.filter((w: { reason: string; status: string }) => w.reason === "scheduled" && w.status === "pending")).toHaveLength(2);
   });
   it("reassign_task hands another task to the editor with a reason and wakes it; the bound task and finished tasks are refused", async () => {
     const other = await createTask(ctx, companyId, { title: "Other", status: "in_progress", assignee: { kind: "agent", id: writer.id } });

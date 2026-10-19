@@ -70,6 +70,21 @@ describe("wake enqueue", () => {
     expect((await wakesFor(writer.id)).length).toBe(before);
   });
 
+  it("a refused receipt does not hold the cause's key: once the harness is set, reassigning the task wakes the agent", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "process", config: {} } }); // no command: not configured
+    const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    let wakes = await wakesFor(agent.id);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ status: "refused", refusedCode: "no_harness" });
+    expect(wakes[0]?.idempotencyKey).toBe(`assigned:${agent.id}:${task.id}:${task.id}#refused:${wakes[0]?.id}`);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { harness: { kind: "fake", config: {} } })).status).toBe(200);
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: null });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: agent.id } });
+    wakes = await wakesFor(agent.id);
+    expect(wakes.map((w) => w.status)).toEqual(["refused", "pending"]);
+    expect(wakes[1]?.idempotencyKey).toBe(`assigned:${agent.id}:${task.id}:${task.id}`);
+  });
+
   it("closing the last child wakes the parent's agent once; closing a blocker wakes the blocked task's agent", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
     const parent = await createTask(ctx, companyId, { title: "Parent", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });

@@ -32,6 +32,14 @@ describe("AgentPatch", () => {
   });
 });
 
+describe("AgentPatch.heartbeat", () => {
+  it("carries only the fields the patch names, with no defaults filled in (the server merges it over the stored policy)", () => {
+    expect(AgentPatch.parse({ heartbeat: { intervalSec: 5 } }).heartbeat).toEqual({ intervalSec: 5 });
+    expect(AgentPatch.parse({ heartbeat: { maxDailyRuns: null } }).heartbeat).toEqual({ maxDailyRuns: null });
+    expect(AgentPatch.safeParse({ heartbeat: { maxConcurrentRuns: 0 } }).success).toBe(false);
+  });
+});
+
 describe("OrgChart", () => {
   it("parses nested nodes", () => {
     const node = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", slug: "cmo", name: "CMO", title: "CMO", status: "active" };

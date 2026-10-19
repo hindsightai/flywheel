@@ -62,6 +62,8 @@ const TRANSITIONS: Record<RunStatus, readonly RunStatus[]> = {
 
 const TRUNCATION_MARK = "\n[run output truncated: the log reached its size limit]\n";
 const encoder = new TextEncoder();
+/** Event kinds the adapter produces (the watchdog's silence clock moves on them); status, system, watchdog, effect, and comment_delivered are the runtime's own. */
+const ADAPTER_EVENT_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(["assistant", "tool_use", "tool_result", "stderr", "usage", "adapter"]);
 
 /** Everything that writes a run row goes through here, so status transitions, activity, and the bus stay consistent. */
 export function createRunService(deps: RunServiceDeps) {
@@ -84,6 +86,7 @@ export function createRunService(deps: RunServiceDeps) {
 
   async function appendEvent(runId: string, kind: RunEventKind, data: Record<string, unknown>, executor?: Executor): Promise<void> {
     const run = await load(runId);
+    if (ADAPTER_EVENT_KINDS.has(kind)) await repo.updateRun(executor ?? db, runId, { lastOutputAt: new Date() });
     const row = await insertRunEvent(executor ?? db, newId(), run.companyId, runId, kind, boundPayload(data));
     bus.publish(runId, run.companyId, toRunEvent(row));
   }
@@ -223,6 +226,8 @@ export function createRunService(deps: RunServiceDeps) {
     async appendLog(runId: string, stream: "stdout" | "stderr" | "system", text: string): Promise<void> {
       if (!text) return;
       const run = await load(runId);
+      // The silence clock moves on every byte the adapter produces, stored or not: a run past the log cap is not a stalled run.
+      await repo.updateRun(db, runId, { lastOutputAt: new Date() });
       if (run.logBytes >= deps.logMaxBytes || run.marks.logTruncated) return;
       let remaining = text;
       let total = run.logBytes;

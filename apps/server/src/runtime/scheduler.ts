@@ -6,10 +6,10 @@ import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
 import { findCheckout } from "../repos/checkouts";
-import { countActiveForAgent, countRunsStartedInWindow, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
+import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
-import { claimDueWakes, updateWake, type WakeRow } from "../repos/wakes";
+import { claimDueWakes, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
@@ -30,6 +30,8 @@ export interface SchedulerDeps {
   /** HOS_RUNTIME_TICK_MS; Paperclip's default 30 s, floor 10 s. */
   tickMs: number;
   claimLimit?: number;
+  /** `SET LOCAL lock_timeout` for the claim transaction; a held row errors (55P03) instead of stalling the tick. Tests shorten it. */
+  claimLockTimeoutMs?: number | undefined;
 }
 
 export interface TickResult {
@@ -45,6 +47,7 @@ export interface TickResult {
 
 /** Paperclip gives up on lock contention at once (queue.ts:231); this plan keeps the wake pending for three ticks, then refuses it with admission_lock. */
 export const MAX_CLAIM_ATTEMPTS = 3;
+export const DEFAULT_CLAIM_LOCK_TIMEOUT_MS = 2000;
 const LOCK_ERRORS = new Set(["55P03", "40P01"]);
 /**
  * A kick usually comes from an enqueue inside its caller's still-open transaction (the task triggers, resume, clear-error),
@@ -54,6 +57,7 @@ const KICK_RETRY_DELAYS_MS = [250, 1000] as const;
 
 export function createScheduler(deps: SchedulerDeps) {
   const { db, log } = deps;
+  const lockTimeoutMs = Math.max(1, Math.trunc(deps.claimLockTimeoutMs ?? DEFAULT_CLAIM_LOCK_TIMEOUT_MS));
   let timer: NodeJS.Timeout | null = null;
   let ticking: Promise<TickResult> | null = null;
   let pendingKick = false;
@@ -101,6 +105,7 @@ export function createScheduler(deps: SchedulerDeps) {
         openBlockers: (await listOpenBlockersForTask(tx, wake.companyId, task.id)).map((b) => b.identifier),
         openChildren: await countOpenChildren(tx, wake.companyId, task.id),
         checkout: checkout ? { agentId: checkout.agentId, agentName: other?.name ?? agent.name, forced: checkout.forced } : null,
+        runningRunId: (await findRunningRunForTask(tx, wake.companyId, task.id))?.id ?? null,
       };
       const recent = await listRecentRunsForTask(tx, task.id);
       for (const run of recent) {
@@ -128,26 +133,26 @@ export function createScheduler(deps: SchedulerDeps) {
   async function admitOne(tx: Executor, wake: WakeRow, now: Date): Promise<{ counter: "admitted" | "refused" | "dropped"; runId: string | null }> {
     const agent = await findAgent(tx, wake.companyId, wake.agentId);
     if (!agent) {
-      await updateWake(tx, wake.id, { status: "refused", refusedCode: "agent_gone", resolvedAt: now });
+      await refuseWake(tx, wake.id, "agent_gone", now);
       return { counter: "dropped", runId: null };
     }
     const decision = decideAdmission(await snapshot(tx, wake, agent, now));
     if (decision.kind === "drop") {
-      await updateWake(tx, wake.id, { status: "refused", refusedCode: decision.why, resolvedAt: now });
+      await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };
     }
     if (decision.kind === "refuse") {
       if (decision.agentLevel) await deps.blockers.blockAgent(tx, { companyId: wake.companyId, agentId: agent.id, cause: decision.code, params: decision.params, mirrorToTasks: false });
-      if (wake.taskId) {
+      if (wake.taskId && !decision.silent) {
         await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: decision.code, params: decision.params, wakeId: wake.id });
         if (decision.setStatus) await deps.tasks.blockStatus(tx, wake.companyId, wake.taskId, { kind: "agent", id: agent.id });
       }
       if (decision.keep) {
-        // slot_full waits for the finalizer's kick (no fixed delay); the daily caps wait for the next UTC day; throttle carries its own time.
+        // slot_full and a run still on the task wait for the finalizer's kick (no fixed delay); the daily caps wait for the next UTC day; throttle carries its own time.
         const notBefore = decision.notBefore ?? (decision.code === "daily_run_cap" || decision.code === "daily_cost_cap" ? utcDayWindow(now).end : null);
         await updateWake(tx, wake.id, { refusedCode: decision.code, notBefore });
       } else {
-        await updateWake(tx, wake.id, { status: "refused", refusedCode: decision.code, resolvedAt: now });
+        await refuseWake(tx, wake.id, decision.code, now);
       }
       return { counter: "refused", runId: null };
     }
@@ -183,7 +188,7 @@ export function createScheduler(deps: SchedulerDeps) {
         const launches: { runId: string }[] = [];
         await db.transaction(async (tx) => {
           // A held row lock errors instead of waiting, so one stuck row never stalls the tick (Decisions: admission_lock).
-          await tx.execute(sql`set local lock_timeout = '2s'`);
+          await tx.execute(sql.raw(`set local lock_timeout = '${lockTimeoutMs}ms'`));
           const wakes = await claimDueWakes(tx, deps.claimLimit ?? 50, now);
           result.claimed = wakes.length;
           for (const wake of wakes) {
@@ -200,7 +205,8 @@ export function createScheduler(deps: SchedulerDeps) {
               result.lockContention += 1;
               const attempts = wake.claimAttempts + 1;
               const exhausted = attempts >= MAX_CLAIM_ATTEMPTS;
-              await updateWake(tx, wake.id, exhausted ? { claimAttempts: attempts, status: "refused", refusedCode: "admission_lock", resolvedAt: now } : { claimAttempts: attempts, notBefore: null });
+              if (exhausted) await refuseWake(tx, wake.id, "admission_lock", now, { claimAttempts: attempts });
+              else await updateWake(tx, wake.id, { claimAttempts: attempts, notBefore: null });
               if (wake.taskId) {
                 const agent = await findAgent(tx, wake.companyId, wake.agentId);
                 await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempt: attempts, max: MAX_CLAIM_ATTEMPTS }, wakeId: wake.id });

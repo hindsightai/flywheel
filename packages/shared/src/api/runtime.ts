@@ -9,20 +9,48 @@ export { TaskCheckout } from "./tasks";
 
 // ---- Heartbeat policy (Paperclip runtimeConfig.heartbeat, server/src/services/heartbeat/queue.ts:393-425) ----
 
+const heartbeatField = {
+  enabled: z.boolean(),
+  /** 0 means no timer; the agent runs only on demand. */
+  intervalSec: z.number().int().min(0).max(7 * 24 * 3600),
+  wakeOnDemand: z.boolean(),
+  maxConcurrentRuns: z.number().int().min(1).max(16),
+  skipTimerWhenNoActionableWork: z.boolean(),
+  maxDailyRuns: z.number().int().min(1).nullable(),
+  maxDailyCostCents: z.number().int().min(1).nullable(),
+};
+
 export const HeartbeatPolicy = z
   .object({
-    enabled: z.boolean().default(true),
-    /** 0 means no timer; the agent runs only on demand. */
-    intervalSec: z.number().int().min(0).max(7 * 24 * 3600).default(0),
-    wakeOnDemand: z.boolean().default(true),
-    maxConcurrentRuns: z.number().int().min(1).max(16).default(1),
-    skipTimerWhenNoActionableWork: z.boolean().default(true),
-    maxDailyRuns: z.number().int().min(1).nullable().default(null),
-    maxDailyCostCents: z.number().int().min(1).nullable().default(null),
+    enabled: heartbeatField.enabled.default(true),
+    intervalSec: heartbeatField.intervalSec.default(0),
+    wakeOnDemand: heartbeatField.wakeOnDemand.default(true),
+    maxConcurrentRuns: heartbeatField.maxConcurrentRuns.default(1),
+    skipTimerWhenNoActionableWork: heartbeatField.skipTimerWhenNoActionableWork.default(true),
+    maxDailyRuns: heartbeatField.maxDailyRuns.default(null),
+    maxDailyCostCents: heartbeatField.maxDailyCostCents.default(null),
   })
   .meta({ id: "HeartbeatPolicy" });
 export type HeartbeatPolicy = z.infer<typeof HeartbeatPolicy>;
 export const DEFAULT_HEARTBEAT_POLICY: Readonly<HeartbeatPolicy> = Object.freeze(HeartbeatPolicy.parse({}));
+
+/**
+ * `AgentPatch.heartbeat`: the same fields, every one optional and none defaulted. zod's `.partial()` keeps `.default()`,
+ * so a patch of one field would silently reset the others; the server merges this over the stored policy and
+ * validates the result with HeartbeatPolicy.
+ */
+export const HeartbeatPolicyPatch = z
+  .object({
+    enabled: heartbeatField.enabled.optional(),
+    intervalSec: heartbeatField.intervalSec.optional(),
+    wakeOnDemand: heartbeatField.wakeOnDemand.optional(),
+    maxConcurrentRuns: heartbeatField.maxConcurrentRuns.optional(),
+    skipTimerWhenNoActionableWork: heartbeatField.skipTimerWhenNoActionableWork.optional(),
+    maxDailyRuns: heartbeatField.maxDailyRuns.optional(),
+    maxDailyCostCents: heartbeatField.maxDailyCostCents.optional(),
+  })
+  .meta({ id: "HeartbeatPolicyPatch" });
+export type HeartbeatPolicyPatch = z.infer<typeof HeartbeatPolicyPatch>;
 
 // ---- Wake queue ----
 

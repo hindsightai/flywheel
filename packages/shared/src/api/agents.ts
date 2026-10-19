@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
-import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy } from "./runtime";
+import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy, HeartbeatPolicyPatch } from "./runtime";
 
 /** `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing writes it, so the API never returns it. */
 export const AgentStatus = z.enum(["active", "paused", "retired"]);
@@ -74,7 +74,7 @@ export const AgentPatch = z
     charter: Charter.optional(),
     status: SettableAgentStatus.optional(),
     reportsToAgentId: Id.nullable().optional(),
-    heartbeat: HeartbeatPolicy.partial().optional(),
+    heartbeat: HeartbeatPolicyPatch.optional(),
     harness: AgentHarnessPatch.optional(),
   })
   .strict()

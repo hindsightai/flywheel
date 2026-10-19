@@ -1,3 +1,5 @@
+import { agentApiKeys } from "@hindsight-os/db";
+import { generateAgentKey } from "../auth/agent-keys";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -57,5 +59,23 @@ describe("the agent's own view", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Hi" }, { authorization: `Bearer ${agent.apiKey.token}`, "x-hos-run-id": "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" });
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("run_not_active");
+    // A malformed id is refused the same way, not passed to Postgres as a uuid.
+    const malformed = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Hi" }, { authorization: `Bearer ${agent.apiKey.token}`, "x-hos-run-id": "not-a-run" });
+    expect(malformed.status).toBe(403);
+    expect((await malformed.json()).error.code).toBe("run_not_active");
+  });
+
+  it("a per-run key works only with its run header and a running run; without the header it is 403, never a standing credential", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const generated = generateAgentKey();
+    await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51", companyId, agentId: agent.id, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+    const bare = await ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${generated.token}` });
+    expect(bare.status).toBe(403);
+    expect((await bare.json()).error.code).toBe("run_not_active");
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    const bound = await ctx.request("GET", "/api/v1/agents/me", undefined, { authorization: `Bearer ${generated.token}`, "x-hos-run-id": run.id });
+    expect(bound.status).toBe(200);
+    expect((await bound.json()).runId).toBe(run.id);
   });
 });

@@ -59,9 +59,6 @@ export interface TaskChanges {
   goalId?: string | null;
   dueDate?: string | null;
   completedAt?: Date | null;
-  blockedReasonCode?: string | null;
-  blockedReasonParams?: BlockedReasonParams | null;
-  blockedSince?: Date | null;
 }
 
 /** Spec §6 list filters; every member is optional and they combine with AND. */

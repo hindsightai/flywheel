@@ -26,6 +26,8 @@ export interface RuntimeDeps {
   runs: ReturnType<typeof createRunService>;
   /** false in the manual test harness: a finished run never kicks the scheduler, so nothing ticks unless the suite calls tick(). */
   autoKick: boolean;
+  /** The claim transaction's lock_timeout (scheduler); the admission_lock test shortens it. */
+  claimLockTimeoutMs?: number | undefined;
 }
 
 /** Assembles the runtime; the one place the scheduler ↔ executor cycle is tied (the executor's finalizer kicks the scheduler; the scheduler launches through the executor). */
@@ -36,9 +38,9 @@ export function createRuntime(deps: RuntimeDeps) {
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
   const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, memory: services.memory, kick: () => kicker.kick() });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs });
+  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
-  const recovery = createRecovery({ db, log, executor, finalizeOrphan: executor.finalizeOrphan });
+  const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
   return {
     bus,
     runs,

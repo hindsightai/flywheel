@@ -43,6 +43,8 @@ export interface TestContextOptions {
    * its own. `auto` is the product behaviour: an enqueue and a finished run kick the scheduler.
    */
   runtime?: "manual" | "auto";
+  /** The scheduler's claim lock_timeout; the admission_lock test passes 200 so three refusals take well under a second. */
+  claimLockTimeoutMs?: number;
 }
 
 export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
@@ -92,6 +94,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       // With the fake adapter on (the default), hires land on it, so a suite that drives the runtime never spawns a real CLI;
       // `fakeAdapter: false` leaves the hire default to the registry (`process` here, since nothing is detected).
       defaultHarness: config.fakeAdapter ? () => ({ kind: "fake", config: {} }) : undefined,
+      claimLockTimeoutMs: options.claimLockTimeoutMs,
     },
   };
   const services = createServices({ config, deps });

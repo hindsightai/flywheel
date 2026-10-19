@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { and, eq } from "drizzle-orm";
 import { runs, type Database } from "@hindsight-os/db";
-import type { Actor, User } from "@hindsight-os/shared";
+import { Id, type Actor, type User } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError, UnauthorizedError } from "../errors";
 import { findLiveKeyByHash, touchAgentApiKey } from "../repos/agent-api-keys";
@@ -21,6 +21,8 @@ export type PrincipalResolver = (c: Context<AppEnv>) => Promise<Principal>;
  * Resolves the principal once per request and caches it on the context. A bearer that does not match a live
  * key is 401 (never silently the operator). With a key, an `x-hos-run-id` header must name a running run of
  * that agent, or the request is 403 `run_not_active` — Paperclip's run binding (`agent-run-authentication.ts`).
+ * A per-run key (`purpose: "run"`, minted by the executor) is only ever valid inside its run, so it must carry the
+ * header: without one it is 403 too, which keeps a leaked run key from acting as a standing credential.
  */
 export function createPrincipalResolver(db: Database, currentUser: CurrentUserResolver): PrincipalResolver {
   return async (c) => {
@@ -36,7 +38,10 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
       await touchAgentApiKey(db, found.key.id);
       const runHeader = c.req.header(RUN_ID_HEADER) ?? null;
       let taskId: string | null = null;
+      if (found.key.purpose === "run" && !runHeader) throw new ForbiddenError("A per-run key must name its run (x-hos-run-id)", { code: "run_not_active", runId: null });
       if (runHeader) {
+        // A malformed id is answered here, not by Postgres (whose uuid error would be a 500).
+        if (!Id.safeParse(runHeader).success) throw new ForbiddenError("The run named by x-hos-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
         const [run] = await db
           .select({ id: runs.id, status: runs.status, taskId: runs.taskId })
           .from(runs)

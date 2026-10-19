@@ -264,6 +264,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null): Promise<WakeupResult> {
       if (!(await findTask(db, p.companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       const outcome = await deps.wakes.enqueue(null, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note }, notBefore: new Date(Date.now() + delaySec * 1000) });
+      // The wake is keyed on its minute: asking again for the same minute is answered, not swallowed (the MCP tool shows the body to the model).
+      if (outcome.kind === "duplicate") throw new ConflictError("A wake for this task at that time is already scheduled", { code: "duplicate", taskId });
       await mergeMarks(db, p.runId, { wakeScheduled: true });
       if (outcome.kind === "refused") return { wake: outcome.wake, run: null, refused: outcome.reason };
       if (outcome.kind === "enqueued" || outcome.kind === "deferred") return { wake: outcome.wake, run: null, refused: null };

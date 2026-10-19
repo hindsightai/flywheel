@@ -1,4 +1,5 @@
 import { users } from "@hindsight-os/db";
+import { createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -16,6 +17,14 @@ describe("GET /api/v1/me", () => {
     expect(body.user).toEqual(ctx.operator);
     expect(body.user.displayName).toBe("Operator");
     expect(body.memberships).toEqual([]);
+  });
+
+  it("refuses an agent key with 401: the operator's view is not the agent's", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
+    const res = await ctx.request("GET", "/api/v1/me", undefined, { authorization: `Bearer ${agent.apiKey.token}` });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe("unauthorized");
   });
 
   it("is documented as MeResponse", async () => {

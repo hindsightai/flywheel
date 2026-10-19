@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { agentApiKeys } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -112,6 +114,27 @@ describe("result contract", () => {
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id, forceFreshSession: true });
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+  });
+  it("the sweep fails a run past its finalization deadline with `deadline`, parked for a retry, and the task says so", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    const created = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: t.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(created.id);
+    await ctx.runtime.runs.setDeadline(created.id, new Date(Date.now() - 1000));
+    await ctx.runtime.executor.sweep(new Date());
+    expect(await ctx.runtime.runs.get(companyId, created.id)).toMatchObject({ status: "scheduled_retry", failureCode: "deadline", executionControlDeadlineAt: null });
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "deadline", params: { attempt: 1 } });
+  });
+  it("the per-run key is minted for the run, used by the adapter, and revoked once the run ends", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "completed", effects: { comments: 1 } }); // the fake posted its comment with that key
+    const keys = await ctx.db.select().from(agentApiKeys).where(eq(agentApiKeys.agentId, agentId));
+    const runKeys = keys.filter((k) => k.purpose === "run");
+    expect(runKeys).toHaveLength(1);
+    expect(runKeys[0]?.revokedAt).not.toBeNull();
+    expect(keys.filter((k) => k.purpose === "standing").every((k) => k.revokedAt === null)).toBe(true);
+    const listed = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}/api-keys`)).json();
+    expect(listed.items.every((k: { purpose: string }) => k.purpose === "standing")).toBe(true);
   });
   it("the prompt carries the wake comment, the thread, the task document, and the charter as system prompt", async () => {
     const a = await (await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind." })).json();

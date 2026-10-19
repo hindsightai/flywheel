@@ -5,7 +5,7 @@ import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
 import { findTask } from "../repos/tasks";
-import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 
 export interface WakeServiceDeps {
@@ -40,8 +40,9 @@ export type EnqueueOutcome =
   /** Recorded for the diagnostics, explains nothing: a mention of a non-assignee (Paperclip drops it silently). */
   | { kind: "ignored"; why: "mention_only"; wake: WakeupRequest | null };
 
-export const idempotencyKey = (input: Pick<EnqueueInput, "reason" | "agentId" | "taskId" | "detail">): string =>
-  `${input.reason}:${input.agentId}:${input.taskId ?? "-"}:${input.detail}`;
+/** A timed wake (schedule_wake) is keyed on its minute too, like the timer: the same run may ask for several wake times, and asking twice for the same one is one wake. */
+export const idempotencyKey = (input: Pick<EnqueueInput, "reason" | "agentId" | "taskId" | "detail" | "notBefore">): string =>
+  `${input.reason}:${input.agentId}:${input.taskId ?? "-"}:${input.detail}${input.notBefore ? `@${input.notBefore.toISOString().slice(0, 16)}` : ""}`;
 
 /**
  * The wake queue. Admission (concurrency, caps, locks) is the scheduler's job in Task 6; this service decides only
@@ -51,35 +52,31 @@ export const idempotencyKey = (input: Pick<EnqueueInput, "reason" | "agentId" | 
 export function createWakeService(deps: WakeServiceDeps) {
   const { db, log, blockers } = deps;
 
+  /** The sentence a refusal answers with: the task's own once written, else the agent's standing one for the same code, else built here. */
+  function reasonFor(code: BlockedReasonCode, agent: Pick<AgentRow, "name" | "blockedReasonCode" | "blockedReasonParams" | "blockedSince"> | null, params: Record<string, string | number>): BlockedReason {
+    if (agent && agent.blockedReasonCode === code) return { code, params: agent.blockedReasonParams ?? { agent: agent.name, ...params }, since: (agent.blockedSince ?? new Date()).toISOString() };
+    return { code, params: { agent: agent?.name ?? "The agent", ...params }, since: new Date().toISOString() };
+  }
+
   async function refuse(tx: Executor, input: EnqueueInput, agent: AgentRow, code: BlockedReasonCode, params: Record<string, string | number>): Promise<EnqueueOutcome> {
-    const row = await insertWake(tx, {
-      id: newId(),
-      companyId: input.companyId,
-      agentId: input.agentId,
-      taskId: input.taskId,
-      reason: input.reason,
-      status: "refused",
-      requestedByKind: input.requestedBy?.kind ?? null,
-      requestedById: input.requestedBy?.id ?? null,
-      payload: input.payload ?? {},
-      idempotencyKey: idempotencyKey(input),
-      refusedCode: code,
-      resolvedAt: new Date(),
-    });
+    const base = baseRow(input, "refused");
+    const row = await insertWake(tx, { ...base, idempotencyKey: refusedKey(base.idempotencyKey, base.id), refusedCode: code, resolvedAt: new Date() });
     let reason: BlockedReason | null = null;
     if (input.taskId) {
       await insertActivity(tx, { id: newId(), companyId: input.companyId, taskId: input.taskId, actorKind: null, actorId: null, kind: "wake_refused", data: { reason: input.reason, code, ...(row ? { wakeId: row.id } : {}) } });
       await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: code, params: { agent: agent.name, ...params }, ...(row ? { wakeId: row.id } : {}) });
       const task = await findTask(tx, input.companyId, input.taskId);
-      reason = task?.blockedReasonCode ? { code, params: task.blockedReasonParams ?? {}, since: (task.blockedSince ?? new Date()).toISOString() } : null;
+      if (task?.blockedReasonCode === code) reason = { code, params: task.blockedReasonParams ?? {}, since: (task.blockedSince ?? new Date()).toISOString() };
     }
-    return { kind: "refused", code, reason, wake: row ? toWakeupRequest(row) : null };
+    // A company-scope refusal (no task) still answers the sentence, from the agent card when it already carries this code.
+    return { kind: "refused", code, reason: reason ?? reasonFor(code, agent, params), wake: row ? toWakeupRequest(row) : null };
   }
 
   async function enqueue(executor: Executor | null, input: EnqueueInput): Promise<EnqueueOutcome> {
     const run = async (tx: Executor): Promise<EnqueueOutcome> => {
       const agent = await findAgent(tx, input.companyId, input.agentId);
-      if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: null, wake: null };
+      // A retired or missing agent has no code of its own (admission drops its wakes as `agent_gone`); `agent_paused` is the nearest sentence and no receipt is written.
+      if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: reasonFor("agent_paused", agent, {}), wake: null };
       const policy = agent.heartbeat;
 
       // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
@@ -124,7 +121,8 @@ export function createWakeService(deps: WakeServiceDeps) {
   }
 
   async function ignore(tx: Executor, input: EnqueueInput, why: "mention_only"): Promise<EnqueueOutcome> {
-    const row = await insertWake(tx, { ...baseRow(input, "refused"), refusedCode: why, resolvedAt: new Date() });
+    const base = baseRow(input, "refused");
+    const row = await insertWake(tx, { ...base, idempotencyKey: refusedKey(base.idempotencyKey, base.id), refusedCode: why, resolvedAt: new Date() });
     if (input.taskId) await insertActivity(tx, { id: newId(), companyId: input.companyId, taskId: input.taskId, actorKind: null, actorId: null, kind: "wake_refused", data: { reason: input.reason, code: why, ...(row ? { wakeId: row.id } : {}) } });
     return { kind: "ignored", why, wake: row ? toWakeupRequest(row) : null };
   }

@@ -28,6 +28,20 @@ export function toWakeupRequest(row: WakeRow): WakeupRequest {
   };
 }
 
+/**
+ * A refused or dropped receipt must not hold its cause's key: once the operator fixes what refused it (sets a harness,
+ * resumes the agent, reassigns the task), the same trigger is a new wake, not a silent duplicate (Decisions: idempotency).
+ */
+export const refusedKey = (key: string, id: string): string => `${key}#refused:${id}`;
+
+/** status → refused with the code, resolved now, and the key released (see refusedKey). */
+export async function refuseWake(db: Executor, id: string, code: string, now: Date, extra: Partial<Pick<WakeRow, "claimAttempts">> = {}): Promise<void> {
+  await db
+    .update(agentWakeupRequests)
+    .set({ ...extra, status: "refused", refusedCode: code, resolvedAt: now, idempotencyKey: sql`${agentWakeupRequests.idempotencyKey} || '#refused:' || ${agentWakeupRequests.id}` })
+    .where(eq(agentWakeupRequests.id, id));
+}
+
 /** ON CONFLICT (company_id, idempotency_key) DO NOTHING: a double-delivered trigger is one wake. Returns null on conflict. */
 export async function insertWake(db: Executor, row: NewWakeRow): Promise<WakeRow | null> {
   const [inserted] = await db.insert(agentWakeupRequests).values(row).onConflictDoNothing({ target: [agentWakeupRequests.companyId, agentWakeupRequests.idempotencyKey] }).returning();
@@ -92,7 +106,7 @@ export async function listWakesForAgent(db: Executor, companyId: string, agentId
 export async function refusePendingWakesForAgent(db: Executor, companyId: string, agentId: string, code: string): Promise<WakeRow[]> {
   return db
     .update(agentWakeupRequests)
-    .set({ status: "refused", refusedCode: code, resolvedAt: new Date() })
+    .set({ status: "refused", refusedCode: code, resolvedAt: new Date(), idempotencyKey: sql`${agentWakeupRequests.idempotencyKey} || '#refused:' || ${agentWakeupRequests.id}` })
     .where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId), inArray(agentWakeupRequests.status, ["pending", "deferred"])))
     .returning();
 }

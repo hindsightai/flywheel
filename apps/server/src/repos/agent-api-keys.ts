@@ -53,6 +53,16 @@ export async function revokeAgentApiKey(db: Executor, companyId: string, agentId
   return rows.length > 0;
 }
 
+/** Boot: a per-run key the dead process minted and never revoked is revoked now, across every company. Returns how many. */
+export async function revokeStaleRunKeys(db: Executor): Promise<number> {
+  const rows = await db
+    .update(agentApiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(agentApiKeys.purpose, "run"), isNull(agentApiKeys.revokedAt)))
+    .returning({ id: agentApiKeys.id });
+  return rows.length;
+}
+
 export async function revokeAllAgentApiKeys(db: Executor, companyId: string, agentId: string): Promise<void> {
   await db.update(agentApiKeys).set({ revokedAt: new Date() }).where(and(eq(agentApiKeys.companyId, companyId), eq(agentApiKeys.agentId, agentId), isNull(agentApiKeys.revokedAt)));
 }

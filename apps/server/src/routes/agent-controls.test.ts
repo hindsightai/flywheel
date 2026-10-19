@@ -63,4 +63,23 @@ describe("agent controls", () => {
     expect((await res.json()).heartbeat).toMatchObject({ intervalSec: 1800, maxDailyRuns: 10, enabled: true, maxConcurrentRuns: 1 });
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { maxConcurrentRuns: 0 } })).status).toBe(400);
   });
+
+  it("a partial heartbeat patch leaves the fields it does not name alone", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { enabled: false, maxDailyRuns: 4 } })).status).toBe(200);
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 900 } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).heartbeat).toMatchObject({ enabled: false, intervalSec: 900, maxDailyRuns: 4 });
+  });
+
+  it("a company-scope wake refused for a paused agent answers the sentence even though no task carries it", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, {});
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body.wake).toBeNull();
+    expect(body.refused).toMatchObject({ code: "agent_paused", params: { agent: "Writer" } });
+    expect(typeof body.refused.since).toBe("string");
+  });
 });

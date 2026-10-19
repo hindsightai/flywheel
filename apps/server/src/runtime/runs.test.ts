@@ -75,6 +75,23 @@ describe("run records", () => {
     expect(chunks.some((c) => c.chunk.includes("zzzz") || c.chunk.includes("late"))).toBe(false);
   });
 
+  it("moves the silence clock on every adapter byte and event, stored or not, so a run past the log cap is not a stalled run", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "x".repeat(2000)); // capped
+    const capped = await ctx.runtime.runs.get(companyId, run.id);
+    await new Promise((r) => setTimeout(r, 10));
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "still alive");
+    const later = await ctx.runtime.runs.get(companyId, run.id);
+    expect(later.logBytes).toBe(capped.logBytes);
+    expect(Date.parse(later.lastOutputAt!)).toBeGreaterThan(Date.parse(capped.lastOutputAt!));
+    await new Promise((r) => setTimeout(r, 10));
+    await ctx.runtime.runs.appendEvent(run.id, "system", { message: "runtime's own" });
+    expect((await ctx.runtime.runs.get(companyId, run.id)).lastOutputAt).toBe(later.lastOutputAt);
+    await ctx.runtime.runs.appendEvent(run.id, "assistant", { text: "thinking" });
+    expect(Date.parse((await ctx.runtime.runs.get(companyId, run.id)).lastOutputAt!)).toBeGreaterThan(Date.parse(later.lastOutputAt!));
+  });
+
   it("splits a chunk larger than 64 KiB", async () => {
     const big = await createTestContext({ runLogMaxBytes: 10 * 1024 * 1024 }, { runtime: "manual" });
     try {
