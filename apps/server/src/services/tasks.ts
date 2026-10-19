@@ -1,0 +1,221 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { Actor, Task, TaskActivityKind, TaskCreate, TaskDetail, TaskList, TaskListQuery, TaskPatch } from "@hindsight-os/shared";
+import { actorPair, sameActor, toActor } from "../db/actors";
+import { decodeCursor, encodeCursor } from "../db/cursor";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
+import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
+import { insertActivity } from "../repos/task-activity";
+import { listRelationsForTask, toTaskRelation } from "../repos/task-relations";
+import * as repo from "../repos/tasks";
+import { validateActor } from "./actors";
+import { requireGoal } from "./goals";
+import { wouldCreateCycle } from "./tree";
+
+export interface TaskServiceDeps {
+  db: Database;
+  log: Logger;
+}
+
+interface ActivityEvent {
+  kind: TaskActivityKind;
+  data: Record<string, unknown>;
+}
+
+export function createTaskService(deps: TaskServiceDeps) {
+  const { db, log } = deps;
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  async function load(executor: Executor, companyId: string, id: string): Promise<repo.TaskRow> {
+    const row = await repo.findTask(executor, companyId, id);
+    if (!row) throw new NotFoundError("Task not found", { companyId, taskId: id });
+    return row;
+  }
+
+  /**
+   * Spec §5 identifier allocation: `SELECT ... FOR UPDATE` on the project row (or the company row
+   * for project-less tasks), read and increment `next_task_number`, inside the caller's insert
+   * transaction. Project keys never equal the company task key, so the two sequences cannot collide.
+   *
+   * Lock order is always company → project → document. Every per-company write takes the company
+   * row first, so a create (project row FOR UPDATE, then KEY SHARE on the company row through the
+   * task's company_id FK) and a patch (company row FOR UPDATE, then KEY SHARE on the project row
+   * through project_id) can never wait on each other in opposite order.
+   */
+  async function allocateIdentifier(tx: Executor, companyId: string, projectId: string | null): Promise<string> {
+    const company = await lockCompany(tx, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (projectId) {
+      const project = await lockProject(tx, companyId, projectId);
+      if (!project) throw new NotFoundError("Project not found in this company", { field: "projectId", projectId });
+      await setProjectNextTaskNumber(tx, project.id, project.nextTaskNumber + 1);
+      return `${project.key}-${project.nextTaskNumber}`;
+    }
+    await setCompanyNextTaskNumber(tx, company.id, company.nextTaskNumber + 1);
+    return `${company.taskKey}-${company.nextTaskNumber}`;
+  }
+
+  async function requireProject(tx: Executor, companyId: string, projectId: string): Promise<void> {
+    if (!(await findProject(tx, companyId, projectId))) throw new NotFoundError("Project not found in this company", { field: "projectId", projectId });
+  }
+
+  /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when `taskId` is set. */
+  async function validateParent(tx: Executor, companyId: string, taskId: string | null, parentId: string): Promise<void> {
+    if (parentId === taskId) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
+    if (!(await repo.findTask(tx, companyId, parentId))) {
+      throw new NotFoundError("Parent task not found in this company", { field: "parentTaskId", parentTaskId: parentId });
+    }
+    if (taskId) {
+      const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
+      if (wouldCreateCycle(taskId, parentId, rows)) {
+        throw new ConflictError("This parent would make the task its own ancestor", { field: "parentTaskId", parentTaskId: parentId });
+      }
+    }
+  }
+
+  /** Spec §5: activity rows are written by the task service in the same transaction as the change. */
+  function record(tx: Executor, companyId: string, taskId: string, actor: Actor, event: ActivityEvent): Promise<void> {
+    return insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data: event.data });
+  }
+
+  async function detail(companyId: string, row: repo.TaskRow): Promise<TaskDetail> {
+    const [parent, children, relations] = await Promise.all([
+      row.parentTaskId ? repo.findTask(db, companyId, row.parentTaskId) : Promise.resolve(null),
+      repo.listChildren(db, companyId, row.id),
+      listRelationsForTask(db, companyId, row.id),
+    ]);
+    return {
+      ...repo.toTask(row),
+      parent: parent ? repo.toTaskSummary(parent) : null,
+      children: children.map(repo.toTaskSummary),
+      relations: relations.map(toTaskRelation),
+    };
+  }
+
+  return {
+    async list(companyId: string, query: TaskListQuery): Promise<TaskList> {
+      await requireCompany(companyId);
+      const beforeId = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+      const filter: repo.TaskFilter = {};
+      if (query.status) filter.status = query.status;
+      if (query.assignee) filter.assignee = query.assignee;
+      if (query.projectId) filter.projectId = query.projectId;
+      if (query.goalId) filter.goalId = query.goalId;
+      if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
+      if (query.q) filter.q = query.q;
+      // One extra row says whether a next page exists, without a count query.
+      const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
+      return { items: page.map(repo.toTask), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+    },
+
+    async create(companyId: string, input: TaskCreate, actor: Actor): Promise<Task> {
+      await requireCompany(companyId);
+      const row = await db.transaction(async (tx) => {
+        await validateActor(tx, companyId, input.assignee, "assignee");
+        if (input.goalId) await requireGoal(tx, companyId, input.goalId);
+        if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+        // Last, so a rejected request never consumes a number.
+        const identifier = await allocateIdentifier(tx, companyId, input.projectId);
+        const id = newId();
+        const assignee = actorPair(input.assignee);
+        const inserted = await repo.insertTask(tx, {
+          id,
+          companyId,
+          projectId: input.projectId,
+          identifier,
+          title: input.title,
+          description: input.description,
+          status: input.status,
+          priority: input.priority,
+          assigneeKind: assignee.kind,
+          assigneeId: assignee.id,
+          parentTaskId: input.parentTaskId,
+          goalId: input.goalId,
+          dueDate: input.dueDate,
+          createdByKind: actor.kind,
+          createdById: actor.id,
+          completedAt: input.status === "done" ? new Date() : null,
+        });
+        await record(tx, companyId, id, actor, {
+          kind: "created",
+          data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
+        });
+        return inserted;
+      });
+      log.info("task created", { companyId, taskId: row.id, identifier: row.identifier });
+      return repo.toTask(row);
+    },
+
+    async get(companyId: string, id: string): Promise<TaskDetail> {
+      await requireCompany(companyId);
+      return detail(companyId, await load(db, companyId, id));
+    },
+
+    async getByIdentifier(companyId: string, identifier: string): Promise<TaskDetail> {
+      await requireCompany(companyId);
+      const row = await repo.findTaskByIdentifier(db, companyId, identifier);
+      if (!row) throw new NotFoundError("Task not found", { companyId, identifier });
+      return detail(companyId, row);
+    },
+
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: Actor): Promise<Task> {
+      const row = await db.transaction(async (tx) => {
+        // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
+        if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        const current = await load(tx, companyId, id);
+        const changes: repo.TaskChanges = {};
+        const events: ActivityEvent[] = [];
+        if (patch.title !== undefined) changes.title = patch.title;
+        if (patch.description !== undefined) changes.description = patch.description;
+        if (patch.dueDate !== undefined) changes.dueDate = patch.dueDate;
+        if (patch.status !== undefined && patch.status !== current.status) {
+          changes.status = patch.status;
+          // Spec §5: completed_at is set when the status becomes done and cleared on any other status.
+          changes.completedAt = patch.status === "done" ? new Date() : null;
+          events.push({ kind: "status_changed", data: { before: current.status, after: patch.status } });
+        }
+        if (patch.priority !== undefined && patch.priority !== current.priority) {
+          changes.priority = patch.priority;
+          events.push({ kind: "priority_changed", data: { before: current.priority, after: patch.priority } });
+        }
+        if (patch.assignee !== undefined) {
+          const before = toActor(current.assigneeKind, current.assigneeId);
+          if (!sameActor(before, patch.assignee)) {
+            await validateActor(tx, companyId, patch.assignee, "assignee");
+            const assignee = actorPair(patch.assignee);
+            changes.assigneeKind = assignee.kind;
+            changes.assigneeId = assignee.id;
+            events.push({ kind: "assigned", data: { before, after: patch.assignee } });
+          }
+        }
+        if (patch.projectId !== undefined && patch.projectId !== current.projectId) {
+          if (patch.projectId !== null) await requireProject(tx, companyId, patch.projectId);
+          changes.projectId = patch.projectId; // the identifier stays with the task (spec §5)
+          events.push({ kind: "project_changed", data: { before: current.projectId, after: patch.projectId } });
+        }
+        if (patch.goalId !== undefined && patch.goalId !== current.goalId) {
+          if (patch.goalId !== null) await requireGoal(tx, companyId, patch.goalId);
+          changes.goalId = patch.goalId;
+        }
+        if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
+          if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
+          changes.parentTaskId = patch.parentTaskId;
+          events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after: patch.parentTaskId } });
+        }
+        const updated = await repo.updateTask(tx, companyId, id, changes);
+        if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        for (const event of events) await record(tx, companyId, id, actor, event);
+        return updated;
+      });
+      return repo.toTask(row);
+    },
+  };
+}
+
+export type TaskService = ReturnType<typeof createTaskService>;
