@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { describeError } from "@hindsight-os/shared";
 import { createDatabase } from "@hindsight-os/db";
 import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { createAdapterRegistry } from "./adapters/registry";
 import { createApp } from "./app";
 import { localOperatorResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
@@ -38,6 +39,8 @@ export function main() {
       else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); company creation and memory stats answer 502 until it is up. Start it with: pnpm hindsight:dev`);
     });
   }
+  // Built once: the fake harness exists outside production (and whenever HOS_FAKE_ADAPTER=1 asks for it).
+  const registry = createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production", preferFake: config.fakeAdapter });
   const app = createApp({
     config,
     deps: {
@@ -45,6 +48,7 @@ export function main() {
       db: database,
       hindsight,
       currentUser: localOperatorResolver(database),
+      registry,
       pingPostgres: () => db.ping(),
       pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
     },
@@ -53,6 +57,18 @@ export function main() {
   const server = serve({ fetch: app.fetch, port: config.serverPort }, (info) => {
     log.info(`hindsight-os server listening on http://localhost:${info.port}`, { port: info.port });
   });
+  if (config.runtime === "on") {
+    // Runs this process left running when it last died are failed as `orphaned` (retried once) before anything new is claimed.
+    void app.runtime.recovery
+      .reconcileOrphans()
+      .catch((err) => log.error("orphan reconciliation failed", { error: describeError(err) }))
+      .then(() => {
+        app.runtime.start();
+        log.info("runtime scheduler started", { tickMs: config.runtimeTickMs });
+      });
+  } else {
+    log.warn("HOS_RUNTIME=off: the scheduler is not running; assigned agents will not wake");
+  }
 
   let closing = false;
   const shutdown = async () => {
@@ -61,6 +77,7 @@ export function main() {
     const force = setTimeout(() => process.exit(1), 5000);
     force.unref();
     try {
+      app.runtime.stop();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await db.close();
     } catch (err) {

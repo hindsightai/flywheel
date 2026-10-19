@@ -1,6 +1,8 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentStatus } from "@hindsight-os/shared";
+import type { Agent, AgentHarness, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
+import { toBlockedReason } from "../db/blocked";
+import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
 export type AgentRow = typeof agents.$inferSelect;
 export type NewAgentRow = typeof agents.$inferInsert;
@@ -12,6 +14,12 @@ export interface AgentChanges {
   charter?: string;
   status?: AgentStatus;
   reportsToAgentId?: string | null;
+  pausedAt?: Date | null;
+  lastError?: string | null;
+  heartbeat?: HeartbeatPolicy;
+  harness?: AgentHarness | null;
+  lastCheckInAt?: Date | null;
+  lastRunAt?: Date | null;
 }
 
 /** `draft` is still a Postgres enum value (see packages/db schema); migration 0001 cleared every row that had it and nothing writes it, so this never fires on real data. */
@@ -20,6 +28,7 @@ export function toApiStatus(status: AgentRow["status"]): AgentStatus {
 }
 
 export function toAgent(row: AgentRow): Agent {
+  const heartbeat = parseHeartbeatPolicy(row.heartbeat);
   return {
     id: row.id,
     companyId: row.companyId,
@@ -31,6 +40,16 @@ export function toAgent(row: AgentRow): Agent {
     status: toApiStatus(row.status),
     reportsToAgentId: row.reportsToAgentId,
     harness: row.harness ?? null,
+    heartbeat,
+    runtime: {
+      pausedAt: row.pausedAt ? row.pausedAt.toISOString() : null,
+      lastError: row.lastError,
+      blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+      lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
+      nextCheckInAt: nextCheckIn(heartbeat, row.lastCheckInAt, row.createdAt),
+      // The agent service fills this from countRunningForAgent.
+      runningRuns: 0,
+    },
     avatarSeed: row.avatarSeed,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -58,20 +77,35 @@ export async function insertAgent(db: Executor, row: NewAgentRow): Promise<Agent
   return inserted;
 }
 
-export async function updateAgent(db: Executor, companyId: string, id: string, changes: AgentChanges): Promise<AgentRow | null> {
+export interface UpdateAgentOptions {
+  /** The timer claim (Paperclip's claimDueTimerHeartbeat): only when the last check-in is older than this, so a second instance loses the race and gets null. */
+  onlyIfLastCheckInBefore?: Date;
+}
+
+export async function updateAgent(db: Executor, companyId: string, id: string, changes: AgentChanges, options: UpdateAgentOptions = {}): Promise<AgentRow | null> {
+  const guard = options.onlyIfLastCheckInBefore ? or(isNull(agents.lastCheckInAt), lte(agents.lastCheckInAt, options.onlyIfLastCheckInBefore)) : undefined;
   const [row] = await db
     .update(agents)
-    .set({ ...changes, updatedAt: new Date() })
-    .where(and(eq(agents.companyId, companyId), eq(agents.id, id)))
+    .set({ ...changes, updatedAt: sql`now()` })
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, id), guard))
     .returning();
   return row ?? null;
+}
+
+/** Active agents with a timer: `heartbeat.enabled` and an interval above zero (the scheduler checks whether each is due). */
+export async function listTimerCandidates(db: Executor): Promise<AgentRow[]> {
+  return db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.status, "active"), sql`${agents.heartbeat}->>'enabled' = 'true'`, sql`(${agents.heartbeat}->>'intervalSec')::int > 0`))
+    .orderBy(asc(agents.id));
 }
 
 /** Moves every direct report of `fromManagerId` under `toManagerId` (or to no manager). */
 export async function reparentReports(db: Executor, companyId: string, fromManagerId: string, toManagerId: string | null): Promise<number> {
   const rows = await db
     .update(agents)
-    .set({ reportsToAgentId: toManagerId, updatedAt: new Date() })
+    .set({ reportsToAgentId: toManagerId, updatedAt: sql`now()` })
     .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
     .returning({ id: agents.id });
   return rows.length;
@@ -79,4 +113,15 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
 
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
   return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
+}
+
+// ---- P2 blocked reasons (written only by services/blockers.ts) ----
+
+export interface AgentBlockedColumns {
+  blockedReasonCode: string | null;
+  blockedReasonParams: BlockedReasonParams | null;
+  blockedSince: Date | null;
+}
+export async function setAgentBlocked(db: Executor, companyId: string, id: string, columns: AgentBlockedColumns): Promise<void> {
+  await db.update(agents).set(columns).where(and(eq(agents.companyId, companyId), eq(agents.id, id)));
 }

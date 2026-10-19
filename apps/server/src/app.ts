@@ -2,38 +2,117 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import type { AgentHarness } from "@hindsight-os/shared";
+import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
+import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { activityRoutes } from "./routes/activity";
+import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
 import { companyRoutes } from "./routes/companies";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
+import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
+import { runRoutes } from "./routes/runs";
 import { taskRoutes } from "./routes/tasks";
+import { createRuntime } from "./runtime";
+import { RunEventBus } from "./runtime/event-bus";
+import { createRunService } from "./runtime/runs";
+import { createActivityService } from "./services/activity";
+import { createAgentApiService } from "./services/agent-api";
+import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
+import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
 import { createInboxService } from "./services/inbox";
+import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createTaskService } from "./services/tasks";
+import { createWakeService } from "./services/wakes";
+
+export interface RuntimeOptions {
+  /** Whether an enqueued wake and a finished run kick the scheduler at once (the product). The manual test harness passes false, so nothing ticks unless a suite calls tick(). Defaults to true. */
+  autoKick?: boolean | undefined;
+  /** The harness a hire gets when the request names none; defaults to the registry's recommendation (`process` when no CLI is detected). The test harness pins the fake. */
+  defaultHarness?: (() => AgentHarness | Promise<AgentHarness>) | undefined;
+  /** The scheduler's claim lock_timeout; the admission_lock test shortens it from the 2 s default. */
+  claimLockTimeoutMs?: number | undefined;
+}
 
 export type AppDeps = HealthDeps & {
   log: Logger;
   db: Database;
   hindsight: HindsightBanks;
   currentUser: CurrentUserResolver;
+  /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
+  registry?: AdapterRegistry | undefined;
+  runtime?: RuntimeOptions | undefined;
 };
 
-export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
+/** Every service and resolver the routes are built over, so the test harness can drive them without a request. */
+export function createServices({ config, deps }: { config: Config; deps: AppDeps }) {
+  // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
+  const principal = createPrincipalResolver(deps.db, deps.currentUser);
+  const currentActor = createActorResolver(principal);
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
+  const keys = createAgentKeyService({ db: deps.db });
+  const blockers = createBlockerService({ db: deps.db });
+  const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+  // Late binding: the wake service is built before the scheduler it kicks.
+  const kicker = { kick: () => {} };
+  const wakes = createWakeService({
+    db: deps.db,
+    log: deps.log,
+    blockers,
+    onEnqueued: () => kicker.kick(),
+    harnessConfigured: (harness) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false),
+  });
+  // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
+  const bus = new RunEventBus();
+  const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
+  const agents = createAgentService({
+    db: deps.db,
+    hindsight: deps.hindsight,
+    log: deps.log,
+    hindsightUiUrl: config.hindsightUiUrl,
+    keys,
+    blockers,
+    wakes,
+    runs,
+    registry,
+    defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
+  });
+  // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
+  const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
+  const goals = createGoalService({ db: deps.db, log: deps.log, memory });
+  const projects = createProjectService({ db: deps.db, log: deps.log });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
+  const documents = createDocumentService({ db: deps.db, log: deps.log });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents });
+  const inbox = createInboxService({ db: deps.db });
+  const overview = createOverviewService({ db: deps.db, inbox });
+  const activity = createActivityService({ db: deps.db });
+  const autoKick = deps.runtime?.autoKick ?? true;
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  if (autoKick) kicker.kick = runtime.kick;
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, runtime };
+}
+export type Services = ReturnType<typeof createServices>;
+
+export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, registry, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -53,24 +132,22 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
     c.header("x-request-id", c.get("requestId"));
   });
 
+  app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
+
   app.route("/", healthRoutes(config, deps));
-  app.route("/", meRoutes(deps));
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
-  app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
-  const agents = createAgentService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
-  app.route("/", agentRoutes({ agents }));
-  const goals = createGoalService({ db: deps.db, log: deps.log });
+  app.route("/", meRoutes({ db: deps.db, principal }));
+  app.route("/", harnessRoutes({ registry }));
+  app.route("/", companyRoutes({ companies, principal }));
+  app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
+  app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));
-  const projects = createProjectService({ db: deps.db, log: deps.log });
   app.route("/", projectRoutes({ projects }));
-  const tasks = createTaskService({ db: deps.db, log: deps.log });
-  app.route("/", taskRoutes({ tasks, currentUser: deps.currentUser }));
-  const documents = createDocumentService({ db: deps.db, log: deps.log });
-  app.route("/", documentRoutes({ documents, currentUser: deps.currentUser }));
-  const inbox = createInboxService({ db: deps.db });
-  app.route("/", inboxRoutes({ inbox, currentUser: deps.currentUser }));
-  const overview = createOverviewService({ db: deps.db, inbox });
-  app.route("/", overviewRoutes({ overview, currentUser: deps.currentUser }));
+  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
+  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
+  app.route("/", documentRoutes({ documents, currentActor }));
+  app.route("/", inboxRoutes({ inbox, principal }));
+  app.route("/", overviewRoutes({ overview, principal }));
+  app.route("/", activityRoutes({ activity }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",
@@ -80,7 +157,8 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   app.notFound((c) => c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404));
   app.onError((err, c) => toErrorResponse(err, c));
 
-  return app;
+  // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
+  return Object.assign(app, { runtime });
 }
 
 export type App = ReturnType<typeof createApp>;

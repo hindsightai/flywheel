@@ -6,8 +6,9 @@ import { Avatar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow }
 import { Link } from "@/i18n/navigation";
 import { AgentRoleBadge } from "@/components/agent-role-badge";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 
-/** Roadmap P0: name, role, title, status, manager. */
+/** Roadmap P0: name, role, title, status, manager. P2: the agent's reason sentence under its status. */
 export function AgentsTable({ agents, slug }: { agents: Agent[]; slug: string }) {
   const t = useTranslations("agents");
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
@@ -39,6 +40,7 @@ export function AgentsTable({ agents, slug }: { agents: Agent[]; slug: string })
               <TableCell className="text-[13px] text-muted-foreground">{agent.title}</TableCell>
               <TableCell>
                 <AgentStatusBadge status={agent.status} />
+                <BlockedReasonLine reason={agent.runtime.blockedReason} className="mt-1" />
               </TableCell>
               <TableCell className="text-[13px]">{manager ? manager.name : <span className="text-muted-foreground">{t("noManager")}</span>}</TableCell>
             </TableRow>

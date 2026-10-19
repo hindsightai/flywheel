@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, ilike, inArray, lt, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, ActorKind, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
+import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import { toBlockedReason } from "../db/blocked";
 
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
@@ -22,13 +23,22 @@ export function toTask(row: TaskRow): Task {
     dueDate: row.dueDate,
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 export function toTaskSummary(row: TaskRow): TaskSummary {
-  return { id: row.id, identifier: row.identifier, title: row.title, status: row.status, priority: row.priority, assignee: toActor(row.assigneeKind, row.assigneeId) };
+  return {
+    id: row.id,
+    identifier: row.identifier,
+    title: row.title,
+    status: row.status,
+    priority: row.priority,
+    assignee: toActor(row.assigneeKind, row.assigneeId),
+    blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+  };
 }
 
 /** A goal's stage tasks (linked through `goal_id` only, spec §5) in creation order; ids are time-ordered. */
@@ -59,6 +69,8 @@ export interface TaskFilter {
   goalId?: string;
   parentTaskId?: string;
   q?: string;
+  /** Only tasks that carry a blocked reason. */
+  blocked?: boolean;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -81,7 +93,7 @@ export async function insertTask(db: Executor, row: NewTaskRow): Promise<TaskRow
 export async function updateTask(db: Executor, companyId: string, id: string, changes: TaskChanges): Promise<TaskRow | null> {
   const [row] = await db
     .update(tasks)
-    .set({ ...changes, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
     .returning();
   return row ?? null;
@@ -112,6 +124,7 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
   if (filter.goalId) conditions.push(eq(tasks.goalId, filter.goalId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
+  if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   if (filter.q) {
     const pattern = likePattern(filter.q);
     const search = or(ilike(tasks.title, pattern), ilike(tasks.identifier, pattern));
@@ -132,4 +145,71 @@ export async function deleteTask(db: Executor, companyId: string, id: string): P
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
     .returning({ id: tasks.id });
   return rows.length > 0;
+}
+
+// ---- P2 blocked reasons (written only by services/blockers.ts) ----
+
+export interface BlockedColumns {
+  blockedReasonCode: string | null;
+  blockedReasonParams: BlockedReasonParams | null;
+  blockedSince: Date | null;
+}
+
+/** Does not touch `updated_at`: a stall is not an edit. */
+export async function setTaskBlocked(db: Executor, companyId: string, id: string, columns: BlockedColumns): Promise<TaskRow | null> {
+  const [row] = await db.update(tasks).set(columns).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning();
+  return row ?? null;
+}
+
+/** Open tasks assigned to the agent, for mirroring an agent-level reason and for the actionable-work check. */
+export async function listOpenTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<TaskRow[]> {
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])))
+    .orderBy(asc(tasks.id));
+}
+
+export async function clearTaskBlockedByCode(db: Executor, companyId: string, agentId: string, code: string): Promise<string[]> {
+  const rows = await db
+    .update(tasks)
+    .set({ blockedReasonCode: null, blockedReasonParams: null, blockedSince: null })
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), eq(tasks.blockedReasonCode, code)))
+    .returning({ id: tasks.id });
+  return rows.map((r) => r.id);
+}
+
+// ---- P2 agent API ----
+
+/** The agent's assigned tasks in the given statuses, `in_progress` first and newest first within a status (the agent's inbox). */
+export async function listAssignedTasksForAgent(db: Executor, companyId: string, agentId: string, statuses: readonly TaskStatus[]): Promise<TaskRow[]> {
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, [...statuses])))
+    .orderBy(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`, desc(tasks.id));
+}
+
+/** Paperclip's hasActionableTimerWork: assigned todo/in_progress tasks; none means an idle timer is skipped. */
+export async function countActionableTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])));
+  return row?.n ?? 0;
+}
+
+/** Tasks an agent created while bound to the run (tasks.created_by_run_id): the executor's effects count. */
+export async function countTasksCreatedByRun(db: Executor, companyId: string, runId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.createdByRunId, runId)));
+  return row?.n ?? 0;
+}
+
+/** Children that are not done or cancelled (the children gate and the agent inbox). */
+export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId), notInArray(tasks.status, ["done", "cancelled"])));
+  return row?.n ?? 0;
 }

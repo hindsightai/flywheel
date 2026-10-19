@@ -6,22 +6,8 @@ import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
-const EXPECTED_TABLES = [
-  "agents",
-  "companies",
-  "company_members",
-  "document_revisions",
-  "documents",
-  "goals",
-  "hindsight_links",
-  "projects",
-  "task_activity",
-  "task_comments",
-  "task_inbox_dismissals",
-  "task_read_states",
-  "task_relations",
-  "tasks",
-  "users",
+export const EXPECTED_TABLES = [
+  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "companies", "company_members", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_watchdog_decisions", "runs", "task_activity", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_read_states", "task_relations", "tasks", "users",
 ];
 
 function pgCode(err: unknown): string | undefined {
@@ -55,6 +41,14 @@ describe("migrate", () => {
 
   it("is idempotent", async () => {
     await expect(migrate(t.db)).resolves.toBeUndefined();
+  });
+
+  it("0003 gives agents the heartbeat default and task_status the blocked label", async () => {
+    const [col] = await t.sql<{ column_default: string }[]>`select column_default from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'agents' and column_name = 'heartbeat'`;
+    // Postgres re-serializes the jsonb default with spaces after the colons.
+    expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
+    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status'`;
+    expect(labels.map((l) => l.enumlabel)).toContain("blocked");
   });
 
   it("seeds exactly one operator user and leaves it alone afterwards", async () => {

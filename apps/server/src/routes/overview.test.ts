@@ -18,7 +18,8 @@ const overview = async () => (await ctx.request("GET", `${base()}/overview`)).js
 describe("GET .../overview", () => {
   it("counts agents and tasks by status with a zero for every status and takes awaitingYou from the inbox", async () => {
     await hireAgent(ctx, companyId, { name: "Active", title: "T" });
-    await hireAgent(ctx, companyId, { name: "Paused", title: "T", status: "paused" });
+    const paused = await hireAgent(ctx, companyId, { name: "Paused", title: "T" });
+    await ctx.request("POST", `${base()}/agents/${paused.id}/pause`);
     const gone = await hireAgent(ctx, companyId, { name: "Gone", title: "T" });
     await ctx.request("POST", `${base()}/agents/${gone.id}/retire`);
     await createTask(ctx, companyId, { title: "a", status: "todo" });
@@ -29,7 +30,7 @@ describe("GET .../overview", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.agentsByStatus).toEqual({ active: 1, paused: 1, retired: 1 });
-    expect(body.tasksByStatus).toEqual({ triage: 0, backlog: 0, todo: 2, in_progress: 0, in_review: 1, done: 1, cancelled: 0 });
+    expect(body.tasksByStatus).toEqual({ triage: 0, backlog: 0, todo: 2, in_progress: 0, in_review: 1, blocked: 0, done: 1, cancelled: 0 });
     expect(body.awaitingYou).toBe(1);
   });
 
@@ -40,7 +41,7 @@ describe("GET .../overview", () => {
     const body = await overview();
     expect(body.recentActivity).toHaveLength(20);
     expect(body.recentActivity[0].activity).toMatchObject({ kind: "commented", data: { commentId: comment.id }, actor: { kind: "user", id: ctx.operator.id } });
-    expect(body.recentActivity[0].task).toEqual({ id: task.id, identifier: task.identifier, title: "Script", status: "todo", priority: 1, assignee: null });
+    expect(body.recentActivity[0].task).toEqual({ id: task.id, identifier: task.identifier, title: "Script", status: "todo", priority: 1, assignee: null, blockedReason: null });
     expect(body.recentActivity.every((item: { activity: { taskId: string } }) => item.activity.taskId === task.id)).toBe(true);
     expect(body.recentActivity.some((item: { activity: { kind: string } }) => item.activity.kind === "created")).toBe(false);
   });
@@ -48,7 +49,7 @@ describe("GET .../overview", () => {
   it("is all zeros for a fresh company and 404 for an unknown one", async () => {
     expect(await overview()).toEqual({
       agentsByStatus: { active: 0, paused: 0, retired: 0 },
-      tasksByStatus: { triage: 0, backlog: 0, todo: 0, in_progress: 0, in_review: 0, done: 0, cancelled: 0 },
+      tasksByStatus: { triage: 0, backlog: 0, todo: 0, in_progress: 0, in_review: 0, blocked: 0, done: 0, cancelled: 0 },
       awaitingYou: 0,
       recentActivity: [],
     });

@@ -1,0 +1,374 @@
+import type { Database } from "@hindsight-os/db";
+import type { BlockedReasonCode, FailureCode, RunEffects, RunOutcome, TaskComment, WakeReason } from "@hindsight-os/shared";
+import type { AdapterExecutionResult } from "../adapters/contract";
+import { failed } from "../adapters/contract";
+import { agentMcpSpec } from "../adapters/mcp-config";
+import type { AdapterRegistry } from "../adapters/registry";
+import type { Config } from "../config";
+import { ConflictError } from "../errors";
+import type { Logger } from "../log";
+import { findAgent, listAgents, type AgentRow } from "../repos/agents";
+import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
+import { findGoal, type GoalRow } from "../repos/goals";
+import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
+import { deleteSession, findSession, upsertSession } from "../repos/sessions";
+import { listCommentsForTask } from "../repos/task-comments";
+import { findTask, listChildren, type TaskRow } from "../repos/tasks";
+import { findUserById } from "../repos/users";
+import { findWake, listDeferredForTask } from "../repos/wakes";
+import type { AgentApiService } from "../services/agent-api";
+import type { AgentKeyService } from "../services/agent-keys";
+import type { AgentService } from "../services/agents";
+import type { BlockerService } from "../services/blockers";
+import type { TaskService } from "../services/tasks";
+import type { WakeService } from "../services/wakes";
+import { buildRunPrompt } from "./prompt";
+import { MAX_ATTEMPTS, planRetry } from "./retries";
+import type { RunService } from "./runs";
+import type { Watchdog } from "./watchdog";
+
+/** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
+export interface RunMemory {
+  recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null; goal: GoalRow | null }): Promise<string[]>;
+}
+
+export interface ExecutorDeps {
+  db: Database;
+  log: Logger;
+  config: Pick<Config, "publicUrl" | "agentMcpBin">;
+  registry: AdapterRegistry;
+  /** The watchdog's scan, run by `sweep` after the deadline pass. */
+  watchdog: Pick<Watchdog, "evaluate">;
+  /** scheduler.kick, late-bound by runtime/index.ts: a finished run frees a slot or promotes deferred wakes, so the next claim should not wait a whole tick. */
+  kick: () => void;
+  runs: RunService;
+  wakes: WakeService;
+  blockers: BlockerService;
+  keys: AgentKeyService;
+  agents: Pick<AgentService, "recordError">;
+  agentApi: Pick<AgentApiService, "deliverQueued">;
+  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
+  memory?: RunMemory | undefined;
+}
+
+/** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
+type FinalizeResult = Omit<AdapterExecutionResult, "failureCode"> & { failureCode: FailureCode | null };
+
+export const MAX_CONTINUATIONS = 2; // Paperclip DEFAULT_MAX_LIVENESS_CONTINUATION_ATTEMPTS
+const FINALIZE_DEADLINE_MS = 60_000; // Paperclip runtime-execution.ts:932-940
+const CANCEL_POLL_MS = 200;
+const PATCH_KINDS = new Set(["status_changed", "assigned", "priority_changed", "parent_changed"]);
+
+/** Effects an agent produced through the API during the run, read back from the rows that carry its run id. */
+async function countEffects(deps: ExecutorDeps, runId: string, taskId: string | null, companyId: string): Promise<RunEffects> {
+  const activity = taskId ? await deps.tasks.activityForRun(companyId, taskId, runId) : [];
+  const comments = activity.filter((a) => a.kind === "commented").length;
+  // The run service's own todo → in_progress move at start carries the run id too (data.auto); it is the runtime's doing, not the agent's.
+  const taskPatches = activity.filter((a) => PATCH_KINDS.has(a.kind) && a.data.auto !== true).length;
+  const documents = taskId ? await deps.tasks.documentRevisionsForRun(companyId, taskId, runId) : 0;
+  const childTasks = await deps.tasks.countTasksCreatedByRun(companyId, runId);
+  const marks = (await findRunById(deps.db, runId))?.marks ?? {}; // block_task / request_review / schedule_wake flags, written to runs.marks by the agent action routes (Task 12)
+  return { comments, taskPatches, documents, childTasks, blocked: marks.blocked === true, reviewRequested: marks.reviewRequested === true, wakeScheduled: marks.wakeScheduled === true };
+}
+
+export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean): RunOutcome {
+  if (failed) return "failed";
+  if (taskStatus === "done") return "completed";
+  if (effects.blocked || taskStatus === "blocked") return "blocked";
+  if (effects.reviewRequested || taskStatus === "in_review") return "needs_followup";
+  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled) return "advanced";
+  return "no_progress";
+}
+
+/** The sentence each retryable failure gets while it waits for its retry. */
+const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { orphaned: "orphaned", provider_quota: "provider_quota", deadline: "deadline", transient_upstream: "upstream_error", watchdog_killed: "stopped_inactive", adapter_failed: "adapter_failed" };
+
+const terminal = (code: "configuration", message: string) => ({ status: "failed" as const, exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: "failed" as const, effects: null, failureCode: code, failureMessage: message, result: {} });
+
+export function createExecutor(deps: ExecutorDeps) {
+  const { db, log } = deps;
+  const inflight = new Map<string, Promise<void>>();
+
+  async function execute(runId: string, started: () => void): Promise<void> {
+    const run = await findRunById(db, runId);
+    if (!run || run.status !== "queued") return;
+    const agent = await findAgent(db, run.companyId, run.agentId);
+    const company = await findCompanyById(db, run.companyId);
+    const adapter = agent?.harness ? deps.registry.get(agent.harness.kind) : null;
+    if (!agent || !company || !agent.harness || !adapter) {
+      await deps.runs.finish(runId, terminal("configuration", agent?.harness ? `Unknown harness ${agent.harness.kind}` : "Agent has no harness"));
+      return;
+    }
+    const harness = agent.harness;
+    await deps.runs.start(runId);
+    started();
+
+    // Everything after start() runs under one try: whatever throws, the run is finalized (never left `running`), the cancel
+    // poll is cleared, and the per-run key is revoked.
+    const controller = new AbortController();
+    let producedOutput = false;
+    let key: { id: string; token: string } | null = null;
+    const cancelPoll = setInterval(() => {
+      void findRunById(db, runId)
+        .then((current) => {
+          if (current?.cancelRequestedAt && !controller.signal.aborted) controller.abort();
+        })
+        .catch(() => {});
+    }, CANCEL_POLL_MS);
+    cancelPoll.unref();
+    try {
+      // One short-lived key per run, revoked at the end: the child never holds a standing credential.
+      key = await deps.keys.issueForAgent(run.companyId, agent.id, `run ${runId}`, "run");
+      const built = await buildContext(run, agent, company);
+      await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics });
+      const env: Record<string, string> = {
+        HOS_API_URL: deps.config.publicUrl,
+        HOS_API_KEY: key.token,
+        HOS_COMPANY_ID: run.companyId,
+        HOS_AGENT_ID: agent.id,
+        HOS_RUN_ID: runId,
+        ...(run.taskId ? { HOS_TASK_ID: run.taskId } : {}),
+        HOS_WAKE_REASON: run.invocationSource,
+        ...(built.wakeCommentId ? { HOS_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
+      };
+      const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
+      const result = await adapter.execute({
+        runId,
+        companyId: run.companyId,
+        agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
+        task: built.task ? { id: built.task.id, identifier: built.task.identifier, title: built.task.title } : null,
+        prompt: built.prompt,
+        systemPrompt: built.systemPrompt,
+        config: harness.config,
+        env,
+        mcp: agentMcpSpec(env, deps.config.agentMcpBin),
+        session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
+        forceFreshSession: run.forceFreshSession,
+        signal: controller.signal,
+        onLog: async (stream, chunk) => {
+          producedOutput = true;
+          await deps.runs.appendLog(runId, stream, chunk);
+        },
+        onEvent: async (kind, data) => {
+          producedOutput = true;
+          await deps.runs.appendEvent(runId, kind, data);
+        },
+        onProcessStarted: (pid) => deps.runs.markProcessStarted(runId, pid),
+        onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
+      });
+      // Paperclip: executionControlDeadlineAt = now + 60 s once the provider has settled; finalize must commit before it.
+      await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
+      await finalize(runId, result, producedOutput, controller.signal.aborted);
+    } catch (err) {
+      log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
+      await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted).catch((inner) =>
+        log.error("run finalization failed", { runId, error: inner instanceof Error ? inner.message : String(inner) }),
+      );
+    } finally {
+      clearInterval(cancelPoll);
+      if (key) await deps.keys.revoke(run.companyId, agent.id, key.id).catch(() => undefined);
+    }
+  }
+
+  async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
+    const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
+    const wake = run.wakeId ? await findWake(db, run.wakeId) : null;
+    const payload = (wake?.payload ?? {}) as { commentIds?: string[]; queuedCommentIds?: string[] };
+    const names = new Map<string, string>();
+    for (const a of await listAgents(db, run.companyId)) names.set(`agent:${a.id}`, a.name);
+    const label = async (kind: string | null, id: string | null) => {
+      if (!kind || !id) return "Someone";
+      if (kind === "agent") return names.get(`agent:${id}`) ?? "Agent";
+      return (await findUserById(db, id))?.displayName ?? "Operator";
+    };
+    let delivered: TaskComment[] = [];
+    if (task) {
+      // Queued comments become real comments by their author before the prompt is built (Task 7).
+      delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
+      // An operator's queued comment is feedback like one posted directly (spec §7a): retained after the commit, never failing the run.
+      for (const c of delivered) {
+        if (c.author?.kind === "user") void deps.tasks.retainOperatorFeedback(run.companyId, task.id, c.author, c.body, (identifier) => `operator comment on ${identifier}`);
+      }
+    }
+    const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];
+    const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered.map((c) => c.id)]);
+    const wakeComments = [];
+    const thread = [];
+    for (const c of comments) {
+      const entry = { author: await label(c.authorKind, c.authorId), body: c.body, createdAt: c.createdAt.toISOString() };
+      if (wakeIds.has(c.id)) wakeComments.push(entry);
+      else thread.push(entry);
+    }
+    const documents = [];
+    if (task) {
+      for (const d of await listDocumentsByOwner(db, run.companyId, "task", task.id)) {
+        const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
+        if (rev) documents.push({ key: d.key, title: d.title, body: rev.body });
+      }
+    }
+    const goal = task?.goalId ? await findGoal(db, run.companyId, task.goalId) : null;
+    const parent = task?.parentTaskId ? await findTask(db, run.companyId, task.parentTaskId) : null;
+    const children = task ? await listChildren(db, run.companyId, task.id) : [];
+    const memory = deps.memory
+      ? await deps.memory.recallForRun({ company, agent, task, goal }).catch((err) => {
+          log.warn("recall failed; prompt built without memory", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+          return [] as string[];
+        })
+      : [];
+    const kind = agent.harness?.kind ?? "process";
+    const built = buildRunPrompt({
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
+      company: { name: company.name },
+      task: task
+        ? {
+            identifier: task.identifier,
+            title: task.title,
+            description: task.description,
+            status: task.status,
+            priority: task.priority,
+            parent: parent ? { identifier: parent.identifier, title: parent.title } : null,
+            children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
+          }
+        : null,
+      goal: goal ? { title: goal.title, slug: goal.slug } : null,
+      wakeReason: run.invocationSource as WakeReason,
+      wakeComments,
+      thread: thread.slice(-30),
+      documents,
+      memory,
+      publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
+      tools: kind === "process" || kind === "http" ? "http" : "mcp",
+    });
+    return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
+  }
+
+  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean): Promise<void> {
+    const run = await findRunById(db, runId);
+    if (!run || run.status !== "running") return;
+    const agent = await findAgent(db, run.companyId, run.agentId);
+    if (!agent) return;
+    const harness = agent.harness;
+    const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
+    // A watchdog kill is an abort too, but it is retryable (Decisions) and gets its own sentence.
+    const failureCode = aborted ? (run.marks.watchdogKill ? "watchdog_killed" : "cancelled") : result.failureCode;
+    const effects = await countEffects(deps, runId, run.taskId, run.companyId);
+    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    if (result.sessionId && run.taskId && harness) {
+      await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd: typeof harness.config.cwd === "string" ? harness.config.cwd : null });
+    }
+    // The stored session goes when a fresh run was asked for and produced none, and when a failed run tried to resume one and
+    // got nothing back (a session the CLI no longer has; the adapter already retried fresh once and still has no id to keep).
+    const resumeAttempted = result.result.resumeAttempted === true;
+    if (run.taskId && !result.sessionId && (run.forceFreshSession || (failureCode !== null && resumeAttempted))) await deleteSession(db, agent.id, run.taskId);
+
+    const base = { exitCode: result.exitCode, signal: result.signal, usage: result.usage, costCents: result.costCents, summary: result.summary, effects, failureMessage: result.failureMessage, result: result.result, sessionId: result.sessionId };
+
+    try {
+      await settle(run, agent, task, failureCode, outcome, base, producedOutput, result);
+    } catch (err) {
+      // The deadline sweep (or a cancel) finalized the row between the status check above and finish(): its outcome stands.
+      if (err instanceof ConflictError) {
+        log.warn("run already finalized; keeping the earlier outcome", { runId, failureCode, detail: err.message });
+        return;
+      }
+      throw err;
+    }
+    await deps.runs.setDeadline(runId, null);
+    await releaseDeferred(run.companyId, run.taskId);
+    deps.kick();
+  }
+
+  /** The status-specific writes of finalize; finish() is first in every branch, so a lost race writes nothing else. */
+  async function settle(run: RunRow, agent: AgentRow, task: TaskRow | null, failureCode: FailureCode | null, outcome: RunOutcome, base: Omit<Parameters<RunService["finish"]>[1], "status" | "outcome" | "failureCode" | "retryAt">, producedOutput: boolean, result: FinalizeResult): Promise<void> {
+    const runId = run.id;
+    if (failureCode === null) {
+      await deps.runs.finish(runId, { ...base, status: "completed", outcome, failureCode: null });
+      if (task) await afterSuccess(run, agent, task, outcome);
+    } else if (failureCode === "cancelled") {
+      await deps.runs.finish(runId, { ...base, status: "cancelled", outcome: null, failureCode: "cancelled" });
+      // A cancelled run leaves no stale watchdog sentence behind.
+      if (task && task.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "operator", runId });
+    } else if (failureCode === "auth_required") {
+      await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
+      await deps.agents.recordError(run.companyId, agent.id, result.failureMessage ?? "Sign-in required", "auth_required");
+    } else {
+      const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput });
+      if (plan.retry) {
+        await deps.runs.finish(runId, { ...base, status: "scheduled_retry", outcome: "failed", failureCode, retryAt: plan.at });
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, detail: result.failureMessage ?? failureCode, retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
+      } else {
+        await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
+        if (task) {
+          const cause = plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "adapter_failed";
+          await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, detail: result.failureMessage ?? failureCode, attempts: run.attempt }, runId });
+        }
+        // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
+        if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, detail: result.failureMessage ?? "" }, mirrorToTasks: true });
+      }
+    }
+  }
+
+  async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
+    if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
+      await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "run_advanced", runId: run.id });
+      return;
+    }
+    if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)
+    // no_progress: Paperclip's run_liveness_continuation, at most MAX_CONTINUATIONS, then a one-shot comment and `stranded`.
+    const continuations = await deps.tasks.countContinuationRunsForTask(run.companyId, task.id);
+    if (continuations < MAX_CONTINUATIONS) {
+      await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "completed_without_progress", params: { agent: agent.name }, runId: run.id });
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: agent.id, taskId: task.id, reason: "continuation", detail: run.id, requestedBy: null, payload: { continuation: continuations + 1 } });
+      return;
+    }
+    await deps.tasks.addComment(run.companyId, task.id, { body: `I could not make progress on this task after ${continuations + 1} tries. Please add guidance in a comment, reassign it, or close it.` }, { kind: "agent", id: agent.id }, { silent: true });
+    await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "stranded", params: { agent: agent.name }, runId: run.id });
+  }
+
+  /** Deferred → pending once the run that held them ends (Paperclip's releaseIssueExecutionAndPromote). */
+  async function releaseDeferred(companyId: string, taskId: string | null): Promise<void> {
+    if (!taskId) return;
+    const deferred = await listDeferredForTask(db, companyId, taskId);
+    if (deferred.length === 0) return;
+    await db.transaction((tx) => deps.wakes.promoteDeferred(tx, deferred));
+    await deps.blockers.clear(null, { companyId, taskId, resolvedBy: "wake_admitted" });
+  }
+
+  return {
+    /** Resolves once the run is `running` (or could not start); the adapter keeps going in the background until `drain()`. */
+    launch(runId: string): Promise<void> {
+      return new Promise<void>((started) => {
+        const p = execute(runId, started)
+          .catch((err) => log.error("launch failed", { runId, error: err instanceof Error ? err.message : String(err) }))
+          .finally(() => {
+            inflight.delete(runId);
+            started();
+          });
+        inflight.set(runId, p);
+      });
+    },
+    /** Deadline sweep (Paperclip execution-control-reconciliation.ts), then the watchdog scan (Task 10). */
+    async sweep(now: Date): Promise<void> {
+      for (const run of await listPastDeadline(db, now)) {
+        await updateRun(db, run.id, { executionControlDeadlineAt: null });
+        await finalize(run.id, { exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "deadline", failureMessage: "Finalization exceeded its 60 s deadline", retryNotBefore: null, result: run.result ?? {} }, true, false);
+      }
+      await deps.watchdog.evaluate(now);
+    },
+    /** Boot recovery: a run left queued or running by a dead process. Returns whether a retry was scheduled. */
+    async finalizeOrphan(runId: string): Promise<boolean> {
+      const run = await findRunById(db, runId);
+      if (!run) return false;
+      if (run.status === "queued") await deps.runs.start(runId);
+      await finalize(runId, { exitCode: null, signal: null, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "orphaned", failureMessage: "Interrupted by a server restart", retryNotBefore: null, result: { ...(run.result ?? {}), orphaned: true } }, false, false);
+      return (await findRunById(db, runId))?.status === "scheduled_retry";
+    },
+    async drain(): Promise<void> {
+      while (inflight.size > 0) await Promise.allSettled([...inflight.values()]);
+    },
+    decideOutcome,
+  };
+}
+
+export type Executor = ReturnType<typeof createExecutor>;

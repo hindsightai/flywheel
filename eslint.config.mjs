@@ -45,6 +45,6 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.nodeBuiltin } },
   },
   {
-    ignores: ["**/node_modules/", "**/dist/", "**/.next/", "**/.next-e2e/", "**/.next-p0/", "**/coverage/", ".superpowers/", ".worktrees/"],
+    ignores: ["**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/"],
   },
 ];

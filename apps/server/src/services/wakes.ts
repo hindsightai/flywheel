@@ -1,0 +1,163 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { Actor, AgentHarness, BlockedReason, BlockedReasonCode, WakeReason, WakeupRequest } from "@hindsight-os/shared";
+import type { Logger } from "../log";
+import { findAgent, type AgentRow } from "../repos/agents";
+import { insertActivity } from "../repos/task-activity";
+import { findRunningRunForTask } from "../repos/runs";
+import { findTask } from "../repos/tasks";
+import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import type { BlockerService } from "./blockers";
+
+export interface WakeServiceDeps {
+  db: Database;
+  log: Logger;
+  blockers: BlockerService;
+  /** Called after a wake becomes pending so an assignment starts within a second (the product passes `scheduler.kick`); the harness passes a no-op. */
+  onEnqueued: () => void;
+  /** Whether the agent's harness can run at all (Task 8: `registry.get(kind)?.isConfigured(config)`); until then `(h) => h !== null`. */
+  harnessConfigured: (harness: AgentHarness | null) => boolean;
+}
+
+export interface EnqueueInput {
+  companyId: string;
+  agentId: string;
+  taskId: string | null;
+  reason: WakeReason;
+  /** What makes this cause distinct (Decisions: idempotency). */
+  detail: string;
+  requestedBy: Actor | null;
+  payload?: Record<string, unknown> | undefined;
+  notBefore?: Date | undefined;
+  forceFreshSession?: boolean | undefined;
+}
+
+export type EnqueueOutcome =
+  | { kind: "enqueued"; wake: WakeupRequest }
+  | { kind: "coalesced"; into: WakeupRequest }
+  | { kind: "deferred"; wake: WakeupRequest }
+  | { kind: "duplicate" }
+  | { kind: "refused"; code: BlockedReasonCode; reason: BlockedReason | null; wake: WakeupRequest | null }
+  /** Recorded for the diagnostics, explains nothing: a mention of a non-assignee (Paperclip drops it silently). */
+  | { kind: "ignored"; why: "mention_only"; wake: WakeupRequest | null };
+
+/** A timed wake (schedule_wake) is keyed on its minute too, like the timer: the same run may ask for several wake times, and asking twice for the same one is one wake. */
+export const idempotencyKey = (input: Pick<EnqueueInput, "reason" | "agentId" | "taskId" | "detail" | "notBefore">): string =>
+  `${input.reason}:${input.agentId}:${input.taskId ?? "-"}:${input.detail}${input.notBefore ? `@${input.notBefore.toISOString().slice(0, 16)}` : ""}`;
+
+/**
+ * The wake queue. Admission (concurrency, caps, locks) is the scheduler's job in Task 6; this service decides only
+ * what Paperclip decides at enqueue time: refuse for a paused/retired/disabled agent, coalesce into a pending wake
+ * on the same task, defer behind a running run on the same task, otherwise insert pending.
+ */
+export function createWakeService(deps: WakeServiceDeps) {
+  const { db, log, blockers } = deps;
+
+  /** The sentence a refusal answers with: the task's own once written, else the agent's standing one for the same code, else built here. */
+  function reasonFor(code: BlockedReasonCode, agent: Pick<AgentRow, "name" | "blockedReasonCode" | "blockedReasonParams" | "blockedSince"> | null, params: Record<string, string | number>): BlockedReason {
+    if (agent && agent.blockedReasonCode === code) return { code, params: agent.blockedReasonParams ?? { agent: agent.name, ...params }, since: (agent.blockedSince ?? new Date()).toISOString() };
+    return { code, params: { agent: agent?.name ?? "The agent", ...params }, since: new Date().toISOString() };
+  }
+
+  async function refuse(tx: Executor, input: EnqueueInput, agent: AgentRow, code: BlockedReasonCode, params: Record<string, string | number>): Promise<EnqueueOutcome> {
+    const base = baseRow(input, "refused");
+    const row = await insertWake(tx, { ...base, idempotencyKey: refusedKey(base.idempotencyKey, base.id), refusedCode: code, resolvedAt: new Date() });
+    let reason: BlockedReason | null = null;
+    if (input.taskId) {
+      await insertActivity(tx, { id: newId(), companyId: input.companyId, taskId: input.taskId, actorKind: null, actorId: null, kind: "wake_refused", data: { reason: input.reason, code, ...(row ? { wakeId: row.id } : {}) } });
+      await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: code, params: { agent: agent.name, ...params }, ...(row ? { wakeId: row.id } : {}) });
+      const task = await findTask(tx, input.companyId, input.taskId);
+      if (task?.blockedReasonCode === code) reason = { code, params: task.blockedReasonParams ?? {}, since: (task.blockedSince ?? new Date()).toISOString() };
+    }
+    // A company-scope refusal (no task) still answers the sentence, from the agent card when it already carries this code.
+    return { kind: "refused", code, reason: reason ?? reasonFor(code, agent, params), wake: row ? toWakeupRequest(row) : null };
+  }
+
+  async function enqueue(executor: Executor | null, input: EnqueueInput): Promise<EnqueueOutcome> {
+    const run = async (tx: Executor): Promise<EnqueueOutcome> => {
+      const agent = await findAgent(tx, input.companyId, input.agentId);
+      // A retired or missing agent has no code of its own (admission drops its wakes as `agent_gone`); `agent_paused` is the nearest sentence and no receipt is written.
+      if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: reasonFor("agent_paused", agent, {}), wake: null };
+      const policy = agent.heartbeat;
+
+      // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
+      if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
+      if (agent.status === "paused" || agent.pausedAt) return refuse(tx, input, agent, "agent_paused", {});
+      if (agent.lastError) return refuse(tx, input, agent, "agent_error", { detail: agent.lastError });
+      if (!deps.harnessConfigured(agent.harness)) return refuse(tx, input, agent, "no_harness", {});
+      if (input.reason === "timer" && !policy.enabled) return refuse(tx, input, agent, "heartbeat_disabled", {});
+      if (input.reason !== "timer" && !policy.wakeOnDemand) return refuse(tx, input, agent, "heartbeat_disabled", {});
+
+      // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
+      // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
+      // wake would run it at once.
+      if (input.taskId && !input.notBefore) {
+        const running = await findRunningRunForTask(tx, input.companyId, input.taskId);
+        if (running && running.agentId === input.agentId) {
+          const row = await insertWake(tx, baseRow(input, "deferred"));
+          if (!row) return { kind: "duplicate" };
+          await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
+          return { kind: "deferred", wake: toWakeupRequest(row) };
+        }
+        const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId);
+        if (pending) {
+          const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
+          if (!row) return { kind: "duplicate" };
+          await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
+          // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
+          if (!pending.refusedCode) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
+          return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
+        }
+      }
+      const row = await insertWake(tx, { ...baseRow(input, "pending"), notBefore: input.notBefore ?? null });
+      if (!row) return { kind: "duplicate" };
+      return { kind: "enqueued", wake: toWakeupRequest(row) };
+    };
+    const outcome = executor ? await run(executor) : await db.transaction(run);
+    if (outcome.kind === "enqueued") {
+      log.debug("wake enqueued", { agentId: input.agentId, taskId: input.taskId, reason: input.reason });
+      deps.onEnqueued();
+    }
+    return outcome;
+  }
+
+  async function ignore(tx: Executor, input: EnqueueInput, why: "mention_only"): Promise<EnqueueOutcome> {
+    const base = baseRow(input, "refused");
+    const row = await insertWake(tx, { ...base, idempotencyKey: refusedKey(base.idempotencyKey, base.id), refusedCode: why, resolvedAt: new Date() });
+    if (input.taskId) await insertActivity(tx, { id: newId(), companyId: input.companyId, taskId: input.taskId, actorKind: null, actorId: null, kind: "wake_refused", data: { reason: input.reason, code: why, ...(row ? { wakeId: row.id } : {}) } });
+    return { kind: "ignored", why, wake: row ? toWakeupRequest(row) : null };
+  }
+
+  const baseRow = (input: EnqueueInput, status: WakeRow["status"]) => ({
+    id: newId(),
+    companyId: input.companyId,
+    agentId: input.agentId,
+    taskId: input.taskId,
+    reason: input.reason,
+    status,
+    requestedByKind: input.requestedBy?.kind ?? null,
+    requestedById: input.requestedBy?.id ?? null,
+    payload: { ...(input.payload ?? {}), ...(input.forceFreshSession ? { forceFreshSession: true } : {}) },
+    idempotencyKey: idempotencyKey(input),
+  });
+
+  return {
+    enqueue,
+    idempotencyKey,
+    async list(companyId: string, agentId: string) {
+      return { items: (await listWakesForAgent(db, companyId, agentId)).map(toWakeupRequest) };
+    },
+    /** Deferred → pending once the run that held them ends (Paperclip's releaseIssueExecutionAndPromote). */
+    async promoteDeferred(tx: Executor, rows: WakeRow[]): Promise<void> {
+      for (const row of rows) await updateWake(tx, row.id, { status: "pending", notBefore: null });
+      if (rows.length > 0) deps.onEnqueued();
+    },
+  };
+}
+
+/** Comment ids accumulate so the run prompt can show every comment that woke it. */
+function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {
+  const ids = new Set<string>([...(Array.isArray(existing.commentIds) ? (existing.commentIds as string[]) : []), ...(Array.isArray(incoming?.commentIds) ? (incoming.commentIds as string[]) : [])]);
+  return { ...existing, ...(incoming ?? {}), ...(ids.size ? { commentIds: [...ids] } : {}) };
+}
+
+export type WakeService = ReturnType<typeof createWakeService>;

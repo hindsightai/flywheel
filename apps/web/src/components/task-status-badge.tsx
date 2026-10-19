@@ -11,6 +11,7 @@ const STATUS_VARIANT: Record<TaskStatus, BadgeProps["variant"]> = {
   todo: "info",
   in_progress: "default",
   in_review: "warning",
+  blocked: "destructive",
   done: "success",
   cancelled: "outline",
 };

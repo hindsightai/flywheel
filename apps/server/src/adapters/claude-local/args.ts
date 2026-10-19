@@ -1,0 +1,87 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { AdapterExecutionContext } from "../contract";
+import { CLAUDE_DENIED_ARGS, filterExtraArgs } from "../extra-args";
+import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
+import { isExecutableFile, resolveOnPath } from "../process";
+import { childEnvironment } from "../spawn";
+
+export interface ClaudeConfig {
+  command?: string;
+  model?: string;
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  permissionMode?: "acceptEdits" | "bypassPermissions" | "dontAsk" | "plan";
+  maxTurns?: number;
+  maxBudgetUsd?: number;
+  cwd?: string;
+  useApiKeyFromEnvironment?: boolean;
+  extraArgs?: string[];
+}
+
+export interface ClaudeBinaryOptions {
+  /** The user's home (default: HOME, then os.homedir()); tests point it at a temp dir. */
+  home?: string | undefined;
+  /** The environment PATH is read from (default: process.env). */
+  env?: NodeJS.ProcessEnv | undefined;
+}
+
+/**
+ * `config.command` when set; else the user's local install at ~/.claude/local/claude (the `claude` the user actually
+ * runs: on the machine the adapter was built on it is 2.1.269 while the npm-global one on PATH is 2.1.218 and rejects
+ * the current models); else PATH.
+ */
+export function resolveClaudeBinary(config: ClaudeConfig, options: ClaudeBinaryOptions = {}): string | null {
+  const env = options.env ?? process.env;
+  if (config.command) return resolveOnPath(config.command, env);
+  const local = join(options.home ?? env.HOME ?? homedir(), ".claude", "local", "claude");
+  if (isExecutableFile(local)) return local;
+  return resolveOnPath("claude", env);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Resume only a UUID session recorded in this cwd (or before cwds were recorded); the conversation's files live there (Paperclip codex execute.ts:1098-1101, applied to both CLIs). */
+export function shouldResumeClaude(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
+  return !forceFreshSession && session !== null && UUID.test(session.id) && (session.cwd === null || session.cwd === cwd);
+}
+
+/**
+ * Verified against `claude --help` 2.1.269 (Library facts). Print mode reads the prompt from stdin; stream-json needs
+ * --verbose; in print mode anything that would prompt is denied (there is no --permission-prompts option in 2.1.269);
+ * --strict-mcp-config on every run keeps the user's own MCP servers out of the agent's run (the trial spent 20 s loading
+ * them). Never --bare (it disables the user's login). The MCP config is a file path (writeClaudeMcpConfig), never the key on argv.
+ */
+export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean }): string[] {
+  const { config } = input;
+  const args = ["-p", "--output-format", "stream-json", "--verbose"];
+  const resume = shouldResumeClaude(input.session, input.cwd, input.forceFreshSession);
+  if (resume) args.push("--resume", input.session!.id);
+  const mode = config.permissionMode ?? "acceptEdits";
+  args.push("--permission-mode", mode);
+  if (mode === "bypassPermissions") args.push("--dangerously-skip-permissions");
+  if (config.model) args.push("--model", config.model);
+  if (config.effort) args.push("--effort", config.effort);
+  if (config.maxTurns && config.maxTurns > 0) args.push("--max-turns", String(config.maxTurns));
+  if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
+  // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
+  if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
+  // The agent's own callbacks have to be allowed by name: in print mode anything that would prompt is denied, and
+  // `acceptEdits` covers file edits only — a live 2.1.269 run answered "Claude requested permissions to use
+  // mcp__hindsight_os__hos_report_progress" and the task never heard from its agent. One token (the CLI takes a comma
+  // or space separated list) and the server prefix, so every tool the MCP server exposes is covered.
+  args.push("--allowedTools", `mcp__${AGENT_MCP_SERVER_NAME}`);
+  args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
+  args.push(...filterExtraArgs(config.extraArgs, CLAUDE_DENIED_ARGS));
+  return args;
+}
+
+/**
+ * The allowlisted part of the user's shell environment (login, keychain, PATH; never the server's own variables, so a
+ * parent HOS_API_KEY or CLAUDECODE cannot leak in) minus ANTHROPIC_API_KEY unless the config opts into key auth, plus
+ * the run's identity.
+ */
+export function buildClaudeEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>, config: ClaudeConfig): Record<string, string> {
+  const env = childEnvironment({}, parent);
+  if (!config.useApiKeyFromEnvironment) delete env.ANTHROPIC_API_KEY;
+  return { ...env, ...runEnv };
+}

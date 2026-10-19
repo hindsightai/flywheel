@@ -1,3 +1,4 @@
+import { hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -14,6 +15,28 @@ async function create(body: Record<string, unknown> = acme) {
   const res = await ctx.request("POST", "/api/v1/companies", body);
   return { res, body: await res.json() };
 }
+
+describe("agent keys on the company routes", () => {
+  it("cannot list, create, resolve by slug, edit, or delete companies (401), but can read their own company", async () => {
+    const { body: company } = await create();
+    const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
+    const asAgent = { authorization: `Bearer ${agent.apiKey.token}` };
+    for (const [method, path, payload] of [
+      ["GET", "/api/v1/companies", undefined],
+      ["POST", "/api/v1/companies", { name: "Other", slug: "other" }],
+      ["PATCH", `/api/v1/companies/${company.id}`, { mission: "Take over" }],
+      ["DELETE", `/api/v1/companies/${company.id}`, undefined],
+    ] as const) {
+      const res = await ctx.request(method, path, payload, asAgent);
+      expect(res.status, `${method} ${path}`).toBe(401);
+      expect((await res.json()).error.code).toBe("unauthorized");
+    }
+    // by-slug sits under the company guard, whose `by-slug` segment is never the agent's company: refused there first (403), and by the route's requireUser behind it.
+    expect((await ctx.request("GET", `/api/v1/companies/by-slug/${acme.slug}`, undefined, asAgent)).status).toBe(403);
+    expect((await ctx.request("GET", `/api/v1/companies/${company.id}`, undefined, asAgent)).status).toBe(200);
+    expect((await ctx.request("GET", `/api/v1/companies/${company.id}`)).status).toBe(200);
+  });
+});
 
 describe("POST /api/v1/companies", () => {
   it("provisions the bank, derives the task key, inserts the row, and makes the operator its owner", async () => {
@@ -117,6 +140,21 @@ describe("PATCH /api/v1/companies/{id}", () => {
       disposition: { skepticism: 4, literalism: 3, empathy: 3 },
     });
     expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(2);
+  });
+
+  it("stamps updated_at from the database clock, so it never moves backwards", async () => {
+    // The insert takes updated_at from the column default (the database clock). An update that
+    // stamped it from this process would disagree whenever the two clocks differ, and the column
+    // would move backwards; both writes must come from the same clock.
+    const { body: created } = await create();
+    const before = new Date((await ctx.sql<{ at: string }[]>`select now() as at`)[0]!.at).getTime();
+    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { name: "Acme Studios" });
+    const after = new Date((await ctx.sql<{ at: string }[]>`select now() as at`)[0]!.at).getTime();
+    expect(res.status).toBe(200);
+    const updatedAt = new Date((await res.json()).updatedAt).getTime();
+    expect(updatedAt).toBeGreaterThanOrEqual(new Date(created.createdAt).getTime());
+    expect(updatedAt).toBeGreaterThanOrEqual(before);
+    expect(updatedAt).toBeLessThanOrEqual(after);
   });
 
   it("does not call Hindsight for a name or description change", async () => {

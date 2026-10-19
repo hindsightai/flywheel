@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { projects, type Executor } from "@hindsight-os/db";
 import type { ActorKind, Project, ProjectStatus } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -60,7 +60,7 @@ export async function insertProject(db: Executor, row: NewProjectRow): Promise<P
 export async function updateProject(db: Executor, companyId: string, id: string, changes: ProjectChanges): Promise<ProjectRow | null> {
   const [row] = await db
     .update(projects)
-    .set({ ...changes, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(projects.companyId, companyId), eq(projects.id, id)))
     .returning();
   return row ?? null;

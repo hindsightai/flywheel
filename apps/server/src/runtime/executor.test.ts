@@ -1,0 +1,166 @@
+import { eq } from "drizzle-orm";
+import { agentApiKeys } from "@hindsight-os/db";
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+let agentId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  agentId = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })).id;
+});
+afterAll(() => ctx.close());
+
+const me = () => ({ kind: "agent" as const, id: agentId });
+const run = async () => {
+  await ctx.runtime.tick();
+  await ctx.runtime.drain();
+};
+const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${taskId}`)).json()).items[0];
+const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
+
+describe("result contract", () => {
+  it("a run that comments is `advanced`; the reason is cleared; the thread shows run_started and run_finished with cost", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "advanced", effects: { comments: 1, taskPatches: 0 } });
+    expect((await task(t.id)).blockedReason).toBeNull();
+  });
+  it("a run that marks the task done is `completed`", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ markDone: true });
+    await run();
+    expect((await latestRun(t.id)).outcome).toBe("completed");
+    expect((await task(t.id)).status).toBe("done");
+  });
+  it("a run with no effect is `no_progress`: the task says completed_without_progress, a continuation is enqueued twice, then stranded", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ noComment: true });
+    await run();
+    expect((await latestRun(t.id)).outcome).toBe("no_progress");
+    expect((await task(t.id)).blockedReason.code).toBe("completed_without_progress");
+    await run(); // continuation 1
+    await run(); // continuation 2
+    await run(); // nothing more to admit: stranded
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json();
+    expect(runs.items.map((r: { invocationSource: string }) => r.invocationSource)).toEqual(["continuation", "continuation", "assigned"]);
+    expect((await task(t.id)).blockedReason.code).toBe("stranded");
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}/thread`)).json();
+    expect(thread.items.filter((i: { type: string }) => i.type === "comment").at(-1).comment.body).toMatch(/could not make progress/);
+  });
+  it("a transient failure schedules a retry 30 s out with the reason on the task, and retry-now promotes it immediately", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "provider_quota", failMessage: "rate limited" });
+    await run();
+    const first = await latestRun(t.id);
+    expect(first).toMatchObject({ status: "scheduled_retry", failureCode: "provider_quota", attempt: 1 });
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "provider_quota" });
+    ctx.fakeAdapter.behave({});
+    const now = await ctx.request("POST", `/api/v1/companies/${companyId}/runs/${first.id}/retry-now`);
+    expect(now.status).toBe(202);
+    await run();
+    const second = await latestRun(t.id);
+    expect(second).toMatchObject({ status: "completed", attempt: 2, retryOfRunId: first.id, invocationSource: "retry" });
+    expect((await ctx.runtime.runs.get(companyId, first.id)).status).toBe("failed");
+  });
+  it("after three failed attempts the task says retry_exhausted and nothing more is scheduled", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "transient_upstream", failMessage: "502" });
+    for (let i = 0; i < 3; i += 1) {
+      await run();
+      await ctx.runtime.tick(new Date(Date.now() + 60_000 * (i + 1)));
+      await ctx.runtime.drain();
+    }
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json();
+    expect(runs.items).toHaveLength(3);
+    expect(runs.items.every((r: { status: string }) => r.status === "failed")).toBe(true);
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "retry_exhausted", params: { attempts: 3 } });
+  });
+  it("an auth failure puts the agent in error with auth_required and no retry", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "auth_required", failMessage: "Not logged in" });
+    await run();
+    expect((await latestRun(t.id)).status).toBe("failed");
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}`)).json();
+    expect(a.runtime).toMatchObject({ lastError: "Not logged in", blockedReason: { code: "auth_required", params: { command: "claude login" } } });
+    expect((await task(t.id)).blockedReason.code).toBe("auth_required");
+  });
+  it("cancel kills a running run, the task keeps its status, and a deferred wake is promoted after the run ends", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    const live = await latestRun(t.id);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "while running" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/runs/${live.id}/cancel`);
+    await ctx.runtime.drain();
+    expect(await latestRun(t.id)).toMatchObject({ status: "cancelled", failureCode: "cancelled" });
+    expect((await task(t.id)).status).toBe("in_progress");
+    ctx.fakeAdapter.behave({});
+    await run();
+    expect((await latestRun(t.id)).invocationSource).toBe("commented");
+  });
+  it("the session id is kept per (agent, task) and offered back on the next run unless forceFreshSession", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id, forceFreshSession: true });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+  });
+  it("a failed run that was offered a session to resume and came back without one drops the stored session", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed", failMessage: "No conversation found with session ID: sess-1" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null }); // the resume was attempted
+    expect((await latestRun(t.id)).status).toBe("failed");
+    ctx.fakeAdapter.behave({});
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull(); // gone: the next run starts fresh
+  });
+  it("the sweep fails a run past its finalization deadline with `deadline`, parked for a retry, and the task says so", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    const created = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: t.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(created.id);
+    await ctx.runtime.runs.setDeadline(created.id, new Date(Date.now() - 1000));
+    await ctx.runtime.executor.sweep(new Date());
+    expect(await ctx.runtime.runs.get(companyId, created.id)).toMatchObject({ status: "scheduled_retry", failureCode: "deadline", executionControlDeadlineAt: null });
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "deadline", params: { attempt: 1 } });
+  });
+  it("the per-run key is minted for the run, used by the adapter, and revoked once the run ends", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "completed", effects: { comments: 1 } }); // the fake posted its comment with that key
+    const keys = await ctx.db.select().from(agentApiKeys).where(eq(agentApiKeys.agentId, agentId));
+    const runKeys = keys.filter((k) => k.purpose === "run");
+    expect(runKeys).toHaveLength(1);
+    expect(runKeys[0]?.revokedAt).not.toBeNull();
+    expect(keys.filter((k) => k.purpose === "standing").every((k) => k.revokedAt === null)).toBe(true);
+    const listed = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}/api-keys`)).json();
+    expect(listed.items.every((k: { purpose: string }) => k.purpose === "standing")).toBe(true);
+  });
+  it("the prompt carries the wake comment, the thread, the task document, and the charter as system prompt", async () => {
+    const a = await (await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind." })).json();
+    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "todo", description: "Open strong" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: t.id, title: "Script", body: "# S1" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Make it punchy" });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.systemPrompt).toContain("Be kind.");
+    for (const s of ["Hook", "Open strong", "# S1", "Make it punchy"]) expect(call.prompt).toContain(s);
+    expect(call.systemPrompt).toContain(`You are ${a.name}`);
+    expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
+    expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
+  });
+});

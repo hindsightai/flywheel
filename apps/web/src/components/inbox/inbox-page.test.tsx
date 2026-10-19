@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, ids, inbox, me, writer } from "@/test/fixtures";
+import { api, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -76,5 +76,20 @@ describe("InboxPage", () => {
     await waitFor(() => expect(screen.queryByRole("link", { name: "ACME-2 Record voiceover" })).toBeNull());
     expect(screen.queryByRole("region", { name: "Awaiting review" })).toBeNull();
     expect(screen.getByRole("region", { name: "Assigned to you" })).toBeInTheDocument();
+  });
+
+  it("orders the four groups needs-you, review, yours, waiting, with the sentence under each row that has one", async () => {
+    const needsYou = { task: task({ id: ids.task3, identifier: "ACME-3", title: "Cut the trailer", status: "in_progress" as const, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }), reason: "needs_you" as const, unread: true };
+    const waiting = { task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f93", identifier: "ACME-4", title: "Grade the colour", blockedReason: blocked("slot_full", { agent: "Wren Ito" }) }), reason: "waiting" as const, unread: false };
+    mockFetch(routes([waiting, ...inbox().items, needsYou]));
+    renderWithProviders(<InboxPage />, { company: company() });
+    const headings = await screen.findAllByRole("heading", { level: 2 });
+    expect(headings.map((h) => h.textContent)).toEqual(["Needs you", "Awaiting review", "Assigned to you", "Waiting"]);
+    const first = screen.getByRole("region", { name: "Needs you" });
+    expect(within(first).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+    expect(within(first).getByRole("button", { name: "Dismiss ACME-3" })).toBeInTheDocument();
+    const last = screen.getByRole("region", { name: "Waiting" });
+    expect(within(last).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
+    expect(within(screen.getByRole("region", { name: "Awaiting review" })).queryByRole("status")).toBeNull();
   });
 });

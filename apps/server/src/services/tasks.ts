@@ -1,8 +1,9 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
-  Actor,
   Task,
+  TaskActivity,
   TaskActivityKind,
+  TaskBlockerList,
   TaskComment,
   TaskCommentCreate,
   TaskCommentPatch,
@@ -14,30 +15,49 @@ import type {
   TaskRelation,
   TaskRelationCreate,
   TaskRelationKind,
+  TaskStatus,
   TaskThread,
   ThreadItem,
 } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { findAgent, findAgentBySlug } from "../repos/agents";
+import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
-import { deleteDocumentsByOwner } from "../repos/documents";
+import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
+import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
-import { insertActivity, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
+import { countRunsForTaskBySource } from "../repos/runs";
+import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
+import type { BlockerService } from "./blockers";
 import { requireGoal } from "./goals";
+import type { MemoryService } from "./memory";
+import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
+import type { WakeService } from "./wakes";
 
 export interface TaskServiceDeps {
   db: Database;
   log: Logger;
+  blockers: BlockerService;
+  wakes: WakeService;
+  /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
+  onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
+  /** Spec §7a: operator comments and verdicts on an agent's task are retained after the commit (Task 11). */
+  memory?: MemoryService | undefined;
 }
+
+const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
+const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 
 interface ActivityEvent {
   kind: TaskActivityKind;
@@ -120,9 +140,69 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
   }
 
-  /** Spec §5: activity rows are written by the task service in the same transaction as the change. */
-  function record(tx: Executor, companyId: string, taskId: string, actor: Actor, event: ActivityEvent): Promise<void> {
-    return insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data: event.data });
+  /** Spec §5: activity rows are written by the task service in the same transaction as the change. An agent bound to a run stamps `data.runId`. Returns the row's id. */
+  async function record(tx: Executor, companyId: string, taskId: string, actor: RequestActor, event: ActivityEvent): Promise<string> {
+    const id = newId();
+    const data = actor.runId ? { ...event.data, runId: actor.runId } : event.data;
+    await insertActivity(tx, { id, companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data });
+    return id;
+  }
+
+  /**
+   * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
+   * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
+   */
+  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    if (closed.parentTaskId) {
+      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
+      if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
+        await deps.wakes.enqueue(tx, {
+          companyId,
+          agentId: parent.assigneeId,
+          taskId: parent.id,
+          reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
+          detail: closed.id,
+          requestedBy: actor,
+          payload: { childTaskId: closed.id },
+        });
+      }
+    }
+    for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
+      if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
+      if ((await relations.listOpenBlockersForTask(tx, companyId, blocked.id)).length > 0) continue;
+      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: closed.id, requestedBy: actor, payload: { blockerTaskId: closed.id } });
+      const fresh = await repo.findTask(tx, companyId, blocked.id);
+      if (fresh?.blockedReasonCode === "dependency") {
+        await deps.blockers.clear(tx, { companyId, taskId: blocked.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+      }
+      await unblockStatus(tx, companyId, blocked.id, actor);
+    }
+  }
+
+  /**
+   * Spec §7a feedback: an operator's words on an agent's task are retained after the commit, scoped to the assignee. An
+   * agent's own comment is not feedback. Never throws: a failure is logged and the operator's write has already landed.
+   * Exported for the executor, which delivers queued operator comments outside this service's own comment path.
+   */
+  async function retainOperatorFeedback(companyId: string, taskId: string, actor: RequestActor, text: string, context: (identifier: string) => string): Promise<void> {
+    if (!deps.memory || actor.kind !== "user") return;
+    try {
+      const task = await repo.findTask(db, companyId, taskId);
+      if (!task || task.assigneeKind !== "agent" || !task.assigneeId) return;
+      const [company, agent, goal] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, task.assigneeId), task.goalId ? findGoal(db, companyId, task.goalId) : null]);
+      if (!company || !agent) return;
+      await deps.memory.retainFeedback({ company, agent, task, goalSlug: goal?.slug ?? null, text, context: context(task.identifier) });
+    } catch (err) {
+      log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** blocked → todo with activity; the dependency-cleared trigger calls this. */
+  async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    if (current.status !== "blocked") return;
+    await repo.updateTask(tx, companyId, taskId, { status: "todo" });
+    await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "blocked", after: "todo" } });
   }
 
   /**
@@ -138,15 +218,42 @@ export function createTaskService(deps: TaskServiceDeps) {
         const parent = row.parentTaskId ? await repo.findTask(tx, companyId, row.parentTaskId) : null;
         const children = await repo.listChildren(tx, companyId, row.id);
         const relationRows = await relations.listRelationsForTask(tx, companyId, row.id);
+        const checkout = await findCheckout(tx, row.id);
         return {
           ...repo.toTask(row),
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map(repo.toTaskSummary),
           relations: relationRows.map(relations.toTaskRelation),
+          checkout: checkout ? toTaskCheckout(checkout) : null,
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
+  }
+
+  /**
+   * `addComment`'s body, callable inside another transaction. `silent: true` writes no wake: the run that delivers a
+   * queued comment is already the wake (Task 7's deliverQueued).
+   */
+  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+    const task = await load(tx, companyId, taskId);
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
+    // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
+    await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
+    // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
+    const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
+    const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
+    if (!options.silent && !selfComment && !isClosed(task.status)) {
+      if (assigneeAgent) {
+        await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      }
+      for (const slug of extractMentions(input.body)) {
+        const mentioned = await findAgentBySlug(tx, companyId, slug);
+        if (!mentioned || mentioned.id === assigneeAgent || (actor.kind === "agent" && actor.id === mentioned.id)) continue;
+        await deps.wakes.enqueue(tx, { companyId, agentId: mentioned.id, taskId, reason: "mentioned", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      }
+    }
+    return comments.toTaskComment(inserted);
   }
 
   return {
@@ -160,6 +267,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.goalId) filter.goalId = query.goalId;
       if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
       if (query.q) filter.q = query.q;
+      if (query.blocked) filter.blocked = true;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
@@ -167,7 +275,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return { items: page.map(repo.toTask), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
-    async create(companyId: string, input: TaskCreate, actor: Actor): Promise<Task> {
+    async create(companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
       await requireCompany(companyId);
       const row = await db.transaction(async (tx) => {
         await validateActor(tx, companyId, input.assignee, "assignee");
@@ -193,12 +301,16 @@ export function createTaskService(deps: TaskServiceDeps) {
           dueDate: input.dueDate,
           createdByKind: actor.kind,
           createdById: actor.id,
+          createdByRunId: actor.runId ?? null,
           completedAt: input.status === "done" ? new Date() : null,
         });
         await record(tx, companyId, id, actor, {
           kind: "created",
           data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
         });
+        if (input.assignee?.kind === "agent" && !isClosed(input.status)) {
+          await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
+        }
         return inserted;
       });
       log.info("task created", { companyId, taskId: row.id, identifier: row.identifier });
@@ -210,12 +322,19 @@ export function createTaskService(deps: TaskServiceDeps) {
       return detail(companyId, (tx) => repo.findTask(tx, companyId, id), { taskId: id });
     },
 
+    /** The task alone (no parent, children, relations, or checkout); the agent action routes answer with it. */
+    async getPlain(companyId: string, id: string): Promise<Task> {
+      return repo.toTask(await load(db, companyId, id));
+    },
+
     async getByIdentifier(companyId: string, identifier: string): Promise<TaskDetail> {
       await requireCompany(companyId);
       return detail(companyId, (tx) => repo.findTaskByIdentifier(tx, companyId, identifier), { identifier });
     },
 
-    async patch(companyId: string, id: string, patch: TaskPatch, actor: Actor): Promise<Task> {
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
+      let cancelled = false;
+      let verdict: "approved" | "changes requested" | null = null;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -230,6 +349,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           // Spec §5: completed_at is set when the status becomes done and cleared on any other status.
           changes.completedAt = patch.status === "done" ? new Date() : null;
           events.push({ kind: "status_changed", data: { before: current.status, after: patch.status } });
+          // Spec §7a: the operator's decision on work handed back for review is feedback the agent should remember.
+          if (actor.kind === "user" && current.status === "in_review" && current.assigneeKind === "agent") {
+            if (patch.status === "done") verdict = "approved";
+            else if (patch.status === "todo" || patch.status === "in_progress") verdict = "changes requested";
+          }
         }
         if (patch.priority !== undefined && patch.priority !== current.priority) {
           changes.priority = patch.priority;
@@ -263,13 +387,64 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
-        for (const event of events) await record(tx, companyId, id, actor, event);
-        return updated;
+        let statusActivityId: string | null = null;
+        for (const event of events) {
+          const activityId = await record(tx, companyId, id, actor, event);
+          if (event.kind === "status_changed") statusActivityId = activityId;
+        }
+        // A status change clears the stall (an operator moving the task, or an agent moving it during a run); the runtime writes a new one if it still applies.
+        if (changes.status !== undefined && updated.blockedReasonCode) {
+          await deps.blockers.clear(tx, { companyId, taskId: id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+        }
+
+        // Wake triggers, after the writes so the gates read the new state.
+        const assigneeChanged = changes.assigneeKind !== undefined;
+        if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status)) {
+          const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
+          await deps.wakes.enqueue(tx, {
+            companyId,
+            agentId: updated.assigneeId,
+            taskId: id,
+            reason: previousAgent ? "reassigned" : "assigned",
+            detail: previousAgent ? `${previousAgent}>${updated.assigneeId}` : id,
+            requestedBy: actor,
+            payload: { mutation: "patch" },
+          });
+        } else if (changes.status !== undefined && isClosed(current.status) && !isClosed(updated.status) && updated.assigneeKind === "agent" && updated.assigneeId) {
+          await deps.wakes.enqueue(tx, { companyId, agentId: updated.assigneeId, taskId: id, reason: "reopened", detail: statusActivityId ?? id, requestedBy: actor });
+        }
+        if (changes.status !== undefined && isClosed(updated.status)) {
+          cancelled = updated.status === "cancelled";
+          await onClosed(tx, companyId, updated, actor);
+        }
+        return (await repo.findTask(tx, companyId, id)) ?? updated;
       });
+      if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
+      if (verdict) {
+        const latest = (await comments.listCommentsForTask(db, companyId, id)).filter((c) => c.authorKind === "user").at(-1);
+        const line = `Verdict on ${row.identifier}: ${verdict}`;
+        void retainOperatorFeedback(companyId, id, actor, latest ? `${line}\n\n${latest.body}` : line, (identifier) => `operator verdict on ${identifier}`);
+      }
       return repo.toTask(row);
     },
 
-    async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: Actor): Promise<TaskRelation> {
+    /** todo/in_progress → blocked with activity; the scheduler's dependency gate (Task 6) and block_task (Task 12) call this. */
+    async blockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
+      const current = await load(tx, companyId, taskId);
+      if (current.status !== "todo" && current.status !== "in_progress") return;
+      await repo.updateTask(tx, companyId, taskId, { status: "blocked" });
+      await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
+    },
+    unblockStatus,
+
+    /** Why the task stopped, newest first (P7 slice one). */
+    async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {
+      await requireCompany(companyId);
+      await load(db, companyId, taskId);
+      return deps.blockers.history(companyId, taskId);
+    },
+
+    async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: RequestActor): Promise<TaskRelation> {
       // Malformed regardless of state, so a 400 before any query; the DB check is the backstop.
       if (input.relatedTaskId === taskId) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "relatedTaskId", message: "A task cannot relate to itself" }] });
@@ -297,7 +472,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return relations.toTaskRelation(row);
     },
 
-    async removeRelation(companyId: string, relationId: string, actor: Actor): Promise<void> {
+    async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
         const removed = await relations.deleteRelation(tx, companyId, relationId);
@@ -308,16 +483,32 @@ export function createTaskService(deps: TaskServiceDeps) {
       });
     },
 
-    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: Actor): Promise<TaskComment> {
+    /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
       await requireCompany(companyId);
-      const row = await db.transaction(async (tx) => {
-        await load(tx, companyId, taskId);
-        const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
-        // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
-        await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
-        return inserted;
-      });
-      return comments.toTaskComment(row);
+      const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
+      void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);
+      return comment;
+    },
+    addCommentInTx,
+    retainOperatorFeedback,
+
+    // ---- What a run did (the executor's effects count): rows that carry its run id ----
+
+    /** Activity rows this run wrote on the task (data.runId), oldest first. */
+    async activityForRun(companyId: string, taskId: string, runId: string): Promise<TaskActivity[]> {
+      return (await listActivityForRun(db, companyId, taskId, runId)).map(toTaskActivity);
+    },
+    /** Revisions this run wrote on any document of the task. */
+    async documentRevisionsForRun(companyId: string, taskId: string, runId: string): Promise<number> {
+      return countRevisionsForRun(db, companyId, "task", taskId, runId);
+    },
+    async countTasksCreatedByRun(companyId: string, runId: string): Promise<number> {
+      return repo.countTasksCreatedByRun(db, companyId, runId);
+    },
+    /** Runs on the task with invocation_source = continuation, for the MAX_CONTINUATIONS cap. */
+    async countContinuationRunsForTask(companyId: string, taskId: string): Promise<number> {
+      return countRunsForTaskBySource(db, companyId, taskId, "continuation");
     },
 
     /**
@@ -351,7 +542,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      * every relation gets a relation_removed row so its thread stays coherent. Counters only move
      * forward, so a deleted identifier is never reused.
      */
-    async remove(companyId: string, id: string, actor: Actor): Promise<void> {
+    async remove(companyId: string, id: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
         await load(tx, companyId, id);

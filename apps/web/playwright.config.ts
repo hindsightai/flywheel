@@ -36,7 +36,9 @@ export default defineConfig({
       timeout: 60_000,
       stdout: "pipe",
       stderr: "pipe",
-      env: { HOS_SERVER_PORT: serverPort, HOS_HINDSIGHT_MODE: hindsightMode, HOS_LOG_LEVEL: "warn" },
+      // HOS_RUNTIME=on so an assignment actually wakes the agent; HOS_FAKE_ADAPTER=1 so the hire lands on the fake
+      // harness (which calls back over HTTP like a real one) and no `claude`/`codex` on the machine is ever spawned.
+      env: { HOS_SERVER_PORT: serverPort, HOS_HINDSIGHT_MODE: hindsightMode, HOS_LOG_LEVEL: "warn", HOS_RUNTIME: "on", HOS_FAKE_ADAPTER: "1" },
     },
     {
       name: "web",

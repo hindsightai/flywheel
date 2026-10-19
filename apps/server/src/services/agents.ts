@@ -5,28 +5,52 @@ import {
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
   deriveAgentScope,
+  HeartbeatPolicy,
   pickDefaultManager,
   Slug,
   slugify,
+  type Actor,
   type Agent,
+  type AgentHarness,
   type AgentHire,
+  type AgentHired,
   type AgentMemory,
   type AgentPatch,
+  type EnvironmentTest,
   type OrgChart,
   type OrgChartNode,
+  type WakeupCreate,
+  type WakeupResult,
 } from "@hindsight-os/shared";
+import type { AdapterRegistry } from "../adapters/registry";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
+import { countRunningForAgent } from "../repos/runs";
+import { findTask, listOpenTasksForAgent } from "../repos/tasks";
+import { refusePendingWakesForAgent } from "../repos/wakes";
+import type { AgentKeyService } from "./agent-keys";
+import type { BlockerService } from "./blockers";
 import { bankIdFor, bankUrl } from "./companies";
+import type { WakeService } from "./wakes";
 
 export interface AgentServiceDeps {
   db: Database;
   hindsight: HindsightBanks;
   log: Logger;
   hindsightUiUrl: string | undefined;
+  keys: AgentKeyService;
+  blockers: BlockerService;
+  wakes: WakeService;
+  /** The run service (Task 5); until then `{ cancelActiveForAgent: async () => 0 }`. */
+  runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
+  /** Validates a harness kind on hire and patch, and runs the setup checks behind test-environment. */
+  registry: Pick<AdapterRegistry, "get">;
+  /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
+  defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -105,6 +129,20 @@ export function createAgentService(deps: AgentServiceDeps) {
 
   const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
 
+  /** 400 on a kind the registry does not know, so an agent never lands on a harness nothing can run. */
+  function validateHarness(harness: AgentHarness): AgentHarness {
+    if (!deps.registry.get(harness.kind)) {
+      throw new ValidationError("Request validation failed", { fields: [{ path: "harness.kind", message: `Unknown harness "${harness.kind}"` }] });
+    }
+    return harness;
+  }
+
+  /** The API shape with the live run count filled in. */
+  async function present(executor: Executor, row: repo.AgentRow): Promise<Agent> {
+    const agent = repo.toAgent(row);
+    return { ...agent, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.id) } };
+  }
+
   /**
    * Serializes org-chart writes per company: `SELECT ... FOR UPDATE` on the company row makes a
    * concurrent hire/patch/retire wait, so the manager, cycle, and retired checks that follow see
@@ -125,53 +163,66 @@ export function createAgentService(deps: AgentServiceDeps) {
     }
   }
 
+  /**
+   * Everything a hire does inside its transaction: the company lock (which doubles as the existence check), the
+   * name numbering and slug check against committed state, the manager default and validation, the insert, and
+   * the standing API key. P1's onboarding seed calls this inside its own transaction.
+   */
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
+    await lockCompany(tx, companyId);
+    const existing = await repo.listAgents(tx, companyId);
+    const taken = new Set(existing.map((agent) => agent.slug));
+    const base = input.name ?? AGENT_ROLE_NAMES[input.role];
+    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
+    if (!Slug.safeParse(identity.slug).success) {
+      throw new ValidationError("Request validation failed", {
+        fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
+      });
+    }
+    if (taken.has(identity.slug)) throw slugTaken(identity.slug);
+    const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
+    if (managerId) await validateManager(tx, companyId, null, managerId);
+    const id = newId();
+    let row: repo.AgentRow;
+    try {
+      row = await repo.insertAgent(tx, {
+        id,
+        companyId,
+        slug: identity.slug,
+        name: identity.name,
+        role: input.role,
+        title: input.title ?? AGENT_ROLE_TITLES[input.role],
+        charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
+        status: input.status,
+        reportsToAgentId: managerId,
+        harness: input.harness ? validateHarness(input.harness) : await deps.defaultHarness(),
+        avatarSeed: id,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken(identity.slug);
+      throw err;
+    }
+    // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
+    const apiKey = await deps.keys.issue(tx, companyId, id, "default");
+    log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
+    return { ...(await present(tx, row)), apiKey };
+  }
+
   return {
+    hireWithin,
+
     async list(companyId: string): Promise<Agent[]> {
       await requireCompany(companyId);
-      return (await repo.listAgents(db, companyId)).map(repo.toAgent);
+      return Promise.all((await repo.listAgents(db, companyId)).map((row) => present(db, row)));
     },
 
-    /** Roadmap P0: the role fills whatever the request leaves out. Every hire takes the company lock so the name numbering and the manager default read committed state; the lock doubles as the existence check. */
-    async hire(companyId: string, input: AgentHire): Promise<Agent> {
-      const row = await db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
-        const existing = await repo.listAgents(tx, companyId);
-        const taken = new Set(existing.map((agent) => agent.slug));
-        const base = input.name ?? AGENT_ROLE_NAMES[input.role];
-        const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
-        if (!Slug.safeParse(identity.slug).success) {
-          throw new ValidationError("Request validation failed", {
-            fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
-          });
-        }
-        if (taken.has(identity.slug)) throw slugTaken(identity.slug);
-        const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
-        if (managerId) await validateManager(tx, companyId, null, managerId);
-        const id = newId();
-        try {
-          return await repo.insertAgent(tx, {
-            id,
-            companyId,
-            slug: identity.slug,
-            name: identity.name,
-            role: input.role,
-            title: input.title ?? AGENT_ROLE_TITLES[input.role],
-            charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
-            status: input.status,
-            reportsToAgentId: managerId,
-            avatarSeed: id,
-          });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw slugTaken(identity.slug);
-          throw err;
-        }
-      });
-      log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role });
-      return repo.toAgent(row);
+    /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
+    async hire(companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
+      return db.transaction((tx) => hireWithin(tx, companyId, input, actor));
     },
 
     async get(companyId: string, id: string): Promise<Agent> {
-      return repo.toAgent(await load(companyId, id));
+      return present(db, await load(companyId, id));
     },
 
     async patch(companyId: string, id: string, patch: AgentPatch): Promise<Agent> {
@@ -189,11 +240,112 @@ export function createAgentService(deps: AgentServiceDeps) {
           if (patch.reportsToAgentId !== null) await validateManager(tx, companyId, id, patch.reportsToAgentId);
           changes.reportsToAgentId = patch.reportsToAgentId;
         }
+        if (patch.heartbeat !== undefined) {
+          // Merge over the stored policy, dropping undefined keys so a partial patch never resets a field to its default.
+          const incoming = Object.fromEntries(Object.entries(patch.heartbeat).filter(([, value]) => value !== undefined));
+          const parsed = HeartbeatPolicy.safeParse({ ...current.heartbeat, ...incoming });
+          if (!parsed.success) {
+            throw new ValidationError("Request validation failed", { fields: parsed.error.issues.map((i) => ({ path: `heartbeat.${i.path.join(".")}`, message: i.message })) });
+          }
+          changes.heartbeat = parsed.data;
+        }
+        if (patch.harness !== undefined) changes.harness = validateHarness(patch.harness);
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
         return updated;
       });
-      return repo.toAgent(row);
+      return present(db, row);
+    },
+
+    async pause(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
+        if (current.status === "paused") return current;
+        const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date() });
+        await refusePendingWakesForAgent(tx, companyId, id, "agent_paused");
+        await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });
+        return updated!;
+      });
+      await deps.runs.cancelActiveForAgent(companyId, id, "Paused by the operator");
+      return present(db, row);
+    },
+
+    async resume(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        if (current.status !== "paused") return current;
+        const updated = await repo.updateAgent(tx, companyId, id, { status: "active", pausedAt: null });
+        await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
+        for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
+          if (task.status === "todo" || task.status === "in_progress") {
+            await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `resume:${updated!.updatedAt.toISOString()}`, requestedBy: null });
+          }
+        }
+        return updated!;
+      });
+      return present(db, row);
+    },
+
+    /** The runtime records a failure that needs the operator (auth, configuration); the agent stops taking wakes until cleared. */
+    async recordError(companyId: string, id: string, message: string, cause: "auth_required" | "agent_error"): Promise<void> {
+      await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) return;
+        await repo.updateAgent(tx, companyId, id, { lastError: message });
+        await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause, params: { agent: current.name, detail: message, command: current.harness?.kind === "codex_local" ? "codex login" : "claude login" }, mirrorToTasks: true });
+      });
+    },
+
+    async clearError(companyId: string, id: string): Promise<Agent> {
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findAgent(tx, companyId, id);
+        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        const updated = await repo.updateAgent(tx, companyId, id, { lastError: null });
+        await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
+        for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
+          if (task.status === "todo" || task.status === "in_progress") {
+            await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `clear-error:${updated!.updatedAt.toISOString()}`, requestedBy: null });
+          }
+        }
+        return updated!;
+      });
+      return present(db, row);
+    },
+
+    /** The adapter's own setup checks for this agent's harness and config, as sentences for the agent page's "Test setup" button. */
+    async testEnvironment(companyId: string, id: string): Promise<EnvironmentTest> {
+      const agent = await load(companyId, id);
+      if (!agent.harness) throw new NotFoundError("Agent has no harness", { companyId, agentId: id });
+      const adapter = deps.registry.get(agent.harness.kind);
+      if (!adapter) throw new NotFoundError(`No adapter for harness "${agent.harness.kind}"`, { companyId, agentId: id, kind: agent.harness.kind });
+      return adapter.testEnvironment({ config: agent.harness.config, timeoutMs: 45_000 });
+    },
+
+    async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {
+      await load(companyId, id);
+      if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
+      const outcome = await deps.wakes.enqueue(null, {
+        companyId,
+        agentId: id,
+        taskId: input.taskId,
+        reason: input.reason,
+        detail: input.idempotencyKey ?? newId(),
+        requestedBy,
+        payload: input.payload,
+        forceFreshSession: input.forceFreshSession,
+      });
+      // A refusal answers the reason the task now carries; the refused receipt is in the wake list, not here.
+      if (outcome.kind === "refused") return { wake: null, run: null, refused: outcome.reason };
+      if (outcome.kind === "duplicate" || outcome.kind === "ignored") return { wake: null, run: null, refused: null };
+      return { wake: outcome.kind === "coalesced" ? outcome.into : outcome.wake, run: null, refused: null };
+    },
+
+    async wakes(companyId: string, id: string) {
+      await load(companyId, id);
+      return deps.wakes.list(companyId, id);
     },
 
     /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
@@ -206,10 +358,11 @@ export function createAgentService(deps: AgentServiceDeps) {
         const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
         const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        await revokeAllAgentApiKeys(tx, companyId, id);
         log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
         return updated;
       });
-      return repo.toAgent(row);
+      return present(db, row);
     },
 
     async orgChart(companyId: string): Promise<OrgChart> {

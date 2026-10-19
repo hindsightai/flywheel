@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { Overview } from "@hindsight-os/shared";
-import type { CurrentUserResolver } from "../auth/current-user";
+import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { OverviewService } from "../services/overview";
 import { CompanyIdParam } from "./params";
@@ -8,7 +8,7 @@ import { errorResponse } from "./responses";
 
 export interface OverviewRouteDeps {
   overview: OverviewService;
-  currentUser: CurrentUserResolver;
+  principal: PrincipalResolver;
 }
 
 const route = createRoute({
@@ -25,6 +25,6 @@ const route = createRoute({
 
 export function overviewRoutes(deps: OverviewRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  app.openapi(route, async (c) => c.json(await deps.overview.get(c.req.valid("param").companyId, await deps.currentUser(c)), 200));
+  app.openapi(route, async (c) => c.json(await deps.overview.get(c.req.valid("param").companyId, await requireUser(deps.principal, c)), 200));
   return app;
 }

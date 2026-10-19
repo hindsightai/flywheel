@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { createCodexStreamParser } from "./parse";
+
+const fixture = readFileSync(new URL("./__fixtures__/events.jsonl", import.meta.url), "utf8");
+
+describe("codex JSONL parser", () => {
+  it("reads the thread id, the last agent message, tool items, and the usage triple with cache hits taken out of input", () => {
+    const events: [string, Record<string, unknown>][] = [];
+    const p = createCodexStreamParser((kind, data) => events.push([kind, data]));
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    const r = p.result();
+    expect(r.sessionId).toBe("01a153c1-ec55-7c11-a90e-fb0eda657b1c");
+    expect(r.summary).toBe("Posted the hook as a comment.");
+    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, model: null, provider: "openai" });
+    expect(r.started).toBe(true);
+    expect(r.terminal).toBe(true);
+    expect(r.failureCode).toBeNull();
+    expect(events.map((e) => e[0])).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_result", "assistant", "usage"]);
+    expect(events[1]![1]).toMatchObject({ tool: "command_execution", input: "cat README.md" });
+    expect(events[3]![1]).toMatchObject({ tool: "comment_on_task" });
+  });
+  it("handles chunk boundaries inside a line", () => {
+    const p = createCodexStreamParser(() => {});
+    p.feed('{"type":"thread.started","thr');
+    p.feed('ead_id":"t1"}\n');
+    expect(p.result().sessionId).toBe("t1");
+  });
+  it("classifies failures: login → auth_required, rate limit with 'try again at' → provider_quota and a reset time, overloaded → transient, anything else → adapter_failed", () => {
+    const err = (line: string) => {
+      const p = createCodexStreamParser(() => {});
+      p.feed(`${line}\n`);
+      return p.result();
+    };
+    const login = err('{"type":"error","message":"Not logged in. Run `codex login` first."}');
+    expect(login).toMatchObject({ terminal: true, failureCode: "auth_required", failureMessage: "Not logged in. Run `codex login` first." });
+    const quota = err('{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again at 7pm (UTC)."}}');
+    expect(quota.failureCode).toBe("provider_quota");
+    expect(quota.retryNotBefore).not.toBeNull();
+    expect(err('{"type":"error","message":"The server is overloaded (503)."}').failureCode).toBe("transient_upstream");
+    expect(err('{"type":"turn.failed","error":{"message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}}').failureCode).toBe("adapter_failed");
+  });
+  it("keeps the turn.failed message when error and turn.failed both arrive, and a stream cut after thread.started is started but not terminal", () => {
+    const p = createCodexStreamParser(() => {});
+    p.feed('{"type":"thread.started","thread_id":"t1"}\n{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-5.5` not found."}}\n{"type":"turn.started"}\n');
+    expect(p.result()).toMatchObject({ started: true, terminal: false, failureCode: null });
+    p.feed('{"type":"error","message":"{\\"type\\":\\"error\\",\\"status\\":400}"}\n{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400}"}}\n');
+    expect(p.result()).toMatchObject({ terminal: true, failureCode: "adapter_failed", failureMessage: '{"type":"error","status":400}' });
+  });
+});

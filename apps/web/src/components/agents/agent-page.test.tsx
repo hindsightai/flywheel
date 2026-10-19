@@ -1,15 +1,19 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, ids, me, task, writer } from "@/test/fixtures";
+import { agentKey, api, blocked, cmo, company, environmentTest, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
 
 const base = api(`/companies/${ids.company}`);
-const routes = (): MockRoute[] => [
-  { path: `${base}/agents/${ids.writer}`, body: writer() },
-  { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+const agentPath = `${base}/agents/${ids.writer}`;
+const routes = (current = writer()): MockRoute[] => [
+  { path: agentPath, body: current },
+  { path: `${base}/agents`, body: { items: [cmo(), current] } },
+  { path: `${agentPath}/runs`, body: { items: [], nextCursor: null } },
+  { path: `${agentPath}/api-keys`, body: { items: [agentKey()] } },
+  { path: api("/instance/harnesses"), body: harnessList() },
 ];
 
 describe("AgentPage", () => {
@@ -110,5 +114,125 @@ describe("AgentPage", () => {
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     await user.click(await screen.findByRole("tab", { name: "Documents" }));
     expect(await screen.findByText("No documents yet")).toBeInTheDocument();
+  });
+
+  it("lists the agent's runs on the Runs tab: status, trigger, started, duration, comments, cost, each opening the run page", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes().filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ invocationSource: "timer" })], nextCursor: null } }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("tab", { name: "Runs" }));
+    const row = (await screen.findByText("Check-in")).closest("tr") as HTMLTableRowElement;
+    expect(within(row).getByText("Completed")).toBeInTheDocument();
+    expect(within(row).getByRole("link")).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+    expect(within(row).getByText("Oct 19, 2026, 10:00 AM")).toBeInTheDocument();
+    expect(within(row).getByText("20s")).toBeInTheDocument();
+    expect(within(row).getByText("1")).toBeInTheDocument(); // comments
+    expect(within(row).getByText("1¢")).toBeInTheDocument();
+  });
+
+  it("says there are no runs yet on the Runs tab", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes());
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("tab", { name: "Runs" }));
+    expect(await screen.findByText("No runs yet")).toBeInTheDocument();
+    expect(screen.getByText("Assign a task to Wren Ito and its first run appears here.")).toBeInTheDocument();
+  });
+
+  it("renders the harness's fields from the registry's schema and saves them", async () => {
+    const user = userEvent.setup();
+    let current = writer({ harness: { kind: "process", config: {} } });
+    const calls = mockFetch([
+      ...routes(current).filter((r) => r.path !== agentPath),
+      { path: agentPath, body: () => current },
+      { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ ...(body as Partial<ReturnType<typeof writer>>) })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Harness" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Harness" })).toHaveTextContent("Command");
+    for (const label of ["Command", "Arguments", "Working directory", "Time limit (seconds)"]) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save harness" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Command"), "/usr/local/bin/my-agent");
+    await user.click(screen.getByRole("button", { name: "Save harness" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Harness saved"));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ harness: { kind: "process", config: { command: "/usr/local/bin/my-agent" } } });
+  });
+
+  it("tests the setup and lists each check as a sentence", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...routes(writer({ harness: { kind: "claude_local", config: {} } })), { method: "POST", path: `${agentPath}/test-environment`, status: 200, body: environmentTest() }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("button", { name: "Test setup" }));
+    const checks = await screen.findByRole("list", { name: "Setup checks" });
+    expect(calls.some((c) => c.method === "POST" && c.url === `${agentPath}/test-environment`)).toBe(true);
+    expect(within(checks).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["claude is installed at /usr/local/bin/claude.", "claude is not signed in. Run `claude login` in a terminal."]);
+  });
+
+  it("pauses and wakes the agent from the header", async () => {
+    const user = userEvent.setup();
+    let current = writer();
+    const calls = mockFetch([
+      ...routes().filter((r) => r.path !== agentPath && r.path !== `${base}/agents`),
+      { path: agentPath, body: () => current },
+      { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
+      { method: "POST", path: `${agentPath}/wakeup`, status: 202, body: { wake: null, run: null, refused: null } },
+      { method: "POST", path: `${agentPath}/pause`, status: 200, body: () => (current = writer({ status: "paused", runtime: { ...writer().runtime, pausedAt: "2026-10-19T10:00:00.000Z", blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) } })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("button", { name: "Wake" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wren Ito woken"));
+    expect(calls.find((c) => c.url === `${agentPath}/wakeup`)?.body).toEqual({});
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wren Ito paused"));
+    expect(await screen.findByRole("button", { name: "Resume" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wake" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+  });
+
+  it("clears an error and resumes a paused agent", async () => {
+    const user = userEvent.setup();
+    let current = writer({ status: "paused", runtime: { ...writer().runtime, pausedAt: "2026-10-19T10:00:00.000Z", lastError: "Not logged in", blockedReason: blocked("agent_error", { agent: "Wren Ito", detail: "Not logged in" }) } });
+    const calls = mockFetch([
+      ...routes().filter((r) => r.path !== agentPath && r.path !== `${base}/agents`),
+      { path: agentPath, body: () => current },
+      { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
+      { method: "POST", path: `${agentPath}/clear-error`, status: 200, body: () => (current = writer({ ...current, runtime: { ...current.runtime, lastError: null, blockedReason: null } })) },
+      { method: "POST", path: `${agentPath}/resume`, status: 200, body: () => (current = writer()) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("status")).toHaveTextContent("Wren Ito stopped after an error: Not logged in. Clear the error to continue.");
+    await user.click(screen.getByRole("button", { name: "Clear error" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Error cleared"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Clear error" })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wren Ito resumed"));
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`${agentPath}/clear-error`, `${agentPath}/resume`]);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("sets the check-in interval from the context pane in minutes", async () => {
+    const user = userEvent.setup();
+    let current = writer();
+    const calls = mockFetch([
+      ...routes().filter((r) => r.path !== agentPath),
+      { path: agentPath, body: () => current },
+      { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ heartbeat: { ...writer().heartbeat, ...(body as { heartbeat: { intervalSec: number } }).heartbeat } })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    const select = await screen.findByRole("combobox", { name: "Check-ins" });
+    expect(select).toHaveTextContent("Off");
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "Every 30 minutes" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Check-ins updated"));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ heartbeat: { intervalSec: 1800 } });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes"));
+    expect(screen.getByText("1 active")).toBeInTheDocument(); // the API keys row
+  });
+
+  it("shows the nearest offered interval when the API holds one the picker does not offer", async () => {
+    mockFetch(routes(writer({ heartbeat: { ...writer().heartbeat, intervalSec: 2400 } })));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes");
   });
 });

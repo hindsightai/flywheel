@@ -28,7 +28,7 @@ describe("TaskCreate", () => {
   it("rejects a priority outside 0-4, an unknown status, and a bad due date", () => {
     expect(TaskCreate.safeParse({ title: "x", priority: 5 }).success).toBe(false);
     expect(TaskCreate.safeParse({ title: "x", priority: 1.5 }).success).toBe(false);
-    expect(TaskCreate.safeParse({ title: "x", status: "blocked" }).success).toBe(false);
+    expect(TaskCreate.safeParse({ title: "x", status: "paused" }).success).toBe(false);
     expect(TaskCreate.safeParse({ title: "x", dueDate: "tomorrow" }).success).toBe(false);
     expect(TaskCreate.safeParse({ title: "x", priority: 4, status: "done", dueDate: "2026-11-01" }).success).toBe(true);
   });

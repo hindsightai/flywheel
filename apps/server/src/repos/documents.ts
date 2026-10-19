@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, max } from "drizzle-orm";
+import { and, asc, count, desc, eq, max, sql } from "drizzle-orm";
 import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
 import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -79,14 +79,14 @@ export async function insertDocument(db: Executor, row: NewDocumentRow): Promise
 
 /** Moves the current pointer; called in the same transaction as the revision insert (spec §5). */
 export async function setCurrentRevision(tx: Executor, id: string, revisionId: string): Promise<DocumentRow | null> {
-  const [row] = await tx.update(documents).set({ currentRevisionId: revisionId, updatedAt: new Date() }).where(eq(documents.id, id)).returning();
+  const [row] = await tx.update(documents).set({ currentRevisionId: revisionId, updatedAt: sql`now()` }).where(eq(documents.id, id)).returning();
   return row ?? null;
 }
 
 export async function updateDocumentTitle(db: Executor, companyId: string, id: string, title: string): Promise<DocumentRow | null> {
   const [row] = await db
     .update(documents)
-    .set({ title, updatedAt: new Date() })
+    .set({ title, updatedAt: sql`now()` })
     .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
     .returning();
   return row ?? null;
@@ -140,6 +140,16 @@ export async function listRevisions(db: Executor, companyId: string, documentId:
     .from(documentRevisions)
     .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, documentId)))
     .orderBy(desc(documentRevisions.revisionNumber));
+}
+
+/** Revisions a run wrote on any document of the owner (document_revisions.run_id): the executor's effects count. */
+export async function countRevisionsForRun(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string, runId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(documentRevisions)
+    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId), eq(documentRevisions.runId, runId)));
+  return row?.n ?? 0;
 }
 
 /** Call under `lockDocument`; 0 for a document with no revisions yet. */

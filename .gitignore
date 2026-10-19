@@ -15,5 +15,4 @@ test-results/
 apps/web/next-env.d.ts
 apps/web/.swc/
 .gstack/
-apps/web/.next-e2e/
-apps/web/.next-p0/
+apps/web/.next-*/

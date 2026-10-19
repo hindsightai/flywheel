@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  QueuedComment,
   Task,
   TaskComment,
   TaskDetail,
@@ -7,6 +8,7 @@ import {
   TaskRelation,
   TaskThread,
   type Actor,
+  type QueuedCommentCreate,
   type TaskCommentCreate,
   type TaskCommentPatch,
   type TaskCreateInput,
@@ -78,6 +80,11 @@ export function createComment(companyId: string, taskId: string, input: TaskComm
   return apiFetch(`/companies/${companyId}/tasks/${taskId}/comments`, { method: "POST", body: input, schema: TaskComment });
 }
 
+/** P2: while the task has a live run, a comment is queued for the run's successor (`steer`) or delivered now (`interrupt`). */
+export function queueComment(companyId: string, taskId: string, input: QueuedCommentCreate): Promise<QueuedComment> {
+  return apiFetch(`/companies/${companyId}/tasks/${taskId}/queued-comments`, { method: "POST", body: input, schema: QueuedComment });
+}
+
 export function patchComment(companyId: string, commentId: string, patch: TaskCommentPatch): Promise<TaskComment> {
   return apiFetch(`/companies/${companyId}/comments/${commentId}`, { method: "PATCH", body: patch, schema: TaskComment });
 }
@@ -113,8 +120,14 @@ export function useTask(companyId: string, taskId: string, options: { enabled?: 
   return useQuery({ queryKey: queryKeys.task(companyId, taskId), queryFn: ({ signal }) => fetchTask(companyId, taskId, signal), enabled: options.enabled ?? true });
 }
 
-export function useTaskByIdentifier(companyId: string, identifier: string) {
-  return useQuery({ queryKey: queryKeys.taskByIdentifier(companyId, identifier), queryFn: ({ signal }) => fetchTaskByIdentifier(companyId, identifier, signal) });
+/** The task page adds a second, polling observer (`refetchInterval` 5 s, `enabled` only while a run is live); TanStack takes the smallest interval across observers. */
+export function useTaskByIdentifier(companyId: string, identifier: string, options: { refetchInterval?: number | false; enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.taskByIdentifier(companyId, identifier),
+    queryFn: ({ signal }) => fetchTaskByIdentifier(companyId, identifier, signal),
+    refetchInterval: options.refetchInterval ?? false,
+    enabled: options.enabled ?? true,
+  });
 }
 
 /** One detail query per id (relations carry ids only); results are in the same order as `taskIds`. */
@@ -178,6 +191,16 @@ export function useCreateComment(companyId: string, taskId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (input: TaskCommentCreate) => createComment(companyId, taskId, input),
+    onSuccess: () => void invalidateCompany(queryClient, companyId),
+    onError: (err) => toastError(err),
+  });
+}
+
+export function useQueueComment(companyId: string, taskId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (input: QueuedCommentCreate) => queueComment(companyId, taskId, input),
     onSuccess: () => void invalidateCompany(queryClient, companyId),
     onError: (err) => toastError(err),
   });

@@ -44,7 +44,8 @@ describe("POST .../agents (hire)", () => {
       charter: AGENT_ROLE_CHARTERS.cto,
       status: "active",
       reportsToAgentId: null,
-      harness: null,
+      // The test harness hires on the fake adapter; the product picks the registry's recommendation (Task 8).
+      harness: { kind: "fake", config: {} },
     });
     expect(typeof body.avatarSeed).toBe("string");
     expect((await hire({})).body).toMatchObject({ role: "general", name: "Generalist", slug: "generalist", title: "Generalist" });
@@ -52,9 +53,11 @@ describe("POST .../agents (hire)", () => {
 
   it("accepts an explicit name, slug, title, charter, status, and manager", async () => {
     const cmo = (await hire({ role: "cmo" })).body;
-    const { res, body } = await hire({ role: "engineer", name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
+    const { res, body } = await hire({ role: "engineer", name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "active", reportsToAgentId: cmo.id });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ role: "engineer", slug: "lead", name: "Lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
+    expect(body).toMatchObject({ role: "engineer", slug: "lead", name: "Lead", title: "Lead", charter: "# Lead", status: "active", reportsToAgentId: cmo.id });
+    // Pausing is a POST .../pause from P2 on, never a status value in the body.
+    expect((await hire({ name: "Paused", title: "P", status: "paused" })).res.status).toBe(400);
   });
 
   it("numbers a repeated name, keeps an explicit duplicate slug a 409, and allows the name in another company", async () => {
@@ -121,7 +124,8 @@ describe("GET .../agents and GET .../agents/{id}", () => {
     const { lead } = await team();
     const res = await ctx.request("GET", `${base(companyId)}/${lead.id}`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(lead);
+    // The hire's 201 carried the key once; a GET never does.
+    expect(await res.json()).toEqual({ ...lead, apiKey: undefined });
     const other = (await (await ctx.request("POST", "/api/v1/companies", { name: "Other", slug: "other" })).json()).id;
     expect((await ctx.request("GET", `${base(other)}/${lead.id}`)).status).toBe(404);
     expect((await ctx.request("GET", `${base(companyId)}/nope`)).status).toBe(400);
@@ -135,11 +139,12 @@ describe("PATCH .../agents/{id}", () => {
       name: "Senior Writer",
       title: "Senior",
       charter: "Write",
-      status: "paused",
+      status: "active",
       reportsToAgentId: cmo.id,
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ slug: "writer-1", name: "Senior Writer", title: "Senior", charter: "Write", status: "paused", reportsToAgentId: cmo.id });
+    expect(await res.json()).toMatchObject({ slug: "writer-1", name: "Senior Writer", title: "Senior", charter: "Write", status: "active", reportsToAgentId: cmo.id });
+    expect((await ctx.request("PATCH", `${base(companyId)}/${w1.id}`, { status: "paused" })).status).toBe(400);
     const cleared = await ctx.request("PATCH", `${base(companyId)}/${w1.id}`, { reportsToAgentId: null });
     expect((await cleared.json()).reportsToAgentId).toBeNull();
   });
@@ -170,6 +175,17 @@ describe("PATCH .../agents/{id}", () => {
     expect(chart.roots).toHaveLength(1);
     expect(chart.roots[0].reports).toHaveLength(1);
     expect(chart.roots[0].reports[0].reports).toEqual([]);
+  });
+
+  it("an agent key cannot change a harness (401); the operator can", async () => {
+    const { body: agent } = await hire({ name: "Writer", title: "Writer" });
+    const bearer = { authorization: `Bearer ${agent.apiKey.token}` };
+    const harness = { kind: "process", config: { command: "/bin/sh" } };
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness }, bearer)).status).toBe(401);
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { title: "Senior Writer" }, bearer)).status).toBe(200);
+    const res = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness });
+    expect(res.status).toBe(200);
+    expect((await res.json()).harness).toEqual(harness);
   });
 
   it("rejects an empty patch, status retired, a slug change, a manager from another company, and edits to a retired agent", async () => {

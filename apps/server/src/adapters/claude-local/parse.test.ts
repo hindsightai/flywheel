@@ -1,0 +1,52 @@
+import { readFileSync } from "node:fs";
+import { createClaudeStreamParser } from "./parse";
+
+const fixture = readFileSync(new URL("./__fixtures__/stream.jsonl", import.meta.url), "utf8");
+
+describe("claude stream-json parser", () => {
+  it("reads session id and model from init, text and tool use from assistant records, and totals from result", () => {
+    const events: unknown[] = [];
+    const p = createClaudeStreamParser((kind, data) => events.push([kind, data]));
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    const r = p.result();
+    expect(r.sessionId).toBe("2a48f336-5708-440b-ac15-e465e9c77e10");
+    expect(r.model).toBe("claude-fable-5-1");
+    expect(r.apiKeySource).toBe("none");
+    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, model: "claude-fable-5-1", provider: "anthropic" });
+    expect(r.costCents).toBe(4); // 0.0373 USD rounds to 4 cents
+    expect(r.summary).toBe("Posted the hook as a comment.");
+    expect(r.isError).toBe(false);
+    expect(r.numTurns).toBe(3);
+    expect(events.map((e) => (e as [string])[0])).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
+  });
+  it("handles chunk boundaries inside a line", () => {
+    const p = createClaudeStreamParser(() => {});
+    const [a, b] = ['{"type":"system","subtype":"init","session_id":"s1"', ',"model":"m"}\n'];
+    p.feed(a);
+    p.feed(b);
+    expect(p.result().sessionId).toBe("s1");
+  });
+  it("classifies failures: not logged in → auth_required, rate limit → provider_quota with the reset time, overloaded → transient, max turns", () => {
+    const err = (text: string, extra = "", subtype = "success") => {
+      const p = createClaudeStreamParser(() => {});
+      p.feed(`{"type":"result","subtype":${JSON.stringify(subtype)},"is_error":true,"result":${JSON.stringify(text)},"terminal_reason":"api_error","session_id":"s"${extra}}\n`);
+      return p.result();
+    };
+    expect(err("Not logged in · Please run /login").failureCode).toBe("auth_required");
+    const quota = err("You've hit your usage limit. Your limit will reset at 7pm (UTC).");
+    expect(quota.failureCode).toBe("provider_quota");
+    expect(quota.retryNotBefore).not.toBeNull();
+    expect(err("API Error: 529 Overloaded").failureCode).toBe("transient_upstream");
+    expect(err("Reached max turns (1)", ',"num_turns":1').failureCode).toBe("max_turns");
+    expect(err("something else").failureCode).toBe("adapter_failed");
+    // The subtype carries the reason when the text does not; api_error_status decides first when present.
+    expect(err("", ',"num_turns":1', "error_max_turns").failureCode).toBe("max_turns");
+    expect(err("something else", ',"api_error_status":401').failureCode).toBe("auth_required");
+    expect(err("something else", ',"api_error_status":403').failureCode).toBe("auth_required");
+    expect(err("something else", ',"api_error_status":429').failureCode).toBe("provider_quota");
+    expect(err("something else", ',"api_error_status":529').failureCode).toBe("transient_upstream");
+    expect(err("something else", ',"api_error_status":503').failureCode).toBe("transient_upstream");
+    expect(err("Not logged in", ',"api_error_status":500').failureCode).toBe("transient_upstream"); // the status wins over the words
+    expect(err("x").records).toBe(1);
+  });
+});

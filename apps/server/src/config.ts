@@ -8,6 +8,18 @@ const EnvSchema = z.object({
   HOS_HINDSIGHT_UI_URL: z.url().optional(),
   HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  /** Cap on a run's stored output; past it the log keeps a truncation marker (Decisions: run logs). */
+  HOS_RUN_LOG_MAX_BYTES: z.coerce.number().int().min(1024).default(8_388_608),
+  /** `off` serves the API without the scheduler loop (nothing wakes, nothing runs). */
+  HOS_RUNTIME: z.enum(["on", "off"]).default("on"),
+  /** Scheduler interval; Paperclip's default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
+  HOS_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
+  /** `1` registers the fake harness and makes it the recommendation (CI and the Playwright flow). */
+  HOS_FAKE_ADAPTER: z.enum(["0", "1"]).default("0"),
+  /** What adapters hand agents as HOS_API_URL; defaults to this server's own port. */
+  HOS_PUBLIC_URL: z.url().optional(),
+  /** Absolute path to a built hos-agent-mcp executable; unset runs the workspace's bin through tsx. */
+  HOS_AGENT_MCP_BIN: z.string().min(1).optional(),
 });
 
 export interface Config {
@@ -18,6 +30,12 @@ export interface Config {
   hindsightUiUrl: string | undefined;
   hindsightMode: "real" | "fake";
   logLevel: "debug" | "info" | "warn" | "error";
+  runLogMaxBytes: number;
+  runtime: "on" | "off";
+  runtimeTickMs: number;
+  fakeAdapter: boolean;
+  publicUrl: string;
+  agentMcpBin: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -44,5 +62,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hindsightUiUrl: e.HOS_HINDSIGHT_UI_URL,
     hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,
+    runLogMaxBytes: e.HOS_RUN_LOG_MAX_BYTES,
+    runtime: e.HOS_RUNTIME,
+    runtimeTickMs: e.HOS_RUNTIME_TICK_MS,
+    fakeAdapter: e.HOS_FAKE_ADAPTER === "1",
+    publicUrl: (e.HOS_PUBLIC_URL ?? `http://localhost:${e.HOS_SERVER_PORT}`).replace(/\/+$/, ""),
+    agentMcpBin: e.HOS_AGENT_MCP_BIN,
   };
 }

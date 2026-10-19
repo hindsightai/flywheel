@@ -18,6 +18,12 @@ const config: Config = {
   hindsightUiUrl: undefined,
   hindsightMode: "fake",
   logLevel: "error",
+  runLogMaxBytes: 8_388_608,
+  runtime: "off",
+  runtimeTickMs: 30_000,
+  fakeAdapter: false,
+  publicUrl: "http://localhost:0",
+  agentMcpBin: undefined,
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };

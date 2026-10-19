@@ -1,0 +1,53 @@
+import { HeartbeatPolicy, DEFAULT_HEARTBEAT_POLICY, WakeReason, RunStatus, RunListQuery, WakeupCreate, RunLogRange } from "./runtime";
+
+describe("HeartbeatPolicy", () => {
+  it("fills Paperclip's defaults: enabled, no timer, on demand, one run at a time, skip idle timers, no caps", () => {
+    expect(HeartbeatPolicy.parse({})).toEqual(DEFAULT_HEARTBEAT_POLICY);
+    expect(DEFAULT_HEARTBEAT_POLICY).toEqual({
+      enabled: true,
+      intervalSec: 0,
+      wakeOnDemand: true,
+      maxConcurrentRuns: 1,
+      skipTimerWhenNoActionableWork: true,
+      maxDailyRuns: null,
+      maxDailyCostCents: null,
+    });
+  });
+  it("rejects a negative interval and a zero concurrency", () => {
+    expect(HeartbeatPolicy.safeParse({ intervalSec: -1 }).success).toBe(false);
+    expect(HeartbeatPolicy.safeParse({ maxConcurrentRuns: 0 }).success).toBe(false);
+  });
+});
+
+describe("wake and run enums", () => {
+  it("has the wake reasons the runtime emits and the run lifecycle from the roadmap", () => {
+    expect(WakeReason.options).toEqual([
+      "assigned",
+      "reassigned",
+      "commented",
+      "mentioned",
+      "children_completed",
+      "continuation",
+      "dependency_cleared",
+      "reopened",
+      "cancelled",
+      "approval_approved",
+      "checked_out",
+      "scheduled",
+      "timer",
+      "manual",
+      "retry",
+      "recovery",
+    ]);
+    expect(RunStatus.options).toEqual(["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
+  });
+  it("defaults the wakeup body to a manual on-demand wake", () => {
+    expect(WakeupCreate.parse({})).toEqual({ reason: "manual", taskId: null, payload: {}, idempotencyKey: null, forceFreshSession: false });
+  });
+  it("clamps run list and log range queries", () => {
+    expect(RunListQuery.parse({}).limit).toBe(50);
+    expect(RunListQuery.safeParse({ limit: 500 }).success).toBe(false);
+    expect(RunLogRange.parse({})).toEqual({ offset: 0, limitBytes: 256000 });
+    expect(RunLogRange.safeParse({ limitBytes: 2_000_000 }).success).toBe(false);
+  });
+});

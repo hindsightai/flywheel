@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, max, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lt, max, notInArray, or, sql } from "drizzle-orm";
 import { taskActivity, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRow } from "./tasks";
 
@@ -9,7 +9,7 @@ export interface InboxRow {
 }
 
 /**
- * Spec §6 inbox: open tasks assigned to the user plus every in_review task, newest first. Roadmap P0 adds the user's
+ * Spec §6 inbox: open tasks assigned to the user plus every in_review task, plus (P2) every open task with a blocked reason, newest first. Roadmap P0 adds the user's
  * read mark and dismissal, both compared against the task's newest activity row (every task has at least `created`;
  * `updated_at` stands in if that row is ever missing): a dismissal at or after the newest activity hides the task,
  * a read mark before it leaves the task unread.
@@ -34,7 +34,12 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
     .where(
       and(
         eq(tasks.companyId, companyId),
-        or(and(eq(tasks.assigneeKind, "user"), eq(tasks.assigneeId, userId), notInArray(tasks.status, ["done", "cancelled"])), eq(tasks.status, "in_review")),
+        or(
+          and(eq(tasks.assigneeKind, "user"), eq(tasks.assigneeId, userId), notInArray(tasks.status, ["done", "cancelled"])),
+          eq(tasks.status, "in_review"),
+          // P2: every open task that carries a blocked reason (needs_you or waiting).
+          and(isNotNull(tasks.blockedReasonCode), notInArray(tasks.status, ["done", "cancelled"])),
+        ),
         or(isNull(taskInboxDismissals.dismissedAt), lt(taskInboxDismissals.dismissedAt, latestAt)),
       ),
     )

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskComment } from "@hindsight-os/shared";
+import type { Run, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +22,7 @@ import {
   Textarea,
 } from "@hindsight-os/ui";
 import { useMe } from "@/lib/api/me";
+import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, useThread } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
@@ -30,40 +31,60 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { LiveRunBlock } from "@/components/runs/live-run-block";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 
-/** Spec §5 thread: comments and activity merged ascending by the server; `commented` rows are already suppressed. */
-export function TaskThread({ companyId, taskId }: { companyId: string; taskId: string }) {
+type Entry = { at: string; item: ThreadItem } | { at: string; run: Run };
+
+/** Runs slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
+export function mergeRuns(items: ThreadItem[], runs: Run[]): Entry[] {
+  const shown = new Set(runs.map((run) => run.id));
+  const entries: Entry[] = items
+    .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
+    .map((item) => ({ at: item.type === "comment" ? item.comment.createdAt : item.activity.createdAt, item }));
+  for (const run of runs) entries.push({ at: run.createdAt, run });
+  return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/** Spec §5 thread: comments and activity merged ascending by the server (`commented` rows already suppressed), with each run of the task in its place. */
+export function TaskThread({ companyId, task }: { companyId: string; task: TaskDetail }) {
   const t = useTranslations("task");
-  const thread = useThread(companyId, taskId);
+  const thread = useThread(companyId, task.id);
+  const runs = useTaskRuns(companyId, task.id);
   const me = useMe();
   const projectKeys = useProjectKeys(companyId);
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
-  const items = thread.data.items;
+  const runItems = runs.data?.items ?? [];
+  const entries = mergeRuns(thread.data.items, runItems);
+  const liveRun = runItems.some((run) => isLiveStatus(run.status));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
 
   return (
     <div className="flex flex-col gap-4">
-      {items.length === 0 ? (
+      {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (
         <ol aria-label={t("tabThread")} className="flex flex-col gap-3">
-          {items.map((item) =>
-            item.type === "comment" ? (
-              <li key={`comment-${item.comment.id}`}>
-                <CommentItem comment={item.comment} companyId={companyId} own={own(item.comment)} />
+          {entries.map((entry) =>
+            "run" in entry ? (
+              <li key={`run-${entry.run.id}`}>
+                <LiveRunBlock run={entry.run} task={task} companyId={companyId} />
+              </li>
+            ) : entry.item.type === "comment" ? (
+              <li key={`comment-${entry.item.comment.id}`}>
+                <CommentItem comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} />
               </li>
             ) : (
-              <li key={`activity-${item.activity.id}`} className="px-[21px]">
-                <ActivityLine activity={item.activity} companyId={companyId} projectKeys={projectKeys} />
+              <li key={`activity-${entry.item.activity.id}`} className="px-[21px]">
+                <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
               </li>
             ),
           )}
         </ol>
       )}
-      <CommentComposer companyId={companyId} taskId={taskId} />
+      <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} />
     </div>
   );
 }

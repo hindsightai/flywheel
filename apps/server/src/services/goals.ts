@@ -8,11 +8,14 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/goals";
 import { listTasksByGoal, toTaskSummary, type TaskRow } from "../repos/tasks";
 import { validateActor } from "./actors";
+import type { MemoryService } from "./memory";
 import { nest, wouldCreateCycle } from "./tree";
 
 export interface GoalServiceDeps {
   db: Database;
   log: Logger;
+  /** Spec §7a: a goal closed (achieved or abandoned) has its documents retained after the commit (Task 11). */
+  memory?: MemoryService | undefined;
 }
 
 /** Every status key present, empty arrays included; rows arrive in creation order. */
@@ -122,10 +125,12 @@ export function createGoalService(deps: GoalServiceDeps) {
     },
 
     async patch(companyId: string, id: string, patch: GoalPatch): Promise<Goal> {
+      let closed = false;
       const row = await db.transaction(async (tx) => {
         await requireLockedCompany(tx, companyId);
         const current = await repo.findGoal(tx, companyId, id);
         if (!current) throw new NotFoundError("Goal not found", { companyId, goalId: id });
+        closed = patch.status !== undefined && patch.status !== current.status && (patch.status === "achieved" || patch.status === "abandoned");
         const changes: repo.GoalChanges = {};
         if (patch.title !== undefined) changes.title = patch.title;
         if (patch.description !== undefined) changes.description = patch.description;
@@ -145,6 +150,12 @@ export function createGoalService(deps: GoalServiceDeps) {
         if (!updated) throw new NotFoundError("Goal not found", { companyId, goalId: id });
         return updated;
       });
+      if (closed && deps.memory) {
+        const memory = deps.memory;
+        void findCompanyById(db, companyId)
+          .then((company) => (company ? memory.retainGoalDocuments({ company, goal: row }) : 0))
+          .catch((err: unknown) => log.warn("retain goal documents skipped", { companyId, goalId: id, error: err instanceof Error ? err.message : String(err) }));
+      }
       return repo.toGoal(row);
     },
 

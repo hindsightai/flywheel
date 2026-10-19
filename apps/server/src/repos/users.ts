@@ -14,6 +14,11 @@ export function toUser(row: UserRow): User {
   };
 }
 
+export async function findUserById(db: Executor, id: string): Promise<User | null> {
+  const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return row ? toUser(row) : null;
+}
+
 /** The earliest user is the operator; local mode seeds exactly one. */
 export async function findOperator(db: Executor): Promise<User | null> {
   const [row] = await db.select().from(users).orderBy(asc(users.createdAt), asc(users.id)).limit(1);

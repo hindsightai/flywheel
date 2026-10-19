@@ -4,10 +4,11 @@ import { Inbox as InboxIcon, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { InboxItem, InboxReason } from "@hindsight-os/shared";
-import { Badge, Button, cn, IconButton } from "@hindsight-os/ui";
+import { Badge, Button, cn, IconButton, type BadgeProps } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDismissInboxTask, useInbox } from "@/lib/api/inbox";
 import { ActorChip } from "@/components/actor-chip";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -15,8 +16,9 @@ import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 
-/** Spec §6 order: review first. Each group is a region named by its reason. */
-const REASONS: readonly InboxReason[] = ["awaiting_review", "assigned_to_you"];
+/** Spec §6 and P2 order: what only the operator can clear, then review, then the operator's own tasks, then stalls the runtime is handling. Each group is a region named by its reason. */
+const REASONS: readonly InboxReason[] = ["needs_you", "awaiting_review", "assigned_to_you", "waiting"];
+const TONE: Record<InboxReason, BadgeProps["variant"]> = { needs_you: "destructive", awaiting_review: "warning", assigned_to_you: "info", waiting: "neutral" };
 
 export function InboxPage() {
   const company = useCompany();
@@ -69,7 +71,7 @@ function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; 
   );
 }
 
-/** Unread rows carry a dot, a bolder title, and the "Unread" text for assistive tech; every row can be dismissed. */
+/** Unread rows carry a dot, a bolder title, and the "Unread" text for assistive tech; every row can be dismissed; a stalled task carries its sentence under the title. */
 function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; companyId: string }) {
   const t = useTranslations("inbox");
   const dismiss = useDismissInboxTask(companyId);
@@ -78,11 +80,14 @@ function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; co
     <li data-unread={unread} className={cn("flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0", unread && "bg-primary/5")}>
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", unread ? "bg-primary" : "bg-transparent")} />
       {unread ? <span className="sr-only">{t("unread")}</span> : null}
-      <Badge variant={reason === "awaiting_review" ? "warning" : "info"}>{t(`reason.${reason}`)}</Badge>
-      <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
-        <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
-        <span className={cn("min-w-0 flex-1 truncate text-[13px] text-foreground", unread ? "font-semibold" : "font-medium")}>{task.title}</span>
-      </Link>
+      <Badge variant={TONE[reason]}>{t(`reason.${reason}`)}</Badge>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex min-w-0 items-baseline gap-3 hover:underline">
+          <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
+          <span className={cn("min-w-0 flex-1 truncate text-[13px] text-foreground", unread ? "font-semibold" : "font-medium")}>{task.title}</span>
+        </Link>
+        <BlockedReasonLine reason={task.blockedReason} />
+      </span>
       <PriorityBadge priority={task.priority} />
       <TaskStatusBadge status={task.status} />
       <ActorChip actor={task.assignee} companyId={companyId} />

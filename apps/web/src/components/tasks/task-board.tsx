@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { TaskStatus, type Task } from "@hindsight-os/shared";
 import { Link } from "@/i18n/navigation";
 import { ActorChip } from "@/components/actor-chip";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 import { PriorityBadge } from "@/components/task-status-badge";
 
 /** One column per spec §5 status in order; cards link to the task page (status changes happen there, not by dragging). */
@@ -28,6 +29,7 @@ export function TaskBoard({ tasks, slug, companyId }: { tasks: Task[]; slug: str
                   <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex flex-col gap-1.5 rounded-[10px] border border-border bg-card p-3 transition-colors hover:bg-accent">
                     <span className="font-mono text-[11px] text-muted-foreground">{task.identifier}</span>
                     <span className="text-[13px] font-medium leading-[19px] text-foreground">{task.title}</span>
+                    <BlockedReasonLine reason={task.blockedReason} />
                     <span className="flex items-center gap-2">
                       <PriorityBadge priority={task.priority} />
                       <span className="ml-auto min-w-0">

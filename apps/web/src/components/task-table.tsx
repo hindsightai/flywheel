@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Link } from "@/i18n/navigation";
 import { formatDate } from "@/lib/format";
 import { ActorChip } from "@/components/actor-chip";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 
 /** The list view's table, also used by the project page and the agent page's Tasks tab. */
@@ -37,6 +38,7 @@ export function TaskTable({ tasks, slug, companyId }: { tasks: Task[]; slug: str
                 <Link href={href} className="text-[13px] font-medium text-foreground hover:underline">
                   {task.title}
                 </Link>
+                <BlockedReasonLine reason={task.blockedReason} className="mt-1" />
               </TableCell>
               <TableCell>
                 <TaskStatusBadge status={task.status} />

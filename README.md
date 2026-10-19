@@ -55,6 +55,41 @@ package unconditionally.
 
 `apps/web` is a Next.js App Router app on `:3200`. The browser calls the API same-origin at `/api/v1/*`; `next.config.ts` rewrites that to `HOS_API_URL` (default `http://localhost:4800`, derived from `HOS_SERVER_PORT` by `pnpm dev`), so there is no CORS. `/` redirects to the last company you opened (remembered in a cookie) or to `/companies/new`. Company pages live under `/c/<slug>/`: Inbox (tasks assigned to you and tasks in review, unread until you open them, dismissable, with the unread count in the sidebar), Overview (live counts and the activity feed), Agents (hired by role; the name, title, charter, and manager are filled in) and Org chart, Tasks (list and board, filters, task pages with the thread, documents, relations, and subtasks), Projects, Goals (tree, goal pages with stage tasks grouped by status), and Settings (company name, description, and mission; documents; delete). Press ⌘K for the command palette: pages, agents, tasks (search by title or identifier), and companies. Markdown documents with revision history live on tasks, goals, agents, and the company. `/dev/design` shows every design-system primitive in the current theme; it exists in development builds only.
 
+## Runtime
+
+Assigning a task to an agent is all it takes: the server runs a scheduler of its own, so the agent wakes, reads the
+task and its thread, works, comments back, and hands the task on. There is no second process to start and nothing to
+install beyond the coding agent you already use.
+
+**How an agent runs.** An agent runs on a *harness* — the coding agent on this machine. Hiring picks one for you: the
+first CLI found on `PATH` (`claude`, then `codex`; the local install at `~/.claude/local/claude` wins over `PATH`),
+falling back to a plain command when neither is there. Sign in once, in a terminal, with `claude login` (or
+`codex login`); the agent uses that login, never an API key you have to paste. The agent page's Harness section shows
+what was detected, lets you change it, and has a "Test setup" button that reports in sentences. The agent calls back
+into Hindsight-OS over its own API key and a small tool set, which is how its comments, status changes, documents, and
+subtasks arrive attributed to it.
+
+**The sentence on a task.** When work is not moving, the task says why in one plain sentence — on the task, the board
+card, the agents table, and the Inbox. "Wren Ito is paused. Resume the agent to continue." is something only you can
+clear, and those group under **Needs you**. "Wren Ito is busy with another task; this one is queued behind it." is the
+runtime's own business, and those group under **Waiting** — they clear themselves. You never have to read run output to
+find out which it is: every cause is stored as data, and the sentence is the whole story.
+
+**Where run output lives.** Each run is a row in the thread where it happened: who worked, for how long, what it did,
+what it cost, and its comments. The raw output of the coding tool is behind a collapsed "Run output" on that row and on
+the run's own page (an agent's Runs tab lists them). It is there for curiosity, never for diagnosis.
+
+Three variables an operator may want (all optional, all documented in `.env.example`):
+
+```bash
+HOS_RUNTIME=on              # `off` serves the API with no scheduler: nothing wakes and nothing runs
+HOS_RUNTIME_TICK_MS=30000   # how often due work is picked up (minimum 10000); assignments kick a tick at once anyway
+HOS_FAKE_ADAPTER=0          # `1` adds a fake harness that echoes the task back as a comment (CI and the e2e flow)
+```
+
+`HOS_PUBLIC_URL` (what agents are told to call back on) and `HOS_RUN_LOG_MAX_BYTES` (the cap on stored run output)
+exist for unusual setups and default sensibly.
+
 ## Database
 
 Control-plane tables live in Postgres schema `hindsight_os`, defined with Drizzle in `packages/db/src/schema.ts` and applied from the SQL migrations committed under `packages/db/migrations`.
@@ -83,6 +118,13 @@ HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-cl
 HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
 ```
 
+One more is skipped unless you ask for it: the live harness test, which hires an agent on `claude_local`, assigns it a
+task, and waits for the real CLI to comment back. It needs `claude` installed and signed in (it spends a few cents):
+
+```bash
+HOS_LIVE_CLAUDE=1 pnpm --filter @hindsight-os/server exec vitest run src/routes/claude-live.test.ts
+```
+
 ## End to end
 
 ```bash
@@ -90,6 +132,12 @@ pnpm e2e:install            # once: downloads Chromium for Playwright
 pnpm e2e                    # the spec §11 flow against a private server on :4810 and web app on :3210
 HOS_HINDSIGHT_MODE=fake pnpm e2e   # the same flow with provisioning simulated (what CI runs)
 ```
+
+Two specs run: the P0 flow (company, agents, project, task, thread, documents, inbox) and the runtime flow (assign a
+task to an agent, watch its run and comment arrive, then pause the agent and read the sentence it leaves on the task
+and in the Inbox). The private server runs with `HOS_RUNTIME=on` and `HOS_FAKE_ADAPTER=1`, so agents run on the fake
+harness — it calls the agent API over HTTP exactly as a real one does, and no `claude` or `codex` on the machine is
+ever spawned.
 
 `pnpm e2e` needs Postgres (compose) and, in the default `real` mode, a reachable Hindsight at `HOS_HINDSIGHT_URL`.
 It migrates the development database, creates a company named `E2E <stamp>`, and deletes it (bank included) at the

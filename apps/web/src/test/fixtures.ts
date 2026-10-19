@@ -1,19 +1,31 @@
 import type {
+  ActivityHub,
   Agent,
+  AgentApiKey,
+  AgentHired,
+  BlockedReason,
+  BlockedReasonCode,
+  BlockedReasonParams,
   Company,
+  DetectedHarness,
+  DetectedHarnessList,
   DocumentDetail,
   DocumentRevision,
   DocumentRevisionSummary,
   Document as DocumentRow,
+  EnvironmentTest,
   Goal,
   GoalDetail,
   GoalTree,
   HealthResponse,
   Inbox,
+  LiveRun,
   MeResponse,
   OrgChart,
   Overview,
   Project,
+  Run,
+  RunEvent,
   Task,
   TaskActivity,
   TaskComment,
@@ -23,6 +35,7 @@ import type {
   TaskThread,
   TasksByStatus,
 } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -45,6 +58,13 @@ export const ids = {
   document2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc1",
   revision1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd0",
   revision2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd1",
+  run1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe0",
+  run2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
+  event1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff0",
+  event2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff1",
+  wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
+  key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
+  key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -83,6 +103,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     status: "active",
     reportsToAgentId: null,
     harness: null,
+    heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
+    runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
     avatarSeed: ids.cmo,
     createdAt: at,
     updatedAt: at,
@@ -149,6 +171,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     dueDate: "2026-11-01",
     createdBy: { kind: "user", id: ids.operator },
     completedAt: null,
+    blockedReason: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
@@ -159,11 +182,11 @@ export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2"
 export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, goalId: null, dueDate: null });
 
 export function taskSummary(t: Task = task()): TaskSummary {
-  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee };
+  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee, blockedReason: t.blockedReason };
 }
 
 export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
-  return { ...task(), parent: null, children: [], relations: [], ...overrides };
+  return { ...task(), parent: null, children: [], relations: [], checkout: null, ...overrides };
 }
 
 export function project(overrides: Partial<Project> = {}): Project {
@@ -204,7 +227,7 @@ export function goal(overrides: Partial<Goal> = {}): Goal {
 
 export function emptyTasksByStatus(): TasksByStatus {
   const out = {} as Record<TaskStatus, TaskSummary[]>;
-  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const) out[status] = [];
+  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const) out[status] = [];
   return out;
 }
 
@@ -321,12 +344,139 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
     agentsByStatus: { active: 2, paused: 0, retired: 1 },
-    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, done: 3, cancelled: 0 },
+    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, blocked: 0, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [
       { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
       { activity: activity(), task: taskSummary(task()) },
     ],
+    ...overrides,
+  };
+}
+
+// ---- P2: runtime ----
+
+export function blocked(code: BlockedReasonCode, params: BlockedReasonParams = {}): BlockedReason {
+  return { code, params, since: "2026-10-19T10:00:00.000Z" };
+}
+
+/** A finished run by the writer on ACME-1: one comment, 1¢. Override `status` and the timestamps for the live states. */
+export function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: ids.run1,
+    companyId: ids.company,
+    agentId: ids.writer,
+    taskId: ids.task1,
+    wakeId: ids.wake1,
+    scope: "task",
+    invocationSource: "assigned",
+    status: "completed",
+    harness: "fake",
+    model: null,
+    sessionId: null,
+    attempt: 1,
+    retryOfRunId: null,
+    retryAt: null,
+    startedAt: "2026-10-19T10:00:00.000Z",
+    processStartedAt: "2026-10-19T10:00:00.000Z",
+    lastOutputAt: "2026-10-19T10:00:20.000Z",
+    finishedAt: "2026-10-19T10:00:20.000Z",
+    executionControlDeadlineAt: null,
+    exitCode: 0,
+    signal: null,
+    usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: null, provider: null },
+    costCents: 1,
+    outcome: "advanced",
+    effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false },
+    failureCode: null,
+    failureMessage: null,
+    summary: null,
+    logBytes: 0,
+    watchdog: "ok",
+    marks: {},
+    createdAt: "2026-10-19T10:00:00.000Z",
+    updatedAt: "2026-10-19T10:00:20.000Z",
+    ...overrides,
+  };
+}
+
+/** A run that started a few seconds ago and is still going. */
+export function liveRun(overrides: Partial<Run> = {}): Run {
+  const startedAt = new Date(Date.now() - 42_000).toISOString();
+  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
+}
+
+export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
+  return { run: liveRun(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "in_progress" })), ...overrides };
+}
+
+export function runEvent(overrides: Partial<RunEvent> = {}): RunEvent {
+  return { id: ids.event1, runId: ids.run1, seq: 1, kind: "assistant", data: { text: "On it." }, createdAt: "2026-10-19T10:00:05.000Z", ...overrides };
+}
+
+export function agentKey(overrides: Partial<AgentApiKey> = {}): AgentApiKey {
+  return { id: ids.key1, agentId: ids.writer, name: "default", purpose: "standing", keyPrefix: "hos_ak_wren", claims: [], createdAt: at, lastUsedAt: null, revokedAt: null, ...overrides };
+}
+
+/** The 201 of a hire: the agent plus its standing key, whose plaintext the web app discards. */
+export function hired(agentRow: Agent = writer()): AgentHired {
+  return { ...agentRow, apiKey: { ...agentKey({ agentId: agentRow.id }), token: "hos_ak_wren_1234567890abcdef" } };
+}
+
+export function detectedHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return {
+    kind: "process",
+    label: "Command",
+    binary: null,
+    status: "ready",
+    path: null,
+    version: null,
+    account: null,
+    adapter: true,
+    install: null,
+    apiKeyEnv: null,
+    models: [],
+    defaultModel: null,
+    fields: [
+      { key: "command", label: "Command", type: "text", required: true, hint: "A binary on PATH or an absolute path." },
+      { key: "args", label: "Arguments", type: "text", hint: "Space-separated." },
+      { key: "cwd", label: "Working directory", type: "text" },
+      { key: "timeoutSec", label: "Time limit (seconds)", type: "number", default: 0, hint: "0 means no limit." },
+    ],
+    ...overrides,
+  };
+}
+
+/** Claude Code detected and signed in, then the plain command harness. */
+export function harnessList(): DetectedHarnessList {
+  return {
+    items: [
+      detectedHarness({ kind: "claude_local", label: "Claude Code", binary: "claude", status: "ready", path: "/usr/local/bin/claude", version: "2.1.269", fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }] }),
+      detectedHarness(),
+    ],
+    recommended: "claude_local",
+  };
+}
+
+export function environmentTest(overrides: Partial<EnvironmentTest> = {}): EnvironmentTest {
+  return {
+    harness: "claude_local",
+    status: "fail",
+    checks: [
+      { code: "binary", level: "info", message: "claude is installed at /usr/local/bin/claude." },
+      { code: "login", level: "error", message: "claude is not signed in.", hint: "Run `claude login` in a terminal." },
+    ],
+    testedAt: "2026-10-19T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Three runs today (one failed), 5¢ spent, and the overview's feed. */
+export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
+  return {
+    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
+    today: { runs: 3, costCents: 5, failed: 1 },
+    feed: overview().recentActivity,
     ...overrides,
   };
 }

@@ -1,5 +1,5 @@
 import { HindsightError } from "./errors";
-import { createRealHindsight, DEFAULT_TIMEOUT_MS } from "./real";
+import { createRealHindsight, DEFAULT_RETAIN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS } from "./real";
 
 interface Recorded {
   method: string;
@@ -174,5 +174,35 @@ describe("createRealHindsight", () => {
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
     expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
     expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null } });
+  });
+
+  it("retain POSTs items with tags and observation scopes to /memories, synchronously by default", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true, bank_id: "hos-acme", items_count: 1, async: false } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await hs.retain("hos-acme", [{ content: "The ICP dislikes jargon.", tags: ["agent:wren", "team:cmo", "company", "goal:video-1", "task:ACME-7", "kind:feedback"], scopes: [["agent:wren"], ["team:cmo"], ["company"]], context: "operator comment on ACME-7", documentId: null }]);
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/memories");
+    expect(calls[0]?.body).toEqual({ items: [{ content: "The ICP dislikes jargon.", tags: ["agent:wren", "team:cmo", "company", "goal:video-1", "task:ACME-7", "kind:feedback"], observation_scopes: [["agent:wren"], ["team:cmo"], ["company"]], context: "operator comment on ACME-7" }], async: false });
+  });
+  it("a synchronous retain waits retainTimeoutMs (Hindsight extracts before answering); an async retain keeps the request deadline", async () => {
+    const hanging = ((input: RequestInfo | URL) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = (input as Request).signal;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      })) as typeof fetch;
+    const item = { content: "x", tags: ["company"], scopes: [["company"]], documentId: null };
+    const sync = await createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 1000, retainTimeoutMs: 20 }).retain("hos-acme", [item]).catch((e: unknown) => e);
+    expect((sync as Error).message).toBe("Hindsight retain failed: timed out after 20ms");
+    const async = await createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 20, retainTimeoutMs: 1000 }).retain("hos-acme", [item], { async: true }).catch((e: unknown) => e);
+    expect((async as Error).message).toBe("Hindsight retain failed: timed out after 20ms");
+    expect(DEFAULT_RETAIN_TIMEOUT_MS).toBe(60_000);
+  });
+  it("recall POSTs the query with tag groups and a token budget and returns texts", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { results: [{ id: "m1", text: "The ICP dislikes jargon.", type: "world" }] } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    const hits = await hs.recall("hos-acme", { query: "Write the hook", tagGroups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], maxTokens: 1500 });
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/memories/recall");
+    expect(calls[0]?.body).toEqual({ query: "Write the hook", tag_groups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], max_tokens: 1500, budget: "mid" });
+    expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world" }]);
   });
 });
