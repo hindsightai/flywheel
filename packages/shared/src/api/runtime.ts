@@ -74,6 +74,8 @@ export const WakeReason = z.enum([
   "retry",
   /** Orphan reconciliation on boot. */
   "recovery",
+  /** P3: the operator answered a question or a confirmation the agent asked, and the answer is waiting for it. */
+  "question_answered",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 
@@ -154,6 +156,8 @@ export const RunUsage = z
     inputTokens: z.number().int().nonnegative(),
     outputTokens: z.number().int().nonnegative(),
     cachedInputTokens: z.number().int().nonnegative(),
+    /** P3: cache-write tokens, billed above the input rate. Adapters that do not report them write 0. */
+    cacheWriteTokens: z.number().int().nonnegative().default(0),
     model: z.string().nullable(),
     provider: z.string().nullable(),
   })
@@ -194,6 +198,8 @@ export const Run = z
     signal: z.string().nullable(),
     usage: RunUsage.nullable(),
     costCents: z.number().int().nonnegative().nullable(),
+    /** P3: what the ledger booked for this run (reported or estimated), or null while no cost event exists. */
+    billedCents: z.number().min(0).nullable(),
     outcome: RunOutcome.nullable(),
     effects: RunEffects.nullable(),
     failureCode: FailureCode.nullable(),

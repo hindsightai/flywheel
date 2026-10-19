@@ -33,6 +33,17 @@ describe("BlockedReasonCode", () => {
       "upstream_error",
       "stopped_inactive",
       "hire_pending_approval",
+      "approval_pending",
+      "question_pending",
+      "confirmation_pending",
+      "budget_hard_stop",
+      "budget_would_exceed",
+      "budget_unpriced",
+      "supervisor_retried",
+      "supervisor_retried_failed",
+      "supervisor_reconciled",
+      "supervisor_released",
+      "supervisor_quota_cleared",
     ]);
     expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
   });

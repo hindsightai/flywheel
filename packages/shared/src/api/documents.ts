@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
+import { SourceTrust } from "./trust";
 
 export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task"]);
 export type DocumentOwnerKind = z.infer<typeof DocumentOwnerKind>;
@@ -26,6 +27,8 @@ const documentShape = {
   format: DocumentFormat,
   /** Null only inside the transaction that inserts revision 1 (spec §5); the API never returns null. */
   currentRevisionId: Id.nullable(),
+  /** P3: set when a low-trust agent wrote it — quarantined until the operator publishes it. Null for everything else. */
+  sourceTrust: SourceTrust.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };

@@ -10,6 +10,12 @@ export const ApiErrorCode = z.enum([
   "forbidden",
   "run_not_active",
   "missing_claim",
+  // P3: `ForbiddenError` promotes `details.code` to `error.code` (apps/server/src/errors.ts), so every code a 403 can
+  // carry has to be in this enum or the response body fails its own `ApiError` contract.
+  "outside_boundary",
+  "assignment_blocked",
+  "not_requester",
+  "not_the_asker",
   /** The web app's /api proxy could not reach the server (apps/web/src/app/api/[...path]/route.ts). */
   "api_unreachable",
   /** This instance has no secrets key, so a secret cannot be stored (the CLI's `onboard` generates one). */

@@ -1,15 +1,17 @@
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
+import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { BlockedReason } from "./blockers";
+import { TaskInteraction } from "./interactions";
+import { SourceTrust } from "./trust";
 
 export const TaskStatus = z.enum(["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
-/** 0 none, 1 urgent, 2 high, 3 medium, 4 low (spec §5). */
-export const TaskPriority = z.number().int().min(0).max(4);
-export type TaskPriority = z.infer<typeof TaskPriority>;
+/** Declared in `domain/priority.ts` so `api/interactions.ts` can reach it without importing this module. */
+export { TaskPriority };
 
 /** `KEY-N`: a company task key or project key, a hyphen, and a 1-based number without leading zeros. */
 export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use the form KEY-N");
@@ -156,6 +158,8 @@ export const TaskComment = z
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     editedAt: z.iso.datetime().nullable(),
+    /** P3: set when a low-trust agent wrote it — quarantined until the operator publishes it. Null for everything else. */
+    sourceTrust: SourceTrust.nullable(),
   })
   .meta({ id: "TaskComment" });
 export type TaskComment = z.infer<typeof TaskComment>;
@@ -184,6 +188,13 @@ export const TaskActivityKind = z.enum([
   "released",
   "wake_refused",
   "comment_queued",
+  "approval_requested",
+  "approval_decided",
+  "question_asked",
+  "question_answered",
+  "budget_incident",
+  "supervisor_action",
+  "promoted",
 ]);
 export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
 
@@ -201,11 +212,15 @@ export const TaskActivity = z
   .meta({ id: "TaskActivity" });
 export type TaskActivity = z.infer<typeof TaskActivity>;
 
-/** Spec §5 thread view: comments and activity merged by time, ascending; `commented` rows are suppressed because the comment itself is shown. */
+/**
+ * Spec §5 thread view: comments, activity, and (P3) the interactions an agent asked about, merged by time, ascending;
+ * `commented` rows are suppressed because the comment itself is shown.
+ */
 export const ThreadItem = z
   .discriminatedUnion("type", [
     z.object({ type: z.literal("comment"), comment: TaskComment }),
     z.object({ type: z.literal("activity"), activity: TaskActivity }),
+    z.object({ type: z.literal("interaction"), interaction: TaskInteraction }),
   ])
   .meta({ id: "ThreadItem" });
 export type ThreadItem = z.infer<typeof ThreadItem>;

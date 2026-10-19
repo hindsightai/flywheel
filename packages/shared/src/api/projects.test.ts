@@ -35,6 +35,7 @@ describe("Project", () => {
       name: "Operations",
       summary: "",
       status: "active",
+      pauseReason: null,
       goalId: null,
       lead: { kind: "agent", id: ID },
       startDate: "2026-10-01",

@@ -79,7 +79,7 @@ describe("TaskRelationCreate", () => {
 
 describe("ThreadItem", () => {
   it("discriminates comments from activity", () => {
-    const comment = { id: ID, companyId: ID, taskId: ID, author: null, body: "hi", createdAt: "2026-10-18T00:00:00.000Z", updatedAt: "2026-10-18T00:00:00.000Z", editedAt: null };
+    const comment = { id: ID, companyId: ID, taskId: ID, author: null, body: "hi", createdAt: "2026-10-18T00:00:00.000Z", updatedAt: "2026-10-18T00:00:00.000Z", editedAt: null, sourceTrust: null };
     const activity = { id: ID, companyId: ID, taskId: ID, actor: { kind: "user", id: ID }, kind: "status_changed", data: { before: "todo", after: "done" }, createdAt: "2026-10-18T00:00:00.000Z" };
     expect(ThreadItem.parse({ type: "comment", comment }).type).toBe("comment");
     expect(ThreadItem.parse({ type: "activity", activity }).type).toBe("activity");

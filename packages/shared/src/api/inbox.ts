@@ -1,6 +1,10 @@
 import { z } from "zod";
-import { Agent } from "./agents";
-import { Task } from "./tasks";
+import { Approval } from "./approvals";
+import { BlockedReasonParams } from "./blockers";
+import { BudgetIncident } from "./budgets";
+import { TaskInteraction } from "./interactions";
+import { Task, TaskSummary } from "./tasks";
+import { Promotion } from "./trust";
 
 /** Why a task is in the inbox (spec §6, P2). `needs_you` wins over everything (a stall only the operator can clear); `waiting` is a stall the runtime will clear itself. */
 export const InboxReason = z.enum(["needs_you", "awaiting_review", "assigned_to_you", "waiting"]);
@@ -16,16 +20,27 @@ export const InboxItem = z
   .meta({ id: "InboxItem" });
 export type InboxItem = z.infer<typeof InboxItem>;
 
-/**
- * An agent hired by another agent, waiting for the operator. The whole agent travels with it — name, title, and the
- * charter the hiring agent wrote — so the inbox can show who the hire is and why it is wanted without a second call,
- * and `requestedBy` is the agent that asked (null only if it has since been deleted).
- */
-export const InboxHire = z.object({ agent: Agent, requestedBy: Agent.nullable() }).meta({ id: "InboxHire" });
-export type InboxHire = z.infer<typeof InboxHire>;
+/** The one or two verbs a decision row offers. The web maps each to a button and one request. */
+export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden"]);
+export type InboxAction = z.infer<typeof InboxAction>;
 
-/** Dismissed tasks are left out until something happens on them. `unreadCount` is the sidebar badge. */
-export const Inbox = z
-  .object({ items: z.array(InboxItem), unreadCount: z.number().int().nonnegative(), hires: z.array(InboxHire) })
-  .meta({ id: "Inbox" });
+/** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion"]);
+export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
+
+const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(2) };
+
+/** P3: everything that needs one answer from the operator, one row each, no read state (it leaves when answered). */
+export const InboxDecision = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
+    z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary }),
+    z.object({ kind: z.literal("budget_incident"), ...decision, incident: BudgetIncident }),
+    z.object({ kind: z.literal("promotion"), ...decision, promotion: Promotion, task: TaskSummary.nullable() }),
+  ])
+  .meta({ id: "InboxDecision" });
+export type InboxDecision = z.infer<typeof InboxDecision>;
+
+/** Dismissed tasks are left out until something happens on them. The sidebar badge is `unreadCount + decisions.length`. */
+export const Inbox = z.object({ items: z.array(InboxItem), unreadCount: z.number().int().nonnegative(), decisions: z.array(InboxDecision) }).meta({ id: "Inbox" });
 export type Inbox = z.infer<typeof Inbox>;
