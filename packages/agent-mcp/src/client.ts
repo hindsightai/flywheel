@@ -15,7 +15,15 @@ export function createApiClient(env: AgentMcpEnv, fetchImpl: typeof fetch = fetc
     if (body !== undefined) headers["content-type"] = "application/json";
     const res = await fetchImpl(`${env.apiUrl}${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     const text = await res.text();
-    const parsed: unknown = text ? JSON.parse(text) : null;
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        // An HTML error page from a proxy, or a truncated body: still a tool result the model can read, not a thrown SyntaxError.
+        throw new ApiCallError(res.status, { error: { code: "bad_response", message: `${method} ${path} answered ${res.status} with a non-JSON body: ${text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)}` } });
+      }
+    }
     if (!res.ok) throw new ApiCallError(res.status, parsed);
     return parsed as T;
   };

@@ -58,8 +58,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   lines.push("", "## Why you were woken", WAKE_WORDS[input.wakeReason]);
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
   if (input.memory.length > 0) {
-    lines.push("", "## What you and your team already know");
-    for (const m of input.memory) lines.push(`- ${m.replace(/\s+/g, " ").trim()}`);
+    // Recalled memories were written by people and agents too: one fenced block of bullets, never bare lines.
+    lines.push("", "## What you and your team already know", fence(input.memory.map((m) => `- ${m.replace(/\s+/g, " ").trim()}`).join("\n")));
   }
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);

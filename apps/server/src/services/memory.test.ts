@@ -65,6 +65,21 @@ describe("memory underneath", () => {
     });
   });
 
+  it("an operator comment queued behind a running run is retained when the next run delivers it", async () => {
+    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/queued-comments`, { body: "Lead with the offer.", mode: "interrupt" })).status).toBe(201);
+    await ctx.runtime.drain(); // the interrupt cancelled the run; nothing is retained until the comment is delivered
+    expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
+    ctx.fakeAdapter.behave({});
+    await run();
+    const items = await retained(1);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ content: "Lead with the offer.", tags: expect.arrayContaining(["agent:writer", `task:${t.identifier}`, "kind:feedback"]), context: `operator comment on ${t.identifier}` });
+    expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Lead with the offer.");
+  });
+
   it("an agent's own comment on its task retains nothing", async () => {
     const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
     expect((await comment(t.id, "On it.", { authorization: `Bearer ${agentKey}` })).status).toBe(201);

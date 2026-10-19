@@ -55,18 +55,19 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     /** Goal close (achieved or abandoned): one document item per current revision, async, ids per spec §7a. */
     async retainGoalDocuments(input: { company: CompanyRow; goal: GoalRow }): Promise<number> {
       const items: RetainItem[] = [];
+      // One org-chart read for the whole close, not one per revision.
+      const slugById = new Map((await listAgents(db, input.company.id)).map((a) => [a.id, a.slug]));
+      const agentSlugTag = (id: string | null) => {
+        const slug = id ? slugById.get(id) : undefined;
+        return slug ? `agent:${slug}` : null;
+      };
       const push = async (ownerKind: "goal" | "task", ownerId: string, idPrefix: string, extraTags: string[]) => {
         for (const doc of await listDocumentsByOwner(db, input.company.id, ownerKind, ownerId)) {
           const rev = doc.currentRevisionId ? await findRevisionById(db, input.company.id, doc.currentRevisionId) : null;
           if (!rev || !rev.body.trim()) continue;
-          const agentTag = rev.authorKind === "agent" ? await agentSlugTag(rev.authorId) : null;
+          const agentTag = rev.authorKind === "agent" ? agentSlugTag(rev.authorId) : null;
           items.push({ content: `# ${doc.title}\n\n${rev.body}`, tags: [`goal:${input.goal.slug}`, ...extraTags, ...(agentTag ? [agentTag] : []), "company", "kind:work"], scopes: [["company"]], context: `${doc.title} at goal close (${input.goal.status})`, documentId: `${idPrefix}/${doc.key}` });
         }
-      };
-      const agentSlugTag = async (id: string | null) => {
-        if (!id) return null;
-        const a = (await listAgents(db, input.company.id)).find((x) => x.id === id);
-        return a ? `agent:${a.slug}` : null;
       };
       await push("goal", input.goal.id, `goal/${input.goal.slug}`, []);
       for (const task of await listTasksByGoal(db, input.company.id, input.goal.id)) await push("task", task.id, `goal/${input.goal.slug}/task/${task.identifier}`, [`task:${task.identifier}`]);

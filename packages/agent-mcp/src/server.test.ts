@@ -72,6 +72,15 @@ describe("agent MCP server", () => {
     const stub = await client2.callTool({ name: "hos_hire_agent", arguments: { name: "X" } });
     expect(JSON.parse((stub.content as { text: string }[])[0]!.text)).toEqual({ ok: false, reason: "not_available_yet", availableIn: "P3" });
   });
+  it("a non-JSON body (an HTML 502 from a proxy) is a bad_response tool error, not a SyntaxError", async () => {
+    const proxy = (async () => new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", { status: 502, headers: { "content-type": "text/html" } })) as typeof fetch;
+    const client = await connect(proxy);
+    const r = await client.callTool({ name: "hos_me", arguments: {} });
+    expect(r.isError).toBe(true);
+    const body = JSON.parse((r.content as { text: string }[])[0]!.text);
+    expect(body.error.code).toBe("bad_response");
+    expect(body.error.message).toContain("502 Bad Gateway");
+  });
   it("api_request refuses paths outside /api/v1 and anything with ..", async () => {
     const client = await connect(recordingFetch({}).impl);
     for (const path of ["/etc/passwd", "/api/v1/../x", "http://x"]) {

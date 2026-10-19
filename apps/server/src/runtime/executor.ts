@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import type { BlockedReasonCode, FailureCode, RunEffects, RunOutcome, WakeReason } from "@hindsight-os/shared";
+import type { BlockedReasonCode, FailureCode, RunEffects, RunOutcome, TaskComment, WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -48,7 +48,7 @@ export interface ExecutorDeps {
   keys: AgentKeyService;
   agents: Pick<AgentService, "recordError">;
   agentApi: Pick<AgentApiService, "deliverQueued">;
-  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment">;
+  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   memory?: RunMemory | undefined;
 }
 
@@ -182,13 +182,17 @@ export function createExecutor(deps: ExecutorDeps) {
       if (kind === "agent") return names.get(`agent:${id}`) ?? "Agent";
       return (await findUserById(db, id))?.displayName ?? "Operator";
     };
-    let delivered: string[] = [];
+    let delivered: TaskComment[] = [];
     if (task) {
       // Queued comments become real comments by their author before the prompt is built (Task 7).
-      delivered = (await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id))).map((c) => c.id);
+      delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
+      // An operator's queued comment is feedback like one posted directly (spec §7a): retained after the commit, never failing the run.
+      for (const c of delivered) {
+        if (c.author?.kind === "user") void deps.tasks.retainOperatorFeedback(run.companyId, task.id, c.author, c.body, (identifier) => `operator comment on ${identifier}`);
+      }
     }
     const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];
-    const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered]);
+    const wakeIds = new Set([...(payload.commentIds ?? []), ...delivered.map((c) => c.id)]);
     const wakeComments = [];
     const thread = [];
     for (const c of comments) {

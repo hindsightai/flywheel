@@ -1,4 +1,6 @@
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { eq } from "drizzle-orm";
+import { agentApiKeys } from "@hindsight-os/db";
+import { createCompany, createGoal, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -49,6 +51,14 @@ describe("agent action routes", () => {
     expect((await first.json()).currentRevision).toMatchObject({ revisionNumber: 1, author: { kind: "agent", id: writer.id } });
     const second = await (await me("/documents", { key: "draft", title: "Draft", body: "# v2", summary: "tightened" })).json();
     expect(second.currentRevision).toMatchObject({ revisionNumber: 2, summary: "tightened" });
+  });
+  it("upsert_document needs an ownerId for a goal (400) and refuses an owner from another company (404)", async () => {
+    const missing = await me("/documents", { ownerKind: "goal", key: "brief", title: "Brief", body: "x" });
+    expect(missing.status).toBe(400);
+    expect((await missing.json()).error.details.fields[0].path).toBe("ownerId");
+    const other = await createCompany(ctx, { name: "Northwind", slug: "northwind" });
+    const foreign = await createGoal(ctx, other.id, { title: "Theirs", slug: "theirs", owner: null });
+    expect((await me("/documents", { ownerKind: "goal", ownerId: foreign.id, key: "brief", title: "Brief", body: "x" })).status).toBe(404);
   });
   it("request_review comments, moves the task to in_review, and marks the run", async () => {
     const res = await me(`/tasks/${task.id}/request-review`, { summary: "Ready for a look." });
@@ -105,5 +115,10 @@ describe("agent action routes", () => {
   it("every action route needs an agent key with the claim and a running run", async () => {
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" })).status).toBe(401);
     expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" }, { authorization: `Bearer ${writer.apiKey.token}` })).status).toBe(401);
+    // A key narrowed to reads (P3 narrows per key; here the row is edited) is refused with the claim it lacks.
+    await ctx.db.update(agentApiKeys).set({ claims: ["tasks:read"] }).where(eq(agentApiKeys.agentId, writer.id));
+    const denied = await me(`/tasks/${task.id}/block`, { reason: "x" });
+    expect(denied.status).toBe(403);
+    expect((await denied.json()).error.details).toMatchObject({ code: "missing_claim", claim: "tasks:write" });
   });
 });

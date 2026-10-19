@@ -182,6 +182,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * Spec §7a feedback: an operator's words on an agent's task are retained after the commit, scoped to the assignee. An
    * agent's own comment is not feedback. Never throws: a failure is logged and the operator's write has already landed.
+   * Exported for the executor, which delivers queued operator comments outside this service's own comment path.
    */
   async function retainOperatorFeedback(companyId: string, taskId: string, actor: RequestActor, text: string, context: (identifier: string) => string): Promise<void> {
     if (!deps.memory || actor.kind !== "user") return;
@@ -490,6 +491,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return comment;
     },
     addCommentInTx,
+    retainOperatorFeedback,
 
     // ---- What a run did (the executor's effects count): rows that carry its run id ----
 

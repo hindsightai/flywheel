@@ -11,11 +11,17 @@ export interface RealHindsightOptions {
   apiKey?: string | undefined;
   /** Per-request deadline. Provisioning and counts are small calls; the default suits a local Hindsight. */
   timeoutMs?: number | undefined;
+  /**
+   * Deadline for a synchronous retain (`async: false`): Hindsight extracts and consolidates before answering, which
+   * takes tens of seconds on a local model, so the short request timeout would drop every operator comment.
+   */
+  retainTimeoutMs?: number | undefined;
   /** Injected by unit tests; defaults to the global fetch. */
   fetch?: typeof fetch | undefined;
 }
 
 export const DEFAULT_TIMEOUT_MS = 5000;
+export const DEFAULT_RETAIN_TIMEOUT_MS = 60_000;
 
 /**
  * What every generated `sdk.*` call resolves to with `throwOnError` off (the default): `data` on a 2xx, otherwise
@@ -47,6 +53,7 @@ const RecallBody = z.object({ results: z.array(z.object({ id: z.string(), text: 
  */
 export function createRealHindsight(options: RealHindsightOptions): HindsightBanks {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const retainTimeoutMs = options.retainTimeoutMs ?? DEFAULT_RETAIN_TIMEOUT_MS;
   const headers: Record<string, string> = { "User-Agent": "hindsight-os" };
   if (options.apiKey) headers.Authorization = `Bearer ${options.apiKey}`;
   const client: Client = createClient(
@@ -61,18 +68,19 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
     operation: string,
     bankId: string,
     run: (signal: AbortSignal) => Promise<SdkResult>,
-    accept: { okOn404?: boolean } = {},
+    accept: { okOn404?: boolean; timeoutMs?: number } = {},
   ): Promise<unknown> {
+    const deadline = accept.timeoutMs ?? timeoutMs;
     let result: SdkResult;
     try {
-      result = await run(AbortSignal.timeout(timeoutMs));
+      result = await run(AbortSignal.timeout(deadline));
     } catch (cause) {
       // The generated client catches fetch failures itself; this covers a serializer throwing or a custom fetch that throws synchronously.
       throw new HindsightError({ operation, bankId, message: `Hindsight ${operation} failed: ${describeError(cause)}`, cause });
     }
     if (result.response?.ok) return result.data;
     if (accept.okOn404 && result.response?.status === 404) return undefined;
-    throw toHindsightError(operation, bankId, result, timeoutMs);
+    throw toHindsightError(operation, bankId, result, deadline);
   }
 
   const path = (bankId: string) => ({ bank_id: bankId });
@@ -147,6 +155,8 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
     },
 
     async retain(bankId, items, options = {}) {
+      // A synchronous retain waits for extraction; an async one is acknowledged at once and keeps the request timeout.
+      const sync = !(options.async ?? false);
       await call("retain", bankId, (signal) =>
         sdk.retainMemories({
           client,
@@ -161,9 +171,10 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
               ...(item.documentId !== null ? { document_id: item.documentId } : {}),
               ...(item.timestamp !== undefined ? { timestamp: item.timestamp } : {}),
             })),
-            async: options.async ?? false,
+            async: !sync,
           },
         }),
+        sync ? { timeoutMs: retainTimeoutMs } : {},
       );
     },
 

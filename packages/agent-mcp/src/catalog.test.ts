@@ -8,6 +8,7 @@ describe("tool catalog", () => {
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
     for (const t of CATALOG) {
+      expect(t.input, t.name).toBeDefined();
       expect(t.claims.length, t.name).toBeGreaterThan(0);
       expect(["read", "write"]).toContain(t.sideEffect);
       for (const c of t.claims) expect(CLAIMS, `${t.name}:${c}`).toContain(c);
