@@ -22,15 +22,26 @@ export interface SpawnResult {
   spawnError: string | null;
 }
 
-/** What a harness child inherits from the server: these, and nothing else (no database URL, no secrets, no HOS_* of the server's own). */
-export const CHILD_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM", "USER"] as const;
+/**
+ * What a harness child inherits from the server: these, and nothing else (no database URL, no secrets, no HOS_* of the
+ * server's own). The CLI harnesses need the user's login state (HOME, CLAUDE_CONFIG_DIR, XDG_*), the provider keys they
+ * may be told to use, and the network environment (proxies, certificates); the Claude adapter drops ANTHROPIC_API_KEY
+ * itself unless its config opts in.
+ */
+export const CHILD_ENV_ALLOWLIST = [
+  "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM", "USER", "LOGNAME", "TZ",
+  "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
+] as const;
 
-/** The allowlisted variables from `base`, with every HOS_* dropped, then `extra` (the run's own HOS_* identity) on top. */
+/** The allowlisted variables from `base` (HOS_* is never on the list), then `extra` (the run's own HOS_* identity) on top. */
 export function childEnvironment(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of CHILD_ENV_ALLOWLIST) {
     const value = base[key];
-    if (value !== undefined && !key.startsWith("HOS_")) env[key] = value;
+    if (value !== undefined) env[key] = value;
   }
   return { ...env, ...extra };
 }

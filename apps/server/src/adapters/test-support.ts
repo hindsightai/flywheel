@@ -8,8 +8,8 @@ export interface RecordingContext extends AdapterExecutionContext {
   sessions: { sessionId: string; model: string | null }[];
 }
 
-/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env, an inert MCP spec, and a never-aborting signal. */
-export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session">> = {}): RecordingContext {
+/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, and a never-aborting signal. */
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
@@ -22,6 +22,7 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     HOS_RUN_ID: runId,
     ...(task ? { HOS_TASK_ID: task.id } : {}),
     HOS_WAKE_REASON: "manual",
+    ...(overrides.env ?? {}),
   };
   const ctx: RecordingContext = {
     runId,
