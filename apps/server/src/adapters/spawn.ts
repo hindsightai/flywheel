@@ -7,8 +7,10 @@ export interface SpawnOptions {
   cwd: string;
   env: Record<string, string>;
   signal: AbortSignal;
-  /** Milliseconds between SIGTERM and SIGKILL on abort (Paperclip clamps to 100 ms .. 30 s; default 5 s). */
+  /** Milliseconds between the abort signal and SIGKILL on abort (Paperclip clamps to 100 ms .. 30 s; default 5 s). */
   graceMs?: number;
+  /** The first signal on abort (default SIGTERM; codex treats SIGINT as a clean cancel). SIGKILL still follows after the grace period. */
+  abortSignalName?: NodeJS.Signals | undefined;
   onStdout(chunk: string): Promise<void>;
   onStderr(chunk: string): Promise<void>;
   onSpawn(pid: number): Promise<void>;
@@ -90,7 +92,7 @@ export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
     };
     const onAbort = () => {
       aborted = true;
-      kill("SIGTERM");
+      kill(options.abortSignalName ?? "SIGTERM");
       const t = setTimeout(() => kill("SIGKILL"), grace);
       t.unref();
     };
