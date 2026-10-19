@@ -9,7 +9,7 @@ export const Disposition = z
   .meta({ id: "Disposition" });
 export type Disposition = z.infer<typeof Disposition>;
 
-export const DEFAULT_DISPOSITION: Disposition = { skepticism: 3, literalism: 3, empathy: 3 };
+export const DEFAULT_DISPOSITION: Readonly<Disposition> = Object.freeze({ skepticism: 3, literalism: 3, empathy: 3 });
 
 export const CompanySettings = z.object({ disposition: Disposition }).meta({ id: "CompanySettings" });
 export type CompanySettings = z.infer<typeof CompanySettings>;
@@ -43,7 +43,7 @@ export const CompanyCreate = z
     mission: Mission.default(""),
     /** Derived from the slug by the server when omitted (spec §5); the form shows the derived value and lets the operator override it. */
     taskKey: TaskKey.optional(),
-    settings: CompanySettings.default({ disposition: DEFAULT_DISPOSITION }),
+    settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION } })),
   })
   .meta({ id: "CompanyCreate" });
 export type CompanyCreate = z.infer<typeof CompanyCreate>;

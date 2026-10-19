@@ -46,3 +46,13 @@ describe("CompanyMemory", () => {
     expect(m.hindsightUrl).toBeUndefined();
   });
 });
+
+describe("CompanyCreate defaults", () => {
+  it("gives each parse its own disposition object so handlers cannot mutate the shared default", () => {
+    const a = CompanyCreate.parse({ name: "Acme", slug: "acme" });
+    const b = CompanyCreate.parse({ name: "Acme", slug: "acme" });
+    expect(a.settings.disposition).toEqual(DEFAULT_DISPOSITION);
+    expect(a.settings.disposition).not.toBe(b.settings.disposition);
+    expect(Object.isFrozen(DEFAULT_DISPOSITION)).toBe(true);
+  });
+});

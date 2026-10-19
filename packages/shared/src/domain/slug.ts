@@ -1,23 +1,28 @@
 import { z } from "zod";
 
 /** Lowercase words joined by single hyphens. Used by companies, agents, and (phase 3) goals. */
-export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SLUG_MAX_LENGTH = 64;
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const Slug = z
   .string()
   .min(2)
-  .max(64)
+  .max(SLUG_MAX_LENGTH)
   .regex(SLUG_PATTERN, "Use lowercase letters, digits, and single hyphens");
 export type Slug = z.infer<typeof Slug>;
 
-/** Derives a slug from free text. Returns "" when nothing usable remains; callers decide what to do then. */
+/** Derives a slug from free text, clamped to the `Slug` maximum. Returns "" when nothing usable remains; a result shorter than two characters fails `Slug`, so callers validate the derived value with `Slug` and report `validation_failed`. */
 export function slugify(input: string): string {
-  return input
+  return clampSlug(input
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|-+$/g, ""));
+}
+
+function clampSlug(slug: string): string {
+  return slug.slice(0, SLUG_MAX_LENGTH).replace(/-+$/, "");
 }
 
 /** Task identifier prefix: the `OPS` in `OPS-12`. Shared by companies (`task_key`) and, in phase 3, projects (`key`). */

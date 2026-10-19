@@ -47,8 +47,21 @@ describe("deriveTaskKey", () => {
 });
 
 describe("Id", () => {
-  it("accepts a UUID v7 and rejects other strings", () => {
+  it("accepts any RFC 9562 UUID and rejects other strings", () => {
     expect(Id.safeParse("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50").success).toBe(true);
     expect(Id.safeParse("not-an-id").success).toBe(false);
+  });
+});
+
+describe("slugify clamping", () => {
+  it("clamps to the Slug maximum without leaving a trailing hyphen", () => {
+    const long = slugify("a".repeat(63) + " b" + "c".repeat(70));
+    expect(long.length).toBeLessThanOrEqual(64);
+    expect(long.endsWith("-")).toBe(false);
+    expect(Slug.safeParse(long).success).toBe(true);
+  });
+  it("can yield a value too short for Slug, which callers must reject", () => {
+    expect(slugify("A").length).toBe(1);
+    expect(Slug.safeParse(slugify("A")).success).toBe(false);
   });
 });

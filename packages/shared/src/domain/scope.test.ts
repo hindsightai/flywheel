@@ -45,3 +45,21 @@ describe("deriveAgentScope", () => {
     expect(() => deriveAgentScope("nope", org)).toThrow(/not in the org chart/);
   });
 });
+
+describe("deriveAgentScope and retired managers", () => {
+  it("stops the ancestor walk at a retired manager", () => {
+    const chart = [
+      { id: "ceo", slug: "ceo", reportsToAgentId: null, status: "active" as const },
+      { id: "lead", slug: "lead", reportsToAgentId: "ceo", status: "retired" as const },
+      { id: "writer", slug: "writer", reportsToAgentId: "lead", status: "active" as const },
+    ];
+    expect(deriveAgentScope("writer", chart).readTags).toEqual(["agent:writer", "company"]);
+  });
+  it("gives a retired agent only its own tag and company", () => {
+    const chart = [
+      { id: "ceo", slug: "ceo", reportsToAgentId: null, status: "active" as const },
+      { id: "old", slug: "old", reportsToAgentId: null, status: "retired" as const },
+    ];
+    expect(deriveAgentScope("old", chart).readTags).toEqual(["agent:old", "company"]);
+  });
+});

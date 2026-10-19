@@ -29,7 +29,7 @@ export function deriveAgentScope(agentId: string, agents: readonly OrgAgentRef[]
   while (managerId && !seen.has(managerId)) {
     seen.add(managerId);
     const manager = byId.get(managerId);
-    if (!manager) break;
+    if (!manager || manager.status === "retired") break;
     tags.push(`team:${manager.slug}`);
     managerId = manager.reportsToAgentId;
   }
