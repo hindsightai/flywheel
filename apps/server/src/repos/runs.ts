@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { agents, runs, tasks, type Executor } from "@hindsight-os/db";
-import type { Run, RunStatus } from "@hindsight-os/shared";
+import type { Run, RunStatus, WakeReason } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
 
@@ -147,6 +147,12 @@ export async function listPastDeadline(db: Executor, now: Date): Promise<RunRow[
 
 export async function listActiveForAgent(db: Executor, companyId: string, agentId: string): Promise<RunRow[]> {
   return db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.agentId, agentId), inArray(runs.status, ["queued", "running", "scheduled_retry"])));
+}
+
+/** Runs on the task with this invocation source (the executor caps `continuation` at MAX_CONTINUATIONS). */
+export async function countRunsForTaskBySource(db: Executor, companyId: string, taskId: string, source: WakeReason): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, source)));
+  return row?.n ?? 0;
 }
 
 /** The task's most recent runs, newest first, for the no-progress streak (Paperclip samples 8). */

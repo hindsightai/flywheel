@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { FailureCode, LiveRuns, Run, RunEffects, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, WakeReason } from "@hindsight-os/shared";
+import type { Actor, FailureCode, LiveRuns, Run, RunEffects, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, WakeReason, WakeupResult } from "@hindsight-os/shared";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -8,7 +8,9 @@ import { insertLogChunk, listAllChunks, listChunksFrom, MAX_LOG_CHUNK_BYTES, nex
 import * as repo from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary, updateTask } from "../repos/tasks";
+import type { WakeService } from "../services/wakes";
 import type { RunEventBus } from "./event-bus";
+import { MAX_ATTEMPTS } from "./retries";
 
 export interface RunServiceDeps {
   db: Database;
@@ -16,6 +18,8 @@ export interface RunServiceDeps {
   bus: RunEventBus;
   /** HOS_RUN_LOG_MAX_BYTES; beyond it the log keeps a truncation marker and drops the rest. */
   logMaxBytes: number;
+  /** retry-now enqueues a `retry` wake. */
+  wakes: Pick<WakeService, "enqueue">;
 }
 
 export interface CreateRunInput {
@@ -120,7 +124,8 @@ export function createRunService(deps: RunServiceDeps) {
           const task = await findTask(tx, run.companyId, run.taskId);
           if (task && (task.status === "todo" || task.status === "backlog" || task.status === "triage" || task.status === "blocked")) {
             await updateTask(tx, run.companyId, task.id, { status: "in_progress" });
-            await insertActivity(tx, { id: newId(), companyId: run.companyId, taskId: task.id, actorKind: "agent", actorId: run.agentId, kind: "status_changed", data: { before: task.status, after: "in_progress", runId: run.id } });
+            // `auto`: the runtime's move, not an agent effect (the executor's effects count skips it).
+            await insertActivity(tx, { id: newId(), companyId: run.companyId, taskId: task.id, actorKind: "agent", actorId: run.agentId, kind: "status_changed", data: { before: task.status, after: "in_progress", runId: run.id, auto: true } });
           }
         }
         return updated;
@@ -185,6 +190,22 @@ export function createRunService(deps: RunServiceDeps) {
       const updated = (await repo.updateRun(db, id, { cancelRequestedAt: new Date() }))!;
       await appendEvent(id, "system", { message: "Cancel requested", reason });
       return repo.toRun(updated);
+    },
+
+    /** Paperclip's retry_failed_run: user-only; a scheduled retry is promoted now, a failed run gets one more attempt while attempts remain. */
+    async retryNow(companyId: string, id: string, actor: Actor): Promise<WakeupResult> {
+      const run = await repo.findRun(db, companyId, id);
+      if (!run) throw new NotFoundError("Run not found", { runId: id });
+      if (run.status !== "scheduled_retry" && run.status !== "failed") throw new ConflictError(`Run is ${run.status}; only a scheduled or failed run can be retried`, { status: run.status });
+      if (run.status === "failed" && run.attempt >= MAX_ATTEMPTS) throw new ConflictError("Retries are exhausted for this run; wake the agent for a fresh attempt", { code: "retry_exhausted", attempt: run.attempt });
+      if (run.status === "scheduled_retry") {
+        await this.finish(id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as FailureCode, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
+      }
+      const outcome = await deps.wakes.enqueue(null, { companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: `now:${run.id}`, requestedBy: actor, payload: { retryOfRunId: run.id, attempt: run.attempt + 1 } });
+      if (outcome.kind === "refused") return { wake: outcome.wake, run: null, refused: outcome.reason };
+      if (outcome.kind === "enqueued" || outcome.kind === "deferred") return { wake: outcome.wake, run: null, refused: null };
+      if (outcome.kind === "coalesced") return { wake: outcome.into, run: null, refused: null };
+      return { wake: null, run: null, refused: null };
     },
 
     async cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> {

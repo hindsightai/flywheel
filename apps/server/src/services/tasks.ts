@@ -1,6 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Task,
+  TaskActivity,
   TaskActivityKind,
   TaskBlockerList,
   TaskComment,
@@ -27,10 +28,11 @@ import type { Logger } from "../log";
 import { findAgentBySlug } from "../repos/agents";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
-import { deleteDocumentsByOwner } from "../repos/documents";
+import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
-import { insertActivity, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
+import { countRunsForTaskBySource } from "../repos/runs";
+import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
@@ -443,11 +445,30 @@ export function createTaskService(deps: TaskServiceDeps) {
       });
     },
 
-    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment> {
+    /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
       await requireCompany(companyId);
-      return db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor));
+      return db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
     },
     addCommentInTx,
+
+    // ---- What a run did (the executor's effects count): rows that carry its run id ----
+
+    /** Activity rows this run wrote on the task (data.runId), oldest first. */
+    async activityForRun(companyId: string, taskId: string, runId: string): Promise<TaskActivity[]> {
+      return (await listActivityForRun(db, companyId, taskId, runId)).map(toTaskActivity);
+    },
+    /** Revisions this run wrote on any document of the task. */
+    async documentRevisionsForRun(companyId: string, taskId: string, runId: string): Promise<number> {
+      return countRevisionsForRun(db, companyId, "task", taskId, runId);
+    },
+    async countTasksCreatedByRun(companyId: string, runId: string): Promise<number> {
+      return repo.countTasksCreatedByRun(db, companyId, runId);
+    },
+    /** Runs on the task with invocation_source = continuation, for the MAX_CONTINUATIONS cap. */
+    async countContinuationRunsForTask(companyId: string, taskId: string): Promise<number> {
+      return countRunsForTaskBySource(db, companyId, taskId, "continuation");
+    },
 
     /**
      * Author-only enforcement for edit and delete is deferred to authenticated mode: today the

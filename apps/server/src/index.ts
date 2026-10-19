@@ -58,8 +58,14 @@ export function main() {
     log.info(`hindsight-os server listening on http://localhost:${info.port}`, { port: info.port });
   });
   if (config.runtime === "on") {
-    app.runtime.start();
-    log.info("runtime scheduler started", { tickMs: config.runtimeTickMs });
+    // Runs this process left running when it last died are failed as `orphaned` (retried once) before anything new is claimed.
+    void app.runtime.recovery
+      .reconcileOrphans()
+      .catch((err) => log.error("orphan reconciliation failed", { error: describeError(err) }))
+      .then(() => {
+        app.runtime.start();
+        log.info("runtime scheduler started", { tickMs: config.runtimeTickMs });
+      });
   } else {
     log.warn("HOS_RUNTIME=off: the scheduler is not running; assigned agents will not wake");
   }

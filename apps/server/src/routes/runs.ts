@@ -1,8 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, type RunEvent } from "@hindsight-os/shared";
+import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, WakeupResult, type RunEvent } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ForbiddenError } from "../errors";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -17,6 +19,14 @@ const getRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyI
 const eventsRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}/events", tags, summary: "Run events after a sequence number", request: { params: CompanyScopedIdParam, query: RunEventsQuery }, responses: { 200: { description: "Events", content: { "application/json": { schema: RunEventList } } }, 404: errorResponse("Not found") } });
 const logRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}/log", tags, summary: "A byte range of the raw run output", request: { params: CompanyScopedIdParam, query: RunLogRange }, responses: { 200: { description: "Log bytes", content: { "application/json": { schema: RunLogChunk } } }, 404: errorResponse("Not found") } });
 const cancelRoute = createRoute({ method: "post", path: "/api/v1/companies/{companyId}/runs/{id}/cancel", tags, summary: "Cancel a queued, scheduled, or running run", request: { params: CompanyScopedIdParam }, responses: { 200: runJson("Cancelled or cancel requested"), 404: errorResponse("Not found"), 409: errorResponse("Already finished") } });
+const retryNowRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/runs/{id}/retry-now",
+  tags,
+  summary: "Retry a scheduled or failed run now (operator only)",
+  request: { params: CompanyScopedIdParam },
+  responses: { 202: { description: "Retry wake enqueued", content: { "application/json": { schema: WakeupResult } } }, 403: errorResponse("Operator only"), 404: errorResponse("Not found"), 409: errorResponse("Not retryable, or retries exhausted") },
+});
 const streamRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/runs/{id}/events/stream",
@@ -85,7 +95,7 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
   });
 }
 
-export function runRoutes(deps: { runs: RunService; bus: RunEventBus }) {
+export function runRoutes(deps: { runs: RunService; bus: RunEventBus; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.runs.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(liveRoute, async (c) => c.json(await deps.runs.live(c.req.valid("param").companyId), 200));
@@ -107,6 +117,12 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus }) {
   app.openapi(cancelRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.runs.requestCancel(companyId, id, "Cancelled by the operator"), 200);
+  });
+  app.openapi(retryNowRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    if (actor.kind !== "user") throw new ForbiddenError("Only the operator can retry a run");
+    return c.json(await deps.runs.retryNow(companyId, id, actor), 202);
   });
   app.openapi(streamRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

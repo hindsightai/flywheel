@@ -1,0 +1,21 @@
+import { planRetry, RETRY_DELAYS_MS } from "./retries";
+
+describe("planRetry", () => {
+  const at = new Date("2026-10-19T12:00:00Z");
+  it("is Paperclip's table: 30 s, 30 s, then exhausted", () => {
+    expect(RETRY_DELAYS_MS).toEqual([30_000, 30_000]);
+    expect(planRetry({ failureCode: "provider_quota", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: true })).toEqual({ retry: true, attempt: 2, at: new Date("2026-10-19T12:00:30Z") });
+    expect(planRetry({ failureCode: "provider_quota", attempt: 2, retryNotBefore: null, finishedAt: at, producedOutput: true })).toEqual({ retry: true, attempt: 3, at: new Date("2026-10-19T12:00:30Z") });
+    expect(planRetry({ failureCode: "provider_quota", attempt: 3, retryNotBefore: null, finishedAt: at, producedOutput: true })).toEqual({ retry: false, reason: "exhausted" });
+  });
+  it("honors a later retryNotBefore, never an earlier one", () => {
+    expect(planRetry({ failureCode: "provider_quota", attempt: 1, retryNotBefore: new Date("2026-10-19T12:10:00Z"), finishedAt: at, producedOutput: true })).toMatchObject({ at: new Date("2026-10-19T12:10:00Z") });
+    expect(planRetry({ failureCode: "provider_quota", attempt: 1, retryNotBefore: new Date("2026-10-19T11:00:00Z"), finishedAt: at, producedOutput: true })).toMatchObject({ at: new Date("2026-10-19T12:00:30Z") });
+  });
+  it("retries adapter_failed only when nothing was produced, never auth, configuration, cancelled, max_turns", () => {
+    expect(planRetry({ failureCode: "adapter_failed", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: false }).retry).toBe(true);
+    expect(planRetry({ failureCode: "adapter_failed", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: true }).retry).toBe(false);
+    for (const code of ["auth_required", "configuration", "cancelled", "max_turns"] as const) expect(planRetry({ failureCode: code, attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: false }).retry).toBe(false);
+    expect(planRetry({ failureCode: "orphaned", attempt: 2, retryNotBefore: null, finishedAt: at, producedOutput: false })).toEqual({ retry: false, reason: "orphan_once" });
+  });
+});

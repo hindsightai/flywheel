@@ -202,6 +202,12 @@ export async function countActionableTasksForAgent(db: Executor, companyId: stri
   return row?.n ?? 0;
 }
 
+/** Tasks an agent created while bound to the run (tasks.created_by_run_id): the executor's effects count. */
+export async function countTasksCreatedByRun(db: Executor, companyId: string, runId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.createdByRunId, runId)));
+  return row?.n ?? 0;
+}
+
 /** Children that are not done or cancelled (the children gate and the agent inbox). */
 export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
   const [row] = await db

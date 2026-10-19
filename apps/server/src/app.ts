@@ -64,9 +64,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
-  // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
-  const bus = new RunEventBus();
-  const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
   // Late binding: the wake service is built before the scheduler it kicks.
   const kicker = { kick: () => {} };
@@ -77,6 +74,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     onEnqueued: () => kicker.kick(),
     harnessConfigured: (harness) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false),
   });
+  // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
+  const bus = new RunEventBus();
+  const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -130,12 +130,12 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", meRoutes(deps));
   app.route("/", harnessRoutes({ registry }));
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
-  app.route("/", agentRoutes({ agents, keys, currentActor }));
+  app.route("/", agentRoutes({ agents, keys, runs, currentActor }));
   app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
-  app.route("/", runRoutes({ runs, bus }));
+  app.route("/", runRoutes({ runs, bus, currentActor }));
   app.route("/", documentRoutes({ documents, currentActor }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));

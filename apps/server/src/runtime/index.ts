@@ -9,7 +9,8 @@ import type { BlockerService } from "../services/blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
 import type { RunEventBus } from "./event-bus";
-import { createExecutor } from "./executor";
+import { createExecutor, type RunMemory } from "./executor";
+import { createRecovery } from "./recovery";
 import type { createRunService } from "./runs";
 import { createScheduler } from "./scheduler";
 
@@ -18,7 +19,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "publicUrl" | "agentMcpBin">;
   registry: AdapterRegistry;
-  services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService };
+  services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; memory?: RunMemory | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -32,9 +33,12 @@ export function createRuntime(deps: RuntimeDeps) {
   const harnessConfigured = (harness: { kind: string; config: Record<string, unknown> } | null) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false);
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
-  const executor = createExecutor({ db, log, config, registry, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agentApi: services.agentApi, kick: () => kicker.kick() });
+  // The watchdog (Task 10) scans running runs on every tick; until it lands the sweep has nothing to evaluate.
+  const watchdog = { evaluate: async (_now: Date) => undefined };
+  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, memory: services.memory, kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
+  const recovery = createRecovery({ db, log, executor, finalizeOrphan: executor.finalizeOrphan });
   return {
     bus,
     runs,
@@ -43,6 +47,7 @@ export function createRuntime(deps: RuntimeDeps) {
     agents: services.agents,
     scheduler,
     executor,
+    recovery,
     harnessConfigured,
     tick: scheduler.tick,
     kick: scheduler.kick,

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, max } from "drizzle-orm";
+import { and, asc, count, desc, eq, max } from "drizzle-orm";
 import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
 import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -140,6 +140,16 @@ export async function listRevisions(db: Executor, companyId: string, documentId:
     .from(documentRevisions)
     .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, documentId)))
     .orderBy(desc(documentRevisions.revisionNumber));
+}
+
+/** Revisions a run wrote on any document of the owner (document_revisions.run_id): the executor's effects count. */
+export async function countRevisionsForRun(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string, runId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(documentRevisions)
+    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId), eq(documentRevisions.runId, runId)));
+  return row?.n ?? 0;
 }
 
 /** Call under `lockDocument`; 0 for a document with no revisions yet. */

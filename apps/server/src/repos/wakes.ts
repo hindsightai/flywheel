@@ -34,6 +34,11 @@ export async function insertWake(db: Executor, row: NewWakeRow): Promise<WakeRow
   return inserted ?? null;
 }
 
+export async function findWake(db: Executor, id: string): Promise<WakeRow | null> {
+  const [row] = await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, id)).limit(1);
+  return row ?? null;
+}
+
 export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string): Promise<WakeRow | null> {
   const [row] = await db
     .select()

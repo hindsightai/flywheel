@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { taskActivity, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskActivity } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -30,6 +30,15 @@ export async function listActivityForTask(db: Executor, companyId: string, taskI
     .select()
     .from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId)))
+    .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
+}
+
+/** Rows an agent wrote on the task while bound to the run (`data.runId`), oldest first: the executor's effects count. */
+export async function listActivityForRun(db: Executor, companyId: string, taskId: string, runId: string): Promise<ActivityRow[]> {
+  return db
+    .select()
+    .from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), sql`${taskActivity.data}->>'runId' = ${runId}`))
     .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
 }
 

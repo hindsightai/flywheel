@@ -1,8 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
+import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
+import type { RunService } from "../runtime/runs";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -11,6 +12,7 @@ import { errorResponse } from "./responses";
 export interface AgentRouteDeps {
   agents: AgentService;
   keys: AgentKeyService;
+  runs: Pick<RunService, "list">;
   currentActor: CurrentActorResolver;
 }
 
@@ -192,6 +194,15 @@ const wakesRoute = createRoute({
   responses: { 200: { description: "Wakes", content: { "application/json": { schema: WakeupList } } }, 404: errorResponse("Not found") },
 });
 
+const agentRunsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/agents/{id}/runs",
+  tags,
+  summary: "The agent's runs, newest first",
+  request: { params: CompanyScopedIdParam, query: RunListQuery.omit({ agentId: true }) },
+  responses: { 200: { description: "Runs", content: { "application/json": { schema: RunList } } }, 404: errorResponse("Not found") },
+});
+
 export function agentRoutes(deps: AgentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.agents.list(c.req.valid("param").companyId) }, 200));
@@ -239,6 +250,11 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(wakesRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.agents.wakes(companyId, id), 200);
+  });
+  app.openapi(agentRunsRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.agents.get(companyId, id);
+    return c.json(await deps.runs.list(companyId, { ...c.req.valid("query"), agentId: id }), 200);
   });
   app.openapi(listKeysRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
