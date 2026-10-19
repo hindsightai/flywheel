@@ -1,0 +1,76 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { Company, CompanyList, type CompanyCreateInput, type CompanyPatch } from "@hindsight-os/shared";
+import { apiFetch, isApiError } from "./client";
+import { useErrorToast } from "./errors";
+import { queryKeys } from "./keys";
+
+export async function fetchCompanies(): Promise<Company[]> {
+  return (await apiFetch("/companies", { schema: CompanyList })).items;
+}
+
+export function fetchCompanyBySlug(slug: string): Promise<Company> {
+  return apiFetch(`/companies/by-slug/${encodeURIComponent(slug)}`, { schema: Company });
+}
+
+export function createCompany(input: CompanyCreateInput): Promise<Company> {
+  return apiFetch("/companies", { method: "POST", body: input, schema: Company });
+}
+
+export function patchCompany(companyId: string, patch: CompanyPatch): Promise<Company> {
+  return apiFetch(`/companies/${companyId}`, { method: "PATCH", body: patch, schema: Company });
+}
+
+export function deleteCompany(companyId: string, options: { deleteBank: boolean }): Promise<void> {
+  return apiFetch(`/companies/${companyId}?deleteBank=${options.deleteBank ? "true" : "false"}`, { method: "DELETE" });
+}
+
+export function useCompanies() {
+  return useQuery({ queryKey: queryKeys.companies, queryFn: fetchCompanies });
+}
+
+export function useCompanyBySlug(slug: string) {
+  return useQuery({ queryKey: queryKeys.companyBySlug(slug), queryFn: () => fetchCompanyBySlug(slug) });
+}
+
+export function useCreateCompany() {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  const t = useTranslations("companies");
+  return useMutation({
+    mutationFn: createCompany,
+    onSuccess: (created) => {
+      queryClient.setQueryData(queryKeys.companyBySlug(created.slug), created);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+    },
+    // Spec §7: when Hindsight is unreachable the UI explains that the company was not created.
+    onError: (err) => toastError(err, isApiError(err, "hindsight_unavailable") ? t("notCreated") : undefined),
+  });
+}
+
+export function usePatchCompany(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (patch: CompanyPatch) => patchCompany(companyId, patch),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.companyBySlug(updated.slug), updated);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companyMemory(companyId) });
+    },
+    onError: (err) => toastError(err),
+  });
+}
+
+export function useDeleteCompany(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (options: { deleteBank: boolean }) => deleteCompany(companyId, options),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.company(companyId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+    },
+    onError: (err) => toastError(err),
+  });
+}

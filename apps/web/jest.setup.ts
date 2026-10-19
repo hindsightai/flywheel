@@ -36,12 +36,39 @@ jest.mock("next-intl/server", () => ({
   getLocale: async () => "en",
 }));
 
+// One router object per test file, so tests can assert on `useRouter().push`. `mock*` prefix: jest.mock factories may reference it.
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), prefetch: jest.fn(), refresh: jest.fn() };
+
 jest.mock("@/i18n/navigation", () => ({
   Link: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => {
     const React = require("react");
     return React.createElement("a", { href, ...props }, children);
   },
   redirect: jest.fn(),
-  usePathname: () => "/",
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => globalThis.__hosTestPathname ?? "/",
+  useRouter: () => mockRouter,
+  getPathname: ({ href }: { href: string }) => href,
 }));
+
+// Server components read the last-company cookie; a test sets globalThis.__hosTestCookies.
+jest.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = globalThis.__hosTestCookies?.[name];
+      return value === undefined ? undefined : { name, value };
+    },
+  }),
+}));
+
+// Toasts are asserted, never rendered: component tests mount no Toaster.
+jest.mock("sonner", () => ({
+  toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() }),
+  Toaster: () => null,
+}));
+
+beforeEach(() => {
+  globalThis.__hosTestPathname = undefined;
+  globalThis.__hosTestCookies = undefined;
+  document.cookie = "hos-last-company=; path=/; max-age=0";
+  window.localStorage.clear();
+});

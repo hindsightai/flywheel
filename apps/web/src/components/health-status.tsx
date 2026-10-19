@@ -1,18 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { AnnouncementBanner, Badge, Skeleton } from "@hindsight-os/ui";
-import { HealthResponse } from "@hindsight-os/shared";
-
-/** Same-origin via the Next rewrite in next.config.ts, so no CORS is needed. */
-export const HEALTH_URL = "/api/v1/health";
-
-async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch(HEALTH_URL, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Health request failed with ${res.status}`);
-  return HealthResponse.parse(await res.json());
-}
+import { useHealth } from "@/lib/api/health";
 
 function DependencyBadge({ label, ok, latencyMs }: { label: string; ok: boolean; latencyMs: number }) {
   return (
@@ -25,7 +15,7 @@ function DependencyBadge({ label, ok, latencyMs }: { label: string; ok: boolean;
 /** Live status of the API's dependencies, polled every 30 seconds. */
 export function HealthStatus() {
   const t = useTranslations("health");
-  const { data, error, isPending } = useQuery({ queryKey: ["health"], queryFn: fetchHealth, refetchInterval: 30_000 });
+  const { data, error, isPending } = useHealth();
 
   if (isPending) return <Skeleton className="h-6 w-64" />;
 
