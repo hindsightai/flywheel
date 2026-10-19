@@ -969,7 +969,7 @@ Append to `apps/server/src/config.test.ts` inside `describe("loadConfig")`:
   });
 ```
 
-Run: `pnpm --filter @hindsight-os/server test -- config.test.ts`
+Run: `pnpm --filter @hindsight-os/server test config.test.ts`
 Expected: FAIL, `expected undefined to be 'real'`.
 
 - [ ] **Step 2: `config.ts`**
@@ -978,7 +978,7 @@ Add to `EnvSchema`: `HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"
 
 Add `hindsightMode: "fake",` to the two `Config` literals that exist outside `config.ts`: `apps/server/src/app.test.ts` (line 18 area) and `apps/server/src/test/harness.ts` (the `config` object in `createTestContext`).
 
-Run: `pnpm --filter @hindsight-os/server test -- config.test.ts && pnpm --filter @hindsight-os/server typecheck`
+Run: `pnpm --filter @hindsight-os/server test config.test.ts && pnpm --filter @hindsight-os/server typecheck`
 Expected: green.
 
 - [ ] **Step 3: `index.ts` selection**
@@ -1108,7 +1108,7 @@ If phase 2's `deriveAgentScope` orders tags differently from `["agent:wren-ito",
 Run: `pnpm --filter @hindsight-os/server test`
 Expected: all server tests pass; the live file is reported skipped with its console line.
 
-Run (with Hindsight on 8889 from Task 4 still up): `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live`
+Run (with Hindsight on 8889 from Task 4 still up): `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live`
 Expected: 1 passed.
 
 - [ ] **Step 6: Rewrite `scripts/hindsight-dev.sh`**
@@ -1182,7 +1182,7 @@ Run them with the URL in the shell (the `.env` value is not read by vitest):
 
 ```bash
 HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
-HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
 ```
 ````
 

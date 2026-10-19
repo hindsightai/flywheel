@@ -131,11 +131,22 @@ describe("createRealHindsight", () => {
     expect(err).toMatchObject({ operation: "getBankStats", bankId: "hos-nope", status: 404 });
   });
 
-  it("rejects an unexpected body with a HindsightError that names the field", async () => {
+  it("rejects an unexpected body with a HindsightError that names the field and carries the Zod error", async () => {
     const { fetch } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme" } }]);
     const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getBankStats("hos-acme").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
     expect((err as Error).message).toMatch(/unexpected body: total_nodes/);
+    expect((err as Error).cause).toMatchObject({ name: "ZodError" });
+  });
+
+  it("maps a non-JSON error body (an HTML 502 from a proxy) to HindsightError with the status and the page's text", async () => {
+    const html = "<html><head><title>502 Bad Gateway</title></head><body>\n<center><h1>502 Bad Gateway</h1></center>\n<hr><center>nginx</center>\n</body></html>";
+    const proxy = (async () => new Response(html, { status: 502, headers: { "content-type": "text/html" } })) as typeof fetch;
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: proxy }).getBankStats("hos-acme").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "getBankStats", bankId: "hos-acme", status: 502 });
+    expect((err as Error).message).toBe("Hindsight getBankStats failed with HTTP 502: 502 Bad Gateway 502 Bad Gateway nginx");
+    expect((err as Error).cause).toBe(html);
   });
 
   it("countMentalModels asks for one metadata row and reads total", async () => {

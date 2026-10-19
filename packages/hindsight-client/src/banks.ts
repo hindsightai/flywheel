@@ -42,9 +42,10 @@ export interface HindsightBanks {
   getBankConfig(bankId: string): Promise<BankConfig>;
   /** Resolves when the bank is absent; a real implementation must treat Hindsight's 404 as success. */
   deleteBank(bankId: string): Promise<void>;
+  /** Throws HindsightError with status 404 for an unknown bank (Hindsight's `_require_bank_exists`). */
   getBankStats(bankId: string): Promise<BankStats>;
-  /** listMentalModels with limit 1, reading `total`. */
+  /** listMentalModels with limit 1, reading `total`; throws HindsightError with status 404 for an unknown bank. */
   countMentalModels(bankId: string): Promise<number>;
-  /** Documents carrying every tag in `tags` (`tags_match: "all_strict"`, limit 1, reading `total`). */
+  /** Documents carrying every tag in `tags` (`tags_match: "all_strict"`, limit 1, reading `total`); throws HindsightError with status 404 for an unknown bank. */
   countDocuments(bankId: string, tags: readonly string[]): Promise<number>;
 }

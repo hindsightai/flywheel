@@ -44,7 +44,13 @@ lets it override the environment, so running inside the checkout would pick up t
 `502 hindsight_unavailable` while it is unreachable; `fake` simulates provisioning in memory (used by the CI
 end-to-end job, handy for UI work with no Hindsight running).
 
-The default `HOS_HINDSIGHT_SOURCE_DIR` is relative to the repo root. If you're running from a git worktree (e.g. `.worktrees/<branch>`), that relative path won't resolve — set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path to the sibling checkout instead.
+The default `HOS_HINDSIGHT_SOURCE_DIR` and the client's `link:` both resolve against this repository's parent. From a
+git worktree (e.g. `.worktrees/<branch>`) that parent is `.worktrees/`, so neither finds the checkout. Create
+`.worktrees/hindsight` as a symlink to the checkout (`ln -s /path/to/hindsight .worktrees/hindsight`; the directory is
+gitignored), which satisfies both; or set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path into the same checkout
+the link resolves to. `scripts/hindsight-client.mjs` refuses to build when the two disagree or the link dangles. Note
+that `HOS_HINDSIGHT_MODE=fake` still needs the sibling checkout present and built: the server imports the client
+package unconditionally.
 
 ## Web app
 
@@ -75,7 +81,7 @@ Run them with the URL in the shell (the `.env` value is not read by vitest):
 
 ```bash
 HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
-HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
 ```
 
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.

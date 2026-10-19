@@ -5,7 +5,7 @@
 // upstream, so only tsup runs here; regenerating (after hindsight-docs/static/openapi.json changes) is a
 // sub-project B step documented in the README.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadDotEnv } from "./env.mjs";
@@ -24,7 +24,43 @@ export function clientDir(env = process.env, cwd = process.cwd()) {
   return join(dirname(src), "hindsight-clients", "typescript");
 }
 
+/** Where pnpm's `link:` lands: the symlink the server actually imports `@vectorize-io/hindsight-client` through. */
+export const LINK_PATH = join("packages", "hindsight-client", "node_modules", "@vectorize-io", "hindsight-client");
+
+/**
+ * Throws unless the pnpm link resolves to `dir` (both as real paths), so the client built here is the one the server
+ * imports. The link is relative to this repository's parent; from a git worktree that parent is `.worktrees/`, where a
+ * `hindsight` symlink to the checkout makes both the link and the default HOS_HINDSIGHT_SOURCE_DIR resolve.
+ */
+export function assertLinked(dir, cwd = process.cwd()) {
+  const link = resolve(cwd, LINK_PATH);
+  const checkout = resolve(cwd, "..", "hindsight");
+  const symlinkHint = `Create ${checkout} as a symlink to the Hindsight checkout (ln -s /path/to/hindsight ${checkout})`;
+  let target;
+  try {
+    target = realpathSync(link);
+  } catch {
+    const raw = lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(link) : "(missing; run pnpm install)";
+    throw new Error(`The pnpm link for @vectorize-io/hindsight-client dangles:
+  ${link} -> ${raw}
+
+${symlinkHint}, or set HOS_HINDSIGHT_SOURCE_DIR to <that checkout>/hindsight-api-slim so the two agree.`);
+  }
+  const wanted = existsSync(dir) ? realpathSync(dir) : dir;
+  if (wanted !== target) {
+    throw new Error(`HOS_HINDSIGHT_SOURCE_DIR resolves the Hindsight TypeScript client to
+  ${wanted}
+but the pnpm link packages/hindsight-client imports it through resolves to
+  ${target}
+The server imports the linked copy, so building the other one would not help.
+
+${symlinkHint}, or set HOS_HINDSIGHT_SOURCE_DIR=${join(dirname(dirname(target)), "hindsight-api-slim")} to match the link.`);
+  }
+}
+
+/** Newest mtime under `dir`, or 0 when it does not exist (the client has no src/ in some checkouts; generated/ and package.json still date it). */
 function newestMtime(dir) {
+  if (!existsSync(dir)) return 0;
   let newest = 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -75,6 +111,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   loadDotEnv();
   try {
     const dir = clientDir();
+    assertLinked(dir);
     const { action } = ensureBuilt(dir);
     if (action === "none") console.log(`Hindsight TypeScript client is built: ${dir}`);
   } catch (err) {

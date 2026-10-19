@@ -157,11 +157,14 @@ function toHindsightError(operation: string, bankId: string, result: SdkResult, 
   return new HindsightError({ operation, bankId, message, cause: result.error, ...(status === undefined ? {} : { status }) });
 }
 
-/** FastAPI error bodies are `{ detail }`; transport failures are Errors (TimeoutError from the per-call signal); anything else is shown as JSON. */
+/**
+ * FastAPI error bodies are `{ detail }`; transport failures are Errors (TimeoutError from the per-call signal); a non-JSON
+ * body (an HTML 502 page from a proxy) arrives as its text and is reduced to one short line; anything else is shown as JSON.
+ */
 function describeFailure(error: unknown, timeoutMs: number): string {
   if (error instanceof DOMException && error.name === "TimeoutError") return `timed out after ${timeoutMs}ms`;
   if (error instanceof Error) return describeError(error);
-  if (typeof error === "string") return error;
+  if (typeof error === "string") return summarizeText(error);
   if (error && typeof error === "object" && "detail" in error) {
     const detail = (error as { detail: unknown }).detail;
     return typeof detail === "string" ? detail : JSON.stringify(detail);
@@ -170,11 +173,19 @@ function describeFailure(error: unknown, timeoutMs: number): string {
   return JSON.stringify(error);
 }
 
+const MAX_TEXT_REASON = 200;
+
+/** Strips tags and collapses whitespace so an HTML error page reads as its visible text, capped at MAX_TEXT_REASON characters. */
+function summarizeText(text: string): string {
+  const line = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return line.length > MAX_TEXT_REASON ? `${line.slice(0, MAX_TEXT_REASON - 1)}…` : line;
+}
+
 function parse<T>(operation: string, bankId: string, schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`).join("; ");
-  throw new HindsightError({ operation, bankId, message: `Hindsight ${operation} returned an unexpected body: ${issues}` });
+  throw new HindsightError({ operation, bankId, message: `Hindsight ${operation} returned an unexpected body: ${issues}`, cause: parsed.error });
 }
 
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);

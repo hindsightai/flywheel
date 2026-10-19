@@ -8,19 +8,22 @@ if (!url) console.log("hindsight-live.test.ts: HOS_HINDSIGHT_URL is not set; the
 else if (probe && !probe.ok) console.log(`hindsight-live.test.ts: Hindsight at ${url} is not reachable (${probe.error}); skipped`);
 
 describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight at ${url}`, () => {
-  const slug = `live-${Date.now().toString(36)}`;
+  const slug = `live-${Date.now().toString(36)}-${process.pid}`;
   const bankId = `hos-${slug}`;
+  const apiKey = process.env.HOS_HINDSIGHT_API_KEY;
+  // The raw fetches below bypass the client, so they carry the same key it would send.
+  const headers: HeadersInit = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
   let ctx: TestContext;
 
   beforeAll(async () => {
-    ctx = await createTestContext({ hindsightUrl: url }, { hindsight: createRealHindsight({ baseUrl: url, apiKey: process.env.HOS_HINDSIGHT_API_KEY }) });
+    ctx = await createTestContext({ hindsightUrl: url }, { hindsight: createRealHindsight({ baseUrl: url, apiKey }) });
   });
   afterAll(async () => {
-    await fetch(`${url}/v1/default/banks/${bankId}`, { method: "DELETE" }).catch(() => undefined);
-    await ctx.close();
+    await fetch(`${url}/v1/default/banks/${bankId}`, { method: "DELETE", headers }).catch(() => undefined);
+    await ctx?.close();
   });
 
-  const config = async () => (await fetch(`${url}/v1/default/banks/${bankId}/config`)).json() as Promise<{ config: Record<string, unknown> }>;
+  const config = async () => (await fetch(`${url}/v1/default/banks/${bankId}/config`, { headers })).json() as Promise<{ config: Record<string, unknown> }>;
 
   it("provisions the bank on create, serves live memory stats, resyncs on patch, and deletes the bank on request", async () => {
     const created = await ctx.request("POST", "/api/v1/companies", { name: "Live", slug, mission: "Ship one great video a week" });
@@ -69,7 +72,7 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
   async function configStatusOnceEvicted(): Promise<number> {
     const deadline = Date.now() + 40_000;
     for (;;) {
-      const { status } = await fetch(`${url}/v1/default/banks/${bankId}/config`);
+      const { status } = await fetch(`${url}/v1/default/banks/${bankId}/config`, { headers });
       if (status === 404 || Date.now() > deadline) return status;
       await new Promise((r) => setTimeout(r, 1000));
     }

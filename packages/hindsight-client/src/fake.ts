@@ -39,9 +39,8 @@ const emptyStats = (): BankStats => ({
 });
 
 /**
- * In-memory stand-in for Hindsight bank provisioning and counts. Unknown banks answer with
- * zeros rather than 404 so that, while the server boots with this fake (until phase 6),
- * a restart does not turn every memory card into a 502.
+ * In-memory stand-in for Hindsight bank provisioning and counts. Like the real client, reads and
+ * counts against an unknown bank throw HindsightError with status 404.
  */
 export function createFakeHindsight(): FakeHindsight {
   const banks = new Map<string, FakeBank>();
@@ -53,6 +52,13 @@ export function createFakeHindsight(): FakeHindsight {
     if (unreachable !== null) {
       throw new HindsightError({ operation, bankId, message: `Hindsight unreachable: ${unreachable}` });
     }
+  };
+  /** touch(), then the bank, or the 404 HindsightError Hindsight's `_require_bank_exists` raises for an unknown one. */
+  const existing = (operation: keyof HindsightBanks, bankId: string): FakeBank => {
+    touch(operation, bankId);
+    const bank = banks.get(bankId);
+    if (!bank) throw new HindsightError({ operation, bankId, status: 404, message: `Hindsight ${operation} failed with HTTP 404: bank ${bankId} not found` });
+    return bank;
   };
   const bankOrNew = (bankId: string): FakeBank =>
     banks.get(bankId) ?? {
@@ -93,11 +99,7 @@ export function createFakeHindsight(): FakeHindsight {
       banks.set(input.bankId, bank);
     },
     async getBankConfig(bankId) {
-      touch("getBankConfig", bankId);
-      const bank = banks.get(bankId);
-      if (!bank) {
-        throw new HindsightError({ operation: "getBankConfig", bankId, status: 404, message: `Hindsight getBankConfig failed with HTTP 404: bank ${bankId} not found` });
-      }
+      const bank = existing("getBankConfig", bankId);
       return { reflectMission: bank.reflectMission, disposition: { ...bank.disposition } };
     },
     async deleteBank(bankId) {
@@ -105,18 +107,13 @@ export function createFakeHindsight(): FakeHindsight {
       banks.delete(bankId);
     },
     async getBankStats(bankId) {
-      touch("getBankStats", bankId);
-      return { ...(banks.get(bankId)?.stats ?? emptyStats()) };
+      return { ...existing("getBankStats", bankId).stats };
     },
     async countMentalModels(bankId) {
-      touch("countMentalModels", bankId);
-      return banks.get(bankId)?.mentalModels ?? 0;
+      return existing("countMentalModels", bankId).mentalModels;
     },
     async countDocuments(bankId, tags) {
-      touch("countDocuments", bankId);
-      const bank = banks.get(bankId);
-      if (!bank) return 0;
-      return bank.documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
+      return existing("countDocuments", bankId).documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
     },
   };
 }

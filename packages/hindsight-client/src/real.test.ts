@@ -8,7 +8,7 @@ const probe = url ? await health(url, { timeoutMs: 2000 }) : null;
 if (!url) console.log("real.test.ts: HOS_HINDSIGHT_URL is not set; the live contract test is skipped");
 else if (probe && !probe.ok) console.log(`real.test.ts: Hindsight at ${url} is not reachable (${probe.error}); the live contract test is skipped`);
 
-describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url} (contract)`, () => {
+describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url ?? ""} (contract)`, () => {
   const bankId = `hos-contract-${Date.now().toString(36)}-${process.pid}`;
   const hs = createRealHindsight({ baseUrl: url ?? "", apiKey: process.env.HOS_HINDSIGHT_API_KEY });
   const disposition = { skepticism: 4, literalism: 2, empathy: 5 };
