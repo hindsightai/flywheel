@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, lt, notInArray, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -180,4 +180,24 @@ export async function clearTaskBlockedByCode(db: Executor, companyId: string, ag
     .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), eq(tasks.blockedReasonCode, code)))
     .returning({ id: tasks.id });
   return rows.map((r) => r.id);
+}
+
+// ---- P2 agent API ----
+
+/** The agent's assigned tasks in the given statuses, `in_progress` first and newest first within a status (the agent's inbox). */
+export async function listAssignedTasksForAgent(db: Executor, companyId: string, agentId: string, statuses: readonly TaskStatus[]): Promise<TaskRow[]> {
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, [...statuses])))
+    .orderBy(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`, desc(tasks.id));
+}
+
+/** Children that are not done or cancelled (the children gate and the agent inbox). */
+export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.parentTaskId, parentId), notInArray(tasks.status, ["done", "cancelled"])));
+  return row?.n ?? 0;
 }

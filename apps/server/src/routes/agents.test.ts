@@ -123,7 +123,8 @@ describe("GET .../agents and GET .../agents/{id}", () => {
     const { lead } = await team();
     const res = await ctx.request("GET", `${base(companyId)}/${lead.id}`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(lead);
+    // The hire's 201 carried the key once; a GET never does.
+    expect(await res.json()).toEqual({ ...lead, apiKey: undefined });
     const other = (await (await ctx.request("POST", "/api/v1/companies", { name: "Other", slug: "other" })).json()).id;
     expect((await ctx.request("GET", `${base(other)}/${lead.id}`)).status).toBe(404);
     expect((await ctx.request("GET", `${base(companyId)}/nope`)).status).toBe(400);

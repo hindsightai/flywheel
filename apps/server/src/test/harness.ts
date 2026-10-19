@@ -18,8 +18,8 @@ export interface TestContext {
   /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
-  /** JSON request against the in-process app. */
-  request(method: string, path: string, body?: unknown): Promise<Response>;
+  /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-hos-run-id`). */
+  request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>;
 }
 
 export interface TestContextOptions {
@@ -71,12 +71,14 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     async close() {
       await t.close();
     },
-    async request(method, path, body) {
+    async request(method, path, body, headers) {
       const init: RequestInit = { method };
+      const merged: Record<string, string> = { ...(headers ?? {}) };
       if (body !== undefined) {
-        init.headers = { "content-type": "application/json" };
+        merged["content-type"] = "application/json";
         init.body = JSON.stringify(body);
       }
+      if (Object.keys(merged).length > 0) init.headers = merged;
       return app.request(path, init);
     },
   };

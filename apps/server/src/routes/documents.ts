@@ -10,16 +10,15 @@ import {
   DocumentRevision,
   DocumentRevisionList,
 } from "@hindsight-os/shared";
-import type { CurrentUserResolver } from "../auth/current-user";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { userActor } from "../services/actors";
 import type { DocumentService } from "../services/documents";
 import { CompanyIdParam, CompanyScopedIdParam, RevisionParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface DocumentRouteDeps {
   documents: DocumentService;
-  currentUser: CurrentUserResolver;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Documents"];
@@ -43,7 +42,7 @@ const createDocumentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/documents",
   tags,
-  summary: "Create a document with revision 1, authored by the current user",
+  summary: "Create a document with revision 1, authored by the caller",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: DocumentCreate } } } },
   responses: {
     201: detailJson("Created"),
@@ -122,7 +121,7 @@ export function documentRoutes(deps: DocumentRouteDeps) {
     return c.json({ items: await deps.documents.list(c.req.valid("param").companyId, ownerKind, ownerId) }, 200);
   });
   app.openapi(createDocumentRoute, async (c) => {
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.documents.create(c.req.valid("param").companyId, c.req.valid("json"), actor), 201);
   });
   app.openapi(getRoute, async (c) => {
@@ -131,7 +130,7 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   });
   app.openapi(reviseRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.documents.revise(companyId, id, c.req.valid("json"), actor), 200);
   });
   app.openapi(patchRoute, async (c) => {

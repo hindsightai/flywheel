@@ -1,6 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
-  Actor,
   Task,
   TaskActivityKind,
   TaskBlockerList,
@@ -18,6 +17,7 @@ import type {
   TaskThread,
   ThreadItem,
 } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation } from "../db/errors";
@@ -123,9 +123,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
   }
 
-  /** Spec §5: activity rows are written by the task service in the same transaction as the change. */
-  function record(tx: Executor, companyId: string, taskId: string, actor: Actor, event: ActivityEvent): Promise<void> {
-    return insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data: event.data });
+  /** Spec §5: activity rows are written by the task service in the same transaction as the change. An agent bound to a run stamps `data.runId`. */
+  function record(tx: Executor, companyId: string, taskId: string, actor: RequestActor, event: ActivityEvent): Promise<void> {
+    const data = actor.runId ? { ...event.data, runId: actor.runId } : event.data;
+    return insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data });
   }
 
   /**
@@ -173,7 +174,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return { items: page.map(repo.toTask), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
-    async create(companyId: string, input: TaskCreate, actor: Actor): Promise<Task> {
+    async create(companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
       await requireCompany(companyId);
       const row = await db.transaction(async (tx) => {
         await validateActor(tx, companyId, input.assignee, "assignee");
@@ -199,6 +200,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           dueDate: input.dueDate,
           createdByKind: actor.kind,
           createdById: actor.id,
+          createdByRunId: actor.runId ?? null,
           completedAt: input.status === "done" ? new Date() : null,
         });
         await record(tx, companyId, id, actor, {
@@ -221,7 +223,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return detail(companyId, (tx) => repo.findTaskByIdentifier(tx, companyId, identifier), { identifier });
     },
 
-    async patch(companyId: string, id: string, patch: TaskPatch, actor: Actor): Promise<Task> {
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -287,7 +289,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return deps.blockers.history(companyId, taskId);
     },
 
-    async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: Actor): Promise<TaskRelation> {
+    async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: RequestActor): Promise<TaskRelation> {
       // Malformed regardless of state, so a 400 before any query; the DB check is the backstop.
       if (input.relatedTaskId === taskId) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "relatedTaskId", message: "A task cannot relate to itself" }] });
@@ -315,7 +317,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return relations.toTaskRelation(row);
     },
 
-    async removeRelation(companyId: string, relationId: string, actor: Actor): Promise<void> {
+    async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
         const removed = await relations.deleteRelation(tx, companyId, relationId);
@@ -326,7 +328,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       });
     },
 
-    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: Actor): Promise<TaskComment> {
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment> {
       await requireCompany(companyId);
       const row = await db.transaction(async (tx) => {
         await load(tx, companyId, taskId);
@@ -369,7 +371,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      * every relation gets a relation_removed row so its thread stays coherent. Counters only move
      * forward, so a deleted identifier is never reused.
      */
-    async remove(companyId: string, id: string, actor: Actor): Promise<void> {
+    async remove(companyId: string, id: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
         await load(tx, companyId, id);

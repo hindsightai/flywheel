@@ -2,11 +2,13 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
 import { companyRoutes } from "./routes/companies";
 import { documentRoutes } from "./routes/documents";
@@ -17,6 +19,8 @@ import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { taskRoutes } from "./routes/tasks";
+import { createAgentApiService } from "./services/agent-api";
+import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
@@ -54,25 +58,33 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
     c.header("x-request-id", c.get("requestId"));
   });
 
+  // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
+  const principal = createPrincipalResolver(deps.db, deps.currentUser);
+  const currentActor = createActorResolver(principal);
+  app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
+
   app.route("/", healthRoutes(config, deps));
   app.route("/", meRoutes(deps));
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
-  const agents = createAgentService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
-  app.route("/", agentRoutes({ agents }));
+  const keys = createAgentKeyService({ db: deps.db });
+  const agents = createAgentService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, keys });
+  app.route("/", agentRoutes({ agents, keys, currentActor }));
+  const agentApi = createAgentApiService({ db: deps.db });
+  app.route("/", agentMeRoutes({ principal, agentApi }));
   const goals = createGoalService({ db: deps.db, log: deps.log });
   app.route("/", goalRoutes({ goals }));
   const projects = createProjectService({ db: deps.db, log: deps.log });
   app.route("/", projectRoutes({ projects }));
   const blockers = createBlockerService({ db: deps.db });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers });
-  app.route("/", taskRoutes({ tasks, currentUser: deps.currentUser }));
+  app.route("/", taskRoutes({ tasks, currentActor }));
   const documents = createDocumentService({ db: deps.db, log: deps.log });
-  app.route("/", documentRoutes({ documents, currentUser: deps.currentUser }));
+  app.route("/", documentRoutes({ documents, currentActor }));
   const inbox = createInboxService({ db: deps.db });
-  app.route("/", inboxRoutes({ inbox, currentUser: deps.currentUser }));
+  app.route("/", inboxRoutes({ inbox, principal }));
   const overview = createOverviewService({ db: deps.db, inbox });
-  app.route("/", overviewRoutes({ overview, currentUser: deps.currentUser }));
+  app.route("/", overviewRoutes({ overview, principal }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

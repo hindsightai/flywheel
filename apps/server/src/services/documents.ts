@@ -2,7 +2,6 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import {
   Slug,
   slugify,
-  type Actor,
   type Document,
   type DocumentCreate,
   type DocumentDetail,
@@ -12,6 +11,7 @@ import {
   type DocumentRevision,
   type DocumentRevisionList,
 } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -92,7 +92,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
-    async create(companyId: string, input: DocumentCreate, actor: Actor): Promise<DocumentDetail> {
+    async create(companyId: string, input: DocumentCreate, actor: RequestActor): Promise<DocumentDetail> {
       await requireCompany(companyId);
       const key = input.key ?? slugify(input.title);
       const parsedKey = Slug.safeParse(key);
@@ -122,6 +122,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           authorKind: actor.kind,
           authorId: actor.id,
           summary: input.summary ?? null,
+          runId: actor.runId ?? null,
         });
         const current = await repo.setCurrentRevision(tx, id, revision.id);
         if (!current) throw new Error("document vanished inside its own transaction");
@@ -137,7 +138,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
-    async revise(companyId: string, id: string, input: DocumentRevise, actor: Actor): Promise<DocumentDetail> {
+    async revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
@@ -152,6 +153,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           authorKind: actor.kind,
           authorId: actor.id,
           summary: input.summary ?? null,
+          runId: actor.runId ?? null,
         });
         const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
         if (!current) throw new Error("document vanished under its own lock");

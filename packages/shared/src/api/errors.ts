@@ -6,6 +6,10 @@ export const ApiErrorCode = z.enum([
   "conflict",
   "hindsight_unavailable",
   "internal",
+  "unauthorized",
+  "forbidden",
+  "run_not_active",
+  "missing_claim",
 ]);
 
 export const ApiError = z

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
-import { AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy } from "./runtime";
+import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy } from "./runtime";
 
 /** `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing writes it, so the API never returns it. */
 export const AgentStatus = z.enum(["active", "paused", "retired"]);
@@ -40,6 +40,10 @@ export const Agent = z
   })
   .meta({ id: "Agent" });
 export type Agent = z.infer<typeof Agent>;
+
+/** The 201 of a hire: the agent plus its standing API key, whose plaintext is shown this once and never again. */
+export const AgentHired = Agent.extend({ apiKey: AgentApiKeyIssued }).meta({ id: "AgentHired" });
+export type AgentHired = z.infer<typeof AgentHired>;
 
 /** Roadmap P0: a hire is a role. Everything else is optional and the server fills it from the role (see `domain/roles.ts`). */
 export const AgentHire = z

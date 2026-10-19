@@ -14,16 +14,15 @@ import {
   TaskRelationCreate,
   TaskThread,
 } from "@hindsight-os/shared";
-import type { CurrentUserResolver } from "../auth/current-user";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { userActor } from "../services/actors";
 import type { TaskService } from "../services/tasks";
 import { CompanyIdParam, CompanyScopedIdentifierParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface TaskRouteDeps {
   tasks: TaskService;
-  currentUser: CurrentUserResolver;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Tasks"];
@@ -146,7 +145,7 @@ const addCommentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tasks/{id}/comments",
   tags,
-  summary: "Comment on a task as the current user",
+  summary: "Comment on a task as the caller: the operator, or the agent whose key is sent",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskCommentCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: TaskComment } } },
@@ -181,7 +180,7 @@ export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(createTaskRoute, async (c) => {
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.tasks.create(c.req.valid("param").companyId, c.req.valid("json"), actor), 201);
   });
   // Static segment before `{id}`.
@@ -195,22 +194,22 @@ export function taskRoutes(deps: TaskRouteDeps) {
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.tasks.patch(companyId, id, c.req.valid("json"), actor), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await deps.tasks.remove(companyId, id, userActor(await deps.currentUser(c)));
+    await deps.tasks.remove(companyId, id, await deps.currentActor(c));
     return c.body(null, 204);
   });
   app.openapi(addRelationRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.tasks.addRelation(companyId, id, c.req.valid("json"), actor), 201);
   });
   app.openapi(removeRelationRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await deps.tasks.removeRelation(companyId, id, userActor(await deps.currentUser(c)));
+    await deps.tasks.removeRelation(companyId, id, await deps.currentActor(c));
     return c.body(null, 204);
   });
   app.openapi(threadRoute, async (c) => {
@@ -223,7 +222,7 @@ export function taskRoutes(deps: TaskRouteDeps) {
   });
   app.openapi(addCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = userActor(await deps.currentUser(c));
+    const actor = await deps.currentActor(c);
     return c.json(await deps.tasks.addComment(companyId, id, c.req.valid("json"), actor), 201);
   });
   app.openapi(editCommentRoute, async (c) => {

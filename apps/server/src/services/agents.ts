@@ -8,8 +8,10 @@ import {
   pickDefaultManager,
   Slug,
   slugify,
+  type Actor,
   type Agent,
   type AgentHire,
+  type AgentHired,
   type AgentMemory,
   type AgentPatch,
   type OrgChart,
@@ -18,8 +20,10 @@ import {
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
+import type { AgentKeyService } from "./agent-keys";
 import { bankIdFor, bankUrl } from "./companies";
 
 export interface AgentServiceDeps {
@@ -27,6 +31,7 @@ export interface AgentServiceDeps {
   hindsight: HindsightBanks;
   log: Logger;
   hindsightUiUrl: string | undefined;
+  keys: AgentKeyService;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -125,49 +130,61 @@ export function createAgentService(deps: AgentServiceDeps) {
     }
   }
 
+  /**
+   * Everything a hire does inside its transaction: the company lock (which doubles as the existence check), the
+   * name numbering and slug check against committed state, the manager default and validation, the insert, and
+   * the standing API key. P1's onboarding seed calls this inside its own transaction.
+   */
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
+    await lockCompany(tx, companyId);
+    const existing = await repo.listAgents(tx, companyId);
+    const taken = new Set(existing.map((agent) => agent.slug));
+    const base = input.name ?? AGENT_ROLE_NAMES[input.role];
+    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
+    if (!Slug.safeParse(identity.slug).success) {
+      throw new ValidationError("Request validation failed", {
+        fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
+      });
+    }
+    if (taken.has(identity.slug)) throw slugTaken(identity.slug);
+    const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
+    if (managerId) await validateManager(tx, companyId, null, managerId);
+    const id = newId();
+    let row: repo.AgentRow;
+    try {
+      row = await repo.insertAgent(tx, {
+        id,
+        companyId,
+        slug: identity.slug,
+        name: identity.name,
+        role: input.role,
+        title: input.title ?? AGENT_ROLE_TITLES[input.role],
+        charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
+        status: input.status,
+        reportsToAgentId: managerId,
+        avatarSeed: id,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken(identity.slug);
+      throw err;
+    }
+    // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
+    const apiKey = await deps.keys.issue(tx, companyId, id, "default");
+    log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
+    return { ...repo.toAgent(row), apiKey };
+  }
+
   return {
+    hireWithin,
+
     async list(companyId: string): Promise<Agent[]> {
       await requireCompany(companyId);
       return (await repo.listAgents(db, companyId)).map(repo.toAgent);
     },
 
-    /** Roadmap P0: the role fills whatever the request leaves out. Every hire takes the company lock so the name numbering and the manager default read committed state; the lock doubles as the existence check. */
-    async hire(companyId: string, input: AgentHire): Promise<Agent> {
-      const row = await db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
-        const existing = await repo.listAgents(tx, companyId);
-        const taken = new Set(existing.map((agent) => agent.slug));
-        const base = input.name ?? AGENT_ROLE_NAMES[input.role];
-        const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
-        if (!Slug.safeParse(identity.slug).success) {
-          throw new ValidationError("Request validation failed", {
-            fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
-          });
-        }
-        if (taken.has(identity.slug)) throw slugTaken(identity.slug);
-        const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
-        if (managerId) await validateManager(tx, companyId, null, managerId);
-        const id = newId();
-        try {
-          return await repo.insertAgent(tx, {
-            id,
-            companyId,
-            slug: identity.slug,
-            name: identity.name,
-            role: input.role,
-            title: input.title ?? AGENT_ROLE_TITLES[input.role],
-            charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
-            status: input.status,
-            reportsToAgentId: managerId,
-            avatarSeed: id,
-          });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw slugTaken(identity.slug);
-          throw err;
-        }
-      });
-      log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role });
-      return repo.toAgent(row);
+    /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
+    async hire(companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
+      return db.transaction((tx) => hireWithin(tx, companyId, input, actor));
     },
 
     async get(companyId: string, id: string): Promise<Agent> {
@@ -206,6 +223,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
         const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        await revokeAllAgentApiKeys(tx, companyId, id);
         log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
         return updated;
       });

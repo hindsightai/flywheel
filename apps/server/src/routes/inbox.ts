@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { Inbox } from "@hindsight-os/shared";
-import type { CurrentUserResolver } from "../auth/current-user";
+import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { InboxService } from "../services/inbox";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -8,7 +8,7 @@ import { errorResponse } from "./responses";
 
 export interface InboxRouteDeps {
   inbox: InboxService;
-  currentUser: CurrentUserResolver;
+  principal: PrincipalResolver;
 }
 
 const listRoute = createRoute({
@@ -43,15 +43,15 @@ const dismissRoute = createRoute({
 
 export function inboxRoutes(deps: InboxRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  app.openapi(listRoute, async (c) => c.json(await deps.inbox.list(c.req.valid("param").companyId, await deps.currentUser(c)), 200));
+  app.openapi(listRoute, async (c) => c.json(await deps.inbox.list(c.req.valid("param").companyId, await requireUser(deps.principal, c)), 200));
   app.openapi(readRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await deps.inbox.markRead(companyId, id, await deps.currentUser(c));
+    await deps.inbox.markRead(companyId, id, await requireUser(deps.principal, c));
     return c.body(null, 204);
   });
   app.openapi(dismissRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await deps.inbox.dismiss(companyId, id, await deps.currentUser(c));
+    await deps.inbox.dismiss(companyId, id, await requireUser(deps.principal, c));
     return c.body(null, 204);
   });
   return app;

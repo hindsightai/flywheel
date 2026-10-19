@@ -22,6 +22,15 @@ export class ConflictError extends DomainError {
 export class ValidationError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("validation_failed", 400, message, details); }
 }
+export class UnauthorizedError extends DomainError {
+  constructor(message: string, details?: Record<string, unknown>) { super("unauthorized", 401, message, details); }
+}
+/** `details.code = "run_not_active"` or `"missing_claim"` answers that code; the status stays 403. */
+export class ForbiddenError extends DomainError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(typeof details?.code === "string" ? (details.code as ApiErrorCode) : "forbidden", 403, message, details);
+  }
+}
 
 /** HTTPExceptions raised by Hono itself (and by middleware) carry only a status; map it to our vocabulary. */
 const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
