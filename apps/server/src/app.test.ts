@@ -12,6 +12,7 @@ import type { Logger } from "./log";
 
 const config: Config = {
   serverPort: 0,
+  serverHost: "127.0.0.1",
   databaseUrl: "postgresql://x",
   hindsightUrl: "http://hs.test",
   hindsightApiKey: undefined,

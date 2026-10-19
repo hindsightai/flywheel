@@ -1,13 +1,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fakeExec, tempHome } from "../../test/helpers";
 import { childEnv, defaultConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
-import { WEB_HOSTNAME, httpAnswers, webChildEnv } from "./start";
+import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { runUninstall } from "./uninstall";
 import { latestVersion, runUpdate } from "./update";
 
@@ -74,6 +74,31 @@ test("the web child is pinned to the configured port and to the one host name Ne
   assert.equal(env.PORT, "3456");
   assert.equal(env.HOSTNAME, WEB_HOSTNAME);
   assert.equal(WEB_HOSTNAME, "localhost");
+});
+
+/**
+ * `localhost` is both loopback addresses, and a listening socket gets exactly one of them. Without this the web app
+ * binds ::1 on macOS, which is neither the address this command probes nor the one it prints.
+ */
+test("the web child resolves its host name to IPv4, whatever the operator's NODE_OPTIONS said", () => {
+  const paths = instancePaths(home, "web");
+  const config = defaultConfig("web");
+  const plain = webChildEnv(config, childEnv(paths, config, {}));
+  assert.equal(plain.NODE_OPTIONS, "--dns-result-order=ipv4first");
+  const inherited = webChildEnv(config, childEnv(paths, config, { NODE_OPTIONS: "--max-old-space-size=2048 --dns-result-order=verbatim" }));
+  assert.equal(inherited.NODE_OPTIONS, "--max-old-space-size=2048 --dns-result-order=verbatim --dns-result-order=ipv4first");
+});
+
+/**
+ * On the development path the web child is `next dev`, which reads neither HOSTNAME nor any other environment
+ * variable for its address and binds every interface when nothing names one. The host belongs in the script the
+ * supervisor runs, so it is asserted here rather than trusted.
+ */
+test("the web app's own scripts name the host they listen on", () => {
+  const pkg = JSON.parse(readFileSync(join(workspaceRoot(), "apps/web/package.json"), "utf8")) as { scripts: Record<string, string> };
+  for (const name of ["dev", "start", "e2e:web"]) {
+    assert.match(pkg.scripts[name]!, new RegExp(`-H ${WEB_HOSTNAME}\\b`), `the ${name} script must bind ${WEB_HOSTNAME}, not every interface`);
+  }
 });
 
 test("the web app counts as started when it redirects, and not when nothing listens", async () => {

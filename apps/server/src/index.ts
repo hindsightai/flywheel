@@ -54,8 +54,11 @@ export function main() {
     },
   });
 
-  const server = serve({ fetch: app.fetch, port: config.serverPort }, (info) => {
-    log.info(`hindsight-os server listening on http://localhost:${info.port}`, { port: info.port });
+  // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
+  // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
+  // company's data, its agents' keys, and the operator's sign-ins to lose.
+  const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
+    log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });
   if (config.runtime === "on") {
     // Runs this process left running when it last died are failed as `orphaned` (retried once) before anything new is claimed.

@@ -60,4 +60,10 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "fake" }).hindsightMode).toBe("fake");
     expect(() => loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "auto" })).toThrow(/HOS_HINDSIGHT_MODE/);
   });
+
+  it("listens on loopback unless the operator asks for another address", () => {
+    expect(loadConfig(valid).serverHost).toBe("127.0.0.1");
+    expect(loadConfig({ ...valid, HOS_SERVER_HOST: "" }).serverHost).toBe("127.0.0.1");
+    expect(loadConfig({ ...valid, HOS_SERVER_HOST: "0.0.0.0" }).serverHost).toBe("0.0.0.0");
+  });
 });

@@ -64,10 +64,13 @@ export const WEB_NODE_ARGS: readonly string[] = ["--dns-result-order=ipv4first"]
 /**
  * The web child's environment. Next's standalone server takes its port from PORT and its host from HOSTNAME; both
  * are pinned here, after everything else, so neither the operator's shell nor the instance .env can send the web app
- * to an address the rest of this command does not know about.
+ * to an address the rest of this command does not know about. `next dev` reads no environment variable for its
+ * address — the development script passes `-H localhost` itself — so the IPv4 pin travels in NODE_OPTIONS, which is
+ * the one channel both children have, and goes last so it wins over anything already there.
  */
 export function webChildEnv(config: InstanceConfig, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...base, PORT: String(config.web.port), HOSTNAME: WEB_HOSTNAME };
+  const nodeOptions = [base.NODE_OPTIONS, ...WEB_NODE_ARGS].filter((part) => part && part.length > 0).join(" ");
+  return { ...base, PORT: String(config.web.port), HOSTNAME: WEB_HOSTNAME, NODE_OPTIONS: nodeOptions };
 }
 
 /** Where the bundles live when this file runs from dist/, or null in the workspace. */

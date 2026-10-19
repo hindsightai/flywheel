@@ -92,6 +92,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const t = await createTestDatabase();
   const config: Config = {
     serverPort: 0,
+    serverHost: "127.0.0.1",
     databaseUrl: "postgresql://unused",
     hindsightUrl: "http://hs.test",
     hindsightApiKey: undefined,

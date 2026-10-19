@@ -2,6 +2,12 @@ import { z } from "zod";
 
 const EnvSchema = z.object({
   HOS_SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(4800),
+  /**
+   * The address the API listens on. Loopback by default: this server holds the company's data, the agents' API keys,
+   * and the operator's model sign-ins, and it runs on the operator's own machine, so nothing on the network reaches
+   * it unless the operator says so here (a container that publishes the port needs `0.0.0.0`).
+   */
+  HOS_SERVER_HOST: z.string().min(1).default("127.0.0.1"),
   HOS_DATABASE_URL: z.url(),
   HOS_HINDSIGHT_URL: z.url().default("http://localhost:8888"),
   HOS_HINDSIGHT_API_KEY: z.string().min(1).optional(),
@@ -30,6 +36,7 @@ const EnvSchema = z.object({
 
 export interface Config {
   serverPort: number;
+  serverHost: string;
   databaseUrl: string;
   hindsightUrl: string;
   hindsightApiKey: string | undefined;
@@ -65,6 +72,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const e = result.data;
   return {
     serverPort: e.HOS_SERVER_PORT,
+    serverHost: e.HOS_SERVER_HOST,
     databaseUrl: e.HOS_DATABASE_URL,
     hindsightUrl: e.HOS_HINDSIGHT_URL,
     hindsightApiKey: e.HOS_HINDSIGHT_API_KEY,
