@@ -200,8 +200,8 @@ function FormControls() {
 
       <Row>
         <div className="flex items-center gap-2">
-          <Checkbox id="showcase-recall" />
-          <Label htmlFor="showcase-recall">Enable recall</Label>
+          <Checkbox id="showcase-notify" />
+          <Label htmlFor="showcase-notify">Email me updates</Label>
         </div>
         <div className="flex items-center gap-2">
           <Switch id="showcase-autorun" />
