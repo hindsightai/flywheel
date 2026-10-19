@@ -1,0 +1,36 @@
+import { cn } from "@hindsight-os/ui";
+import { AppHeader } from "@/components/app-header";
+import { AppSidebar } from "@/components/app-sidebar";
+import { HindsightBanner } from "@/components/hindsight-banner";
+
+/** Header on top, the outage banner under it, the sidebar on the left when a company is open, a scrolling main area. */
+export function AppShell({ slug, children }: { slug?: string | undefined; children: React.ReactNode }) {
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <AppHeader slug={slug} />
+      <HindsightBanner />
+      <div className="flex min-h-0 flex-1">
+        {slug ? <AppSidebar slug={slug} /> : null}
+        <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+/** Content width staircase from DESIGN.md (1024 / 1280 / 1440) with 24px side padding. */
+export function PageContainer({ children, className }: { children: React.ReactNode; className?: string | undefined }) {
+  return <div className={cn("mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-8 xl:max-w-[1280px] 2xl:max-w-[1440px]", className)}>{children}</div>;
+}
+
+/** Page heading per DESIGN.md: 18px semibold, tight tracking, with optional supporting copy and actions. */
+export function PageHeader({ title, description, actions }: { title: string; description?: string | undefined; actions?: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{title}</h1>
+        {description ? <p className="text-[13px] leading-[19px] text-muted-foreground">{description}</p> : null}
+      </div>
+      {actions}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 # Foundation Phase 4: Web Shell, Create-Company Flow, Agents and Org Chart Pages — Implementation Plan
 
-**Status:** Draft, ready to implement on branch `foundation-phase-4`.
+**Status:** Implemented on branch `foundation-phase-4`; merged to main.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -157,7 +157,7 @@ hindsight-os/
 - Modify: `scripts/env.mjs`
 - Test: `scripts/env.test.mjs`
 
-- [ ] **Step 1: Branch and apply the stash by SHA**
+- [x] **Step 1: Branch and apply the stash by SHA**
 
 ```bash
 git checkout -b foundation-phase-4 main
@@ -170,7 +170,7 @@ git stash apply c5f2d56a28745326a82faded4fa3ad65e7ed30ce
 ```
 Expected: `Auto-merging scripts/dev.mjs`, `CONFLICT (content): Merge conflict in scripts/dev.mjs`, and a status listing the other 15 files as changed or new (the untracked components, SVGs, and favicon are restored). The command exits 1; that is the expected outcome, not a failure.
 
-- [ ] **Step 2: Resolve the one conflict by keeping main's `scripts/dev.mjs`**
+- [x] **Step 2: Resolve the one conflict by keeping main's `scripts/dev.mjs`**
 
 The stash's edit to `dev.mjs` only added `HOS_API_URL` to an inline defaults object that phase 2 has since moved into `scripts/env.mjs`. Keep main's file and move the default there in the next step.
 
@@ -180,7 +180,7 @@ git status --short
 ```
 Expected: no `UU` entries; `scripts/dev.mjs` is no longer listed; the 15 other files show as `M`, `A`, or `??`.
 
-- [ ] **Step 3: Write the failing test in `scripts/env.test.mjs`**
+- [x] **Step 3: Write the failing test in `scripts/env.test.mjs`**
 
 Append:
 ```js
@@ -194,7 +194,7 @@ test("derives HOS_API_URL from HOS_SERVER_PORT so the web proxy follows the serv
 Run: `pnpm test:scripts`
 Expected: FAIL, `withDefaults({}).HOS_API_URL` is `undefined`.
 
-- [ ] **Step 4: Add the default to `scripts/env.mjs`**
+- [x] **Step 4: Add the default to `scripts/env.mjs`**
 
 Replace `withDefaults` with:
 ```js
@@ -218,7 +218,7 @@ export function withDefaults(env = process.env) {
 Run: `pnpm test:scripts`
 Expected: 7 tests pass (token lint 3, env 4).
 
-- [ ] **Step 5: Stop `.env.example` from pinning the API port**
+- [x] **Step 5: Stop `.env.example` from pinning the API port**
 
 The stash adds `HOS_API_URL=http://localhost:4800` to `.env.example`. Copied into `.env`, that line would pin 4800 even after `HOS_SERVER_PORT` changes, defeating the derived default from Step 4. Replace the two stashed lines with a commented-out override:
 ```
@@ -229,7 +229,7 @@ The stash adds `HOS_API_URL=http://localhost:4800` to `.env.example`. Copied int
 Run: `grep -n "HOS_API_URL" .env.example`
 Expected: both matching lines start with `#`.
 
-- [ ] **Step 6: Confirm the stashed message keys cover the stashed components**
+- [x] **Step 6: Confirm the stashed message keys cover the stashed components**
 
 ```bash
 grep -o 't("[a-zA-Z]*")' apps/web/src/components/app-header.tsx apps/web/src/components/app-sidebar.tsx apps/web/src/components/health-status.tsx | sort -u
@@ -237,17 +237,17 @@ node -e 'const m=require("./apps/web/src/messages/en.json"); console.log(Object.
 ```
 Expected: the header uses `shell.home`, `shell.companyHint`, `shell.noCompany`, `shell.operator`; the sidebar uses `nav.sidebar`, `nav.companySection`, `nav.expand`, `nav.collapse` plus `nav.<id>` for the eight items; health uses `health.hindsightDown`, `health.apiDown`, `health.apiDownHint`. All of them are present in the second command's output. If any key is missing, add it to `en.json` now; nothing else in the catalog changes in this task.
 
-- [ ] **Step 7: Run the whole gate**
+- [x] **Step 7: Run the whole gate**
 
 Run: `pnpm check`
 Expected: typecheck, lint, token lint exit 0; test totals: shared 27, db 9, hindsight-client 11, server 61, ui 16, **web 4** (home 1, health-status 3), scripts 7; `token lint: ok (apps/web/src, packages/ui/src)`; `next build` succeeds and lists `/[locale]` and `/[locale]/dev/design`. If typecheck or lint flags something in a stashed file, fix it in this task: the stash is a starting point, not a frozen artifact.
 
-- [ ] **Step 8: Check the rewrite against the running server**
+- [x] **Step 8: Check the rewrite against the running server**
 
 Run: `pnpm dev` in one terminal; in another: `curl -s localhost:3200/api/v1/health`
 Expected: the health JSON from the Hono server (`{"status":...,"postgres":{...},"hindsight":{...}}`), proving the browser can call the API same-origin. Open `http://localhost:3200`: the home page shows the "Status" section with Postgres and Hindsight badges (Hindsight shows the warning banner if `pnpm hindsight:dev` is not running). Stop `pnpm dev`.
 
-- [ ] **Step 9: Drop the stash and commit**
+- [x] **Step 9: Drop the stash and commit**
 
 ```bash
 git stash drop stash@{0}
@@ -269,7 +269,7 @@ git commit -m "feat(web): adopt the shell chrome, health status, brand assets, a
 - Modify: `apps/web/jest.config.cjs`, `apps/web/jest.setup.ts`, `apps/web/src/lib/query-provider.tsx`, `apps/web/src/components/health-status.tsx`
 - Test: `apps/web/src/lib/api/client.test.ts`
 
-- [ ] **Step 1: Create the test infrastructure**
+- [x] **Step 1: Create the test infrastructure**
 
 `apps/web/src/test/globals.d.ts`:
 ```ts
@@ -499,7 +499,7 @@ import type { Company } from "@hindsight-os/shared";
 export const CompanyContext = createContext<Company | null>(null);
 ```
 
-- [ ] **Step 2: Update the Jest config and setup**
+- [x] **Step 2: Update the Jest config and setup**
 
 `apps/web/jest.config.cjs`: add `clearMocks: true,` after `testMatch`, so `mock.calls` reset between tests while mock implementations (the router, sonner) survive.
 
@@ -543,7 +543,7 @@ beforeEach(() => {
 });
 ```
 
-- [ ] **Step 3: Write the failing client test `apps/web/src/lib/api/client.test.ts`**
+- [x] **Step 3: Write the failing client test `apps/web/src/lib/api/client.test.ts`**
 
 ```ts
 import { Company, HealthResponse } from "@hindsight-os/shared";
@@ -627,7 +627,7 @@ describe("apiFetch", () => {
 Run: `pnpm --filter @hindsight-os/web test src/lib/api`
 Expected: FAIL with `Cannot find module './client'`.
 
-- [ ] **Step 4: Create `apps/web/src/lib/api/client.ts`**
+- [x] **Step 4: Create `apps/web/src/lib/api/client.ts`**
 
 ```ts
 import { ApiError, type ApiErrorCode } from "@hindsight-os/shared";
@@ -745,7 +745,7 @@ export function fieldErrors(err: unknown): Record<string, string> {
 }
 ```
 
-- [ ] **Step 5: Create `keys.ts`, `errors.ts`, and the resource modules**
+- [x] **Step 5: Create `keys.ts`, `errors.ts`, and the resource modules**
 
 `apps/web/src/lib/api/keys.ts`:
 ```ts
@@ -1034,7 +1034,7 @@ export function useAgentMemory(companyId: string, agentId: string) {
 }
 ```
 
-- [ ] **Step 6: Create `last-company.ts` and `format.ts`, update the query provider, point `HealthStatus` at the client**
+- [x] **Step 6: Create `last-company.ts` and `format.ts`, update the query provider, point `HealthStatus` at the client**
 
 `apps/web/src/lib/last-company.ts`:
 ```ts
@@ -1090,12 +1090,12 @@ export function QueryProvider({ children }: { children: ReactNode }) {
 
 In `apps/web/src/components/health-status.tsx`, delete `HEALTH_URL`, `fetchHealth`, and the `useQuery`/`HealthResponse` imports, import `useHealth` from `@/lib/api/health`, and replace the query line with `const { data, error, isPending } = useHealth();`. Its test is unchanged and must still pass (the 502 case now surfaces as an `unexpected_response` error, which the component renders as the API-down banner exactly as before).
 
-- [ ] **Step 7: Run tests, typecheck, lint**
+- [x] **Step 7: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 13** tests pass (home 1, health-status 3, client 9); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/web
@@ -1111,7 +1111,7 @@ git commit -m "feat(web): add the typed API client, query hooks, and test helper
 - Modify: `apps/web/src/components/company-context.tsx` (replace the Task 2 stub), `app-shell.tsx`, `app-header.tsx`, `app-sidebar.tsx`, `apps/web/src/messages/en.json`
 - Test: `apps/web/src/components/app-sidebar.test.tsx`, `company-switcher.test.tsx`, `command-palette.test.tsx`, `hindsight-banner.test.tsx`, `company-context.test.tsx`
 
-- [ ] **Step 1: Write the complete message catalog `apps/web/src/messages/en.json`**
+- [x] **Step 1: Write the complete message catalog `apps/web/src/messages/en.json`**
 
 Written once here; Tasks 4–9 reference these namespaces and add nothing. The `home` namespace stays until Task 4 deletes the stash's home page.
 
@@ -1358,7 +1358,7 @@ Written once here; Tasks 4–9 reference these namespaces and add nothing. The `
 }
 ```
 
-- [ ] **Step 2: Write the failing shell tests**
+- [x] **Step 2: Write the failing shell tests**
 
 `apps/web/src/components/app-sidebar.test.tsx`:
 ```tsx
@@ -1541,7 +1541,7 @@ describe("CompanyProvider", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components`
 Expected: FAIL on missing modules (`./company-switcher`, `./command-palette`, `./hindsight-banner`), on `useCompany`/`CompanyProvider` not exported, and on the sidebar rendering `/agents` instead of `/c/acme/agents`.
 
-- [ ] **Step 3: Create `nav-items.ts`, `page-skeleton.tsx`, `error-state.tsx`, `context-pane.tsx`**
+- [x] **Step 3: Create `nav-items.ts`, `page-skeleton.tsx`, `error-state.tsx`, `context-pane.tsx`**
 
 `apps/web/src/components/nav-items.ts`:
 ```ts
@@ -1677,7 +1677,7 @@ export function PropertyRow({ label, children }: { label: string; children: Reac
 }
 ```
 
-- [ ] **Step 4: Replace `company-context.tsx`**
+- [x] **Step 4: Replace `company-context.tsx`**
 
 ```tsx
 "use client";
@@ -1748,7 +1748,7 @@ export function CompanyProvider({ slug, children }: { slug: string; children: Re
 }
 ```
 
-- [ ] **Step 5: Create the switcher, the palette, and the banner**
+- [x] **Step 5: Create the switcher, the palette, and the banner**
 
 `apps/web/src/components/company-switcher.tsx`:
 ```tsx
@@ -1958,7 +1958,7 @@ export function HindsightBanner() {
 ```
 The hidden `span` exists so a test can wait for the healthy case to settle; it renders nothing visible.
 
-- [ ] **Step 6: Update `app-shell.tsx`, `app-header.tsx`, `app-sidebar.tsx`**
+- [x] **Step 6: Update `app-shell.tsx`, `app-header.tsx`, `app-sidebar.tsx`**
 
 `apps/web/src/components/app-shell.tsx`:
 ```tsx
@@ -2139,19 +2139,19 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
 }
 ```
 
-- [ ] **Step 7: Run tests, typecheck, lint, token lint**
+- [x] **Step 7: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 24** tests pass (previous 13 + sidebar 2, switcher 3, palette 1, banner 3, company context 2); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 8: Visual check**
+- [x] **Step 8: Visual check**
 
 The shell is not mounted on any route until Task 4, so the check here is the build only:
 
 Run: `pnpm --filter @hindsight-os/web build`
 Expected: succeeds; the home page is still the stash's status page.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/web
@@ -2168,7 +2168,7 @@ git commit -m "feat(web): wire the shell with company context, switcher, palette
 - Modify: `apps/web/src/app/[locale]/page.tsx`, `apps/web/src/app/[locale]/layout.tsx`, `apps/web/src/messages/en.json` (delete the `home` namespace)
 - Test: `apps/web/src/app/[locale]/page.test.tsx` (replace), `apps/web/src/components/companies/create-company-form.test.tsx`, `apps/web/src/components/overview/overview-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Replace `apps/web/src/app/[locale]/page.test.tsx`:
 ```tsx
@@ -2298,7 +2298,7 @@ describe("OverviewPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/app src/components/companies src/components/overview`
 Expected: FAIL (`HomePage` still renders the status page and never calls `redirect`; the two component modules do not exist).
 
-- [ ] **Step 2: Create `page-title.ts` and `field.tsx`**
+- [x] **Step 2: Create `page-title.ts` and `field.tsx`**
 
 `apps/web/src/lib/page-title.ts`:
 ```ts
@@ -2336,7 +2336,7 @@ export function Field({ id, label, hint, error, children }: { id: string; label:
 }
 ```
 
-- [ ] **Step 3: Create the create-company form**
+- [x] **Step 3: Create the create-company form**
 
 `apps/web/src/components/companies/create-company-form.tsx`:
 ```tsx
@@ -2427,7 +2427,7 @@ export function CreateCompanyForm() {
 }
 ```
 
-- [ ] **Step 4: Create the overview page and the placeholder tile**
+- [x] **Step 4: Create the overview page and the placeholder tile**
 
 `apps/web/src/components/overview/placeholder-tile.tsx`:
 ```tsx
@@ -2503,7 +2503,7 @@ export function OverviewPage() {
 }
 ```
 
-- [ ] **Step 5: Write the routes**
+- [x] **Step 5: Write the routes**
 
 `apps/web/src/app/[locale]/page.tsx` (replaces the stash's status page):
 ```tsx
@@ -2642,12 +2642,12 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 
 Delete the `home` namespace from `apps/web/src/messages/en.json` (nothing references it now).
 
-- [ ] **Step 6: Run tests, typecheck, lint, token lint**
+- [x] **Step 6: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 32** tests pass (previous 24, minus the old home test, plus home 3, create form 5, overview 1); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 7: Visual check**
+- [x] **Step 7: Visual check**
 
 Run: `pnpm dev`. In a browser:
 1. `http://localhost:3200` redirects to `/companies/new` on a fresh database (or to the last company's overview after step 3). The header shows the wordmark, "OS", the pill reading "No company yet", the Search ⌘K trigger, the theme toggle, and the "Operator" avatar; there is no sidebar. If `pnpm hindsight:dev` is not running, the warning banner "Hindsight unreachable" sits under the header; dismiss it.
@@ -2657,7 +2657,7 @@ Run: `pnpm dev`. In a browser:
 5. Press ⌘K: the palette lists Go to (eight items) and Companies (Acme Video, Create company). Choose Settings: the URL changes to `/c/acme/settings` and the page 404s for now (Task 8 adds it). Press the browser back button.
 6. Open `http://localhost:3200/c/nope/overview`: the "Company not found" empty state with a Create company button.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/web
@@ -2673,7 +2673,7 @@ git commit -m "feat(web): add the root redirect, create-company flow, company la
 - Modify: `apps/web/src/test/mock-fetch.ts` (add `pendingFetch`)
 - Test: `apps/web/src/components/agents/agents-page.test.tsx`
 
-- [ ] **Step 1: Add `pendingFetch` to `apps/web/src/test/mock-fetch.ts`**
+- [x] **Step 1: Add `pendingFetch` to `apps/web/src/test/mock-fetch.ts`**
 
 ```ts
 /** fetch never settles: for asserting loading states. */
@@ -2682,7 +2682,7 @@ export function pendingFetch(): void {
 }
 ```
 
-- [ ] **Step 2: Write the failing test `apps/web/src/components/agents/agents-page.test.tsx`**
+- [x] **Step 2: Write the failing test `apps/web/src/components/agents/agents-page.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -2747,7 +2747,7 @@ describe("AgentsPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/agents`
 Expected: FAIL with `Cannot find module './agents-page'`.
 
-- [ ] **Step 3: Create the status badge and the manager select**
+- [x] **Step 3: Create the status badge and the manager select**
 
 `apps/web/src/components/agent-status-badge.tsx`:
 ```tsx
@@ -2816,7 +2816,7 @@ export function ManagerSelect({
 }
 ```
 
-- [ ] **Step 4: Create the table, the dialog, and the page**
+- [x] **Step 4: Create the table, the dialog, and the page**
 
 `apps/web/src/components/agents/agents-table.tsx`:
 ```tsx
@@ -3024,16 +3024,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 5: Run tests, typecheck, lint, token lint**
+- [x] **Step 5: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 36** tests pass (previous 32 + agents page 4); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 6: Visual check**
+- [x] **Step 6: Visual check**
 
 With `pnpm dev` running, open `/c/acme/agents`: the empty state. Press Hire agent, enter "Casey Morgan" / "CMO", submit: the toast "Casey Morgan hired", the table shows the row with the green Active badge and "No manager". Hire "Wren Ito" / "Staff writer" with Casey as manager: the Manager column reads "Casey Morgan". Try hiring "Casey Morgan" again: the toast shows the server's `Agent slug "casey-morgan" is already in use in this company`. ⌘K now lists both agents under Agents. Check dark mode.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/web
@@ -3048,7 +3048,7 @@ git commit -m "feat(web): add the agents table and the Hire agent dialog"
 - Create: `apps/web/src/components/agents/agent-page.tsx`, `charter-editor.tsx`, `memory-scope-card.tsx`, `retire-agent-button.tsx`, `apps/web/src/app/[locale]/c/[slug]/agents/[agentId]/page.tsx`
 - Test: `apps/web/src/components/agents/agent-page.test.tsx`
 
-- [ ] **Step 1: Write the failing test `apps/web/src/components/agents/agent-page.test.tsx`**
+- [x] **Step 1: Write the failing test `apps/web/src/components/agents/agent-page.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -3129,7 +3129,7 @@ describe("AgentPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/agents/agent-page`
 Expected: FAIL with `Cannot find module './agent-page'`.
 
-- [ ] **Step 2: Create the charter editor, the memory scope card, and the retire button**
+- [x] **Step 2: Create the charter editor, the memory scope card, and the retire button**
 
 `apps/web/src/components/agents/charter-editor.tsx`:
 ```tsx
@@ -3308,7 +3308,7 @@ export function RetireAgentButton({ agent, managerName }: { agent: Agent; manage
 }
 ```
 
-- [ ] **Step 3: Create the page and the route**
+- [x] **Step 3: Create the page and the route**
 
 `apps/web/src/components/agents/agent-page.tsx`:
 ```tsx
@@ -3449,16 +3449,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 4: Run tests, typecheck, lint, token lint**
+- [x] **Step 4: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 41** tests pass (previous 36 + agent page 5); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 5: Visual check**
+- [x] **Step 5: Visual check**
 
 With `pnpm dev` running, open Wren Ito from the agents table: the large avatar, name, Active badge, title; the Charter tab with the editor; the context pane on the right at desktop width with Title, Status, Manager (Casey Morgan), Direct reports, and the Memory scope card listing `agent:wren-ito`, `team:casey-morgan`, `company` under both Reads and Writes to, `agent:wren-ito` as the default write tag, Documents 0 (the fake), Bank `hos-acme`, and no Hindsight link unless `HOS_HINDSIGHT_UI_URL` is set in `.env` (set it, restart `pnpm dev`, and the "Open in Hindsight" link appears). Narrow the window below 1024px: the pane stacks under the editor. Edit the charter, Save: toast and the button disables again. Change Casey's manager to Wren: the toast shows the server's cycle message and the select snaps back. Retire Wren: the dialog names Casey, the badge turns to Retired, the editor and the select disable. Open Casey: Direct reports no longer lists Wren.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web
@@ -3473,7 +3473,7 @@ git commit -m "feat(web): add the agent page with charter editor, memory scope c
 - Create: `apps/web/src/components/org/org-page.tsx`, `org/org-chart-tree.tsx`, `apps/web/src/app/[locale]/c/[slug]/org/page.tsx`
 - Test: `apps/web/src/components/org/org-page.test.tsx`
 
-- [ ] **Step 1: Write the failing test `apps/web/src/components/org/org-page.test.tsx`**
+- [x] **Step 1: Write the failing test `apps/web/src/components/org/org-page.test.tsx`**
 
 ```tsx
 import { screen, within } from "@testing-library/react";
@@ -3515,7 +3515,7 @@ describe("OrgPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/org`
 Expected: FAIL with `Cannot find module './org-page'`.
 
-- [ ] **Step 2: Create the tree and the page**
+- [x] **Step 2: Create the tree and the page**
 
 `apps/web/src/components/org/org-chart-tree.tsx`:
 ```tsx
@@ -3629,16 +3629,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 3: Run tests, typecheck, lint, token lint**
+- [x] **Step 3: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 44** tests pass (previous 41 + org 3); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 4: Visual check**
+- [x] **Step 4: Visual check**
 
 With `pnpm dev` running and the agents from Task 5 (un-retire is not possible; hire a fresh "Wren Ito 2" under Casey if you retired Wren), open `/c/acme/org`: Casey at the root, the report indented under a hairline connector, status badges on each node. Click a node: the agent page opens. Retired agents do not appear (the server filters them). Check dark mode.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/web
@@ -3654,7 +3654,7 @@ git commit -m "feat(web): add the org chart page"
 - Create: `apps/web/src/components/settings/settings-page.tsx`, `company-form.tsx`, `disposition-form.tsx`, `memory-card.tsx`, `delete-company-card.tsx`, `apps/web/src/app/[locale]/c/[slug]/settings/page.tsx`
 - Test: `apps/web/src/components/connection-status.test.tsx` (replaces `health-status.test.tsx`), `apps/web/src/components/settings/settings-page.test.tsx`
 
-- [ ] **Step 1: Rename the health badges and write their test**
+- [x] **Step 1: Rename the health badges and write their test**
 
 ```bash
 git mv apps/web/src/components/health-status.tsx apps/web/src/components/connection-status.tsx
@@ -3734,7 +3734,7 @@ export function ConnectionStatus() {
 Run: `pnpm --filter @hindsight-os/web test src/components/connection-status`
 Expected: 3 tests pass.
 
-- [ ] **Step 2: Write the failing settings test `apps/web/src/components/settings/settings-page.test.tsx`**
+- [x] **Step 2: Write the failing settings test `apps/web/src/components/settings/settings-page.test.tsx`**
 
 ```tsx
 import { screen, waitFor, within } from "@testing-library/react";
@@ -3821,7 +3821,7 @@ describe("SettingsPage", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/settings`
 Expected: FAIL with `Cannot find module './settings-page'`.
 
-- [ ] **Step 3: Create the forms and cards**
+- [x] **Step 3: Create the forms and cards**
 
 `apps/web/src/components/settings/company-form.tsx`:
 ```tsx
@@ -4165,16 +4165,16 @@ export default async function Page({ params }: { params: Params }) {
 }
 ```
 
-- [ ] **Step 4: Run tests, typecheck, lint, token lint**
+- [x] **Step 4: Run tests, typecheck, lint, token lint**
 
 Run: `pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint && pnpm lint:tokens`
 Expected: **web 49** tests pass (previous 44, health-status 3 replaced by connection-status 3, plus settings 5); typecheck exits 0; lint exits 0; token lint ok.
 
-- [ ] **Step 5: Visual check**
+- [x] **Step 5: Visual check**
 
 With `pnpm dev` running, open `/c/acme/settings`: the Company card with the slug and task key read-only; the Disposition card with three sliders reading 3 / 5; the Memory card with the bank id, the Postgres and Hindsight badges, four stat tiles at zero (the fake Hindsight), "Never" for both timestamps, "0 pending · 0 failed"; the red-bordered Delete company card. Change the mission and save: toast, the button disables, the page header is unchanged. Move Skepticism to 5 and save: toast. Press Delete company: the dialog names the bank `hos-acme`; cancel. Create a throwaway company, delete it with the box ticked: you land on `/`, which redirects to `/companies/new` (no companies left) or to the first remaining company.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/web
@@ -4190,7 +4190,7 @@ git commit -m "feat(web): add the settings page with disposition, live memory ca
 - Modify: `README.md`
 - Test: `apps/web/src/components/placeholder-page.test.tsx`, `apps/web/src/components/error-state.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/placeholder-page.test.tsx`:
 ```tsx
@@ -4242,7 +4242,7 @@ describe("ErrorState", () => {
 Run: `pnpm --filter @hindsight-os/web test src/components/placeholder-page src/components/error-state`
 Expected: the error-state test passes already; the placeholder test FAILS with `Cannot find module './placeholder-page'`.
 
-- [ ] **Step 2: Create the placeholder page, its four routes, and the locale error boundary**
+- [x] **Step 2: Create the placeholder page, its four routes, and the locale error boundary**
 
 `apps/web/src/components/placeholder-page.tsx`:
 ```tsx
@@ -4335,7 +4335,7 @@ export default function LocaleError({ error, reset }: { error: Error & { digest?
 }
 ```
 
-- [ ] **Step 3: Add the README section**
+- [x] **Step 3: Add the README section**
 
 Insert after the "Run locally" section of `README.md`:
 ```md
@@ -4344,12 +4344,12 @@ Insert after the "Run locally" section of `README.md`:
 `apps/web` is a Next.js App Router app on `:3200`. The browser calls the API same-origin at `/api/v1/*`; `next.config.ts` rewrites that to `HOS_API_URL` (default `http://localhost:4800`, derived from `HOS_SERVER_PORT` by `pnpm dev`), so there is no CORS. `/` redirects to the last company you opened (remembered in a cookie) or to `/companies/new`. Company pages live under `/c/<slug>/` (overview, agents, org, tasks, projects, goals, inbox, settings). Press ⌘K for the command palette. `/dev/design` shows every design-system primitive in the current theme.
 ```
 
-- [ ] **Step 4: Run the whole gate**
+- [x] **Step 4: Run the whole gate**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0. Test totals: shared 27, db 9, hindsight-client 11, server 61, ui 16, **web 55** (previous 49 + placeholder 4 via `it.each` + error state 2), scripts 7; `token lint: ok (apps/web/src, packages/ui/src)`; `next build` lists `/[locale]`, `/[locale]/companies/new`, `/[locale]/c/[slug]/{overview,agents,agents/[agentId],org,settings,inbox,tasks,projects,goals}`, and `/[locale]/dev/design`.
 
-- [ ] **Step 5: Walk the acceptance path end to end**
+- [x] **Step 5: Walk the acceptance path end to end**
 
 With `pnpm dev` running (and `pnpm hindsight:dev` optional; without it the banner shows and the memory cards fall back to the fake's zeros only if the server is still on the fake, which it is until phase 6):
 1. `http://localhost:3200` → `/companies/new` on a fresh database. Create "Acme Video".
@@ -4359,7 +4359,7 @@ With `pnpm dev` running (and `pnpm hindsight:dev` optional; without it the banne
 5. ⌘K → "Wren" → Enter opens Wren's page. Toggle dark mode on each page.
 6. Stop the server (`Ctrl-C` on `pnpm dev`, then `pnpm dev:web` alone): within 30 seconds the banner reads "API unreachable"; the agents page shows the error state with "The API is unreachable. Start it with pnpm dev." and a Try again button. Restart `pnpm dev`; Try again recovers.
 
-- [ ] **Step 6: Commit and open the pull request**
+- [x] **Step 6: Commit and open the pull request**
 
 ```bash
 git add apps/web README.md

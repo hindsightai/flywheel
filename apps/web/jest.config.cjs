@@ -6,6 +6,7 @@ const config = {
   testEnvironment: "jest-environment-jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testMatch: ["<rootDir>/src/**/*.test.(ts|tsx)"],
+  clearMocks: true,
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@hindsight-os/ui$": "<rootDir>/../../packages/ui/src/index.ts",

@@ -1,11 +1,31 @@
-import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@/lib/theme-context";
+import { redirect } from "@/i18n/navigation";
+import { api, company } from "@/test/fixtures";
+import { failingFetch, mockFetch } from "@/test/mock-fetch";
 import HomePage from "./page";
 
+const params = Promise.resolve({ locale: "en" });
+
 describe("HomePage", () => {
-  it("renders the product name and the design link", async () => {
-    render(<ThemeProvider>{await HomePage({ params: Promise.resolve({ locale: "en" }) })}</ThemeProvider>);
-    expect(screen.getByRole("heading", { name: "Hindsight OS" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the design showcase" })).toHaveAttribute("href", "/dev/design");
+  it("redirects to the remembered company without calling the API", async () => {
+    globalThis.__hosTestCookies = { "hos-last-company": "acme" };
+    failingFetch();
+    await HomePage({ params });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme/overview", locale: "en" });
+  });
+
+  it("falls back to the first company when the cookie is missing or malformed", async () => {
+    globalThis.__hosTestCookies = { "hos-last-company": "Not A Slug" };
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    await HomePage({ params });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme/overview", locale: "en" });
+  });
+
+  it("sends a first run, or an unreachable API, to the create form", async () => {
+    mockFetch([{ path: api("/companies"), body: { items: [] } }]);
+    await HomePage({ params });
+    expect(redirect).toHaveBeenLastCalledWith({ href: "/companies/new", locale: "en" });
+    failingFetch();
+    await HomePage({ params });
+    expect(redirect).toHaveBeenLastCalledWith({ href: "/companies/new", locale: "en" });
   });
 });

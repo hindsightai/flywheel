@@ -1,25 +1,29 @@
-import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Button } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { cookies } from "next/headers";
+import { setRequestLocale } from "next-intl/server";
+import { CompanyList, Slug } from "@hindsight-os/shared";
+import { redirect } from "@/i18n/navigation";
+import { apiFetch } from "@/lib/api/client";
+import { LAST_COMPANY_COOKIE } from "@/lib/last-company";
 
+/**
+ * Spec §8: `/` redirects to the last company, or to /companies/new on first run. The cookie is
+ * written by the client (see lib/last-company.ts); when it is absent the server asks the API for
+ * the first company, and when the API is down the create page's shell shows the outage banner.
+ */
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations("home");
+  const remembered = Slug.safeParse((await cookies()).get(LAST_COMPANY_COOKIE)?.value);
+  const href = remembered.success ? `/c/${remembered.data}/overview` : await firstCompanyHref();
+  redirect({ href, locale });
+}
 
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[1024px] flex-col gap-6 px-6 py-16 xl:max-w-[1280px] 2xl:max-w-[1440px]">
-      <div className="flex items-center justify-between">
-        <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("title")}</h1>
-        <ThemeToggle />
-      </div>
-      <p className="text-[13px] leading-[19px] text-muted-foreground">{t("subtitle")}</p>
-      <div>
-        <Button variant="gradient" asChild>
-          <Link href="/dev/design">{t("designLink")}</Link>
-        </Button>
-      </div>
-    </main>
-  );
+// Straight through client.ts (pure) rather than companies.ts, so no hook module enters the server component graph.
+async function firstCompanyHref(): Promise<string> {
+  try {
+    const first = (await apiFetch("/companies", { schema: CompanyList })).items[0];
+    return first ? `/c/${first.slug}/overview` : "/companies/new";
+  } catch {
+    return "/companies/new";
+  }
 }

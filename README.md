@@ -20,6 +20,10 @@ pnpm hindsight:dev          # uses HOS_HINDSIGHT_SOURCE_DIR, default ../hindsigh
 
 The default `HOS_HINDSIGHT_SOURCE_DIR` is relative to the repo root. If you're running from a git worktree (e.g. `.worktrees/<branch>`), that relative path won't resolve — set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path to the sibling checkout instead.
 
+## Web app
+
+`apps/web` is a Next.js App Router app on `:3200`. The browser calls the API same-origin at `/api/v1/*`; `next.config.ts` rewrites that to `HOS_API_URL` (default `http://localhost:4800`, derived from `HOS_SERVER_PORT` by `pnpm dev`), so there is no CORS. `/` redirects to the last company you opened (remembered in a cookie) or to `/companies/new`. Company pages live under `/c/<slug>/` (overview, agents, org, tasks, projects, goals, inbox, settings). Press ⌘K for the command palette. `/dev/design` shows every design-system primitive in the current theme.
+
 ## Database
 
 Control-plane tables live in Postgres schema `hindsight_os`, defined with Drizzle in `packages/db/src/schema.ts` and applied from the SQL migrations committed under `packages/db/migrations`.
