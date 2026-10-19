@@ -36,6 +36,13 @@
       "when": 1792424174865,
       "tag": "0004_p1_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792427488835,
+      "tag": "0005_p1_hire_approval",
+      "breakpoints": true
     }
   ]
 }

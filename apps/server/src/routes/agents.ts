@@ -81,6 +81,24 @@ const retireRoute = createRoute({
   responses: { 200: agentJson("Retired"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
 
+const approveRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/approve",
+  tags,
+  summary: "Approve a hire an agent asked for: the agent becomes active and starts taking work",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: agentJson("Approved"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the operator can approve a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
+});
+
+const declineRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/decline",
+  tags,
+  summary: "Decline a hire an agent asked for: the agent is retired and never runs",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: agentJson("Declined"), 400: errorResponse("Malformed id"), 401: errorResponse("Only the operator can decline a hire"), 404: errorResponse("Not found"), 409: errorResponse("Not waiting for approval") },
+});
+
 const orgChartRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/org-chart",
@@ -223,6 +241,17 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(retireRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.agents.retire(companyId, id), 200);
+  });
+  // The operator's two buttons in the inbox. Only the operator may press them: an agent cannot approve its own hire.
+  app.openapi(approveRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
+    return c.json(await deps.agents.approve(companyId, id), 200);
+  });
+  app.openapi(declineRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
+    return c.json(await deps.agents.decline(companyId, id), 200);
   });
   app.openapi(orgChartRoute, async (c) => c.json(await deps.agents.orgChart(c.req.valid("param").companyId), 200));
   app.openapi(memoryRoute, async (c) => {

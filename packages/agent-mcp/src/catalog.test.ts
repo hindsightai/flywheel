@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "./catalog";
 
 describe("tool catalog", () => {
@@ -15,9 +16,26 @@ describe("tool catalog", () => {
     }
   });
   it("hides the P3 stubs from the model and keeps the generic request last", () => {
-    expect(liveTools().map((t) => t.name)).not.toContain("hire_agent");
     expect(liveTools().map((t) => t.name)).not.toContain("ask_user_questions");
     expect(liveTools().at(-1)?.name).toBe("api_request");
-    expect(CATALOG.find((t) => t.name === "hire_agent")?.stub).toBe("P3");
+    expect(CATALOG.find((t) => t.name === "ask_user_questions")?.stub).toBe("P3");
+  });
+  it("hire_agent is live: it is advertised, hires from a role, and says the hire waits for the operator", async () => {
+    const hire = CATALOG.find((t) => t.name === "hire_agent")!;
+    expect(hire.stub).toBeUndefined();
+    expect(liveTools().map((t) => t.name)).toContain("hire_agent");
+    expect(hire.description).toMatch(/approval/i);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "new", status: "pending_approval" };
+    }) as Parameters<typeof hire.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const parsed = z.object(hire.input).parse({ role: "engineer", charter: "Ship the thing." });
+    await hire.call(parsed, api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/agents", body: { role: "engineer", charter: "Ship the thing." } }]);
+    // A role is all the model has to decide; every other field defaults on the server, as a hire by hand does.
+    expect(z.object(hire.input).safeParse({ role: "engineer" }).success).toBe(true);
+    expect(z.object(hire.input).safeParse({ role: "chief_vibes" }).success).toBe(false);
   });
 });

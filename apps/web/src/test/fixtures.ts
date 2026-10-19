@@ -102,6 +102,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     charter: "Own the channel strategy.",
     status: "active",
     reportsToAgentId: null,
+    hiredByAgentId: null,
     harness: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
@@ -337,13 +338,14 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
       { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
     ],
     unreadCount: 1,
+    hires: [],
     ...overrides,
   };
 }
 
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
-    agentsByStatus: { active: 2, paused: 0, retired: 1 },
+    agentsByStatus: { active: 2, paused: 0, retired: 1, pending_approval: 0 },
     tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, blocked: 0, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [

@@ -40,6 +40,8 @@ export function rewakeCooldownMs(streak: number): number {
 export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   const agentParams = { agent: s.agent.name };
   if (s.agent.status === "retired") return { kind: "drop", why: "agent_gone" };
+  // A hire the operator has not answered yet: nothing runs for it, and the task says whose move it is.
+  if (s.agent.status === "pending_approval") return { kind: "refuse", code: "hire_pending_approval", params: agentParams, keep: false, agentLevel: true };
   if (s.agent.status === "paused" || s.agent.pausedAt) return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
   if (s.agent.lastError) return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
   if (s.wake.reason === "timer" && !s.agent.heartbeat.enabled) return { kind: "refuse", code: "heartbeat_disabled", params: agentParams, keep: false, agentLevel: true };

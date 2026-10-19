@@ -25,7 +25,7 @@ export const memberRole = hos.enum("member_role", ["owner", "admin", "member"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
 export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
-export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired"]);
+export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
 export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned"]);
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
@@ -131,6 +131,8 @@ export const agents = hos.table(
     charter: text("charter").notNull().default(""),
     status: agentStatus("status").notNull().default("active"),
     reportsToAgentId: uuid("reports_to_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    /** P1: set when the hiring actor was an agent, which is also what makes the hire `pending_approval`. */
+    hiredByAgentId: uuid("hired_by_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
     heartbeat: jsonb("heartbeat").$type<HeartbeatPolicy>().notNull().default(sql`'{"enabled":true,"intervalSec":0,"wakeOnDemand":true,"maxConcurrentRuns":1,"skipTimerWhenNoActionableWork":true,"maxDailyRuns":null,"maxDailyCostCents":null}'::jsonb`),
     pausedAt: tz("paused_at"),

@@ -99,7 +99,14 @@
     "unread": "Unread",
     "dismiss": "Dismiss {identifier}",
     "dismissed": "{identifier} dismissed",
-    "reason": { "needs_you": "Needs you", "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you", "waiting": "Waiting" }
+    "reason": { "needs_you": "Needs you", "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you", "waiting": "Waiting" },
+    "hires": "Needs your approval",
+    "hireLine": "{requester} wants to hire {name} as {title}",
+    "hireLineNoRequester": "{name}, {title}",
+    "approve": "Approve",
+    "decline": "Decline",
+    "approved": "{name} hired",
+    "declined": "{name} declined"
   },
   "blocked": {
     "heartbeat_disabled": "{agent} is set to never check in, so nothing will happen here until you turn check-ins on or start it from its page.",
@@ -128,7 +135,8 @@
     "admission_lock": "The last attempt to start {agent} hit a busy database; start it again from its page.",
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
-    "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried."
+    "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
+    "hire_pending_approval": "{agent} is waiting for your approval before it can start."
   },
   "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no details", "retryAt": "shortly", "command": "claude login" },
   "runs": {
@@ -517,7 +525,7 @@
     "emptyHint": "Hire your first agent. Pick a role; the rest is filled in.",
     "columns": { "name": "Name", "role": "Role", "title": "Title", "status": "Status", "manager": "Manager" },
     "noManager": "No manager",
-    "status": { "active": "Active", "paused": "Paused", "retired": "Retired" },
+    "status": { "active": "Active", "paused": "Paused", "retired": "Retired", "pending_approval": "Waiting for you" },
     "roles": {
       "ceo": { "label": "CEO", "description": "Sets the goals, hires the team, and decides what comes first." },
       "cto": { "label": "CTO", "description": "Owns technical direction, standards, and engineering review." },

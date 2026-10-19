@@ -96,7 +96,7 @@ describe("constraints", () => {
     await expect(t.db.insert(companies).values({ ...company(), taskKey: "ab" })).rejects.toSatisfy((err) => pgCode(err) === "23514");
   });
 
-  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles", async () => {
+  it("defaults a new agent to active and general and a new task to todo, and the agent_role enum lists the twelve roles; a hire by an agent can be pending_approval", async () => {
     const c = company();
     await t.db.insert(companies).values(c);
     const [agent] = await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "ceo", name: "CEO", title: "Chief Executive Officer", avatarSeed: "c" }).returning();
@@ -111,6 +111,18 @@ describe("constraints", () => {
       where n.nspname = 'hindsight_os' and ty.typname = 'agent_role'
       order by e.enumsortorder`;
     expect(labels.map((row) => row.enumlabel)).toEqual([...AGENT_ROLES]);
+    // P1: the status an agent's hire lands in, and the column that records who asked for it.
+    const statuses = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'agent_status'`;
+    expect(statuses.map((row) => row.enumlabel)).toContain("pending_approval");
+    const [hire] = await t.db
+      .insert(agents)
+      .values({ id: newId(), companyId: c.id, slug: "engineer", name: "Engineer", title: "Engineer", avatarSeed: "e", status: "pending_approval", hiredByAgentId: agent!.id })
+      .returning();
+    expect(hire).toMatchObject({ status: "pending_approval", hiredByAgentId: agent!.id });
   });
 
   it("keeps one secret per company and key, rejects a malformed key, and cascades on company delete", async () => {

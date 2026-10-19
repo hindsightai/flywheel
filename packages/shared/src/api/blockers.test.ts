@@ -30,6 +30,7 @@ describe("BlockedReasonCode", () => {
       "no_harness",
       "upstream_error",
       "stopped_inactive",
+      "hire_pending_approval",
     ]);
     expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
   });
@@ -40,6 +41,7 @@ describe("BlockedReasonCode", () => {
     expect(isNeedsYou({ code: "deferred", params: {}, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
+    expect(isNeedsYou({ code: "hire_pending_approval", params: {}, since: at })).toBe(true);
   });
 
   it("parses a reason with params and a since timestamp", () => {

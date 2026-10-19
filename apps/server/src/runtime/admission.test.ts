@@ -59,4 +59,15 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 0 })).toMatchObject({ kind: "refuse", code: "nothing_actionable", keep: false, agentLevel: true });
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 1 })).toEqual({ kind: "admit" });
   });
+  it("drops a retired agent's wake and refuses a hire that is still waiting for the operator's approval", () => {
+    expect(decideAdmission({ ...base, agent: { ...base.agent, status: "retired" } })).toEqual({ kind: "drop", why: "agent_gone" });
+    // A pending hire is not gone: nothing retries on its own, and the task says what the operator has to do.
+    expect(decideAdmission({ ...base, agent: { ...base.agent, status: "pending_approval" } })).toEqual({
+      kind: "refuse",
+      code: "hire_pending_approval",
+      params: { agent: "Writer" },
+      keep: false,
+      agentLevel: true,
+    });
+  });
 });

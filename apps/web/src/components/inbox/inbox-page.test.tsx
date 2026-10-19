@@ -1,14 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
+import type { Inbox } from "@hindsight-os/shared";
+import { agent, api, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
 
 const base = api(`/companies/${ids.company}`);
-const routes = (items = inbox().items): MockRoute[] => [
-  { path: `${base}/inbox`, body: { items, unreadCount: items.filter((i) => i.unread).length } },
+const routes = (items = inbox().items, hires: Inbox["hires"] = []): MockRoute[] => [
+  { path: `${base}/inbox`, body: { items, unreadCount: items.filter((i) => i.unread).length, hires } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: api("/me"), body: me() },
 ];
@@ -56,7 +57,7 @@ describe("InboxPage", () => {
     const user = userEvent.setup();
     let items = inbox().items;
     const calls = mockFetch([
-      { path: `${base}/inbox`, body: () => ({ items, unreadCount: items.filter((i) => i.unread).length }) },
+      { path: `${base}/inbox`, body: () => ({ items, unreadCount: items.filter((i) => i.unread).length, hires: [] }) },
       { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
       { path: api("/me"), body: me() },
       {
@@ -91,5 +92,42 @@ describe("InboxPage", () => {
     const last = screen.getByRole("region", { name: "Waiting" });
     expect(within(last).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
     expect(within(screen.getByRole("region", { name: "Awaiting review" })).queryByRole("status")).toBeNull();
+  });
+
+  it("asks about a hire an agent made with one line, the charter it was given, and two buttons", async () => {
+    const user = userEvent.setup();
+    const hire = agent({ id: ids.writer, slug: "engineer", name: "Engineer", role: "engineer", title: "Engineer", charter: "Build the first version of the site.", status: "pending_approval", hiredByAgentId: ids.cmo });
+    const calls = mockFetch([...routes([], [{ agent: hire, requestedBy: agent({ name: "CEO", role: "ceo", title: "Chief Executive Officer" }) }]), { method: "POST", path: `${base}/agents/${ids.writer}/approve`, body: { ...hire, status: "active" }, status: 200 }]);
+    renderWithProviders(<InboxPage />, { company: company() });
+    const group = await screen.findByRole("region", { name: "Needs your approval" });
+    expect(within(group).getByText("CEO wants to hire Engineer as Engineer")).toBeInTheDocument();
+    // What the hire is for, where the operator already is: no navigating to decide.
+    expect(within(group).getByText("Build the first version of the site.")).toBeInTheDocument();
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Decline"]);
+    // The empty state belongs to an inbox with neither tasks nor hires.
+    expect(screen.queryByText("Nothing needs you")).toBeNull();
+    await user.click(within(group).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Engineer hired"));
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`${base}/agents/${ids.writer}/approve`]);
+  });
+
+  it("drops the hire from the inbox once it is answered, and declining says so", async () => {
+    const user = userEvent.setup();
+    const hire = agent({ id: ids.writer, slug: "engineer", name: "Engineer", role: "engineer", title: "Engineer", status: "pending_approval", hiredByAgentId: ids.cmo });
+    let answered = false;
+    mockFetch([
+      { path: `${base}/inbox`, body: () => ({ items: [], unreadCount: 0, hires: answered ? [] : [{ agent: hire, requestedBy: null }] }) },
+      { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+      { path: api("/me"), body: me() },
+      { method: "POST", path: `${base}/agents/${ids.writer}/decline`, body: () => { answered = true; return { ...hire, status: "retired" }; }, status: 200 },
+    ]);
+    renderWithProviders(<InboxPage />, { company: company() });
+    const group = await screen.findByRole("region", { name: "Needs your approval" });
+    // With nobody named, the line is the hire itself.
+    expect(within(group).getByText("Engineer, Engineer")).toBeInTheDocument();
+    await user.click(within(group).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Engineer declined"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Needs your approval" })).toBeNull());
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
   });
 });

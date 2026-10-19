@@ -47,21 +47,29 @@ describe("the stdio MCP server against a served app", () => {
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["hos_me", "hos_report_progress", "hos_block_task", "hos_api_request"]));
-      expect(tools.tools.map((t) => t.name)).not.toContain("hos_hire_agent");
+      expect(tools.tools.map((t) => t.name)).not.toContain("hos_ask_user_questions");
       const me = await client.callTool({ name: "hos_me", arguments: {} });
       expect(me.isError).toBeFalsy();
       expect(JSON.parse(text(me))).toMatchObject({ id: writer.id, companyId, runId, taskId: task.id });
       const progress = await client.callTool({ name: "hos_report_progress", arguments: { body: "Half done." } });
       expect(progress.isError).toBeFalsy();
       expect(JSON.parse(text(progress))).toMatchObject({ author: { kind: "agent", id: writer.id } });
+      // The hiring tool is live, and the hire it makes waits for the operator — the words the CEO's charter was given.
+      const hired = await client.callTool({ name: "hos_hire_agent", arguments: { role: "designer", charter: "Make the brand guide." } });
+      expect(hired.isError).toBeFalsy();
+      expect(JSON.parse(text(hired))).toMatchObject({ role: "designer", status: "pending_approval", hiredByAgentId: writer.id });
     } finally {
       await client.close();
     }
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
+
     const comments = thread.items.filter((i: { type: string }) => i.type === "comment");
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
+    const hires = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json()).hires;
+    expect(hires).toHaveLength(1);
+    expect(hires[0]).toMatchObject({ agent: { name: "Designer", status: "pending_approval" }, requestedBy: { id: writer.id } });
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {
