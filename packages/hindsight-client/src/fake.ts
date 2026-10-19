@@ -92,6 +92,14 @@ export function createFakeHindsight(): FakeHindsight {
       bank.disposition = { ...input.disposition };
       banks.set(input.bankId, bank);
     },
+    async getBankConfig(bankId) {
+      touch("getBankConfig", bankId);
+      const bank = banks.get(bankId);
+      if (!bank) {
+        throw new HindsightError({ operation: "getBankConfig", bankId, status: 404, message: `Hindsight getBankConfig failed with HTTP 404: bank ${bankId} not found` });
+      }
+      return { reflectMission: bank.reflectMission, disposition: { ...bank.disposition } };
+    },
     async deleteBank(bankId) {
       touch("deleteBank", bankId);
       banks.delete(bankId);

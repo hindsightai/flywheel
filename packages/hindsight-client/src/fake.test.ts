@@ -74,4 +74,14 @@ describe("createFakeHindsight", () => {
     await expect(hs.getBankStats("hos-acme")).resolves.toMatchObject({ totalDocuments: 0 });
     expect(hs.calls).toEqual([{ operation: "getBankStats", bankId: "hos-acme" }]);
   });
+
+  it("getBankConfig reads back what ensureBank wrote and 404s for an unknown bank", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
+    const err = await hs.getBankConfig("hos-nope").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "getBankConfig", bankId: "hos-nope", status: 404 });
+    expect(hs.calls.at(-1)).toEqual({ operation: "getBankConfig", bankId: "hos-nope" });
+  });
 });

@@ -20,14 +20,26 @@ export interface BankStats {
 }
 
 /**
+ * `GET /v1/default/banks/{bankId}/config`, the fields Hindsight-OS writes, read from the resolved `config`
+ * object. A trait that was never set resolves to null.
+ */
+export interface BankConfig {
+  reflectMission: string | null;
+  disposition: { skepticism: number | null; literalism: number | null; empathy: number | null };
+}
+
+/**
  * The provisioning and counting surface the server uses (spec §7). Implementations throw
  * `HindsightError { operation, bankId }` for transport and HTTP failures, which the server
- * maps to 502 `hindsight_unavailable`. The real client over the sibling checkout lands in
- * phase 6; phase 2 ships `createFakeHindsight()`.
+ * maps to 502 `hindsight_unavailable`. `createRealHindsight()` implements it over the sibling
+ * checkout's client; `createFakeHindsight()` is the in-memory stand-in for tests and
+ * `HOS_HINDSIGHT_MODE=fake`.
  */
 export interface HindsightBanks {
   /** createBank (PUT, create-or-update) then updateBankConfig; idempotent, so no existence probe. */
   ensureBank(input: EnsureBankInput): Promise<void>;
+  /** Reads the mission and traits back; throws HindsightError with status 404 when the bank does not exist. Used by tests to verify a resync. */
+  getBankConfig(bankId: string): Promise<BankConfig>;
   /** Resolves when the bank is absent; a real implementation must treat Hindsight's 404 as success. */
   deleteBank(bankId: string): Promise<void>;
   getBankStats(bankId: string): Promise<BankStats>;
