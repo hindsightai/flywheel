@@ -447,12 +447,13 @@ export function detectedHarness(overrides: Partial<DetectedHarness> = {}): Detec
   };
 }
 
-/** Claude Code detected and signed in, then the plain command harness. */
+/** Claude Code detected and signed in, the plain command harness, and a coding agent that is installed but has no adapter. */
 export function harnessList(): DetectedHarnessList {
   return {
     items: [
       detectedHarness({ kind: "claude_local", label: "Claude Code", binary: "claude", status: "ready", path: "/usr/local/bin/claude", version: "2.1.269", fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }] }),
       detectedHarness(),
+      detectedHarness({ kind: "cursor", label: "Cursor", binary: "cursor-agent", status: "needs_login", path: "/bin/cursor-agent", adapter: false, fields: [] }),
     ],
     recommended: "claude_local",
   };

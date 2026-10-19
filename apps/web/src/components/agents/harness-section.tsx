@@ -15,11 +15,14 @@ const TONE: Record<EnvironmentCheck["level"], string> = { info: "text-muted-fore
 export function HarnessSection({ agent }: { agent: Agent }) {
   const t = useTranslations("agents.harness");
   const harnesses = useHarnesses();
+  // Only the ones an agent can be run on: the endpoint also reports coding agents detected on the machine that nothing
+  // can run yet, and offering one of those would be a choice the user cannot act on.
+  const runnable = (harnesses.data?.items ?? []).filter((h) => h.adapter);
   const patch = usePatchAgent(agent.companyId, agent.id);
   const test = useTestAgentEnvironment(agent.companyId, agent.id);
   const [kind, setKind] = useState(agent.harness?.kind ?? "");
   const [config, setConfig] = useState<HarnessConfig>(agent.harness?.config ?? {});
-  const selected = harnesses.data?.items.find((h) => h.kind === kind);
+  const selected = runnable.find((h) => h.kind === kind);
   const dirty = kind !== (agent.harness?.kind ?? "") || JSON.stringify(config) !== JSON.stringify(agent.harness?.config ?? {});
   return (
     <Card>
@@ -42,7 +45,7 @@ export function HarnessSection({ agent }: { agent: Agent }) {
             <SelectValue placeholder={t("choose")} />
           </SelectTrigger>
           <SelectContent>
-            {(harnesses.data?.items ?? []).map((h) => (
+            {runnable.map((h) => (
               <SelectItem key={h.kind} value={h.kind} description={h.status === "ready" ? t("ready") : h.status === "needs_login" ? t("needsLogin") : t("missing")}>
                 {h.label}
               </SelectItem>

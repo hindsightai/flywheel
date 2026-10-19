@@ -35,11 +35,36 @@ export async function healthy(url: string, timeoutMs = 2000): Promise<boolean> {
   }
 }
 
-/** The memory service's own variables: everything HINDSIGHT_API_* the operator set passes through; the rest is derived from the config. */
+/**
+ * How each model provider the memory service can be configured with signs in. Exactly the variable for the configured
+ * provider is forwarded: a `claude-code` memory service that also saw ANTHROPIC_API_KEY would quietly bill every call
+ * per token instead of using the subscription the user signed in with, and the other keys are none of its business.
+ * `openai-codex` (and `claude-code` without a token) sign in from the user's home, which is forwarded below.
+ */
+const PROVIDER_CREDENTIALS: Record<InstanceConfig["hindsight"]["llmProvider"], readonly string[]> = {
+  "claude-code": ["CLAUDE_CODE_OAUTH_TOKEN"],
+  "openai-codex": [],
+  openai: ["OPENAI_API_KEY"],
+  anthropic: ["ANTHROPIC_API_KEY"],
+  gemini: ["GEMINI_API_KEY"],
+  ollama: [],
+};
+
+/**
+ * The memory service's own variables: everything HINDSIGHT_API_* the operator set passes through, plus the sign-in its
+ * configured provider uses; the rest is derived from the config. Nothing else of the environment reaches it.
+ */
+export function providerCredentials(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const key of PROVIDER_CREDENTIALS[config.hindsight.llmProvider]) if (env[key] !== undefined) out[key] = env[key];
+  return out;
+}
+
 export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
+  const credentials = PROVIDER_CREDENTIALS[config.hindsight.llmProvider];
   for (const [k, v] of Object.entries(env))
-    if (v !== undefined && (k.startsWith("HINDSIGHT_API_") || ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME", "HF_HOME"].includes(k))) out[k] = v;
+    if (v !== undefined && (k.startsWith("HINDSIGHT_API_") || credentials.includes(k) || ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME", "HF_HOME"].includes(k))) out[k] = v;
   out.HINDSIGHT_API_HOST = "127.0.0.1";
   out.HINDSIGHT_API_PORT = String(config.hindsight.port);
   // pg0: the memory service's own Postgres with pgvector, named per instance; the port is the free one `onboard`
@@ -132,6 +157,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const dockerEnv = Object.entries(childEnv)
       .filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST")
       .flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+    // The provider's sign-in goes by name, not value: `-e NAME` takes it from this process's environment, so the token
+    // never appears in a command line (which `ps` shows to every user on the machine).
+    const credentials = providerCredentials(config, env);
+    const credentialFlags = Object.keys(credentials).flatMap((k) => ["-e", k]);
     say("starting the memory service (the first start downloads several GB and can take several minutes)");
     log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
@@ -140,8 +169,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
       source: "docker",
       child: hindsightSpec({
         command: "docker",
-        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...dockerEnv, "ghcr.io/vectorize-io/hindsight:latest"],
-        env: { PATH: env.PATH },
+        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...dockerEnv, ...credentialFlags, "ghcr.io/vectorize-io/hindsight:latest"],
+        env: { PATH: env.PATH, ...credentials },
         port: config.hindsight.port,
         log: input.log,
       }),

@@ -29,6 +29,13 @@
       "when": 1792399516857,
       "tag": "0003_runtime_core",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792424174865,
+      "tag": "0004_p1_onboarding",
+      "breakpoints": true
     }
   ]
 }

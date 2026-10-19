@@ -111,3 +111,60 @@ test("the screen says what is starting and nothing about the engine; the diagnos
   for (const line of said) assert.doesNotMatch(line, /hindsight|uvx?\b|docker|--from/i, line);
   assert.ok(logged.some((l) => l.includes("hindsight-api==1.0.0")), logged.join(" | "));
 });
+
+test("the memory service receives the credential its configured provider signs in with, and no other", () => {
+  const base = defaultConfig("default");
+  const env = {
+    PATH: "/usr/bin",
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-tok",
+    ANTHROPIC_API_KEY: "sk-ant-key",
+    OPENAI_API_KEY: "sk-openai",
+    GEMINI_API_KEY: "g-key",
+    AWS_SECRET_ACCESS_KEY: "nope",
+  };
+  // claude-code signs in with the subscription token; an API key would quietly bill per call instead, so it is left out.
+  const claude = hindsightChildEnv({ ...base, hindsight: { ...base.hindsight, llmProvider: "claude-code" } }, env);
+  assert.equal(claude.CLAUDE_CODE_OAUTH_TOKEN, "sk-ant-oat01-tok");
+  assert.equal(claude.ANTHROPIC_API_KEY, undefined);
+  assert.equal(claude.OPENAI_API_KEY, undefined);
+  assert.equal(claude.AWS_SECRET_ACCESS_KEY, undefined);
+
+  const openai = hindsightChildEnv({ ...base, hindsight: { ...base.hindsight, llmProvider: "openai" } }, env);
+  assert.equal(openai.OPENAI_API_KEY, "sk-openai");
+  assert.equal(openai.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+
+  const anthropic = hindsightChildEnv({ ...base, hindsight: { ...base.hindsight, llmProvider: "anthropic" } }, env);
+  assert.equal(anthropic.ANTHROPIC_API_KEY, "sk-ant-key");
+  assert.equal(anthropic.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+
+  const gemini = hindsightChildEnv({ ...base, hindsight: { ...base.hindsight, llmProvider: "gemini" } }, env);
+  assert.equal(gemini.GEMINI_API_KEY, "g-key");
+
+  // The Codex login lives in the user's home, not in a variable.
+  const codex = hindsightChildEnv({ ...base, hindsight: { ...base.hindsight, llmProvider: "openai-codex" } }, { ...env, HOME: "/Users/t" });
+  assert.equal(codex.OPENAI_API_KEY, undefined);
+  assert.equal(codex.HOME, "/Users/t");
+});
+
+test("the docker fallback passes the provider sign-in by name, so no token is ever on a command line", async () => {
+  const base = defaultConfig("default");
+  const result = await ensureHindsight(
+    {
+      paths,
+      config: { ...base, hindsight: { ...base.hindsight, llmProvider: "claude-code" as const } },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-tok" },
+      ...quiet,
+    },
+    {
+      healthy: async () => false,
+      exec: fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } }),
+      ensureUv: async () => {
+        throw new Error("no network");
+      },
+    },
+  );
+  const args = result.child!.args.join(" ");
+  assert.ok(args.includes("-e CLAUDE_CODE_OAUTH_TOKEN "), args);
+  assert.ok(!args.includes("sk-ant-oat01-tok"), args);
+  assert.equal(result.child!.env!.CLAUDE_CODE_OAUTH_TOKEN, "sk-ant-oat01-tok");
+});

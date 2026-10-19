@@ -63,6 +63,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/runs/{id}/log",
       "/api/v1/companies/{companyId}/runs/{id}/retry-now",
       "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
+      "/api/v1/companies/{companyId}/secrets",
+      "/api/v1/companies/{companyId}/secrets/{key}",
       "/api/v1/companies/{companyId}/tasks",
       "/api/v1/companies/{companyId}/tasks/by-identifier/{identifier}",
       "/api/v1/companies/{companyId}/tasks/{id}",
@@ -80,6 +82,10 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{id}",
       "/api/v1/health",
       "/api/v1/instance/harnesses",
+      "/api/v1/instance/harnesses/claude_local/login",
+      "/api/v1/instance/harnesses/claude_local/login/{id}",
+      "/api/v1/instance/harnesses/claude_local/login/{id}/cancel",
+      "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
     ]);
     const components = [
@@ -133,6 +139,13 @@ describe("OpenAPI document", () => {
       "DetectedHarness",
       "DetectedHarnessList",
       "EnvironmentTest",
+      // P1 install and onboarding: the sign-in session and the secret keys a company has stored.
+      "ClaudeLoginStart",
+      "ClaudeLoginSession",
+      "ClaudeLoginCode",
+      "CompanySecretSummary",
+      "CompanySecretList",
+      "CompanySecretPut",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

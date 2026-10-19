@@ -14,6 +14,7 @@ export * from "./api/blockers";
 export * from "./api/runtime";
 export * from "./api/activity";
 export * from "./api/instance";
+export * from "./api/secrets";
 export * from "./errors/describe";
 export * from "./domain/slug";
 export * from "./domain/scope";

@@ -21,6 +21,7 @@ import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
+import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
 import { buildRunPrompt } from "./prompt";
@@ -48,12 +49,27 @@ export interface ExecutorDeps {
   keys: AgentKeyService;
   agents: Pick<AgentService, "recordError">;
   agentApi: Pick<AgentApiService, "deliverQueued">;
+  /** The company's own provider credentials, decrypted for the child that needs them (never logged, never in a run's record). */
+  secrets: Pick<SecretsService, "readValue">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   memory?: RunMemory | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
 type FinalizeResult = Omit<AdapterExecutionResult, "failureCode"> & { failureCode: FailureCode | null };
+
+/**
+ * The credentials a harness may be run with. Whatever the company stored under one of these keys is decrypted into the
+ * run's environment; anything else it stored is its own business and never leaves the server.
+ */
+export const HARNESS_SECRET_KEYS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "CURSOR_API_KEY"] as const;
+
+export async function loadHarnessSecrets(secrets: Pick<SecretsService, "readValue">, companyId: string): Promise<Record<string, string>> {
+  const found = await Promise.all(HARNESS_SECRET_KEYS.map(async (key): Promise<[string, string | null]> => [key, await secrets.readValue(companyId, key)]));
+  const env: Record<string, string> = {};
+  for (const [key, value] of found) if (value !== null) env[key] = value;
+  return env;
+}
 
 export const MAX_CONTINUATIONS = 2; // Paperclip DEFAULT_MAX_LIVENESS_CONTINUATION_ATTEMPTS
 const FINALIZE_DEADLINE_MS = 60_000; // Paperclip runtime-execution.ts:932-940
@@ -123,6 +139,8 @@ export function createExecutor(deps: ExecutorDeps) {
       const built = await buildContext(run, agent, company);
       await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics });
       const env: Record<string, string> = {
+        // The company's provider credentials first, so nothing can shadow the run's own identity below.
+        ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
         HOS_API_URL: deps.config.publicUrl,
         HOS_API_KEY: key.token,
         HOS_COMPANY_ID: run.companyId,

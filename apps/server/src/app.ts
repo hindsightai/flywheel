@@ -7,6 +7,7 @@ import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
+import { createSecretBox, loadInstanceKey } from "./crypto/secret-box";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
@@ -23,6 +24,7 @@ import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
+import { secretRoutes } from "./routes/secrets";
 import { taskRoutes } from "./routes/tasks";
 import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
@@ -33,12 +35,15 @@ import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
+import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
+import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
 import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
+import { createSecretsService } from "./services/secrets";
 import { createTaskService } from "./services/tasks";
 import { createWakeService } from "./services/wakes";
 
@@ -58,6 +63,10 @@ export type AppDeps = HealthDeps & {
   currentUser: CurrentUserResolver;
   /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
   registry?: AdapterRegistry | undefined;
+  /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
+  harnessProbes?: HarnessProbeDeps | undefined;
+  /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
+  spawnPty?: (() => PtyChild) | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -70,6 +79,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+  // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
+  // instead of storing a value in the clear.
+  const instanceKey = loadInstanceKey(config);
+  const secrets = createSecretsService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null });
+  const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
+  // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
+  // part of the session the UI polls.
+  const claudeLogin = createClaudeLoginService({ spawnPty: deps.spawnPty ?? spawnSetupTokenPty, storeToken: (companyId, token) => secrets.put(companyId, "CLAUDE_CODE_OAUTH_TOKEN", token) });
   // Late binding: the wake service is built before the scheduler it kicks.
   const kicker = { kick: () => {} };
   const wakes = createWakeService({
@@ -105,14 +122,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, secrets, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, runtime };
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, registry, runtime } = services;
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -136,7 +153,7 @@ export function createApp({ config, deps, services = createServices({ config, de
 
   app.route("/", healthRoutes(config, deps));
   app.route("/", meRoutes({ db: deps.db, principal }));
-  app.route("/", harnessRoutes({ registry }));
+  app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi }));
@@ -148,6 +165,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));
+  app.route("/", secretRoutes({ secrets }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

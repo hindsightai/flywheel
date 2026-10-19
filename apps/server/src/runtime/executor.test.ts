@@ -164,3 +164,29 @@ describe("result contract", () => {
     expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
   });
 });
+
+describe("the company's own provider credentials", () => {
+  it("are decrypted into the run environment, and nothing else the company stored is", async () => {
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/ANTHROPIC_API_KEY`, { value: "sk-ant-company" });
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/CLAUDE_CODE_OAUTH_TOKEN`, { value: "sk-ant-oat01-company" });
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/STRIPE_API_KEY`, { value: "sk-live-not-a-harness-key" });
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect((await latestRun(t.id)).status).toBe("completed");
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.ANTHROPIC_API_KEY).toBe("sk-ant-company");
+    expect(call.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-company");
+    expect(call.env.STRIPE_API_KEY).toBeUndefined();
+    // The secret never reaches the run's own record of itself.
+    const events = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${(await latestRun(t.id)).id}/events`)).json();
+    expect(JSON.stringify(events)).not.toContain("sk-ant-company");
+  });
+
+  it("are absent from the run environment when the company stored none", async () => {
+    await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(call.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+});

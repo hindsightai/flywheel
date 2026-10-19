@@ -158,6 +158,17 @@ describe("AgentPage", () => {
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ harness: { kind: "process", config: { command: "/usr/local/bin/my-agent" } } });
   });
 
+  it("offers only the harnesses an agent can actually be run on", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes(writer({ harness: { kind: "process", config: {} } })));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("combobox", { name: "Harness" }));
+    expect(await screen.findByRole("option", { name: /Claude Code/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Command/ })).toBeInTheDocument();
+    // Detected on the machine, but nothing can run it yet, so it is not a choice to make.
+    expect(screen.queryByRole("option", { name: /Cursor/ })).toBeNull();
+  });
+
   it("tests the setup and lists each check as a sentence", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(writer({ harness: { kind: "claude_local", config: {} } })), { method: "POST", path: `${agentPath}/test-environment`, status: 200, body: environmentTest() }]);

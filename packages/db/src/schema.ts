@@ -610,3 +610,38 @@ export const agentTaskSessions = hos.table(
   },
   (t) => [primaryKey({ columns: [t.agentId, t.taskId] })],
 );
+
+// ---- P1 install and onboarding ----
+
+/**
+ * Provider credentials a company's agents run with, encrypted with the instance key
+ * (`apps/server/src/crypto/secret-box.ts`). No route ever returns a value; only adapters read them, server-side.
+ */
+export const companySecrets = hos.table(
+  "company_secrets",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    /** `v1:<iv>:<tag>:<ciphertext>`, bound to this company and key by the cipher's associated data. */
+    ciphertext: text("ciphertext").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique("company_secrets_company_key_unique").on(t.companyId, t.key), check("company_secrets_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9_]{1,63}$'`)],
+);
+
+/** One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids. */
+export const companyOnboarding = hos.table("company_onboarding", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  ceoAgentId: uuid("ceo_agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  harnessKind: text("harness_kind").notNull(),
+  completedAt: tz("completed_at").notNull().defaultNow(),
+});
