@@ -1,0 +1,91 @@
+"use client";
+
+import { useState } from "react";
+import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { TaskRelationKind, type TaskDetail, type TaskRelation } from "@hindsight-os/shared";
+import { Badge, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useCreateRelation, useDeleteRelation, useTasksByIds } from "@/lib/api/tasks";
+import { ContextPaneSection } from "@/components/context-pane";
+import { TaskPicker } from "@/components/tasks/task-picker";
+
+/** Spec §5 relations: `blocks` is directional (read from this task's side), `relates_to` and `duplicates` are symmetric. The other task is resolved by id for its identifier. */
+export function RelationsSection({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
+  const t = useTranslations("task");
+  const tr = useTranslations("tasks.relation");
+  const tpick = useTranslations("tasks.picker");
+  const create = useCreateRelation(companyId, task.id);
+  const remove = useDeleteRelation(companyId);
+  const [kind, setKind] = useState<TaskRelationKind>("blocks");
+  const otherIds = task.relations.map((relation) => (relation.taskId === task.id ? relation.relatedTaskId : relation.taskId));
+  const others = useTasksByIds(companyId, otherIds);
+
+  const describe = (relation: TaskRelation): string => {
+    if (relation.kind === "blocks") return relation.taskId === task.id ? tr("blocks") : tr("blocked_by");
+    return tr(relation.kind);
+  };
+
+  return (
+    <ContextPaneSection title={t("relations")}>
+      <div className="flex flex-col gap-3">
+        {task.relations.length === 0 ? (
+          <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {task.relations.map((relation, index) => {
+              const other = others[index]?.data;
+              return (
+                <li key={relation.id} className="flex items-center gap-2 text-[13px]">
+                  <Badge variant="outline">{describe(relation)}</Badge>
+                  {other ? (
+                    <Link href={`/c/${slug}/tasks/${other.identifier}`} className="min-w-0 flex-1 truncate font-mono text-[12px] text-primary hover:underline">
+                      {other.identifier}
+                    </Link>
+                  ) : (
+                    <Skeleton className="h-4 flex-1" />
+                  )}
+                  <IconButton
+                    aria-label={other ? `${t("removeRelation")} ${other.identifier}` : t("removeRelation")}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(relation.id, { onSuccess: () => toast.success(t("relationRemoved")) })}
+                  >
+                    <X />
+                  </IconButton>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2">
+          <Select
+            value={kind}
+            onValueChange={(value) => {
+              const parsed = TaskRelationKind.safeParse(value);
+              if (parsed.success) setKind(parsed.data);
+            }}
+          >
+            <SelectTrigger aria-label={t("relationKind")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TaskRelationKind.options.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {tr(option)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <TaskPicker
+            companyId={companyId}
+            excludeId={task.id}
+            actionLabel={tpick("add")}
+            inputLabel={t("addRelation")}
+            onPick={(found) => create.mutate({ relatedTaskId: found.id, kind }, { onSuccess: () => toast.success(t("relationAdded")) })}
+          />
+        </div>
+      </div>
+    </ContextPaneSection>
+  );
+}

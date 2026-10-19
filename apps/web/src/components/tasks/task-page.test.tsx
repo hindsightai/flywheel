@@ -1,0 +1,155 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import type { TaskDetail } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
+import { api, cmo, comment, company, goal, ids, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
+import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { TaskPage } from "./task-page";
+
+const base = api(`/companies/${ids.company}`);
+const at = "2026-10-18T12:00:00.000Z";
+
+/** The by-identifier route answers with the latest state so a PATCH is not undone by the refetch that follows it. */
+function liveTask(initial: TaskDetail = taskDetail()) {
+  let current = initial;
+  const routes: MockRoute[] = [
+    { path: `${base}/tasks/by-identifier/ACME-1`, body: () => current },
+    {
+      method: "PATCH",
+      path: `${base}/tasks/${ids.task1}`,
+      body: (patch: unknown) => {
+        current = { ...current, ...(patch as Partial<TaskDetail>) };
+        return task(current);
+      },
+    },
+  ];
+  return routes;
+}
+
+const shared = (): MockRoute[] => [
+  { path: `${base}/tasks/${ids.task1}/thread`, body: thread() },
+  { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+  { path: `${base}/projects`, body: { items: [project()] } },
+  { path: `${base}/goals`, body: { items: [goal()] } },
+  { path: api("/me"), body: me() },
+];
+
+const open = () => renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+const row = (rows: HTMLElement[], index: number) => rows[index] as HTMLElement;
+
+describe("TaskPage", () => {
+  it("shows a skeleton while loading", () => {
+    pendingFetch();
+    open();
+    expect(screen.getByTestId("page-skeleton")).toBeInTheDocument();
+  });
+
+  it("explains an unknown identifier with a way back", async () => {
+    mockFetch([...shared(), { path: `${base}/tasks/by-identifier/ACME-1`, status: 404, body: apiError("not_found", "Task not found") }]);
+    open();
+    expect(await screen.findByText("Task not found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to tasks" })).toHaveAttribute("href", "/c/acme/tasks");
+  });
+
+  it("renders the thread in order: activity with before and after, then the comment, then the assignment", async () => {
+    mockFetch([...shared(), ...liveTask()]);
+    open();
+    expect(await screen.findByRole("heading", { name: "Write the script" })).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Thread" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(await within(row(rows, 0)).findByText("Local Operator")).toBeInTheDocument();
+    expect(row(rows, 0)).toHaveTextContent("changed the status");
+    expect(within(row(rows, 0)).getByText("Triage")).toBeInTheDocument();
+    expect(within(row(rows, 0)).getByText("Todo")).toBeInTheDocument();
+    expect(row(rows, 1)).toHaveTextContent("Looks good, ship it.");
+    expect(row(rows, 2)).toHaveTextContent("Casey Morgan");
+    expect(row(rows, 2)).toHaveTextContent("changed the assignee");
+    expect(row(rows, 2)).toHaveTextContent("Unassigned");
+    expect(row(rows, 2)).toHaveTextContent("Wren Ito");
+  });
+
+  it("posts a comment and clears the composer", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...shared(), ...liveTask(), { method: "POST", path: `${base}/tasks/${ids.task1}/comments`, body: (body: unknown) => ({ ...comment(), ...(body as object) }) }]);
+    open();
+    const box = await screen.findByRole("textbox", { name: "Comment" });
+    await user.type(box, "On it.");
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ body: "On it." }));
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  it("edits and deletes the operator's own comment", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...shared(),
+      ...liveTask(),
+      { method: "PATCH", path: `${base}/comments/${ids.comment}`, body: (body: unknown) => ({ ...comment(), ...(body as object), editedAt: at }) },
+      { method: "DELETE", path: `${base}/comments/${ids.comment}` },
+    ]);
+    open();
+    await user.click(await screen.findByRole("button", { name: "Edit comment" }));
+    const box = screen.getByRole("textbox", { name: "Edit comment" });
+    await user.clear(box);
+    await user.type(box, "Looks great.");
+    await user.click(screen.getByRole("button", { name: "Save comment" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH" && c.url.includes("/comments/"))?.body).toEqual({ body: "Looks great." }));
+
+    await user.click(await screen.findByRole("button", { name: "Delete comment" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this comment?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete comment" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === `${base}/comments/${ids.comment}`)).toBe(true));
+  });
+
+  it("changes the status from the context pane and keeps the header in step", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...shared(), ...liveTask()]);
+    open();
+    await screen.findByRole("heading", { name: "Write the script" });
+    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(await screen.findByRole("option", { name: "In progress" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Task updated"));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "in_progress" });
+    await waitFor(() => expect(screen.getAllByText("In progress").length).toBeGreaterThan(0));
+  });
+
+  it("lists relations with the other task's identifier, adds one by identifier, and removes one", async () => {
+    const user = userEvent.setup();
+    const withRelation = taskDetail({ relations: [{ id: ids.relation, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task2, kind: "blocks", createdAt: at }] });
+    const calls = mockFetch([
+      ...shared(),
+      ...liveTask(withRelation),
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [] } },
+      { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
+      { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
+      { method: "DELETE", path: `${base}/relations/${ids.relation}` },
+    ]);
+    open();
+    expect(await screen.findByRole("link", { name: "ACME-2" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+    expect(screen.getAllByText("Blocks").length).toBeGreaterThan(0); // the row badge (the kind select also reads "Blocks")
+
+    await user.type(screen.getByRole("textbox", { name: "Add relation" }), "ACME-3");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Relation added"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ relatedTaskId: ids.task3, kind: "blocks" });
+
+    await user.click(screen.getByRole("button", { name: "Remove relation ACME-2" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Relation removed"));
+    expect(calls.some((c) => c.method === "DELETE" && c.url === `${base}/relations/${ids.relation}`)).toBe(true);
+  });
+
+  it("deletes the task after confirmation and returns to the list", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...shared(), ...liveTask(), { method: "DELETE", path: `${base}/tasks/${ids.task1}` }]);
+    open();
+    await user.click(await screen.findByRole("button", { name: "Delete task" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete ACME-1?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete task" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks"));
+    expect(calls.some((c) => c.method === "DELETE" && c.url === `${base}/tasks/${ids.task1}`)).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("ACME-1 deleted");
+  });
+});

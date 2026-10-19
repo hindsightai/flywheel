@@ -1,0 +1,115 @@
+"use client";
+
+import { ListChecks } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import type { TaskDetail } from "@hindsight-os/shared";
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { isApiError } from "@/lib/api/client";
+import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
+import { PageContainer } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { DocumentsPanel } from "@/components/documents/documents-panel";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { MarkdownField } from "@/components/markdown-field";
+import { PageSkeleton } from "@/components/page-skeleton";
+import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
+import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
+import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
+import { TaskThread } from "@/components/tasks/task-thread";
+import { TaskTitle } from "@/components/tasks/task-title";
+
+/** Spec §8 /tasks/[identifier]: resolved through GET .../tasks/by-identifier so the URL carries the task's own name. */
+export function TaskPage({ identifier }: { identifier: string }) {
+  const company = useCompany();
+  const t = useTranslations("task");
+  const task = useTaskByIdentifier(company.id, identifier);
+
+  if (task.isPending) return <PageSkeleton />;
+  if (isApiError(task.error, "not_found")) {
+    return (
+      <PageContainer>
+        <EmptyState
+          icon={ListChecks}
+          title={t("notFound")}
+          description={t("notFoundHint", { identifier })}
+          action={
+            <Button variant="outline" asChild>
+              <Link href={`/c/${company.slug}/tasks`}>{t("backToTasks")}</Link>
+            </Button>
+          }
+        />
+      </PageContainer>
+    );
+  }
+  if (task.error) {
+    return (
+      <PageContainer>
+        <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+      </PageContainer>
+    );
+  }
+  return <TaskPageContent task={task.data} companyId={company.id} slug={company.slug} />;
+}
+
+function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
+  const t = useTranslations("task");
+  const patch = usePatchTask(companyId, task.id);
+
+  return (
+    <PageContainer>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
+          <Link href={`/c/${slug}/tasks`} className="hover:underline">
+            {t("backToTasks")}
+          </Link>
+          <span aria-hidden>/</span>
+          <span className="font-mono text-foreground">{task.identifier}</span>
+          <TaskStatusBadge status={task.status} />
+          <PriorityBadge priority={task.priority} />
+          <div className="flex-1" />
+          <DeleteTaskButton task={task} companyId={companyId} slug={slug} />
+        </div>
+        <TaskTitle task={task} companyId={companyId} />
+      </div>
+
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          <MarkdownField
+            id="task-description"
+            label={t("description")}
+            value={task.description}
+            emptyLabel={t("descriptionEmpty")}
+            isPending={patch.isPending}
+            onSave={(next, done) =>
+              patch.mutate(
+                { description: next },
+                {
+                  onSuccess: () => {
+                    toast.success(t("descriptionSaved"));
+                    done();
+                  },
+                },
+              )
+            }
+          />
+          <Tabs defaultValue="thread">
+            <TabsList>
+              <TabsTrigger value="thread">{t("tabThread")}</TabsTrigger>
+              <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="thread">
+              <TaskThread companyId={companyId} taskId={task.id} />
+            </TabsContent>
+            <TabsContent value="documents">
+              <DocumentsPanel ownerKind="task" ownerId={task.id} />
+            </TabsContent>
+          </Tabs>
+        </div>
+        <TaskPropertiesPane task={task} companyId={companyId} slug={slug} />
+      </div>
+    </PageContainer>
+  );
+}
