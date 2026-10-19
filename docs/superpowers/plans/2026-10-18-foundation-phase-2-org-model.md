@@ -3091,11 +3091,11 @@ describe("POST .../agents (hire)", () => {
     const noSlug = await hire({ name: "!!!", title: "T" });
     expect(noSlug.res.status).toBe(400);
     expect(noSlug.body.error.details.fields[0].path).toBe("slug");
-    expect((await hire({ name: "X", title: "T" }, UNKNOWN)).res.status).toBe(404);
-    expect((await hire({ name: "X", title: "T", reportsToAgentId: UNKNOWN })).res.status).toBe(404);
+    expect((await hire({ name: "Xavier", title: "T" }, UNKNOWN)).res.status).toBe(404);
+    expect((await hire({ name: "Xavier", title: "T", reportsToAgentId: UNKNOWN })).res.status).toBe(404);
     const gone = (await hire({ name: "Gone", title: "T" })).body;
     await ctx.request("POST", `${base(companyId)}/${gone.id}/retire`);
-    expect((await hire({ name: "Y", title: "T", reportsToAgentId: gone.id })).res.status).toBe(409);
+    expect((await hire({ name: "Yves", title: "T", reportsToAgentId: gone.id })).res.status).toBe(409);
   });
 });
 
