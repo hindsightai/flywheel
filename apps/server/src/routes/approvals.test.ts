@@ -98,6 +98,29 @@ describe("approvals", () => {
     expect(history.filter((row) => row.resolvedAt === null)).toHaveLength(0);
   });
 
+  it("keeps an open approval's sentence through a run that advances the task", async () => {
+    const { id, agent } = await company();
+    const task = await taskInProgress(id, agent.id, "Ship it");
+    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    const waiting = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads" } });
+
+    // A run goes ahead on the task anyway (the operator asked for one) and gets work done: a comment, so the outcome is `advanced`.
+    expect((await ctx.request("POST", `/api/v1/companies/${id}/agents/${agent.id}/wakeup`, { taskId: task.id })).status).toBe(202);
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const runs = (await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}/runs`)).json()).items as { status: string; outcome: string | null }[];
+    expect(runs[0]).toMatchObject({ status: "completed", outcome: "advanced" });
+
+    // The operator still owes an answer, so the sentence is still true: same cause, same clock, and no second blocker row.
+    const after = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
+    expect(after.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads", agent: "Writer" } });
+    expect(after.blockedReason.since).toBe(waiting.blockedReason.since);
+    const history = (await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}/blockers`)).json()).items as { cause: string; resolvedAt: string | null }[];
+    expect(history.filter((row) => row.resolvedAt === null)).toHaveLength(1);
+    expect(history.filter((row) => row.cause === "approval_pending")).toHaveLength(1);
+  });
+
   it("needs the approval-request claim and a key, not a run", async () => {
     const { id, agent } = await company();
     const run = await startRun(ctx, id, agent.id, null);

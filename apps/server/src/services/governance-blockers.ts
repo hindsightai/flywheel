@@ -1,7 +1,7 @@
 import type { Executor } from "@hindsight-os/db";
-import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
+import { BLOCKED_REASON_CODES, type BlockedReasonCode, type BlockedReasonParams } from "@hindsight-os/shared";
 import { findTask } from "../repos/tasks";
-import type { BlockerService } from "./blockers";
+import type { BlockerService, ClearInput } from "./blockers";
 
 /** One open governance cause on a task: the oldest wins, because the inbox orders by age and the task must agree. */
 export interface GovernanceCause {
@@ -16,11 +16,20 @@ export type GovernanceProvider = (tx: Executor, companyId: string, taskId: strin
 /** Every code the recompute may own. `release` only clears one of these, so a watchdog or dependency sentence is never stolen. */
 export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
 
+/**
+ * What the run path resolves: every cause the runtime itself wrote, and none of the operator's. A wake being admitted
+ * and a run getting work done say the machine moved; neither is an answer to an approval or a question, so those are
+ * left to the recompute, which restates the oldest one still open.
+ */
+export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => !GOVERNANCE_CODES.includes(code));
+
 export interface ReleaseInput {
   companyId: string;
   taskId: string;
   codes: readonly BlockedReasonCode[];
-  resolvedBy: "operator" | "run_advanced";
+  resolvedBy: ClearInput["resolvedBy"];
+  /** The run whose work resolved it, so the `unblocked` activity row points at it (the runtime's clears carry one). */
+  runId?: string | undefined;
 }
 
 export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
@@ -59,7 +68,7 @@ export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
       const task = await findTask(tx, input.companyId, input.taskId);
       if (!task) return null;
       if (task.blockedReasonCode && input.codes.includes(task.blockedReasonCode as BlockedReasonCode)) {
-        await deps.blockers.clear(tx, { companyId: input.companyId, taskId: input.taskId, resolvedBy: input.resolvedBy });
+        await deps.blockers.clear(tx, { companyId: input.companyId, taskId: input.taskId, resolvedBy: input.resolvedBy, runId: input.runId });
       }
       return recompute(tx, input.companyId, input.taskId);
     },

@@ -11,6 +11,7 @@ import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
 import { claimDueWakes, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
 import { decideAdmission } from "./admission";
@@ -24,6 +25,8 @@ export interface SchedulerDeps {
   runs: RunService;
   wakes: WakeService;
   blockers: BlockerService;
+  /** An admitted wake clears what the runtime had left on the task, and leaves whatever the operator still owes. */
+  governance: Pick<GovernanceBlockers, "release">;
   tasks: Pick<TaskService, "blockStatus">;
   executor: RunExecutor;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
@@ -169,7 +172,9 @@ export function createScheduler(deps: SchedulerDeps) {
       forceFreshSession: payload.forceFreshSession,
     });
     await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
-    if (wake.taskId) await deps.blockers.clear(tx, { companyId: wake.companyId, taskId: wake.taskId, resolvedBy: "wake_admitted" });
+    // The task is moving again, so the runtime's own sentence goes; a governance cause the operator has not answered stays,
+    // because a run starting is not an answer, and the recompute restates the oldest one still open.
+    if (wake.taskId) await deps.governance.release(tx, { companyId: wake.companyId, taskId: wake.taskId, codes: RUN_RESOLVED_CODES, resolvedBy: "wake_admitted", runId: run.id });
     if (agent.blockedReasonCode) await deps.blockers.clearAgent(tx, { companyId: wake.companyId, agentId: agent.id, resolvedBy: "wake_admitted" });
     await updateAgent(tx, wake.companyId, agent.id, { lastRunAt: now });
     return { counter: "admitted", runId: run.id };

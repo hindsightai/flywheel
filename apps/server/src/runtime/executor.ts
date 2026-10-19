@@ -21,6 +21,7 @@ import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -48,6 +49,8 @@ export interface ExecutorDeps {
   runs: RunService;
   wakes: WakeService;
   blockers: BlockerService;
+  /** A run's own clears go through here: it clears what the run resolved and restates whatever the operator still owes. */
+  governance: Pick<GovernanceBlockers, "release">;
   keys: AgentKeyService;
   agents: Pick<AgentService, "recordError">;
   agentApi: Pick<AgentApiService, "deliverQueued">;
@@ -337,7 +340,10 @@ export function createExecutor(deps: ExecutorDeps) {
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
-      await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "run_advanced", runId: run.id });
+      // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
+      // an open approval or question outlives the run that happened to move the work along. One transaction, so the task
+      // never shows a moment with nothing on it.
+      await db.transaction((tx) => deps.governance.release(tx, { companyId: run.companyId, taskId: task.id, codes: RUN_RESOLVED_CODES, resolvedBy: "run_advanced", runId: run.id }));
       return;
     }
     if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)
@@ -357,8 +363,11 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!taskId) return;
     const deferred = await listDeferredForTask(db, companyId, taskId);
     if (deferred.length === 0) return;
-    await db.transaction((tx) => deps.wakes.promoteDeferred(tx, deferred));
-    await deps.blockers.clear(null, { companyId, taskId, resolvedBy: "wake_admitted" });
+    await db.transaction(async (tx) => {
+      await deps.wakes.promoteDeferred(tx, deferred);
+      // The `deferred` sentence is the runtime's own; a governance cause on the same task is not resolved by a promotion.
+      await deps.governance.release(tx, { companyId, taskId, codes: RUN_RESOLVED_CODES, resolvedBy: "wake_admitted" });
+    });
   }
 
   return {
