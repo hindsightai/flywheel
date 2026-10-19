@@ -3583,7 +3583,7 @@ type Node = { slug: string; reports: Node[] };
 const shape = (n: Node): unknown => ({ [n.slug]: n.reports.map(shape) });
 
 describe("GET .../org-chart", () => {
-  it("returns the tree of active agents, roots and reports ordered by name", async () => {
+  it("returns the tree of non-retired agents, roots and reports ordered by name", async () => {
     await team();
     const res = await ctx.request("GET", `${base()}/org-chart`);
     expect(res.status).toBe(200);
@@ -3697,9 +3697,10 @@ import { bankIdFor, bankUrl } from "./companies";
 Add this pure function above `createAgentService`:
 ```ts
 /**
- * Nests active agents under their managers. Rows arrive sorted by name, so roots and
+ * Nests non-retired agents under their managers. Rows arrive sorted by name, so roots and
  * reports keep that order. A manager missing from the active set makes the agent a root
- * rather than dropping it; a visited-set guards against a loop that slipped past the write check.
+ * rather than dropping it. Members of a reporting loop have no path from any root, so after the
+ * normal pass every unvisited row is promoted to a root and the visited-set breaks the loop below it.
  */
 export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
   const ids = new Set(rows.map((row) => row.id));
@@ -3722,7 +3723,9 @@ export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
       reports: (childrenOf.get(row.id) ?? []).filter((child) => !visited.has(child.id)).map(build),
     };
   };
-  return (childrenOf.get(null) ?? []).map(build);
+  const roots = (childrenOf.get(null) ?? []).map(build);
+  for (const row of rows) if (!visited.has(row.id)) roots.push(build(row));
+  return roots;
 }
 ```
 
@@ -3761,7 +3764,7 @@ const orgChartRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/org-chart",
   tags,
-  summary: "The org chart as a tree of active agents",
+  summary: "The org chart as a tree of non-retired agents",
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Org chart", content: { "application/json": { schema: OrgChart } } },

@@ -41,9 +41,10 @@ export function wouldCreateCycle(agentId: string, managerId: string, rows: reado
 }
 
 /**
- * Nests active agents under their managers. Rows arrive sorted by name, so roots and
+ * Nests non-retired agents under their managers. Rows arrive sorted by name, so roots and
  * reports keep that order. A manager missing from the active set makes the agent a root
- * rather than dropping it; a visited-set guards against a loop that slipped past the write check.
+ * rather than dropping it. Members of a reporting loop have no path from any root, so after the
+ * normal pass every unvisited row is promoted to a root and the visited-set breaks the loop below it.
  */
 export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
   const ids = new Set(rows.map((row) => row.id));
@@ -66,7 +67,9 @@ export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
       reports: (childrenOf.get(row.id) ?? []).filter((child) => !visited.has(child.id)).map(build),
     };
   };
-  return (childrenOf.get(null) ?? []).map(build);
+  const roots = (childrenOf.get(null) ?? []).map(build);
+  for (const row of rows) if (!visited.has(row.id)) roots.push(build(row));
+  return roots;
 }
 
 export function createAgentService(deps: AgentServiceDeps) {

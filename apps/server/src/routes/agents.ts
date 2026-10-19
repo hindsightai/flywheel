@@ -74,7 +74,7 @@ const orgChartRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/org-chart",
   tags,
-  summary: "The org chart as a tree of active agents",
+  summary: "The org chart as a tree of non-retired agents",
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Org chart", content: { "application/json": { schema: OrgChart } } },
