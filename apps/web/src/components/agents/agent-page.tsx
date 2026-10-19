@@ -1,0 +1,113 @@
+"use client";
+
+import { ListChecks } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { Avatar, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useAgent, useAgents, usePatchAgent } from "@/lib/api/agents";
+import { PageContainer } from "@/components/app-shell";
+import { AgentStatusBadge } from "@/components/agent-status-badge";
+import { useCompany } from "@/components/company-context";
+import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { ManagerSelect } from "@/components/manager-select";
+import { PageSkeleton } from "@/components/page-skeleton";
+import { CharterEditor } from "@/components/agents/charter-editor";
+import { MemoryScopeCard } from "@/components/agents/memory-scope-card";
+import { RetireAgentButton } from "@/components/agents/retire-agent-button";
+
+/** Spec §8 agent page: profile header, charter editor, tasks tab (phase 5), context pane with manager, reports, and the memory scope card. */
+export function AgentPage({ agentId }: { agentId: string }) {
+  const company = useCompany();
+  const t = useTranslations("agents.page");
+  const agent = useAgent(company.id, agentId);
+  const agents = useAgents(company.id);
+  const patch = usePatchAgent(company.id, agentId);
+
+  if (agent.isPending) return <PageSkeleton />;
+  if (agent.error) {
+    return (
+      <PageContainer>
+        <ErrorState error={agent.error} onRetry={() => void agent.refetch()} />
+      </PageContainer>
+    );
+  }
+
+  const current = agent.data;
+  if (!current) return <PageSkeleton />;
+  const all = agents.data ?? [];
+  const manager = all.find((candidate) => candidate.id === current.reportsToAgentId) ?? null;
+  const reports = all.filter((candidate) => candidate.reportsToAgentId === current.id && candidate.status !== "retired");
+
+  return (
+    <PageContainer>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Avatar name={current.name} size="lg" />
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{current.name}</h1>
+              <AgentStatusBadge status={current.status} />
+            </div>
+            <p className="text-[13px] leading-[19px] text-muted-foreground">{current.title}</p>
+          </div>
+        </div>
+        <RetireAgentButton agent={current} managerName={manager?.name ?? null} />
+      </div>
+
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <Tabs defaultValue="charter">
+            <TabsList>
+              <TabsTrigger value="charter">{t("charter")}</TabsTrigger>
+              <TabsTrigger value="tasks">{t("tasks")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="charter">
+              <CharterEditor key={current.updatedAt} agent={current} />
+            </TabsContent>
+            <TabsContent value="tasks">
+              <EmptyState icon={ListChecks} title={t("tasksSoon")} description={t("tasksSoonHint")} />
+            </TabsContent>
+          </Tabs>
+        </div>
+
+        <ContextPane label={t("properties")}>
+          <ContextPaneSection title={t("properties")}>
+            <PropertyRow label={t("title")}>{current.title}</PropertyRow>
+            <PropertyRow label={t("status")}>
+              <AgentStatusBadge status={current.status} />
+            </PropertyRow>
+            <PropertyRow label={t("manager")}>
+              <ManagerSelect
+                value={current.reportsToAgentId}
+                candidates={all}
+                excludeId={current.id}
+                disabled={current.status === "retired" || patch.isPending}
+                onChange={(managerId) => patch.mutate({ reportsToAgentId: managerId }, { onSuccess: () => toast.success(t("managerUpdated")) })}
+              />
+            </PropertyRow>
+            <PropertyRow label={t("reports")}>
+              {reports.length === 0 ? (
+                <span className="text-muted-foreground">{t("noReports")}</span>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {reports.map((report) => (
+                    <li key={report.id}>
+                      <Link href={`/c/${company.slug}/agents/${report.id}`} className="font-medium text-primary hover:underline">
+                        {report.name}
+                      </Link>
+                      <span className="text-muted-foreground"> · {report.title}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PropertyRow>
+          </ContextPaneSection>
+          <MemoryScopeCard companyId={company.id} agentId={current.id} />
+        </ContextPane>
+      </div>
+    </PageContainer>
+  );
+}
