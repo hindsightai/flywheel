@@ -168,3 +168,39 @@ test("the docker fallback passes the provider sign-in by name, so no token is ev
   assert.ok(!args.includes("sk-ant-oat01-tok"), args);
   assert.equal(result.child!.env!.CLAUDE_CODE_OAUTH_TOKEN, "sk-ant-oat01-tok");
 });
+
+test("the docker fallback renders no secret value in its argument vector: every variable goes by name", async () => {
+  const base = defaultConfig("default");
+  const secrets = {
+    HINDSIGHT_API_LLM_API_KEY: "sk-llm-should-never-be-in-ps",
+    HINDSIGHT_API_DATABASE_PASSWORD: "pg-should-never-be-in-ps",
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-should-never-be-in-ps",
+  };
+  const result = await ensureHindsight(
+    {
+      paths,
+      config: { ...base, hindsight: { ...base.hindsight, llmProvider: "claude-code" as const } },
+      env: { PATH: "/usr/bin", HINDSIGHT_API_LLM_MODEL: "claude-sonnet-4-5", ...secrets },
+      ...quiet,
+    },
+    {
+      healthy: async () => false,
+      exec: fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } }),
+      ensureUv: async () => {
+        throw new Error("no network");
+      },
+    },
+  );
+  const args = result.child!.args;
+  const rendered = args.join(" ");
+  for (const [key, value] of Object.entries(secrets)) {
+    assert.ok(!rendered.includes(value), `${key}'s value is on the command line: ${rendered}`);
+    assert.ok(args.includes(key), `${key} is not passed by name: ${rendered}`);
+    assert.equal(result.child!.env![key], value, `${key} must reach the container through the child environment`);
+  }
+  // No `-e KEY=value` pair at all: the name-only form is the only one used, for secrets and non-secrets alike.
+  for (const [index, arg] of args.entries()) if (args[index - 1] === "-e") assert.doesNotMatch(arg, /=/, `-e ${arg} carries a value`);
+  // Non-secret variables travel the same way, so a value never has to be judged secret or not.
+  assert.ok(args.includes("HINDSIGHT_API_LLM_MODEL"), rendered);
+  assert.equal(result.child!.env!.HINDSIGHT_API_LLM_MODEL, "claude-sonnet-4-5");
+});

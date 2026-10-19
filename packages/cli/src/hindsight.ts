@@ -154,13 +154,14 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   // 4. The official image.
   if ((await exec("docker", ["--version"])).code === 0) {
     const name = `${config.hindsight.pg0Instance}-memory`;
-    const dockerEnv = Object.entries(childEnv)
-      .filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST")
-      .flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    // The provider's sign-in goes by name, not value: `-e NAME` takes it from this process's environment, so the token
-    // never appears in a command line (which `ps` shows to every user on the machine).
-    const credentials = providerCredentials(config, env);
-    const credentialFlags = Object.keys(credentials).flatMap((k) => ["-e", k]);
+    // Every variable the container needs goes by name, not value: `-e NAME` takes the value from this process's
+    // environment, so nothing — the provider sign-in and HINDSIGHT_API_LLM_API_KEY least of all — appears in a command
+    // line, which `ps` shows to every user on the machine. The values travel in the child's environment instead.
+    const containerEnv: NodeJS.ProcessEnv = {
+      ...Object.fromEntries(Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST")),
+      ...providerCredentials(config, env),
+    };
+    const envFlags = Object.keys(containerEnv).flatMap((k) => ["-e", k]);
     say("starting the memory service (the first start downloads several GB and can take several minutes)");
     log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
@@ -169,8 +170,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
       source: "docker",
       child: hindsightSpec({
         command: "docker",
-        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...dockerEnv, ...credentialFlags, "ghcr.io/vectorize-io/hindsight:latest"],
-        env: { PATH: env.PATH, ...credentials },
+        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...envFlags, "ghcr.io/vectorize-io/hindsight:latest"],
+        env: { PATH: env.PATH, ...containerEnv },
         port: config.hindsight.port,
         log: input.log,
       }),
