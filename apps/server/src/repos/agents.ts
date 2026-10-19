@@ -1,0 +1,72 @@
+import { and, asc, eq } from "drizzle-orm";
+import { agents, type Executor } from "@hindsight-os/db";
+import type { Agent, AgentStatus } from "@hindsight-os/shared";
+
+export type AgentRow = typeof agents.$inferSelect;
+export type NewAgentRow = typeof agents.$inferInsert;
+
+/** Built with conditional assignment so no key is ever explicitly undefined. */
+export interface AgentChanges {
+  name?: string;
+  title?: string;
+  charter?: string;
+  status?: AgentStatus;
+  reportsToAgentId?: string | null;
+}
+
+export function toAgent(row: AgentRow): Agent {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    slug: row.slug,
+    name: row.name,
+    title: row.title,
+    charter: row.charter,
+    status: row.status,
+    reportsToAgentId: row.reportsToAgentId,
+    harness: row.harness ?? null,
+    avatarSeed: row.avatarSeed,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function listAgents(db: Executor, companyId: string): Promise<AgentRow[]> {
+  return db.select().from(agents).where(eq(agents.companyId, companyId)).orderBy(asc(agents.name), asc(agents.slug));
+}
+
+/** Always scoped by company (spec §5): an id from another company is simply not found. */
+export async function findAgent(db: Executor, companyId: string, id: string): Promise<AgentRow | null> {
+  const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, id))).limit(1);
+  return row ?? null;
+}
+
+export async function findAgentBySlug(db: Executor, companyId: string, slug: string): Promise<AgentRow | null> {
+  const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.slug, slug))).limit(1);
+  return row ?? null;
+}
+
+export async function insertAgent(db: Executor, row: NewAgentRow): Promise<AgentRow> {
+  const [inserted] = await db.insert(agents).values(row).returning();
+  if (!inserted) throw new Error("insert into agents returned no row");
+  return inserted;
+}
+
+export async function updateAgent(db: Executor, companyId: string, id: string, changes: AgentChanges): Promise<AgentRow | null> {
+  const [row] = await db
+    .update(agents)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, id)))
+    .returning();
+  return row ?? null;
+}
+
+/** Moves every direct report of `fromManagerId` under `toManagerId` (or to no manager). */
+export async function reparentReports(db: Executor, companyId: string, fromManagerId: string, toManagerId: string | null): Promise<number> {
+  const rows = await db
+    .update(agents)
+    .set({ reportsToAgentId: toManagerId, updatedAt: new Date() })
+    .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
+    .returning({ id: agents.id });
+  return rows.length;
+}

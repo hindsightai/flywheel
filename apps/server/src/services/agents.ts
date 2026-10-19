@@ -1,0 +1,140 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import { Slug, slugify, type Agent, type AgentHire, type AgentPatch } from "@hindsight-os/shared";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import * as repo from "../repos/agents";
+import { findCompanyById, type CompanyRow } from "../repos/companies";
+
+export interface AgentServiceDeps {
+  db: Database;
+  hindsight: HindsightBanks;
+  log: Logger;
+  hindsightUiUrl: string | undefined;
+}
+
+/** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
+export function wouldCreateCycle(agentId: string, managerId: string, rows: readonly Pick<repo.AgentRow, "id" | "reportsToAgentId">[]): boolean {
+  const byId = new Map(rows.map((row) => [row.id, row.reportsToAgentId]));
+  const seen = new Set<string>();
+  let cursor: string | null = managerId;
+  while (cursor) {
+    if (cursor === agentId) return true;
+    if (seen.has(cursor)) return false; // pre-existing loop elsewhere; not ours to fix here
+    seen.add(cursor);
+    cursor = byId.get(cursor) ?? null;
+  }
+  return false;
+}
+
+export function createAgentService(deps: AgentServiceDeps) {
+  const { db, log } = deps;
+
+  async function requireCompany(companyId: string): Promise<CompanyRow> {
+    const company = await findCompanyById(db, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    return company;
+  }
+
+  async function load(companyId: string, id: string): Promise<repo.AgentRow> {
+    await requireCompany(companyId);
+    const row = await repo.findAgent(db, companyId, id);
+    if (!row) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    return row;
+  }
+
+  const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
+
+  /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. */
+  async function validateManager(tx: Executor, companyId: string, agentId: string | null, managerId: string): Promise<void> {
+    if (managerId === agentId) throw new ConflictError("An agent cannot report to itself", { field: "reportsToAgentId" });
+    const manager = await repo.findAgent(tx, companyId, managerId);
+    if (!manager) throw new NotFoundError("Manager not found in this company", { reportsToAgentId: managerId });
+    if (manager.status === "retired") throw new ConflictError("Cannot report to a retired agent", { reportsToAgentId: managerId });
+    if (agentId && wouldCreateCycle(agentId, managerId, await repo.listAgents(tx, companyId))) {
+      throw new ConflictError("This reporting line would create a cycle in the org chart", { reportsToAgentId: managerId });
+    }
+  }
+
+  return {
+    async list(companyId: string): Promise<Agent[]> {
+      await requireCompany(companyId);
+      return (await repo.listAgents(db, companyId)).map(repo.toAgent);
+    },
+
+    async hire(companyId: string, input: AgentHire): Promise<Agent> {
+      await requireCompany(companyId);
+      const slug = input.slug ?? slugify(input.name);
+      const parsed = Slug.safeParse(slug);
+      if (!parsed.success) {
+        throw new ValidationError("Request validation failed", {
+          fields: [{ path: "slug", message: "Provide a slug; one could not be derived from the name" }],
+        });
+      }
+      if (await repo.findAgentBySlug(db, companyId, slug)) throw slugTaken(slug);
+      const row = await db.transaction(async (tx) => {
+        if (input.reportsToAgentId) await validateManager(tx, companyId, null, input.reportsToAgentId);
+        const id = newId();
+        try {
+          return await repo.insertAgent(tx, {
+            id,
+            companyId,
+            slug,
+            name: input.name,
+            title: input.title,
+            charter: input.charter,
+            status: input.status,
+            reportsToAgentId: input.reportsToAgentId,
+            avatarSeed: id,
+          });
+        } catch (err) {
+          if (isUniqueViolation(err)) throw slugTaken(slug);
+          throw err;
+        }
+      });
+      log.info("agent hired", { companyId, agentId: row.id, slug });
+      return repo.toAgent(row);
+    },
+
+    async get(companyId: string, id: string): Promise<Agent> {
+      return repo.toAgent(await load(companyId, id));
+    },
+
+    async patch(companyId: string, id: string, patch: AgentPatch): Promise<Agent> {
+      const current = await load(companyId, id);
+      if (current.status === "retired") throw new ConflictError("Retired agents cannot be edited", { status: "retired" });
+      const row = await db.transaction(async (tx) => {
+        const changes: repo.AgentChanges = {};
+        if (patch.name !== undefined) changes.name = patch.name;
+        if (patch.title !== undefined) changes.title = patch.title;
+        if (patch.charter !== undefined) changes.charter = patch.charter;
+        if (patch.status !== undefined) changes.status = patch.status;
+        if (patch.reportsToAgentId !== undefined) {
+          if (patch.reportsToAgentId !== null) await validateManager(tx, companyId, id, patch.reportsToAgentId);
+          changes.reportsToAgentId = patch.reportsToAgentId;
+        }
+        const updated = await repo.updateAgent(tx, companyId, id, changes);
+        if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        return updated;
+      });
+      return repo.toAgent(row);
+    },
+
+    /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
+    async retire(companyId: string, id: string): Promise<Agent> {
+      const current = await load(companyId, id);
+      if (current.status === "retired") return repo.toAgent(current);
+      const row = await db.transaction(async (tx) => {
+        const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
+        const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
+        if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
+        return updated;
+      });
+      return repo.toAgent(row);
+    },
+  };
+}
+
+export type AgentService = ReturnType<typeof createAgentService>;
