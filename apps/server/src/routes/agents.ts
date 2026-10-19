@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Agent, AgentHire, AgentList, AgentPatch } from "@hindsight-os/shared";
+import { Agent, AgentHire, AgentList, AgentMemory, AgentPatch, OrgChart } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -70,6 +70,31 @@ const retireRoute = createRoute({
   responses: { 200: agentJson("Retired"), 404: errorResponse("Not found") },
 });
 
+const orgChartRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/org-chart",
+  tags,
+  summary: "The org chart as a tree of active agents",
+  request: { params: CompanyIdParam },
+  responses: {
+    200: { description: "Org chart", content: { "application/json": { schema: OrgChart } } },
+    404: errorResponse("Company not found"),
+  },
+});
+
+const memoryRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/agents/{id}/memory",
+  tags,
+  summary: "The agent's memory scope tags and its tag-filtered document count",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: { description: "Agent memory", content: { "application/json": { schema: AgentMemory } } },
+    404: errorResponse("Not found"),
+    502: errorResponse("Hindsight unavailable"),
+  },
+});
+
 export function agentRoutes(deps: AgentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.agents.list(c.req.valid("param").companyId) }, 200));
@@ -85,6 +110,11 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(retireRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.agents.retire(companyId, id), 200);
+  });
+  app.openapi(orgChartRoute, async (c) => c.json(await deps.agents.orgChart(c.req.valid("param").companyId), 200));
+  app.openapi(memoryRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.memory(companyId, id), 200);
   });
   return app;
 }

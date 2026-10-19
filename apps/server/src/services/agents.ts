@@ -1,11 +1,22 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { Slug, slugify, type Agent, type AgentHire, type AgentPatch } from "@hindsight-os/shared";
+import {
+  deriveAgentScope,
+  Slug,
+  slugify,
+  type Agent,
+  type AgentHire,
+  type AgentMemory,
+  type AgentPatch,
+  type OrgChart,
+  type OrgChartNode,
+} from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { bankIdFor, bankUrl } from "./companies";
 
 export interface AgentServiceDeps {
   db: Database;
@@ -26,6 +37,35 @@ export function wouldCreateCycle(agentId: string, managerId: string, rows: reado
     cursor = byId.get(cursor) ?? null;
   }
   return false;
+}
+
+/**
+ * Nests active agents under their managers. Rows arrive sorted by name, so roots and
+ * reports keep that order. A manager missing from the active set makes the agent a root
+ * rather than dropping it; a visited-set guards against a loop that slipped past the write check.
+ */
+export function buildOrgChart(rows: readonly repo.AgentRow[]): OrgChartNode[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const childrenOf = new Map<string | null, repo.AgentRow[]>();
+  for (const row of rows) {
+    const parent = row.reportsToAgentId && ids.has(row.reportsToAgentId) ? row.reportsToAgentId : null;
+    const siblings = childrenOf.get(parent) ?? [];
+    siblings.push(row);
+    childrenOf.set(parent, siblings);
+  }
+  const visited = new Set<string>();
+  const build = (row: repo.AgentRow): OrgChartNode => {
+    visited.add(row.id);
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      title: row.title,
+      status: row.status,
+      reports: (childrenOf.get(row.id) ?? []).filter((child) => !visited.has(child.id)).map(build),
+    };
+  };
+  return (childrenOf.get(null) ?? []).map(build);
 }
 
 export function createAgentService(deps: AgentServiceDeps) {
@@ -133,6 +173,30 @@ export function createAgentService(deps: AgentServiceDeps) {
         return updated;
       });
       return repo.toAgent(row);
+    },
+
+    async orgChart(companyId: string): Promise<OrgChart> {
+      await requireCompany(companyId);
+      const active = (await repo.listAgents(db, companyId)).filter((row) => row.status !== "retired");
+      return { roots: buildOrgChart(active) };
+    },
+
+    /** Spec §7: scope from §7a, documents = countDocuments(bankId, [agent:<slug>]). No Hindsight call is made for the scope itself. */
+    async memory(companyId: string, id: string): Promise<AgentMemory> {
+      const company = await requireCompany(companyId);
+      const agent = await repo.findAgent(db, companyId, id);
+      if (!agent) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+      const chart = (await repo.listAgents(db, companyId)).map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        reportsToAgentId: row.reportsToAgentId,
+        status: row.status,
+      }));
+      const scope = deriveAgentScope(agent.id, chart);
+      const bankId = company.hindsightBankId ?? bankIdFor(company.slug);
+      const documents = await deps.hindsight.countDocuments(bankId, [scope.defaultWriteTag]);
+      const url = bankUrl(deps.hindsightUiUrl, bankId);
+      return { bankId, scope, documents, ...(url ? { hindsightUrl: url } : {}) };
     },
   };
 }
