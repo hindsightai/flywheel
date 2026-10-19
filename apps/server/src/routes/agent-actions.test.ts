@@ -1,0 +1,102 @@
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+let writer: { id: string; apiKey: { token: string } };
+let editor: { id: string; apiKey: { token: string } };
+let runId: string;
+let task: { id: string; identifier: string };
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });
+  editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } });
+  task = await createTask(ctx, companyId, { title: "Hook", status: "in_progress", assignee: { kind: "agent", id: writer.id } });
+  const run = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: task.id, wakeId: null, invocationSource: "assigned", harness: "fake" });
+  await ctx.runtime.runs.start(run.id);
+  runId = run.id;
+});
+afterAll(() => ctx.close());
+
+const asWriter = () => ({ authorization: `Bearer ${writer.apiKey.token}`, "x-hos-run-id": runId });
+const me = (path: string, body?: unknown, method = "POST") => ctx.request(method, `/api/v1/agents/me${path}`, body, asWriter());
+const getTask = async (id = task.id) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
+const thread = async (id = task.id) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}/thread`)).json()).items;
+
+describe("agent action routes", () => {
+  it("create_task makes a subtask of the bound task, created by the agent in this run, and wakes the assignee", async () => {
+    const res = await me("/tasks", { title: "Draft", assigneeAgentId: editor.id, priority: 2 });
+    expect(res.status).toBe(201);
+    const child = await res.json();
+    expect(child).toMatchObject({ parentTaskId: task.id, status: "todo", assignee: { kind: "agent", id: editor.id }, createdBy: { kind: "agent", id: writer.id } });
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${editor.id}/wakes`)).json();
+    expect(wakes.items.some((w: { reason: string; taskId: string }) => w.reason === "assigned" && w.taskId === child.id)).toBe(true);
+    expect((await ctx.runtime.runs.get(companyId, runId)).id).toBe(runId); // effects are counted at finalize (Task 9)
+  });
+  it("create_task with blockedByTaskIds adds blocks relations", async () => {
+    const blocker = await createTask(ctx, companyId, { title: "Blocker" });
+    const child = await (await me("/tasks", { title: "After", blockedByTaskIds: [blocker.id] })).json();
+    const detail = await getTask(child.id);
+    expect(detail.relations).toEqual([expect.objectContaining({ taskId: blocker.id, relatedTaskId: child.id, kind: "blocks" })]);
+  });
+  it("upsert_document creates on first write and revises on the second, authored by the agent in this run", async () => {
+    const first = await me("/documents", { key: "draft", title: "Draft", body: "# v1" });
+    expect(first.status).toBe(200);
+    expect((await first.json()).currentRevision).toMatchObject({ revisionNumber: 1, author: { kind: "agent", id: writer.id } });
+    const second = await (await me("/documents", { key: "draft", title: "Draft", body: "# v2", summary: "tightened" })).json();
+    expect(second.currentRevision).toMatchObject({ revisionNumber: 2, summary: "tightened" });
+  });
+  it("request_review comments, moves the task to in_review, and marks the run", async () => {
+    const res = await me(`/tasks/${task.id}/request-review`, { summary: "Ready for a look." });
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("in_review");
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ reviewRequested: true });
+    expect((await thread()).some((i: { comment?: { body: string } }) => i.comment?.body === "Ready for a look.")).toBe(true);
+  });
+  it("block_task comments, sets the status to blocked, writes the agent's sentence, releases the checkout, and marks the run", async () => {
+    await me(`/tasks/${task.id}/checkout`, {});
+    const res = await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+    expect(res.status).toBe(200);
+    const detail = await getTask();
+    expect(detail).toMatchObject({ status: "blocked", checkout: null, blockedReason: { code: "agent_blocked", params: { agent: "Writer", detail: "I need the brand guide" } } });
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ blocked: true });
+    const kinds = (await thread()).map((i: { type: string; activity?: { kind: string } }) => i.activity?.kind ?? i.type);
+    expect(kinds).toEqual(expect.arrayContaining(["status_changed", "blocked", "comment"]));
+  });
+  it("set_dependencies replaces the incoming blocks relations", async () => {
+    const a = await createTask(ctx, companyId, { title: "A" });
+    const b = await createTask(ctx, companyId, { title: "B" });
+    await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [a.id] }, "PUT");
+    const after = await (await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [b.id] }, "PUT")).json();
+    expect(after.relations.map((r: { taskId: string }) => r.taskId)).toEqual([b.id]);
+  });
+  it("schedule_wake enqueues a scheduled wake not before the delay and marks the run", async () => {
+    const res = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600, note: "wait for the data" });
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body.wake).toMatchObject({ reason: "scheduled", status: "pending" });
+    expect(Date.parse(body.wake.notBefore)).toBeGreaterThan(Date.now() + 500_000);
+    expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ wakeScheduled: true });
+  });
+  it("reassign_task hands another task to the editor with a reason and wakes it; the bound task and finished tasks are refused", async () => {
+    const other = await createTask(ctx, companyId, { title: "Other", status: "in_progress", assignee: { kind: "agent", id: writer.id } });
+    const res = await me(`/tasks/${other.id}/reassign`, { assigneeAgentId: editor.id, reason: "Editor owns tone." });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "todo", assignee: { kind: "agent", id: editor.id } });
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${editor.id}/wakes`)).json();
+    expect(wakes.items.some((w: { reason: string }) => w.reason === "reassigned")).toBe(true);
+    const self = await me(`/tasks/${task.id}/reassign`, { assigneeAgentId: editor.id, reason: "x" });
+    expect(self.status).toBe(409);
+    expect((await self.json()).error.details.code).toBe("reassignment_current_task");
+    const done = await createTask(ctx, companyId, { title: "Done", status: "done" });
+    expect((await me(`/tasks/${done.id}/reassign`, { assigneeAgentId: editor.id, reason: "x" })).status).toBe(409);
+  });
+  it("every action route needs an agent key with the claim and a running run", async () => {
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" })).status).toBe(401);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "x" }, { authorization: `Bearer ${writer.apiKey.token}` })).status).toBe(401);
+  });
+});

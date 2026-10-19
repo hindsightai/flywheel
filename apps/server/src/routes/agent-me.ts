@@ -1,6 +1,6 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Task, TaskCheckout } from "@hindsight-os/shared";
-import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { AgentInbox, AgentMe, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
+import { requireAgentPrincipal, requireClaim, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AgentApiService } from "../services/agent-api";
 import { IdParam } from "./params";
@@ -41,11 +41,77 @@ const releaseRoute = createRoute({
   responses: { 200: { description: "Released", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key"), 404: errorResponse("Task not found"), 409: errorResponse("Not the assignee") },
 });
 
+// ---- The action routes the MCP tools call (Task 12): an agent key, a bound running run, and the tool's claim. ----
+
+const CreateTaskBody = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(50000).default(""),
+  assigneeAgentId: Id.optional(),
+  parentTaskId: Id.nullable().optional(),
+  priority: TaskPriority.default(0),
+  projectId: Id.optional(),
+  goalId: Id.optional(),
+  blockedByTaskIds: z.array(Id).max(200).default([]),
+});
+const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().min(1).max(500).optional() });
+const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000) });
+const BlockBody = z.object({ reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]) });
+const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
+const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
+const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
+
+const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim"), 404: errorResponse("Assignee, parent, project, or goal not found") } });
+const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Owner not found") } });
+const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment and move to in review", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Not found") } });
+const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Not found") } });
+const dependenciesRoute = createRoute({ method: "put", path: "/api/v1/agents/me/tasks/{id}/dependencies", tags, summary: "Replace the tasks that must finish before this one", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DependenciesBody } } } }, responses: { 200: { description: "Task with relations", content: { "application/json": { schema: TaskDetail } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Not found") } });
+const scheduleWakeRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/schedule-wake", tags, summary: "Come back to this task after a delay", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ScheduleWakeBody } } } }, responses: { 202: { description: "Scheduled", content: { "application/json": { schema: WakeupResult } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Not found") } });
+const reassignRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/reassign", tags, summary: "Hand a task to another agent with a reason; the new assignee is woken", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReassignBody } } } }, responses: { 200: { description: "Reassigned", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 404: errorResponse("Task or agent not found"), 409: errorResponse("The bound task, a finished task, or a task in review") } });
+
 export function agentMeRoutes(deps: { principal: PrincipalResolver; agentApi: AgentApiService }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(meRoute, async (c) => c.json(await deps.agentApi.me(await requireAgentPrincipal(deps.principal, c)), 200));
   app.openapi(inboxRoute, async (c) => c.json(await deps.agentApi.inbox(await requireAgentPrincipal(deps.principal, c)), 200));
   app.openapi(checkoutRoute, async (c) => c.json(await deps.agentApi.checkout(await requireAgentPrincipal(deps.principal, c), c.req.valid("param").id), 200));
   app.openapi(releaseRoute, async (c) => c.json(await deps.agentApi.release(await requireAgentPrincipal(deps.principal, c), c.req.valid("param").id), 200));
+
+  app.openapi(createTaskRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "tasks:create");
+    return c.json(await deps.agentApi.createTask(p, c.req.valid("json")), 201);
+  });
+  app.openapi(upsertDocumentRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "documents:write");
+    return c.json(await deps.agentApi.upsertDocument(p, c.req.valid("json")), 200);
+  });
+  app.openapi(requestReviewRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "tasks:write");
+    return c.json(await deps.agentApi.requestReview(p, c.req.valid("param").id, c.req.valid("json").summary), 200);
+  });
+  app.openapi(blockRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "tasks:write");
+    const body = c.req.valid("json");
+    return c.json(await deps.agentApi.blockTask(p, c.req.valid("param").id, body.reason, body.blockedByTaskIds), 200);
+  });
+  app.openapi(dependenciesRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "dependencies:write");
+    return c.json(await deps.agentApi.setDependencies(p, c.req.valid("param").id, c.req.valid("json").blockedByTaskIds), 200);
+  });
+  app.openapi(scheduleWakeRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "wakes:schedule");
+    const body = c.req.valid("json");
+    return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note), 202);
+  });
+  app.openapi(reassignRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    requireClaim(p, "tasks:assign");
+    const body = c.req.valid("json");
+    return c.json(await deps.agentApi.reassign(p, c.req.valid("param").id, body.assigneeAgentId, body.reason), 200);
+  });
   return app;
 }

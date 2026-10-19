@@ -90,7 +90,10 @@ export function createWakeService(deps: WakeServiceDeps) {
       if (input.reason === "timer" && !policy.enabled) return refuse(tx, input, agent, "heartbeat_disabled", {});
       if (input.reason !== "timer" && !policy.wakeOnDemand) return refuse(tx, input, agent, "heartbeat_disabled", {});
 
-      if (input.taskId) {
+      // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
+      // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
+      // wake would run it at once.
+      if (input.taskId && !input.notBefore) {
         const running = await findRunningRunForTask(tx, input.companyId, input.taskId);
         if (running && running.agentId === input.agentId) {
           const row = await insertWake(tx, baseRow(input, "deferred"));

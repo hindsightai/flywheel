@@ -95,8 +95,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
   const autoKick = deps.runtime?.autoKick ?? true;

@@ -75,6 +75,8 @@ export function companyGuard(principal: PrincipalResolver): MiddlewareHandler<Ap
   };
 }
 
+export type AgentPrincipal = Extract<Principal, { kind: "agent" }>;
+
 /** Agent-only routes. Named for P3, which adds `requireUserPrincipal` and per-route claim checks beside it. */
 export async function requireAgentPrincipal(principal: PrincipalResolver, c: Context<AppEnv>): Promise<Extract<Principal, { kind: "agent" }>> {
   const p = await principal(c);
@@ -87,6 +89,12 @@ export async function requireUser(principal: PrincipalResolver, c: Context<AppEn
   const p = await principal(c);
   if (p.kind !== "user") throw new UnauthorizedError("This route is for the operator; an agent key cannot read it");
   return p.user;
+}
+
+/** The action routes an agent calls from inside a run: the run id header must be present (and, by then, already verified as running). */
+export function requireRun(p: AgentPrincipal): AgentPrincipal & { runId: string } {
+  if (!p.runId) throw new UnauthorizedError("This action needs the run id header (x-hos-run-id)");
+  return p as AgentPrincipal & { runId: string };
 }
 
 export function requireClaim(p: Extract<Principal, { kind: "agent" }>, claim: string): void {

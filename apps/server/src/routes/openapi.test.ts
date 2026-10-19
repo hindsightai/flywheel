@@ -11,9 +11,16 @@ describe("OpenAPI document", () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
     expect(Object.keys(doc.paths).sort()).toEqual([
       "/api/v1/agents/me",
+      "/api/v1/agents/me/documents",
       "/api/v1/agents/me/inbox",
+      "/api/v1/agents/me/tasks",
+      "/api/v1/agents/me/tasks/{id}/block",
       "/api/v1/agents/me/tasks/{id}/checkout",
+      "/api/v1/agents/me/tasks/{id}/dependencies",
+      "/api/v1/agents/me/tasks/{id}/reassign",
       "/api/v1/agents/me/tasks/{id}/release",
+      "/api/v1/agents/me/tasks/{id}/request-review",
+      "/api/v1/agents/me/tasks/{id}/schedule-wake",
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
       "/api/v1/companies/{companyId}/agents",

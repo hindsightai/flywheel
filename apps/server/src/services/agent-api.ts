@@ -1,22 +1,24 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, AgentInbox, AgentMe, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment } from "@hindsight-os/shared";
-import type { Principal } from "../auth/current-actor";
+import type { Actor, AgentInbox, AgentMe, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult } from "@hindsight-os/shared";
+import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
-import { findRunById, findRunningRunForTask } from "../repos/runs";
+import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import type { BlockerService } from "./blockers";
+import type { DocumentService } from "./documents";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 
-type AgentPrincipal = Extract<Principal, { kind: "agent" }>;
+/** An agent principal inside a running run: every action route requires it (`requireRun`). */
+export type BoundAgent = AgentPrincipal & { runId: string };
 
 export interface AgentApiServiceDeps {
   db: Database;
@@ -25,6 +27,30 @@ export interface AgentApiServiceDeps {
   runs: RunService;
   wakes: WakeService;
   blockers: BlockerService;
+  documents: DocumentService;
+}
+
+/** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
+export interface CreateTaskInput {
+  title: string;
+  description: string;
+  assigneeAgentId?: string | undefined;
+  /** Omitted: a subtask of the bound task; null: a top-level task. */
+  parentTaskId?: string | null | undefined;
+  priority: number;
+  projectId?: string | undefined;
+  goalId?: string | undefined;
+  blockedByTaskIds: string[];
+}
+/** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
+export interface UpsertDocumentInput {
+  ownerKind: DocumentOwnerKind;
+  /** Omitted: the bound task, the calling agent, or the company, by ownerKind; a goal always needs it. */
+  ownerId?: string | undefined;
+  key: string;
+  title: string;
+  body: string;
+  summary?: string | undefined;
 }
 
 /** The agent's own views, plus the task lock (checkout, release, force-release) and the operator's queued comments. */
@@ -177,6 +203,82 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
     async discardQueued(companyId: string, id: string): Promise<void> {
       if (!(await discardQueued(db, companyId, id))) throw new NotFoundError("Queued comment not found or already delivered", { id });
+    },
+
+    // ---- The action routes the MCP tools call (Task 12). Every write carries the run id, so the executor counts it as an effect. ----
+
+    async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const created = await deps.tasks.create(p.companyId, {
+        title: input.title,
+        description: input.description,
+        status: "todo",
+        priority: input.priority,
+        assignee: input.assigneeAgentId ? { kind: "agent", id: input.assigneeAgentId } : null,
+        projectId: input.projectId ?? null,
+        parentTaskId: input.parentTaskId === undefined ? p.taskId : input.parentTaskId,
+        goalId: input.goalId ?? null,
+        dueDate: null,
+      }, actor);
+      for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
+      return created;
+    },
+    async upsertDocument(p: BoundAgent, input: UpsertDocumentInput): Promise<DocumentDetail> {
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
+      if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
+      const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
+      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
+      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
+    },
+    async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
+      const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
+      await mergeMarks(db, p.runId, { reviewRequested: true });
+      return task;
+    },
+    /** Paperclip's block_task: status blocked, the reason as a comment and as the task's sentence, the checkout released. */
+    async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[]): Promise<Task> {
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const agent = await findAgent(db, p.companyId, p.agentId);
+      const detail = reason.trim().replace(/[.!?]+$/, "");
+      await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
+      for (const blockerId of blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
+      await db.transaction(async (tx) => {
+        await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
+        await deleteCheckout(tx, taskId);
+        await deps.blockers.block(tx, { companyId: p.companyId, taskId, cause: "agent_blocked", params: { agent: agent?.name ?? "The agent", detail }, runId: p.runId });
+      });
+      await mergeMarks(db, p.runId, { blocked: true });
+      return deps.tasks.getPlain(p.companyId, taskId);
+    },
+    async setDependencies(p: BoundAgent, taskId: string, blockedByTaskIds: string[]): Promise<TaskDetail> {
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const detail = await deps.tasks.get(p.companyId, taskId);
+      const incoming = detail.relations.filter((r) => r.kind === "blocks" && r.relatedTaskId === taskId);
+      for (const r of incoming) if (!blockedByTaskIds.includes(r.taskId)) await deps.tasks.removeRelation(p.companyId, r.id, actor);
+      for (const blockerId of blockedByTaskIds) if (!incoming.some((r) => r.taskId === blockerId)) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
+      return deps.tasks.get(p.companyId, taskId);
+    },
+    async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null): Promise<WakeupResult> {
+      if (!(await findTask(db, p.companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
+      const outcome = await deps.wakes.enqueue(null, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note }, notBefore: new Date(Date.now() + delaySec * 1000) });
+      await mergeMarks(db, p.runId, { wakeScheduled: true });
+      if (outcome.kind === "refused") return { wake: outcome.wake, run: null, refused: outcome.reason };
+      if (outcome.kind === "enqueued" || outcome.kind === "deferred") return { wake: outcome.wake, run: null, refused: null };
+      if (outcome.kind === "coalesced") return { wake: outcome.into, run: null, refused: null };
+      return { wake: null, run: null, refused: null };
+    },
+    /** Paperclip reassign_task: not the bound task, not done/cancelled/in_review; in_progress goes back to todo; the reason is a comment; the new assignee wakes. */
+    async reassign(p: BoundAgent, taskId: string, assigneeAgentId: string, reason: string): Promise<Task> {
+      if (taskId === p.taskId) throw new ConflictError("Delegate the task you are running on with create_task instead of reassigning it", { code: "reassignment_current_task" });
+      const task = await findTask(db, p.companyId, taskId);
+      if (!task) throw new NotFoundError("Task not found", { taskId });
+      if (task.status === "done" || task.status === "cancelled" || task.status === "in_review") throw new ConflictError(`A ${task.status} task cannot be reassigned`, { code: "reassignment_state_denied", status: task.status });
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      await deps.tasks.addComment(p.companyId, taskId, { body: `Handing this to another agent: ${reason.trim()}` }, actor, { silent: true });
+      return deps.tasks.patch(p.companyId, taskId, { assignee: { kind: "agent", id: assigneeAgentId }, ...(task.status === "in_progress" ? { status: "todo" as const } : {}) }, actor);
     },
     /** The executor calls this when it builds a prompt: queued comments become real comments by their author, then the prompt shows them. */
     async deliverQueued(tx: Executor, companyId: string, taskId: string, runId: string): Promise<TaskComment[]> {

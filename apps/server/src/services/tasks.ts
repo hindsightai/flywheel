@@ -321,6 +321,11 @@ export function createTaskService(deps: TaskServiceDeps) {
       return detail(companyId, (tx) => repo.findTask(tx, companyId, id), { taskId: id });
     },
 
+    /** The task alone (no parent, children, relations, or checkout); the agent action routes answer with it. */
+    async getPlain(companyId: string, id: string): Promise<Task> {
+      return repo.toTask(await load(db, companyId, id));
+    },
+
     async getByIdentifier(companyId: string, identifier: string): Promise<TaskDetail> {
       await requireCompany(companyId);
       return detail(companyId, (tx) => repo.findTaskByIdentifier(tx, companyId, identifier), { identifier });

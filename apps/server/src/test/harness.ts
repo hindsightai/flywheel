@@ -1,3 +1,5 @@
+import { serve } from "@hono/node-server";
+import type { AddressInfo } from "node:net";
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { User } from "@hindsight-os/shared";
@@ -29,6 +31,8 @@ export interface TestContext {
   close(): Promise<void>;
   /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-hos-run-id`). */
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>;
+  /** Serve the app on an ephemeral loopback port for a child process (the stdio MCP server) that must reach it over HTTP. */
+  listen(): Promise<{ url: string; close(): Promise<void> }>;
 }
 
 export interface TestContextOptions {
@@ -135,6 +139,20 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       }
       if (Object.keys(merged).length > 0) init.headers = merged;
       return app.request(path, init);
+    },
+    async listen() {
+      const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+        const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
+      });
+      const { port } = server.address() as AddressInfo;
+      return {
+        url: `http://127.0.0.1:${port}`,
+        close: () =>
+          new Promise<void>((resolve, reject) => {
+            if ("closeAllConnections" in server) server.closeAllConnections();
+            server.close((err) => (err ? reject(err) : resolve()));
+          }),
+      };
     },
   };
   return ctx;
