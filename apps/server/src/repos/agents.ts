@@ -1,4 +1,4 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import type { Agent, AgentHarness, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
@@ -77,13 +77,28 @@ export async function insertAgent(db: Executor, row: NewAgentRow): Promise<Agent
   return inserted;
 }
 
-export async function updateAgent(db: Executor, companyId: string, id: string, changes: AgentChanges): Promise<AgentRow | null> {
+export interface UpdateAgentOptions {
+  /** The timer claim (Paperclip's claimDueTimerHeartbeat): only when the last check-in is older than this, so a second instance loses the race and gets null. */
+  onlyIfLastCheckInBefore?: Date;
+}
+
+export async function updateAgent(db: Executor, companyId: string, id: string, changes: AgentChanges, options: UpdateAgentOptions = {}): Promise<AgentRow | null> {
+  const guard = options.onlyIfLastCheckInBefore ? or(isNull(agents.lastCheckInAt), lte(agents.lastCheckInAt, options.onlyIfLastCheckInBefore)) : undefined;
   const [row] = await db
     .update(agents)
     .set({ ...changes, updatedAt: new Date() })
-    .where(and(eq(agents.companyId, companyId), eq(agents.id, id)))
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, id), guard))
     .returning();
   return row ?? null;
+}
+
+/** Active agents with a timer: `heartbeat.enabled` and an interval above zero (the scheduler checks whether each is due). */
+export async function listTimerCandidates(db: Executor): Promise<AgentRow[]> {
+  return db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.status, "active"), sql`${agents.heartbeat}->>'enabled' = 'true'`, sql`(${agents.heartbeat}->>'intervalSec')::int > 0`))
+    .orderBy(asc(agents.id));
 }
 
 /** Moves every direct report of `fromManagerId` under `toManagerId` (or to no manager). */

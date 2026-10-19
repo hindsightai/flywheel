@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { AgentHarness } from "@hindsight-os/shared";
+import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
@@ -21,6 +22,7 @@ import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { taskRoutes } from "./routes/tasks";
+import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
 import { createAgentApiService } from "./services/agent-api";
@@ -37,8 +39,8 @@ import { createTaskService } from "./services/tasks";
 import { createWakeService } from "./services/wakes";
 
 export interface RuntimeOptions {
-  /** Called after a wake becomes pending: the scheduler's kick from Task 6 on. Defaults to a no-op; the test harness keeps it so. */
-  onWakeEnqueued?: (() => void) | undefined;
+  /** Whether an enqueued wake and a finished run kick the scheduler at once (the product). The manual test harness passes false, so nothing ticks unless a suite calls tick(). Defaults to true. */
+  autoKick?: boolean | undefined;
   /** The harness a hire gets when the request names none: the registry's recommendation from Task 8 on. Defaults to `process`. */
   defaultHarness?: (() => AgentHarness) | undefined;
 }
@@ -48,6 +50,8 @@ export type AppDeps = HealthDeps & {
   db: Database;
   hindsight: HindsightBanks;
   currentUser: CurrentUserResolver;
+  /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
+  registry?: AdapterRegistry | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -62,13 +66,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
   const bus = new RunEventBus();
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes });
+  const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+  // Late binding: the wake service is built before the scheduler it kicks.
+  const kicker = { kick: () => {} };
   const wakes = createWakeService({
     db: deps.db,
     log: deps.log,
     blockers,
-    onEnqueued: deps.runtime?.onWakeEnqueued ?? (() => {}),
-    // Task 8 asks the registry; until then any stored harness counts as configured.
-    harnessConfigured: (harness) => harness !== null,
+    onEnqueued: () => kicker.kick(),
+    harnessConfigured: (harness) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false),
   });
   const agents = createAgentService({
     db: deps.db,
@@ -88,12 +94,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview };
+  const autoKick = deps.runtime?.autoKick ?? true;
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks }, bus, runs, autoKick });
+  if (autoKick) kicker.kick = runtime.kick;
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, registry, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview } = services;
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -136,8 +145,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.notFound((c) => c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404));
   app.onError((err, c) => toErrorResponse(err, c));
 
-  // The runtime handle the harness drives without a request (the Task 6 scheduler joins it).
-  return Object.assign(app, { runtime: { bus, runs } });
+  // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
+  return Object.assign(app, { runtime });
 }
 
 export type App = ReturnType<typeof createApp>;

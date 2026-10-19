@@ -1,0 +1,137 @@
+import { eq } from "drizzle-orm";
+import { agentWakeupRequests } from "@hindsight-os/db";
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+afterAll(() => ctx.close());
+
+describe("scheduler tick", () => {
+  it("turns a pending wake into a running run and clears the task's reason", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ claimed: 1, admitted: 1 });
+    const live = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json();
+    expect(live.items[0]).toMatchObject({ run: { status: "running", invocationSource: "assigned" }, task: { id: task.id } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).status).toBe("in_progress");
+  });
+
+  it("holds a second task behind a full slot with slot_full, then admits it when the first run ends", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const me = { kind: "agent", id: agent.id };
+    const first = await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    const second = await createTask(ctx, companyId, { title: "Second", assignee: me, status: "todo" });
+    await ctx.runtime.tick();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${second.id}`)).json()).blockedReason).toMatchObject({ code: "slot_full" });
+    await ctx.fakeAdapter.releaseAll(); // the first run completes
+    await ctx.runtime.drain();
+    await ctx.runtime.tick();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${second.id}`)).json()).blockedReason).toBeNull();
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
+    expect(runs.items.map((r: { taskId: string; status: string }) => [r.taskId, r.status]).sort()).toEqual([[first.id, "completed"], [second.id, "running"]].sort());
+  });
+
+  it("a comment on a task parked behind a full slot keeps the slot_full sentence (coalescing never overwrites an admission reason)", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const me = { kind: "agent", id: agent.id };
+    await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    const second = await createTask(ctx, companyId, { title: "Second", assignee: me, status: "todo" });
+    await ctx.runtime.tick();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${second.id}/comments`, { body: "Any news?" });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, second.id));
+    expect(wakes.map((w) => w.status).sort()).toEqual(["coalesced", "pending"]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${second.id}`)).json()).blockedReason).toMatchObject({ code: "slot_full" });
+  });
+
+  it("fires a timer wake when the interval elapsed, skips it when nothing is actionable", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 60 } });
+    await ctx.runtime.tick(new Date(Date.now() + 120_000));
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}`)).json();
+    expect(a.runtime.blockedReason.code).toBe("nothing_actionable");
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id))).toHaveLength(1);
+    await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    await ctx.runtime.drain();
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    expect(wakes.map((w) => w.reason).sort()).toEqual(["assigned", "timer"]);
+  });
+
+  it("eight agents assigned at once each get exactly one run (pool-warmed, SKIP LOCKED claim)", async () => {
+    const agents = await Promise.all(Array.from({ length: 8 }, (_, i) => hireAgent(ctx, companyId, { name: `A${i}`, title: "A" })));
+    await Promise.all(Array.from({ length: 4 }, () => ctx.request("GET", `/api/v1/companies/${companyId}/agents`)));
+    await Promise.all(agents.map((a) => createTask(ctx, companyId, { title: a.name, assignee: { kind: "agent", id: a.id }, status: "todo" })));
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    // Concurrent ticks share the in-flight promise (the second and third kick a follow-up tick instead of racing the claim).
+    const results = await Promise.all([ctx.runtime.tick(), ctx.runtime.tick(), ctx.runtime.tick()]);
+    expect(results[0]?.admitted).toBe(8);
+    expect(results[1]).toBe(results[0]);
+    expect(results[2]).toBe(results[0]);
+    const live = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json();
+    expect(live.items).toHaveLength(8);
+    expect(new Set(live.items.map((i: { agent: { id: string } }) => i.agent.id)).size).toBe(8);
+  });
+
+  it("a locked agent row makes the claim fail fast: the wake stays pending with admission_lock, and the third try refuses it", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    // Hold a row lock on the agent from a second connection; the tick's `SET LOCAL lock_timeout` turns the wait into 55P03.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const holder = ctx.sql.begin(async (tx) => {
+      await tx`select id from hindsight_os.agents where id = ${agent.id} for update`;
+      await gate;
+    });
+    try {
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const r = await ctx.runtime.tick();
+        expect(r.lockContention).toBe(1);
+        const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+        expect(wake?.claimAttempts).toBe(attempt);
+        expect(wake?.status).toBe(attempt < 3 ? "pending" : "refused");
+      }
+      const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+      expect(detail.blockedReason.code).toBe("admission_lock");
+      const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
+      expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === task.id).reason).toBe("needs_you");
+    } finally {
+      release();
+      await holder;
+    }
+  }, 20_000);
+});
+
+describe("scheduler kick (runtime: auto)", () => {
+  it("an assignment starts a run within a second without a manual tick, even though the wake is enqueued inside the assigning transaction", async () => {
+    const auto = await createTestContext({}, { runtime: "auto" });
+    try {
+      await auto.reset();
+      const cid = (await createCompany(auto)).id;
+      const agent = await hireAgent(auto, cid, { name: "Writer", title: "Writer" });
+      auto.fakeAdapter.behave({ sleepMs: 60_000 });
+      const task = await createTask(auto, cid, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+      await vi.waitFor(
+        async () => {
+          const live = await (await auto.request("GET", `/api/v1/companies/${cid}/runs/live`)).json();
+          expect(live.items.map((i: { task: { id: string }; run: { status: string } }) => [i.task.id, i.run.status])).toEqual([[task.id, "running"]]);
+        },
+        { timeout: 1000, interval: 25 },
+      );
+    } finally {
+      await auto.close(); // releases the sleeping run and drains before the pool closes
+    }
+  });
+});

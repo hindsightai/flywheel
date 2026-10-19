@@ -1,0 +1,100 @@
+import type { AdapterExecutionContext, AdapterFailureCode, AdapterModule } from "./contract";
+import { failed, summarizeChecks } from "./contract";
+
+export interface FakeBehaviour {
+  failWith?: AdapterFailureCode;
+  failMessage?: string;
+  sleepMs?: number;
+  /** Produce no output at all (watchdog tests). */
+  silent?: boolean;
+  /** Also mark the task done through the API. */
+  markDone?: boolean;
+  /** Post no comment (completed-without-progress tests). */
+  noComment?: boolean;
+  /** Reply with a session id so resume paths are exercised. */
+  sessionId?: string;
+}
+
+export interface FakeCall {
+  runId: string;
+  prompt: string;
+  systemPrompt: string | null;
+  env: Record<string, string>;
+  mcp: AdapterExecutionContext["mcp"];
+  session: AdapterExecutionContext["session"];
+}
+
+/**
+ * A real adapter that happens to be deterministic: it calls the agent API over HTTP with the key it was given
+ * (so the key, the run binding, attribution, and the activity feed are all proven by the CI flow), and lets
+ * tests induce every stall through `behave()`.
+ */
+export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModule & { behave(b: FakeBehaviour): void; releaseAll(): Promise<void>; calls: FakeCall[] } {
+  let behaviour: FakeBehaviour = {};
+  const calls: FakeCall[] = [];
+  const releases: (() => void)[] = [];
+  return {
+    kind: "fake",
+    label: "Fake (testing)",
+    description: "Echoes the task back as a comment. For tests and demos only.",
+    binary: null,
+    install: null,
+    apiKeyEnv: null,
+    calls,
+    behave(b) {
+      behaviour = b;
+    },
+    async releaseAll() {
+      for (const r of releases.splice(0)) r();
+    },
+    async detect() {
+      return { status: "ready", path: null, version: null, account: null };
+    },
+    isConfigured() {
+      return true;
+    },
+    getConfigSchema() {
+      return [];
+    },
+    async detectModel() {
+      return "fake-1";
+    },
+    async execute(ctx) {
+      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, session: ctx.session });
+      const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
+      await ctx.onProcessStarted(null);
+      if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);
+      if (b.sleepMs) {
+        const aborted = await new Promise<boolean>((resolve) => {
+          const t = setTimeout(() => resolve(false), b.sleepMs);
+          releases.push(() => {
+            clearTimeout(t);
+            resolve(false);
+          });
+          ctx.signal.addEventListener("abort", () => {
+            clearTimeout(t);
+            resolve(true);
+          }, { once: true });
+        });
+        if (aborted) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
+      }
+      if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1 });
+      const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
+      if (ctx.task && !b.noComment) {
+        const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received:\n\n${ctx.prompt.slice(0, 500)}` }) });
+        if (!res.ok) return failed("adapter_failed", `comment failed: HTTP ${res.status}`);
+        await ctx.onEvent("tool_use", { tool: "add_comment", status: res.status });
+      }
+      if (ctx.task && b.markDone) {
+        await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}`, { method: "PATCH", headers, body: JSON.stringify({ status: "done" }) });
+      }
+      if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
+      await ctx.onEvent("assistant", { text: "Done." });
+      await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
+      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true } };
+    },
+    async testEnvironment() {
+      return summarizeChecks("fake", [{ code: "fake_ready", level: "info", message: "The fake harness is always ready." }]);
+    },
+  };
+}

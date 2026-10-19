@@ -1,0 +1,73 @@
+import type { AgentHarness, BlockedReasonCode, BlockedReasonParams, HeartbeatPolicy, TaskStatus, WakeReason } from "@hindsight-os/shared";
+
+export interface AdmissionSnapshot {
+  agent: { id: string; name: string; status: string; pausedAt: Date | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
+  /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
+  harnessConfigured: boolean;
+  wake: { reason: WakeReason; taskId: string | null };
+  runningRuns: number;
+  runsToday: number;
+  costTodayCents: number;
+  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null } | null;
+  /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
+  actionableTasks?: number | undefined;
+  noProgressStreak: number;
+  lastRunFinishedAt: Date | null;
+  now: Date;
+}
+
+export type AdmissionDecision =
+  | { kind: "admit" }
+  | { kind: "refuse"; code: BlockedReasonCode; params: BlockedReasonParams; keep: boolean; notBefore?: Date; agentLevel?: boolean; /** Only the dependency gate moves the status (Decisions). */ setStatus?: "blocked" }
+  | { kind: "drop"; why: "task_closed" | "task_reassigned" | "agent_gone" };
+
+const CHILDREN_GATED: readonly WakeReason[] = ["continuation", "children_completed", "timer"];
+/** Continuations are capped at MAX_CONTINUATIONS by the executor, so they are never throttled (Decisions). */
+const THROTTLED: readonly WakeReason[] = ["assigned", "retry"];
+export const REWAKE_BASE_COOLDOWN_MS = 120_000;
+export const REWAKE_MAX_COOLDOWN_MS = 30 * 60_000;
+export const REWAKE_STREAK_THRESHOLD = 2;
+
+/** Paperclip issue-rewake-throttle.ts:148-153. */
+export function rewakeCooldownMs(streak: number): number {
+  return Math.min(REWAKE_BASE_COOLDOWN_MS * 2 ** Math.min(streak - REWAKE_STREAK_THRESHOLD, 16), REWAKE_MAX_COOLDOWN_MS);
+}
+
+/**
+ * The gates, in Paperclip's order where it has one (enqueue checks → claim checks → slot), pure over a snapshot
+ * the scheduler loads under its claim lock. `keep: true` leaves the wake pending for a later tick.
+ */
+export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
+  const agentParams = { agent: s.agent.name };
+  if (s.agent.status === "retired") return { kind: "drop", why: "agent_gone" };
+  if (s.agent.status === "paused" || s.agent.pausedAt) return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
+  if (s.agent.lastError) return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
+  if (s.wake.reason === "timer" && !s.agent.heartbeat.enabled) return { kind: "refuse", code: "heartbeat_disabled", params: agentParams, keep: false, agentLevel: true };
+
+  if (!s.harnessConfigured) return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
+  if (s.task) {
+    if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
+    if (s.task.assigneeAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
+    if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
+    if (s.task.openBlockers.length > 0) {
+      // Paperclip's issue_dependencies_blocked leaves the issue `blocked`; an already-blocked task keeps its status.
+      const open = s.task.status === "todo" || s.task.status === "in_progress";
+      return { kind: "refuse", code: "dependency", params: { ...agentParams, blocker: s.task.openBlockers.join(", ") }, keep: false, ...(open ? { setStatus: "blocked" as const } : {}) };
+    }
+    if (CHILDREN_GATED.includes(s.wake.reason) && s.task.openChildren > 0) return { kind: "refuse", code: "waiting_on_children", params: { ...agentParams, count: s.task.openChildren }, keep: false };
+  } else if (s.wake.reason === "timer" && s.agent.heartbeat.skipTimerWhenNoActionableWork && (s.actionableTasks ?? 0) === 0) {
+    return { kind: "refuse", code: "nothing_actionable", params: agentParams, keep: false, agentLevel: true };
+  }
+
+  const policy = s.agent.heartbeat;
+  if (policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: agentParams, keep: true, agentLevel: true };
+  if (policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: agentParams, keep: true, agentLevel: true };
+
+  if (s.task && THROTTLED.includes(s.wake.reason) && s.noProgressStreak >= REWAKE_STREAK_THRESHOLD && s.lastRunFinishedAt) {
+    const until = new Date(s.lastRunFinishedAt.getTime() + rewakeCooldownMs(s.noProgressStreak));
+    if (until.getTime() > s.now.getTime()) return { kind: "refuse", code: "throttled", params: { ...agentParams, retryAt: until.toISOString() }, keep: true, notBefore: until };
+  }
+
+  if (policy.maxConcurrentRuns - s.runningRuns <= 0) return { kind: "refuse", code: "slot_full", params: agentParams, keep: true };
+  return { kind: "admit" };
+}

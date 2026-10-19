@@ -1,0 +1,59 @@
+import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { decideAdmission, type AdmissionSnapshot } from "./admission";
+
+const base: AdmissionSnapshot = {
+  agent: { id: "a", name: "Writer", status: "active", pausedAt: null, lastError: null, harness: { kind: "fake", config: {} }, heartbeat: { ...DEFAULT_HEARTBEAT_POLICY } },
+  harnessConfigured: true,
+  wake: { reason: "assigned", taskId: "t" },
+  runningRuns: 0,
+  runsToday: 0,
+  costTodayCents: 0,
+  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", openBlockers: [], openChildren: 0, checkout: null },
+  noProgressStreak: 0,
+  lastRunFinishedAt: null,
+  now: new Date("2026-10-19T12:00:00Z"),
+};
+
+describe("decideAdmission", () => {
+  it("admits a plain assignment", () => {
+    expect(decideAdmission(base)).toEqual({ kind: "admit" });
+  });
+  it("keeps the wake pending while the slot is full, with slot_full", () => {
+    expect(decideAdmission({ ...base, runningRuns: 1 })).toEqual({ kind: "refuse", code: "slot_full", params: { agent: "Writer" }, keep: true });
+  });
+  it("refuses on the daily caps (UTC day), keeping the wake for tomorrow", () => {
+    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2 } }, runsToday: 2 })).toMatchObject({ kind: "refuse", code: "daily_run_cap", keep: true });
+    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 500 } }, costTodayCents: 500 })).toMatchObject({ kind: "refuse", code: "daily_cost_cap", keep: true });
+  });
+  it("drops a wake for a task checked out by another agent, naming the other agent", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, checkout: { agentId: "b", agentName: "Editor", forced: false } } })).toMatchObject({ kind: "refuse", code: "task_locked", params: { agent: "Writer", other: "Editor" }, keep: false });
+  });
+  it("drops a wake for a task with an open blocker, names it, and asks for the blocked status on an open task", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, openBlockers: ["ACME-9"] } })).toMatchObject({ kind: "refuse", code: "dependency", params: { blocker: "ACME-9" }, keep: false, setStatus: "blocked" });
+    expect(decideAdmission({ ...base, task: { ...base.task!, status: "blocked", openBlockers: ["ACME-9"] } })).not.toHaveProperty("setStatus");
+  });
+  it("refuses an unconfigured harness with no_harness at agent level", () => {
+    expect(decideAdmission({ ...base, harnessConfigured: false })).toMatchObject({ kind: "refuse", code: "no_harness", keep: false, agentLevel: true });
+  });
+  it("waits on open children for a children-gated reason only", () => {
+    expect(decideAdmission({ ...base, wake: { reason: "continuation", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toMatchObject({ kind: "refuse", code: "waiting_on_children", params: { count: 2 }, keep: false });
+    expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toEqual({ kind: "admit" });
+  });
+  it("throttles a no-progress streak with Paperclip's cooldown and reports when it ends; continuations and comments are never throttled", () => {
+    const finished = new Date("2026-10-19T11:59:00Z");
+    const r = decideAdmission({ ...base, noProgressStreak: 3, lastRunFinishedAt: finished });
+    expect(r).toMatchObject({ kind: "refuse", code: "throttled", keep: true });
+    if (r.kind === "refuse") expect(r.notBefore?.toISOString()).toBe("2026-10-19T12:03:00.000Z"); // 120 s × 2^(3-2) after the last run
+    expect(decideAdmission({ ...base, noProgressStreak: 1, lastRunFinishedAt: finished })).toEqual({ kind: "admit" });
+    expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, noProgressStreak: 5, lastRunFinishedAt: finished })).toEqual({ kind: "admit" });
+    expect(decideAdmission({ ...base, wake: { reason: "continuation", taskId: "t" }, noProgressStreak: 2, lastRunFinishedAt: finished })).toEqual({ kind: "admit" });
+  });
+  it("drops a task wake whose task is closed or reassigned", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });
+    expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_reassigned" });
+  });
+  it("skips an idle timer when the policy says so and reports nothing_actionable on the agent", () => {
+    expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 0 })).toMatchObject({ kind: "refuse", code: "nothing_actionable", keep: false, agentLevel: true });
+    expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 1 })).toEqual({ kind: "admit" });
+  });
+});

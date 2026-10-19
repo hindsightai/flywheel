@@ -1,26 +1,29 @@
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { User } from "@hindsight-os/shared";
+import { createFakeAdapter } from "../adapters/fake";
+import { createAdapterRegistry } from "../adapters/registry";
 import { createApp, createServices, type App } from "../app";
 import { localOperatorResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
-import type { RunEventBus } from "../runtime/event-bus";
-import type { RunService } from "../runtime/runs";
-import type { AgentService } from "../services/agents";
-import type { WakeService } from "../services/wakes";
+import type { Runtime } from "../runtime";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 export interface TestContext {
   app: App;
   db: TestDatabase["db"];
+  /** The raw postgres.js handle, for a test that needs its own connection (a held row lock, say). */
+  sql: TestDatabase["sql"];
   hindsight: FakeHindsight;
   /** The seeded operator as the API returns it; refreshed by reset(). */
   operator: User;
-  /** Service handles for what a request cannot reach: the runtime's own writes. `tick()` arrives with the scheduler in Task 6. */
-  runtime: { agents: AgentService; wakes: WakeService; runs: RunService; bus: RunEventBus; tick(): Promise<void> };
+  /** The runtime handle: `tick()`, `drain()`, the run service, the bus, and the services a request cannot reach. */
+  runtime: Runtime;
+  /** The steerable fake harness every hire lands on: `behave()` before a tick, `releaseAll()` to let sleeping runs finish, `calls` to inspect what agents saw. */
+  fakeAdapter: ReturnType<typeof createFakeAdapter>;
   /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -33,7 +36,7 @@ export interface TestContextOptions {
   hindsight?: HindsightBanks;
   /**
    * `manual` (the default): an enqueued wake stays pending until the suite calls `ctx.runtime.tick()`, so no run ever starts on
-   * its own. `auto` is the product behaviour (the enqueue kicks the scheduler) once Task 6 adds it; until then both are manual.
+   * its own. `auto` is the product behaviour: an enqueue and a finished run kick the scheduler.
    */
   runtime?: "manual" | "auto";
 }
@@ -49,6 +52,11 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsightMode: "fake",
     logLevel: "error",
     runLogMaxBytes: 8_388_608,
+    runtime: "off",
+    runtimeTickMs: 30_000,
+    fakeAdapter: true,
+    publicUrl: "http://hos.test",
+    agentMcpBin: undefined,
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();
@@ -58,43 +66,63 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     if (!user) throw new Error("test database has no seeded operator");
     return user;
   };
+  // The fake adapter calls the agent API the way a real harness does, through HTTP against this very app (no port needed).
+  const appRef: { app: App | null } = { app: null };
+  const fakeAdapter = createFakeAdapter(async (input, init) => {
+    if (!appRef.app) throw new Error("the app is not built yet");
+    return appRef.app.request(input, init);
+  });
+  // No PATH probe, no CLI ever spawned: the registry holds the fake alone.
+  const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false });
   const deps = {
     log: silentLog,
     db: t.db,
     hindsight: options.hindsight ?? hindsight,
     currentUser: localOperatorResolver(t.db),
+    registry,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
-      // No suite's enqueue ticks on its own (Task 6 wires the scheduler kick for `auto`).
-      onWakeEnqueued: () => {},
+      // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
+      autoKick: options.runtime === "auto",
       // Hires land on the fake adapter, so a suite that drives the runtime never spawns a real CLI.
       defaultHarness: () => ({ kind: "fake", config: {} }),
     },
   };
   const services = createServices({ config, deps });
   const app = createApp({ config, deps, services });
+  appRef.app = app;
+
+  /**
+   * Let every sleeping fake run finish and every launch settle, so no run outlives the test that started it. A run launched a
+   * moment ago may not have reached its sleep yet (it logs and marks its start first), so release again until nothing is in flight.
+   */
+  const settle = async () => {
+    for (;;) {
+      await fakeAdapter.releaseAll();
+      const drained = await Promise.race([services.runtime.drain().then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 25))]);
+      if (drained) return;
+    }
+  };
 
   const ctx: TestContext = {
     app,
     db: t.db,
+    sql: t.sql,
     hindsight,
     operator: await operator(),
-    runtime: {
-      agents: services.agents,
-      wakes: services.wakes,
-      runs: services.runs,
-      bus: services.bus,
-      async tick() {
-        throw new Error("ctx.runtime.tick() arrives with the scheduler in Task 6");
-      },
-    },
+    runtime: services.runtime,
+    fakeAdapter,
     async reset() {
+      await settle();
+      fakeAdapter.behave({});
       await t.reset();
       hindsight.reset();
       ctx.operator = await operator();
     },
     async close() {
+      services.runtime.stop();
+      await settle();
       await t.close();
     },
     async request(method, path, body, headers) {

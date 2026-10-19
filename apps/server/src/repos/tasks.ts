@@ -193,6 +193,15 @@ export async function listAssignedTasksForAgent(db: Executor, companyId: string,
     .orderBy(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`, desc(tasks.id));
 }
 
+/** Paperclip's hasActionableTimerWork: assigned todo/in_progress tasks; none means an idle timer is skipped. */
+export async function countActionableTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])));
+  return row?.n ?? 0;
+}
+
 /** Children that are not done or cancelled (the children gate and the agent inbox). */
 export async function countOpenChildren(db: Executor, companyId: string, parentId: string): Promise<number> {
   const [row] = await db

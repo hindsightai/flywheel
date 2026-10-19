@@ -46,10 +46,10 @@ describe("wake enqueue", () => {
     expect(detail.blockedReason.code).toBe("coalesced");
   });
 
-  // Enabled in Task 6, where a running run can exist.
-  it.skip("a comment while a run is running on the task is deferred", async () => {
+  it("a comment while a run is running on the task is deferred", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
     const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
     await ctx.runtime.tick(); // the assignment wake becomes a running (fake, sleeping) run
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Mid-run" });
     const wakes = await wakesFor(agent.id);

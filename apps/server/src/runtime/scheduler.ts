@@ -1,0 +1,264 @@
+import { sql } from "drizzle-orm";
+import type { Database, Executor } from "@hindsight-os/db";
+import type { AgentHarness, WakeReason } from "@hindsight-os/shared";
+import { utcDayWindow } from "../db/dates";
+import { pgErrorCode } from "../db/errors";
+import type { Logger } from "../log";
+import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
+import { findCheckout } from "../repos/checkouts";
+import { countRunningForAgent, countRunsStartedInWindow, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
+import { listOpenBlockersForTask } from "../repos/task-relations";
+import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
+import { claimDueWakes, updateWake, type WakeRow } from "../repos/wakes";
+import type { BlockerService } from "../services/blockers";
+import type { TaskService } from "../services/tasks";
+import type { WakeService } from "../services/wakes";
+import { decideAdmission } from "./admission";
+import type { Executor as RunExecutor } from "./executor";
+import { isTimerDue, parseHeartbeatPolicy } from "./policy";
+import type { RunService } from "./runs";
+
+export interface SchedulerDeps {
+  db: Database;
+  log: Logger;
+  runs: RunService;
+  wakes: WakeService;
+  blockers: BlockerService;
+  tasks: Pick<TaskService, "blockStatus">;
+  executor: RunExecutor;
+  harnessConfigured: (harness: AgentHarness | null) => boolean;
+  /** HOS_RUNTIME_TICK_MS; Paperclip's default 30 s, floor 10 s. */
+  tickMs: number;
+  claimLimit?: number;
+}
+
+export interface TickResult {
+  timers: number;
+  claimed: number;
+  admitted: number;
+  refused: number;
+  dropped: number;
+  retriesPromoted: number;
+  /** Wakes whose claim hit a row lock this tick (55P03 / 40P01). */
+  lockContention: number;
+}
+
+/** Paperclip gives up on lock contention at once (queue.ts:231); this plan keeps the wake pending for three ticks, then refuses it with admission_lock. */
+export const MAX_CLAIM_ATTEMPTS = 3;
+const LOCK_ERRORS = new Set(["55P03", "40P01"]);
+/**
+ * A kick usually comes from an enqueue inside its caller's still-open transaction (the task triggers, resume, clear-error),
+ * so the tick it fires at once cannot see the row yet; these follow-ups run after the commit lands.
+ */
+const KICK_RETRY_DELAYS_MS = [250, 1000] as const;
+
+export function createScheduler(deps: SchedulerDeps) {
+  const { db, log } = deps;
+  let timer: NodeJS.Timeout | null = null;
+  let ticking: Promise<TickResult> | null = null;
+  let pendingKick = false;
+  const followUps = new Map<number, NodeJS.Timeout>();
+
+  async function fireTimers(now: Date): Promise<number> {
+    let n = 0;
+    for (const agent of await listTimerCandidates(db)) {
+      const policy = parseHeartbeatPolicy(agent.heartbeat);
+      if (!isTimerDue(policy, agent.lastCheckInAt, agent.createdAt, now)) continue;
+      // Paperclip's claimDueTimerHeartbeat: the conditional UPDATE is the claim; a second server instance loses it.
+      const claimed = await updateAgent(db, agent.companyId, agent.id, { lastCheckInAt: now }, { onlyIfLastCheckInBefore: new Date(now.getTime() - policy.intervalSec * 1000) });
+      if (!claimed) continue;
+      const slot = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();
+      await deps.wakes.enqueue(null, { companyId: agent.companyId, agentId: agent.id, taskId: null, reason: "timer", detail: slot, requestedBy: null });
+      n += 1;
+    }
+    return n;
+  }
+
+  async function promoteRetries(now: Date): Promise<number> {
+    let n = 0;
+    for (const run of await listDueRetries(db, now)) {
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: run.id, requestedBy: null, payload: { retryOfRunId: run.id, attempt: run.attempt + 1 } });
+      await deps.runs.finish(run.id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as never, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
+      n += 1;
+    }
+    return n;
+  }
+
+  async function snapshot(tx: Executor, wake: WakeRow, agent: AgentRow, now: Date) {
+    const window = utcDayWindow(now);
+    const task = wake.taskId ? await findTask(tx, wake.companyId, wake.taskId) : null;
+    let taskSnapshot = null;
+    let noProgressStreak = 0;
+    let lastRunFinishedAt: Date | null = null;
+    if (task) {
+      const checkout = await findCheckout(tx, task.id);
+      const other = checkout && checkout.agentId !== agent.id ? await findAgent(tx, wake.companyId, checkout.agentId) : null;
+      taskSnapshot = {
+        id: task.id,
+        identifier: task.identifier,
+        status: task.status,
+        assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
+        openBlockers: (await listOpenBlockersForTask(tx, wake.companyId, task.id)).map((b) => b.identifier),
+        openChildren: await countOpenChildren(tx, wake.companyId, task.id),
+        checkout: checkout ? { agentId: checkout.agentId, agentName: other?.name ?? agent.name, forced: checkout.forced } : null,
+      };
+      const recent = await listRecentRunsForTask(tx, task.id);
+      for (const run of recent) {
+        if (run.status === "completed" && run.outcome === "no_progress") noProgressStreak += 1;
+        else break;
+      }
+      lastRunFinishedAt = recent[0]?.finishedAt ?? null;
+    }
+    return {
+      agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
+      harnessConfigured: deps.harnessConfigured(agent.harness),
+      wake: { reason: wake.reason, taskId: wake.taskId },
+      runningRuns: await countRunningForAgent(tx, agent.id),
+      runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
+      costTodayCents: await sumCostCentsInWindow(tx, agent.id, window.start, window.end),
+      task: taskSnapshot,
+      actionableTasks: wake.reason === "timer" ? await countActionableTasksForAgent(tx, wake.companyId, agent.id) : undefined,
+      noProgressStreak,
+      lastRunFinishedAt,
+      now,
+    };
+  }
+
+  /** Everything one admitted or refused wake writes; runs inside the per-wake savepoint. */
+  async function admitOne(tx: Executor, wake: WakeRow, now: Date): Promise<{ counter: "admitted" | "refused" | "dropped"; runId: string | null }> {
+    const agent = await findAgent(tx, wake.companyId, wake.agentId);
+    if (!agent) {
+      await updateWake(tx, wake.id, { status: "refused", refusedCode: "agent_gone", resolvedAt: now });
+      return { counter: "dropped", runId: null };
+    }
+    const decision = decideAdmission(await snapshot(tx, wake, agent, now));
+    if (decision.kind === "drop") {
+      await updateWake(tx, wake.id, { status: "refused", refusedCode: decision.why, resolvedAt: now });
+      return { counter: "dropped", runId: null };
+    }
+    if (decision.kind === "refuse") {
+      if (decision.agentLevel) await deps.blockers.blockAgent(tx, { companyId: wake.companyId, agentId: agent.id, cause: decision.code, params: decision.params, mirrorToTasks: false });
+      if (wake.taskId) {
+        await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: decision.code, params: decision.params, wakeId: wake.id });
+        if (decision.setStatus) await deps.tasks.blockStatus(tx, wake.companyId, wake.taskId, { kind: "agent", id: agent.id });
+      }
+      if (decision.keep) {
+        // slot_full waits for the finalizer's kick (no fixed delay); the daily caps wait for the next UTC day; throttle carries its own time.
+        const notBefore = decision.notBefore ?? (decision.code === "daily_run_cap" || decision.code === "daily_cost_cap" ? utcDayWindow(now).end : null);
+        await updateWake(tx, wake.id, { refusedCode: decision.code, notBefore });
+      } else {
+        await updateWake(tx, wake.id, { status: "refused", refusedCode: decision.code, resolvedAt: now });
+      }
+      return { counter: "refused", runId: null };
+    }
+    const payload = wake.payload as { retryOfRunId?: string; attempt?: number; forceFreshSession?: boolean };
+    const run = await deps.runs.create(tx, {
+      companyId: wake.companyId,
+      agentId: agent.id,
+      taskId: wake.taskId,
+      wakeId: wake.id,
+      invocationSource: wake.reason as WakeReason,
+      harness: agent.harness!.kind,
+      attempt: payload.attempt,
+      retryOfRunId: payload.retryOfRunId ?? null,
+      forceFreshSession: payload.forceFreshSession,
+    });
+    await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
+    if (wake.taskId) await deps.blockers.clear(tx, { companyId: wake.companyId, taskId: wake.taskId, resolvedBy: "wake_admitted" });
+    if (agent.blockedReasonCode) await deps.blockers.clearAgent(tx, { companyId: wake.companyId, agentId: agent.id, resolvedBy: "wake_admitted" });
+    await updateAgent(tx, wake.companyId, agent.id, { lastRunAt: now });
+    return { counter: "admitted", runId: run.id };
+  }
+
+  async function tick(now = new Date()): Promise<TickResult> {
+    if (ticking) {
+      pendingKick = true;
+      return ticking;
+    }
+    const result: TickResult = { timers: 0, claimed: 0, admitted: 0, refused: 0, dropped: 0, retriesPromoted: 0, lockContention: 0 };
+    ticking = (async () => {
+      try {
+        result.timers = await fireTimers(now);
+        result.retriesPromoted = await promoteRetries(now);
+        const launches: { runId: string }[] = [];
+        await db.transaction(async (tx) => {
+          // A held row lock errors instead of waiting, so one stuck row never stalls the tick (Decisions: admission_lock).
+          await tx.execute(sql`set local lock_timeout = '2s'`);
+          const wakes = await claimDueWakes(tx, deps.claimLimit ?? 50, now);
+          result.claimed = wakes.length;
+          for (const wake of wakes) {
+            try {
+              // One savepoint per wake: a lock error rolls back this wake's writes only, never the whole claim.
+              await tx.transaction(async (sp) => {
+                const outcome = await admitOne(sp, wake, now);
+                result[outcome.counter] += 1;
+                if (outcome.runId) launches.push({ runId: outcome.runId });
+              });
+            } catch (err) {
+              const code = pgErrorCode(err);
+              if (!code || !LOCK_ERRORS.has(code)) throw err;
+              result.lockContention += 1;
+              const attempts = wake.claimAttempts + 1;
+              const exhausted = attempts >= MAX_CLAIM_ATTEMPTS;
+              await updateWake(tx, wake.id, exhausted ? { claimAttempts: attempts, status: "refused", refusedCode: "admission_lock", resolvedAt: now } : { claimAttempts: attempts, notBefore: null });
+              if (wake.taskId) {
+                const agent = await findAgent(tx, wake.companyId, wake.agentId);
+                await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempt: attempts, max: MAX_CLAIM_ATTEMPTS }, wakeId: wake.id });
+              }
+              log.warn("wake claim hit a lock", { wakeId: wake.id, code, attempts, exhausted });
+            }
+          }
+        });
+        // Outside the claim transaction: starting a process must never hold row locks. Each launch resolves once its run
+        // is `running` (the adapter keeps going in the background), so a caller that ticked sees the runs it admitted.
+        await Promise.all(launches.map((launch) => deps.executor.launch(launch.runId)));
+        await deps.executor.sweep(now); // deadlines and watchdog (Tasks 9 and 10)
+      } catch (err) {
+        log.error("scheduler tick failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+      return result;
+    })();
+    try {
+      return await ticking;
+    } finally {
+      ticking = null;
+      if (pendingKick) {
+        pendingKick = false;
+        void tick();
+      }
+    }
+  }
+
+  return {
+    tick,
+    /** Enqueue and the run finalizer call this so an assignment starts now, not at the next interval. */
+    kick(): void {
+      void tick();
+      for (const delay of KICK_RETRY_DELAYS_MS) {
+        if (followUps.has(delay)) continue; // one follow-up per delay at a time: a burst of kicks is one retry
+        const t = setTimeout(() => {
+          followUps.delete(delay);
+          void tick();
+        }, delay);
+        t.unref();
+        followUps.set(delay, t);
+      }
+    },
+    start(): void {
+      if (timer) return;
+      timer = setInterval(() => void tick(), deps.tickMs);
+      timer.unref();
+      void tick();
+    },
+    stop(): void {
+      if (timer) clearInterval(timer);
+      timer = null;
+      for (const t of followUps.values()) clearTimeout(t);
+      followUps.clear();
+    },
+    /** Tests: wait for every launched run to settle. */
+    drain: () => deps.executor.drain(),
+  };
+}
+
+export type Scheduler = ReturnType<typeof createScheduler>;
