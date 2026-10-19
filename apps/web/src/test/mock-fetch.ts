@@ -56,3 +56,8 @@ function jsonResponse(status: number, body: unknown) {
     },
   };
 }
+
+/** fetch never settles: for asserting loading states. */
+export function pendingFetch(): void {
+  global.fetch = jest.fn(() => new Promise<never>(() => {})) as unknown as typeof fetch;
+}
