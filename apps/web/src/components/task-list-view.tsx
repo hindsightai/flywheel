@@ -1,0 +1,42 @@
+"use client";
+
+import { ListChecks } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Button } from "@hindsight-os/ui";
+import { flattenTasks, useTasks, type TaskFilters } from "@/lib/api/tasks";
+import type { TasksView } from "@/lib/task-view";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { TableSkeleton } from "@/components/page-skeleton";
+import { TaskTable } from "@/components/task-table";
+import { TaskBoard } from "@/components/tasks/task-board";
+
+export interface TaskListEmpty {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}
+
+/** Loading, error, empty, and populated states over the infinite task query, with "Load more" while a next page exists. */
+export function TaskListView({ companyId, slug, filters, view = "list", empty }: { companyId: string; slug: string; filters: TaskFilters; view?: TasksView | undefined; empty: TaskListEmpty }) {
+  const t = useTranslations("tasks");
+  const tasks = useTasks(companyId, filters);
+
+  if (tasks.isPending) return <TableSkeleton rows={4} />;
+  if (tasks.error) return <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />;
+  const items = flattenTasks(tasks.data);
+  if (items.length === 0) return <EmptyState icon={ListChecks} title={empty.title} description={empty.description} action={empty.action} />;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {view === "board" ? <TaskBoard tasks={items} slug={slug} companyId={companyId} /> : <TaskTable tasks={items} slug={slug} companyId={companyId} />}
+      {tasks.hasNextPage ? (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}>
+            {tasks.isFetchingNextPage ? t("loadingMore") : t("loadMore")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
