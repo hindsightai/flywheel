@@ -37,8 +37,8 @@ describe("trust routes", () => {
     const path = `/api/v1/companies/${company.id}/agents/${intern.id}/trust`;
     await ctx.request("PATCH", path, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
     // Standard would drop the boundary and the quarantine with it, so the agent's own key may not ask for it.
-    expect((await ctx.request("PATCH", path, { preset: "standard" }, asAgent(intern.apiKey.token))).status).toBe(401);
-    expect((await ctx.request("PATCH", path, { boundary: null }, asAgent(intern.apiKey.token))).status).toBe(401);
+    expect((await ctx.request("PATCH", path, { preset: "standard" }, asAgent(intern.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("PATCH", path, { boundary: null }, asAgent(intern.apiKey.token))).status).toBe(403);
     expect((await (await ctx.request("GET", path)).json())).toMatchObject({ preset: "low_trust_review", boundary: { taskIds: [task.id] } });
     // The operator still sets it.
     expect((await ctx.request("PATCH", path, { preset: "standard" })).status).toBe(200);
@@ -94,6 +94,6 @@ describe("trust routes", () => {
     expect(await bodyFor(intern.apiKey.token)).toBe("Findings");
     expect(await bodyFor(writer.apiKey.token)).toBe("This was written by an agent under review and is hidden until the operator publishes it.");
     // The promotion list carries the quarantined text itself, so an agent key may not read it.
-    expect((await ctx.request("GET", `/api/v1/companies/${company.id}/promotions`, undefined, asAgent(writer.apiKey.token))).status).toBe(401);
+    expect((await ctx.request("GET", `/api/v1/companies/${company.id}/promotions`, undefined, asAgent(writer.apiKey.token))).status).toBe(403);
   });
 });

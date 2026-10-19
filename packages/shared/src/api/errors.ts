@@ -13,6 +13,8 @@ export const ApiErrorCode = z.enum([
   // P3: `ForbiddenError` promotes `details.code` to `error.code` (apps/server/src/errors.ts), so every code a 403 can
   // carry has to be in this enum or the response body fails its own `ApiError` contract.
   "outside_boundary",
+  /** The route is not on the agent allowlist (apps/server/src/auth/agent-surface.ts): the operator's surface, refused to an agent key. */
+  "operator_only",
   "assignment_blocked",
   "not_requester",
   "not_the_asker",

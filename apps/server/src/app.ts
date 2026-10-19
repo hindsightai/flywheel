@@ -4,6 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
+import { agentSurfaceGuard } from "./auth/agent-surface";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
@@ -182,6 +183,9 @@ export function createApp({ config, deps, services = createServices({ config, de
     c.header("x-request-id", c.get("requestId"));
   });
 
+  // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's
+  // (`auth/agent-surface.ts`). Mounted ahead of every route, so a route added later needs no guard of its own.
+  app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
 
   app.route("/", healthRoutes(config, deps));

@@ -175,10 +175,16 @@ describe("the operator's document routes and an agent key", () => {
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const key = asAgent(agent.apiKey.token);
     const created = (await post(forTask())).body;
-    expect((await ctx.request("POST", base(), forTask({ key: "other" }), key)).status).toBe(401);
-    expect((await ctx.request("PUT", `${base()}/${created.id}`, { body: "# v2" }, key)).status).toBe(401);
-    expect((await ctx.request("PATCH", `${base()}/${created.id}`, { title: "Renamed" }, key)).status).toBe(401);
-    expect((await ctx.request("DELETE", `${base()}/${created.id}`, undefined, key)).status).toBe(401);
+    for (const [method, path, payload] of [
+      ["POST", base(), forTask({ key: "other" })],
+      ["PUT", `${base()}/${created.id}`, { body: "# v2" }],
+      ["PATCH", `${base()}/${created.id}`, { title: "Renamed" }],
+      ["DELETE", `${base()}/${created.id}`, undefined],
+    ] as const) {
+      const res = await ctx.request(method, path, payload, key);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect((await res.json()).error.code).toBe("operator_only");
+    }
     // Nothing was written: one document, one revision, the operator's title.
     expect((await (await ctx.request("GET", `${base()}/${created.id}`, undefined, key)).json())).toMatchObject({ title: "Script", currentRevision: { revisionNumber: 1, body: "# v1" } });
     expect((await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${task.id}`, undefined, key)).status).toBe(200);

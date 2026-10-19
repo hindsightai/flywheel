@@ -91,6 +91,7 @@ describe("checkout and release", () => {
     expect((await res.json()).currentRevision.author).toEqual({ kind: "agent", id: writer.id });
     // The operator's route knows no run, no claim and no boundary, so the same write with the same key is refused there.
     const throughTheOperatorsDoor = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: task.id, title: "Draft 2", body: "# v1" }, auth(writer.apiKey.token, run.id));
-    expect(throughTheOperatorsDoor.status).toBe(401);
+    expect(throughTheOperatorsDoor.status).toBe(403);
+    expect((await throughTheOperatorsDoor.json()).error.code).toBe("operator_only");
   });
 });

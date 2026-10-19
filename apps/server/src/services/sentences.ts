@@ -1,13 +1,15 @@
 /**
- * The five 403 messages and the one 400 message the API answers with. Everything else the operator reads is
+ * The six 403 messages and the one 400 message the API answers with. Everything else the operator reads is
  * an `en.json` key rendered from a code and params by the web (standing rule: the server never composes copy).
- * These six are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
+ * These seven are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
  * renderer on the other side, and the reader of a 403 here is an agent, which needs the sentence itself.
  */
 export const sentences = {
   /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
   notAllowed: (agent: string, verb: string) => `${agent} is not allowed to ${verb}.`,
   outsideBoundary: (agent: string) => `${agent} is only allowed to work on the tasks you listed for it.`,
+  /** The operator surface: an agent key reached a route that is not on its allowlist. The reader is a machine, so the sentence names exactly what was refused. */
+  operatorOnly: (method: string, path: string) => `${method} ${path} is the operator's: an agent key cannot call it.`,
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
   notRequester: () => "Only whoever asked for this can send it back for a decision.",
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,

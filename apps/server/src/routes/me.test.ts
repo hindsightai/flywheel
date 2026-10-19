@@ -19,12 +19,12 @@ describe("GET /api/v1/me", () => {
     expect(body.memberships).toEqual([]);
   });
 
-  it("refuses an agent key with 401: the operator's view is not the agent's", async () => {
+  it("refuses an agent key: the operator's view is not on the agent allowlist", async () => {
     const company = await createCompany(ctx);
     const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
     const res = await ctx.request("GET", "/api/v1/me", undefined, { authorization: `Bearer ${agent.apiKey.token}` });
-    expect(res.status).toBe(401);
-    expect((await res.json()).error.code).toBe("unauthorized");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: { code: "operator_only", message: "GET /api/v1/me is the operator's: an agent key cannot call it." } });
   });
 
   it("is documented as MeResponse", async () => {

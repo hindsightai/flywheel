@@ -178,12 +178,16 @@ describe("PATCH .../agents/{id}", () => {
     expect(chart.roots[0].reports[0].reports).toEqual([]);
   });
 
-  it("an agent key cannot change a harness (401); the operator can", async () => {
+  it("is the operator's alone: an agent key cannot reconfigure an agent, its own included", async () => {
     const { body: agent } = await hire({ name: "Writer", title: "Writer" });
     const bearer = { authorization: `Bearer ${agent.apiKey.token}` };
     const harness = { kind: "process", config: { command: "/bin/sh" } };
-    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness }, bearer)).status).toBe(401);
-    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { title: "Senior Writer" }, bearer)).status).toBe(200);
+    // The route has no self-check, so any patch with a key would be a patch of any agent: the whole route is refused.
+    for (const patch of [{ harness }, { title: "Senior Writer" }]) {
+      const refused = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, patch, bearer);
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).error.code).toBe("operator_only");
+    }
     const res = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness });
     expect(res.status).toBe(200);
     expect((await res.json()).harness).toEqual(harness);
@@ -227,18 +231,27 @@ describe("POST .../agents/{id}/retire", () => {
 });
 
 describe("hires by an agent", () => {
-  // P2: an agent acts with its standing API key; the 201 of a hire carries its plaintext once.
+  // P3: an agent hires through its own door, where the claim is checked and an approval is opened. The operator's
+  // hire route takes no agent key at all, so there is no way to land a hire the operator never gets asked about.
   const asAgent = (agent: { apiKey: { token: string } }) => ({ authorization: `Bearer ${agent.apiKey.token}` });
   const hireAsAgent = async (agent: { apiKey: { token: string } }, body: Record<string, unknown>) => {
-    const res = await ctx.request("POST", base(companyId), body, asAgent(agent));
-    return { res, body: await res.json() };
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", body, asAgent(agent));
+    return { res, body: (await res.json()).agent };
   };
+
+  it("cannot be made on the operator's hire route, which is refused to an agent key", async () => {
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    const res = await ctx.request("POST", base(companyId), { role: "engineer", reportsToAgentId: ceo.id }, asAgent(ceo));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("operator_only");
+    expect((await (await ctx.request("GET", base(companyId))).json()).items).toHaveLength(1);
+  });
 
   it("land pending_approval, record who asked, and stay out of the org chart", async () => {
     const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
-    const { res, body } = await hireAsAgent(ceo, { role: "engineer", reportsToAgentId: ceo.id });
+    const { res, body } = await hireAsAgent(ceo, { role: "engineer" });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ status: "pending_approval", role: "engineer", hiredByAgentId: ceo.id, reportsToAgentId: ceo.id });
+    expect(body).toMatchObject({ status: "pending_approval", role: "engineer", hiredByAgentId: ceo.id });
     const chart = await (await ctx.request("GET", `/api/v1/companies/${companyId}/org-chart`)).json();
     expect(chart.roots.map((r: { id: string }) => r.id)).toEqual([ceo.id]);
     expect(chart.roots[0].reports).toEqual([]);
@@ -246,8 +259,9 @@ describe("hires by an agent", () => {
 
   it("approve makes the agent active and shows it in the org chart; decline retires it", async () => {
     const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
-    const a = (await hireAsAgent(ceo, { name: "Ada", reportsToAgentId: ceo.id })).body;
-    const b = (await hireAsAgent(ceo, { name: "Bea", reportsToAgentId: ceo.id })).body;
+    const a = (await hireAsAgent(ceo, { role: "engineer", name: "Ada" })).body;
+    const b = (await hireAsAgent(ceo, { role: "engineer", name: "Bea" })).body;
+    await ctx.request("PATCH", `${base(companyId)}/${a.id}`, { reportsToAgentId: ceo.id });
     const approved = await ctx.request("POST", `${base(companyId)}/${a.id}/approve`);
     expect(approved.status).toBe(200);
     expect((await approved.json()).status).toBe("active");
