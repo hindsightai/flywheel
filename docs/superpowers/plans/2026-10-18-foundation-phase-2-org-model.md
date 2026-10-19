@@ -1,6 +1,6 @@
 # Foundation Phase 2: Shared Schemas, Drizzle Schema and Migrations, Seed, Companies, Agents, Org Chart — Implementation Plan
 
-**Status:** Planned. Phase 2 of 6 for the foundation sub-project. Phase 1 (scaffold, tooling, compose, config, health, design system) is merged on `main` at commit `935067e`. Phases 3–6 follow the spec's §2 list after this plan.
+**Status:** Implemented on branch `foundation-phase-2`; merged to main.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -106,7 +106,7 @@ hindsight-os/
 - Modify: `packages/shared/src/index.ts`
 - Test: `packages/shared/src/domain/slug.test.ts`
 
-- [ ] **Step 1: Write the failing test `packages/shared/src/domain/slug.test.ts`**
+- [x] **Step 1: Write the failing test `packages/shared/src/domain/slug.test.ts`**
 
 ```ts
 import { deriveTaskKey, Id, Slug, slugify, TaskKey } from "./slug";
@@ -165,12 +165,12 @@ describe("Id", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/shared test`
 Expected: FAIL with `Cannot find module './slug'`.
 
-- [ ] **Step 3: Create `packages/shared/src/domain/slug.ts`**
+- [x] **Step 3: Create `packages/shared/src/domain/slug.ts`**
 
 ```ts
 import { z } from "zod";
@@ -212,7 +212,7 @@ export const Id = z.uuid();
 export type Id = z.infer<typeof Id>;
 ```
 
-- [ ] **Step 4: Export from `packages/shared/src/index.ts`**
+- [x] **Step 4: Export from `packages/shared/src/index.ts`**
 
 ```ts
 export * from "./api/health";
@@ -221,12 +221,12 @@ export * from "./errors/describe";
 export * from "./domain/slug";
 ```
 
-- [ ] **Step 5: Run tests and typecheck**
+- [x] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck`
 Expected: 12 tests pass across 3 files (health 2, describe 2, slug 8); typecheck exits 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/shared/src
@@ -242,7 +242,7 @@ git commit -m "feat(shared): add slug, task key, and id vocabulary"
 - Modify: `packages/shared/src/index.ts`
 - Test: `packages/shared/src/api/companies.test.ts`, `packages/shared/src/api/agents.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/shared/src/api/companies.test.ts`:
 ```ts
@@ -345,12 +345,12 @@ describe("AgentMemory", () => {
 });
 ```
 
-- [ ] **Step 2: Run them to verify they fail**
+- [x] **Step 2: Run them to verify they fail**
 
 Run: `pnpm --filter @hindsight-os/shared test`
 Expected: FAIL with `Cannot find module './companies'` and `Cannot find module './agents'`.
 
-- [ ] **Step 3: Create `packages/shared/src/api/users.ts`**
+- [x] **Step 3: Create `packages/shared/src/api/users.ts`**
 
 ```ts
 import { z } from "zod";
@@ -379,7 +379,7 @@ export const MeResponse = z.object({ user: User, memberships: z.array(Membership
 export type MeResponse = z.infer<typeof MeResponse>;
 ```
 
-- [ ] **Step 4: Create `packages/shared/src/api/companies.ts`**
+- [x] **Step 4: Create `packages/shared/src/api/companies.ts`**
 
 ```ts
 import { z } from "zod";
@@ -467,7 +467,7 @@ export const CompanyMemory = z
 export type CompanyMemory = z.infer<typeof CompanyMemory>;
 ```
 
-- [ ] **Step 5: Create `packages/shared/src/api/agents.ts`**
+- [x] **Step 5: Create `packages/shared/src/api/agents.ts`**
 
 ```ts
 import { z } from "zod";
@@ -571,7 +571,7 @@ export const AgentMemory = z
 export type AgentMemory = z.infer<typeof AgentMemory>;
 ```
 
-- [ ] **Step 6: Export from `packages/shared/src/index.ts`**
+- [x] **Step 6: Export from `packages/shared/src/index.ts`**
 
 ```ts
 export * from "./api/health";
@@ -583,12 +583,12 @@ export * from "./errors/describe";
 export * from "./domain/slug";
 ```
 
-- [ ] **Step 7: Run tests and typecheck**
+- [x] **Step 7: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck`
 Expected: 22 tests pass across 5 files (health 2, describe 2, slug 8, companies 5, agents 5); typecheck exits 0.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/shared/src
@@ -604,7 +604,7 @@ git commit -m "feat(shared): add user, company, agent, org chart, and memory sch
 - Modify: `packages/shared/src/index.ts`
 - Test: `packages/shared/src/domain/scope.test.ts`
 
-- [ ] **Step 1: Write the failing test `packages/shared/src/domain/scope.test.ts`**
+- [x] **Step 1: Write the failing test `packages/shared/src/domain/scope.test.ts`**
 
 ```ts
 import { deriveAgentScope, type OrgAgentRef } from "./scope";
@@ -656,12 +656,12 @@ describe("deriveAgentScope", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/shared test src/domain/scope`
 Expected: FAIL with `Cannot find module './scope'`.
 
-- [ ] **Step 3: Create `packages/shared/src/domain/scope.ts`**
+- [x] **Step 3: Create `packages/shared/src/domain/scope.ts`**
 
 ```ts
 import type { AgentScope, AgentStatus } from "../api/agents";
@@ -705,16 +705,16 @@ export function deriveAgentScope(agentId: string, agents: readonly OrgAgentRef[]
 }
 ```
 
-- [ ] **Step 4: Export from `packages/shared/src/index.ts`**
+- [x] **Step 4: Export from `packages/shared/src/index.ts`**
 
 Append `export * from "./domain/scope";` after the `./domain/slug` line.
 
-- [ ] **Step 5: Run tests and typecheck**
+- [x] **Step 5: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck`
 Expected: 27 tests pass across 6 files; typecheck exits 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/shared/src
@@ -730,7 +730,7 @@ git commit -m "feat(shared): derive agent memory scope from the org chart"
 - Generated and committed: `packages/db/migrations/0000_init.sql`, `packages/db/migrations/meta/_journal.json`, `packages/db/migrations/meta/0000_snapshot.json`
 - Test: `packages/db/src/ids.test.ts`, `packages/db/src/migrate.test.ts` (integration; requires `pnpm db:up`)
 
-- [ ] **Step 1: Create the package files**
+- [x] **Step 1: Create the package files**
 
 `packages/db/package.json`:
 ```json
@@ -803,7 +803,7 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 `packages/db/src/ids.test.ts`:
 ```ts
@@ -936,12 +936,12 @@ describe("constraints", () => {
 });
 ```
 
-- [ ] **Step 3: Run them to verify they fail**
+- [x] **Step 3: Run them to verify they fail**
 
 Run: `pnpm install && pnpm --filter @hindsight-os/db test`
 Expected: FAIL with `Cannot find module './ids'` and `Cannot find module './schema'`.
 
-- [ ] **Step 4: Create `packages/db/src/schema.ts`**
+- [x] **Step 4: Create `packages/db/src/schema.ts`**
 
 Every table from spec §5. Column names are snake_case in SQL and camelCase in TypeScript. Every actor pair carries the both-or-neither check. Cross-table rules (same-company manager, project key ≠ company task key, parent-task cycles) are service-level, as the spec says.
 
@@ -1267,7 +1267,7 @@ export const hindsightLinks = hos.table(
 );
 ```
 
-- [ ] **Step 5: Generate the migration**
+- [x] **Step 5: Generate the migration**
 
 Run: `pnpm --filter @hindsight-os/db generate --name init`
 Expected: output listing 13 tables and `[✓] Your SQL migration file ➜ migrations/0000_init.sql`.
@@ -1275,7 +1275,7 @@ Expected: output listing 13 tables and `[✓] Your SQL migration file ➜ migrat
 Run: `cd packages/db && grep -c 'CREATE TABLE "hindsight_os"' migrations/0000_init.sql && grep -c 'CREATE TYPE "hindsight_os"' migrations/0000_init.sql && grep -c 'IS NULL) = (' migrations/0000_init.sql && head -1 migrations/0000_init.sql && ls migrations/meta; cd ../..`
 Expected: `13`, `12`, `7`, `CREATE SCHEMA "hindsight_os";`, and `0000_snapshot.json  _journal.json`. The 7 actor-pair checks are goals.owner, projects.lead, tasks.assignee, tasks.created_by, task_comments.author, task_activity.actor, document_revisions.author. Commit the generated files exactly as emitted; never hand-edit them (regenerate instead).
 
-- [ ] **Step 6: Create `src/client.ts`, `src/ids.ts`, `src/migrate.ts`, `src/seed.ts`**
+- [x] **Step 6: Create `src/client.ts`, `src/ids.ts`, `src/migrate.ts`, `src/seed.ts`**
 
 `src/client.ts`:
 ```ts
@@ -1337,7 +1337,7 @@ export async function seed(db: Database): Promise<{ created: boolean; userId: st
 }
 ```
 
-- [ ] **Step 7: Create `src/testing.ts` and `src/index.ts`**
+- [x] **Step 7: Create `src/testing.ts` and `src/index.ts`**
 
 `src/testing.ts` (the test-isolation design from "Decisions"):
 ```ts
@@ -1433,7 +1433,7 @@ export { migrate, MIGRATIONS_DIR } from "./migrate";
 export { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 ```
 
-- [ ] **Step 8: Run tests, typecheck, lint**
+- [x] **Step 8: Run tests, typecheck, lint**
 
 Run: `pnpm db:up && pnpm --filter @hindsight-os/db test && pnpm --filter @hindsight-os/db typecheck && pnpm lint`
 Expected: 9 tests pass across 2 files (ids 2, migrate 7); typecheck exits 0; lint exits 0.
@@ -1445,7 +1445,7 @@ hindsight_os
 hindsight_os_test
 ```
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/db pnpm-lock.yaml
@@ -1461,7 +1461,7 @@ git commit -m "feat(db): add Drizzle schema, initial migration, seed, and test d
 - Modify: `scripts/dev.mjs`, `package.json`, `README.md`
 - Test: `scripts/env.test.mjs`
 
-- [ ] **Step 1: Write the failing test `scripts/env.test.mjs`**
+- [x] **Step 1: Write the failing test `scripts/env.test.mjs`**
 
 ```js
 import { test } from "node:test";
@@ -1490,12 +1490,12 @@ test("loadDotEnv fills only keys that are not already set", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm test:scripts`
 Expected: FAIL (cannot find `./env.mjs`); the token-lint tests still pass.
 
-- [ ] **Step 3: Create `scripts/env.mjs`**
+- [x] **Step 3: Create `scripts/env.mjs`**
 
 ```js
 // Environment handling shared by dev.mjs and db.mjs, so the two can never disagree about defaults.
@@ -1529,7 +1529,7 @@ export function withDefaults(env = process.env) {
 }
 ```
 
-- [ ] **Step 4: Create `packages/db/src/cli.ts` and `scripts/db.mjs`**
+- [x] **Step 4: Create `packages/db/src/cli.ts` and `scripts/db.mjs`**
 
 `packages/db/src/cli.ts` (run through `tsx`; `migrate` also seeds, which is what `pnpm dev` step 2 needs in one call):
 ```ts
@@ -1582,7 +1582,7 @@ const result = spawnSync("pnpm", ["--filter", "@hindsight-os/db", "run", command
 process.exit(result.status ?? 1);
 ```
 
-- [ ] **Step 5: Rewrite `scripts/dev.mjs` to use `env.mjs` and add step 2**
+- [x] **Step 5: Rewrite `scripts/dev.mjs` to use `env.mjs` and add step 2**
 
 Full file (the only changes: the imports and env block at the top, and the new "Migrating" block after Postgres is ready):
 ```js
@@ -1666,7 +1666,7 @@ for (const child of children) {
 }
 ```
 
-- [ ] **Step 6: Add the root scripts in `package.json`**
+- [x] **Step 6: Add the root scripts in `package.json`**
 
 In `"scripts"`, after `"db:reset"`, add:
 ```json
@@ -1676,7 +1676,7 @@ In `"scripts"`, after `"db:reset"`, add:
 ```
 (`db:reset` keeps its phase 1 meaning: destroy the compose volume and restart Postgres; `pnpm db:migrate` afterwards recreates the schema.)
 
-- [ ] **Step 7: Add a "Database" section to `README.md`**
+- [x] **Step 7: Add a "Database" section to `README.md`**
 
 Insert after the "Run locally" section:
 
@@ -1696,7 +1696,7 @@ pnpm db:reset               # destroy the compose volume and start over; run pnp
 Server and `packages/db` tests use a separate `hindsight_os_test` database derived from `HOS_DATABASE_URL`. It is created on first run, migrated once per test file, and truncated between tests, so the development database is never touched.
 ````
 
-- [ ] **Step 8: Verify the scripts end to end**
+- [x] **Step 8: Verify the scripts end to end**
 
 Run: `pnpm test:scripts`
 Expected: 6 tests pass (token lint 3, env 3).
@@ -1713,7 +1713,7 @@ Expected: the usage line and `exit 2`.
 Run: `pnpm lint`
 Expected: exits 0 (the `.mjs` files are covered by the house-style block).
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/db/src/cli.ts scripts/env.mjs scripts/env.test.mjs scripts/db.mjs scripts/dev.mjs package.json README.md
@@ -1731,7 +1731,7 @@ The real implementation (sibling `link:` dependency, generated SDK, `getBankConf
 - Modify: `packages/hindsight-client/src/index.ts`
 - Test: `packages/hindsight-client/src/fake.test.ts`
 
-- [ ] **Step 1: Write the failing test `packages/hindsight-client/src/fake.test.ts`**
+- [x] **Step 1: Write the failing test `packages/hindsight-client/src/fake.test.ts`**
 
 ```ts
 import { HindsightError } from "./errors";
@@ -1802,12 +1802,12 @@ describe("createFakeHindsight", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test`
 Expected: FAIL with `Cannot find module './fake'`.
 
-- [ ] **Step 3: Create `src/banks.ts`**
+- [x] **Step 3: Create `src/banks.ts`**
 
 ```ts
 import type { Disposition } from "@hindsight-os/shared";
@@ -1849,7 +1849,7 @@ export interface HindsightBanks {
 }
 ```
 
-- [ ] **Step 4: Create `src/fake.ts`**
+- [x] **Step 4: Create `src/fake.ts`**
 
 ```ts
 import type { Disposition } from "@hindsight-os/shared";
@@ -1961,7 +1961,7 @@ export function createFakeHindsight(): FakeHindsight {
 }
 ```
 
-- [ ] **Step 5: Export from `src/index.ts`**
+- [x] **Step 5: Export from `src/index.ts`**
 
 ```ts
 export { HindsightError } from "./errors";
@@ -1974,12 +1974,12 @@ export type { FakeHindsight, FakeBank, FakeCall } from "./fake";
 export { describeError } from "@hindsight-os/shared";
 ```
 
-- [ ] **Step 6: Run tests and typecheck**
+- [x] **Step 6: Run tests and typecheck**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test && pnpm --filter @hindsight-os/hindsight-client typecheck`
 Expected: 11 tests pass across 2 files (health 6, fake 5); typecheck exits 0.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/hindsight-client/src
@@ -1995,7 +1995,7 @@ git commit -m "feat(hindsight-client): add HindsightBanks interface and in-memor
 - Modify: `apps/server/package.json`, `apps/server/src/app.ts`, `apps/server/src/index.ts`, `apps/server/src/app.test.ts`
 - Test: `apps/server/src/routes/me.test.ts` (integration; requires `pnpm db:up`)
 
-- [ ] **Step 1: Add dependencies to `apps/server/package.json`**
+- [x] **Step 1: Add dependencies to `apps/server/package.json`**
 
 In `"dependencies"` add (keep alphabetical order):
 ```json
@@ -2005,7 +2005,7 @@ In `"dependencies"` add (keep alphabetical order):
 Run: `pnpm install`
 Expected: completes; `pnpm-lock.yaml` gains the server → db link.
 
-- [ ] **Step 2: Write the failing test `apps/server/src/routes/me.test.ts`**
+- [x] **Step 2: Write the failing test `apps/server/src/routes/me.test.ts`**
 
 ```ts
 import { users } from "@hindsight-os/db";
@@ -2047,12 +2047,12 @@ describe("GET /api/v1/me", () => {
 });
 ```
 
-- [ ] **Step 3: Run it to verify it fails**
+- [x] **Step 3: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/me`
 Expected: FAIL with `Cannot find module '../test/harness'`.
 
-- [ ] **Step 4: Create `src/auth/current-user.ts` and `src/repos/users.ts`**
+- [x] **Step 4: Create `src/auth/current-user.ts` and `src/repos/users.ts`**
 
 `src/auth/current-user.ts`:
 ```ts
@@ -2116,7 +2116,7 @@ export async function listMemberships(db: Executor, userId: string): Promise<Mem
 }
 ```
 
-- [ ] **Step 5: Create `src/routes/params.ts` and `src/routes/me.ts`**
+- [x] **Step 5: Create `src/routes/params.ts` and `src/routes/me.ts`**
 
 `src/routes/params.ts` (path and query schemas every route module shares; built from `@hono/zod-openapi`'s `z`, which is the same `zod` instance):
 ```ts
@@ -2165,7 +2165,7 @@ export function meRoutes(deps: MeDeps) {
 }
 ```
 
-- [ ] **Step 6: Extend `src/app.ts`**
+- [x] **Step 6: Extend `src/app.ts`**
 
 ```ts
 import { OpenAPIHono } from "@hono/zod-openapi";
@@ -2224,7 +2224,7 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
 export type App = ReturnType<typeof createApp>;
 ```
 
-- [ ] **Step 7: Update `src/index.ts` to boot with Drizzle, the fake Hindsight, and the operator resolver**
+- [x] **Step 7: Update `src/index.ts` to boot with Drizzle, the fake Hindsight, and the operator resolver**
 
 Replace the `main()` body from `const log = ...` through the `createApp` call with:
 ```ts
@@ -2254,7 +2254,7 @@ import { localOperatorResolver } from "./auth/current-user";
 ```
 (replacing the existing `health as hindsightHealth` import line). The shutdown code is unchanged: closing `db` closes the one postgres.js pool Drizzle shares.
 
-- [ ] **Step 8: Create `src/test/harness.ts`**
+- [x] **Step 8: Create `src/test/harness.ts`**
 
 ```ts
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
@@ -2333,7 +2333,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}): 
 }
 ```
 
-- [ ] **Step 9: Update `src/app.test.ts` for the new deps**
+- [x] **Step 9: Update `src/app.test.ts` for the new deps**
 
 Replace the imports and the `deps()` helper at the top of the file with:
 ```ts
@@ -2383,17 +2383,17 @@ function deps(overrides: Partial<Parameters<typeof createApp>[0]["deps"]> = {}) 
 ```
 Every existing `it(...)` block stays as it is.
 
-- [ ] **Step 10: Run tests, typecheck, lint**
+- [x] **Step 10: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 24 tests pass (config 4, db 3, log 3, app 11, me 3); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 11: Boot check**
+- [x] **Step 11: Boot check**
 
 Run: `pnpm db:migrate >/dev/null && HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os pnpm --filter @hindsight-os/server start & sleep 3; curl -s http://localhost:4800/api/v1/me; echo; kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || echo "4800 free"`
 Expected: the boot log includes the `"level":"warn"` line about simulated provisioning, then `{"user":{"id":"019…","displayName":"Operator","email":null,…},"memberships":[]}`, then `4800 free`.
 
-- [ ] **Step 12: Commit**
+- [x] **Step 12: Commit**
 
 ```bash
 git add apps/server pnpm-lock.yaml
@@ -2409,7 +2409,7 @@ git commit -m "feat(server): wire Drizzle, fake Hindsight, operator resolver, an
 - Modify: `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/companies.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/companies.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/companies.test.ts`**
 
 ```ts
 import { createTestContext, type TestContext } from "../test/harness";
@@ -2627,12 +2627,12 @@ describe("GET /api/v1/companies/{companyId}/memory", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/companies`
 Expected: FAIL; every request to `/api/v1/companies` returns 404 `not_found`.
 
-- [ ] **Step 3: Create `src/db/errors.ts`**
+- [x] **Step 3: Create `src/db/errors.ts`**
 
 ```ts
 /** Walks `DrizzleQueryError` → postgres.js `PostgresError` cause chains for the SQLSTATE code. */
@@ -2649,7 +2649,7 @@ export function pgErrorCode(err: unknown): string | undefined {
 export const isUniqueViolation = (err: unknown): boolean => pgErrorCode(err) === "23505";
 ```
 
-- [ ] **Step 4: Create `src/repos/companies.ts`**
+- [x] **Step 4: Create `src/repos/companies.ts`**
 
 ```ts
 import { asc, eq } from "drizzle-orm";
@@ -2728,7 +2728,7 @@ export async function deleteCompany(db: Executor, id: string): Promise<boolean> 
 }
 ```
 
-- [ ] **Step 5: Create `src/services/companies.ts`**
+- [x] **Step 5: Create `src/services/companies.ts`**
 
 ```ts
 import { newId, type Database } from "@hindsight-os/db";
@@ -2866,7 +2866,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 export type CompanyService = ReturnType<typeof createCompanyService>;
 ```
 
-- [ ] **Step 6: Create `src/routes/companies.ts`**
+- [x] **Step 6: Create `src/routes/companies.ts`**
 
 ```ts
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
@@ -2985,7 +2985,7 @@ export function companyRoutes(deps: CompanyRouteDeps) {
 }
 ```
 
-- [ ] **Step 7: Mount in `src/app.ts`**
+- [x] **Step 7: Mount in `src/app.ts`**
 
 Add the imports:
 ```ts
@@ -2998,12 +2998,12 @@ and, after `app.route("/", meRoutes(deps));`:
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
 ```
 
-- [ ] **Step 8: Run tests, typecheck, lint**
+- [x] **Step 8: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 42 tests pass (previous 24 + companies 18); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add apps/server/src
@@ -3019,7 +3019,7 @@ git commit -m "feat(server): add company routes with bank provisioning, resync, 
 - Modify: `apps/server/src/app.ts`
 - Test: `apps/server/src/routes/agents.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/agents.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/agents.test.ts`**
 
 ```ts
 import { createTestContext, type TestContext } from "../test/harness";
@@ -3190,12 +3190,12 @@ describe("POST .../agents/{id}/retire", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/agents`
 Expected: FAIL; every agents request returns 404 `not_found` (no route).
 
-- [ ] **Step 3: Create `src/repos/agents.ts`**
+- [x] **Step 3: Create `src/repos/agents.ts`**
 
 ```ts
 import { and, asc, eq } from "drizzle-orm";
@@ -3272,7 +3272,7 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
 }
 ```
 
-- [ ] **Step 4: Create `src/services/agents.ts`**
+- [x] **Step 4: Create `src/services/agents.ts`**
 
 ```ts
 import { newId, type Database, type Executor } from "@hindsight-os/db";
@@ -3417,7 +3417,7 @@ export function createAgentService(deps: AgentServiceDeps) {
 export type AgentService = ReturnType<typeof createAgentService>;
 ```
 
-- [ ] **Step 5: Create `src/routes/agents.ts`**
+- [x] **Step 5: Create `src/routes/agents.ts`**
 
 ```ts
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
@@ -3512,7 +3512,7 @@ export function agentRoutes(deps: AgentRouteDeps) {
 }
 ```
 
-- [ ] **Step 6: Mount in `src/app.ts`**
+- [x] **Step 6: Mount in `src/app.ts`**
 
 Add the imports:
 ```ts
@@ -3525,12 +3525,12 @@ and after the `companyRoutes` mount:
   app.route("/", agentRoutes({ agents }));
 ```
 
-- [ ] **Step 7: Run tests, typecheck, lint**
+- [x] **Step 7: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 53 tests pass (previous 42 + agents 11); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add apps/server/src
@@ -3545,7 +3545,7 @@ git commit -m "feat(server): add agent routes with hire, edit, cycle check, and 
 - Modify: `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`
 - Test: `apps/server/src/routes/org-chart.test.ts`
 
-- [ ] **Step 1: Write the failing test `apps/server/src/routes/org-chart.test.ts`**
+- [x] **Step 1: Write the failing test `apps/server/src/routes/org-chart.test.ts`**
 
 ```ts
 import { createTestContext, type TestContext } from "../test/harness";
@@ -3680,12 +3680,12 @@ describe("OpenAPI document", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter @hindsight-os/server test src/routes/org-chart`
 Expected: FAIL; `/org-chart` and `/memory` return 404 `not_found`, and the OpenAPI path list is missing them.
 
-- [ ] **Step 3: Add `buildOrgChart`, `orgChart`, and `memory` to `src/services/agents.ts`**
+- [x] **Step 3: Add `buildOrgChart`, `orgChart`, and `memory` to `src/services/agents.ts`**
 
 Add to the imports:
 ```ts
@@ -3756,7 +3756,7 @@ Add these two methods to the returned object, after `retire`:
     },
 ```
 
-- [ ] **Step 4: Add the two routes to `src/routes/agents.ts`**
+- [x] **Step 4: Add the two routes to `src/routes/agents.ts`**
 
 Extend the shared import to `import { Agent, AgentHire, AgentList, AgentMemory, AgentPatch, OrgChart } from "@hindsight-os/shared";` and add after `retireRoute`:
 ```ts
@@ -3794,12 +3794,12 @@ and in `agentRoutes`, before `return app;`:
   });
 ```
 
-- [ ] **Step 5: Run tests, typecheck, lint**
+- [x] **Step 5: Run tests, typecheck, lint**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm --filter @hindsight-os/server typecheck && pnpm lint`
 Expected: 61 tests pass (previous 53 + org chart and memory 8); typecheck exits 0; lint exits 0.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/server/src
@@ -3813,12 +3813,12 @@ git commit -m "feat(server): add org chart and agent memory scope routes"
 **Files:**
 - Modify: `docs/superpowers/plans/2026-10-18-foundation-phase-2-org-model.md` (status line only, when the branch is merged)
 
-- [ ] **Step 1: Run the whole gate**
+- [x] **Step 1: Run the whole gate**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0. Test totals: shared 27, db 9, hindsight-client 11, server 61, ui 16, web 1, scripts 6; `token lint: ok (apps/web/src, packages/ui/src)`; the web build succeeds. If `pnpm -r test` runs `packages/db` and `packages/hindsight-client` concurrently that is fine: only `packages/db` and `apps/server` touch Postgres, and the server depends on db, so pnpm orders them.
 
-- [ ] **Step 2: Exercise the API end to end against the development database**
+- [x] **Step 2: Exercise the API end to end against the development database**
 
 Run:
 ```bash
@@ -3837,16 +3837,16 @@ kill %1; pkill -f "src/index.ts"; sleep 1; lsof -nP -iTCP:4800 -sTCP:LISTEN || e
 ```
 Expected, in order: `ACMEVI hos-acme-video`; an org chart with `cmo` as the root and `writer` under it; the writer's memory with `"readTags":["agent:writer","team:cmo","company"]` and `"documents":0`; company memory with all-zero counts and `"bankId":"hos-acme-video"`; `204`; `4800 free`. The server log shows the one boot warning about simulated provisioning.
 
-- [ ] **Step 3: Verify `pnpm dev` runs step 2**
+- [x] **Step 3: Verify `pnpm dev` runs step 2**
 
 Run: `pnpm dev`
 Expected output, in order: "▸ Starting Postgres", "▸ Waiting for Postgres", "▸ Migrating hindsight_os and seeding the operator user" followed by `migrations applied` and `operator user present (…)`, "▸ Checking Hindsight", "▸ Starting server on :4800 and web on :3200", then the server's warning line and listening line. Ctrl-C to stop; `pnpm db:down` afterwards is optional.
 
-- [ ] **Step 4: Confirm CI needs no change**
+- [x] **Step 4: Confirm CI needs no change**
 
 `.github/workflows/ci.yml` already runs `pnpm test` with `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os` against a `pgvector/pgvector:pg16` service whose `hos` user is the superuser, so `createTestDatabase()` can `CREATE DATABASE hindsight_os_test` there exactly as it does locally; the `postgres` maintenance database always exists in that image. Nothing in this phase needs `vector` or `pgcrypto`. Do not edit the workflow.
 
-- [ ] **Step 5: Open the pull request**
+- [x] **Step 5: Open the pull request**
 
 ```bash
 git log --oneline 935067e..HEAD
