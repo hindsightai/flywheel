@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { companies, companyMembers, type Executor } from "@hindsight-os/db";
 import type { Company, CompanySettings, MemberRole } from "@hindsight-os/shared";
 
@@ -62,7 +62,7 @@ export async function addMember(db: Executor, companyId: string, userId: string,
 export async function updateCompany(db: Executor, id: string, changes: CompanyChanges): Promise<CompanyRow | null> {
   const [row] = await db
     .update(companies)
-    .set({ ...changes, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: sql`now()` })
     .where(eq(companies.id, id))
     .returning();
   return row ?? null;

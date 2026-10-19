@@ -71,7 +71,7 @@ export async function lockRun(tx: Executor, id: string): Promise<RunRow | null> 
 export type RunChanges = Partial<Omit<RunRow, "id" | "companyId" | "agentId" | "createdAt">>;
 
 export async function updateRun(db: Executor, id: string, changes: RunChanges): Promise<RunRow | null> {
-  const [row] = await db.update(runs).set({ ...changes, updatedAt: new Date() }).where(eq(runs.id, id)).returning();
+  const [row] = await db.update(runs).set({ ...changes, updatedAt: sql`now()` }).where(eq(runs.id, id)).returning();
   return row ?? null;
 }
 

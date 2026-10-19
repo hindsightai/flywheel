@@ -142,6 +142,21 @@ describe("PATCH /api/v1/companies/{id}", () => {
     expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(2);
   });
 
+  it("stamps updated_at from the database clock, so it never moves backwards", async () => {
+    // The insert takes updated_at from the column default (the database clock). An update that
+    // stamped it from this process would disagree whenever the two clocks differ, and the column
+    // would move backwards; both writes must come from the same clock.
+    const { body: created } = await create();
+    const before = new Date((await ctx.sql<{ at: string }[]>`select now() as at`)[0]!.at).getTime();
+    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { name: "Acme Studios" });
+    const after = new Date((await ctx.sql<{ at: string }[]>`select now() as at`)[0]!.at).getTime();
+    expect(res.status).toBe(200);
+    const updatedAt = new Date((await res.json()).updatedAt).getTime();
+    expect(updatedAt).toBeGreaterThanOrEqual(new Date(created.createdAt).getTime());
+    expect(updatedAt).toBeGreaterThanOrEqual(before);
+    expect(updatedAt).toBeLessThanOrEqual(after);
+  });
+
   it("does not call Hindsight for a name or description change", async () => {
     const { body: created } = await create();
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { name: "Acme Studios", description: "Video" });

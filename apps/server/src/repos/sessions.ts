@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { agentTaskSessions, type Executor } from "@hindsight-os/db";
 
 export type SessionRow = typeof agentTaskSessions.$inferSelect;
@@ -12,8 +12,8 @@ export async function findSession(db: Executor, agentId: string, taskId: string)
 export async function upsertSession(db: Executor, input: { agentId: string; taskId: string; companyId: string; harness: string; sessionId: string; cwd: string | null }): Promise<void> {
   await db
     .insert(agentTaskSessions)
-    .values({ ...input, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: [agentTaskSessions.agentId, agentTaskSessions.taskId], set: { harness: input.harness, sessionId: input.sessionId, cwd: input.cwd, updatedAt: new Date() } });
+    .values({ ...input, updatedAt: sql`now()` })
+    .onConflictDoUpdate({ target: [agentTaskSessions.agentId, agentTaskSessions.taskId], set: { harness: input.harness, sessionId: input.sessionId, cwd: input.cwd, updatedAt: sql`now()` } });
 }
 
 export async function deleteSession(db: Executor, agentId: string, taskId: string): Promise<void> {

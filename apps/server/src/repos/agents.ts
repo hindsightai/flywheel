@@ -86,7 +86,7 @@ export async function updateAgent(db: Executor, companyId: string, id: string, c
   const guard = options.onlyIfLastCheckInBefore ? or(isNull(agents.lastCheckInAt), lte(agents.lastCheckInAt, options.onlyIfLastCheckInBefore)) : undefined;
   const [row] = await db
     .update(agents)
-    .set({ ...changes, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(agents.companyId, companyId), eq(agents.id, id), guard))
     .returning();
   return row ?? null;
@@ -105,7 +105,7 @@ export async function listTimerCandidates(db: Executor): Promise<AgentRow[]> {
 export async function reparentReports(db: Executor, companyId: string, fromManagerId: string, toManagerId: string | null): Promise<number> {
   const rows = await db
     .update(agents)
-    .set({ reportsToAgentId: toManagerId, updatedAt: new Date() })
+    .set({ reportsToAgentId: toManagerId, updatedAt: sql`now()` })
     .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
     .returning({ id: agents.id });
   return rows.length;

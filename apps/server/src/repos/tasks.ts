@@ -93,7 +93,7 @@ export async function insertTask(db: Executor, row: NewTaskRow): Promise<TaskRow
 export async function updateTask(db: Executor, companyId: string, id: string, changes: TaskChanges): Promise<TaskRow | null> {
   const [row] = await db
     .update(tasks)
-    .set({ ...changes, updatedAt: new Date() })
+    .set({ ...changes, updatedAt: sql`now()` })
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
     .returning();
   return row ?? null;
