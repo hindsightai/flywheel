@@ -39,6 +39,22 @@ describe("loadConfig", () => {
     expect(c.serverPort).toBe(4800);
   });
 
+  it("carries the instance directory and the secrets key the CLI's supervisor passes in", () => {
+    expect(loadConfig(valid).instanceDir).toBeUndefined();
+    expect(loadConfig(valid).secretsKeyFile).toBeUndefined();
+    expect(loadConfig(valid).secretsKey).toBeUndefined();
+    const c = loadConfig({
+      ...valid,
+      HOS_INSTANCE_DIR: "/Users/x/.hindsight-os/default",
+      HOS_SECRETS_KEY_FILE: "/Users/x/.hindsight-os/default/secrets.key",
+      HOS_SECRETS_KEY: "a".repeat(64),
+    });
+    expect(c.instanceDir).toBe("/Users/x/.hindsight-os/default");
+    expect(c.secretsKeyFile).toBe("/Users/x/.hindsight-os/default/secrets.key");
+    expect(c.secretsKey).toBe("a".repeat(64));
+    expect(() => loadConfig({ ...valid, HOS_SECRETS_KEY: "nothex" })).toThrow(/HOS_SECRETS_KEY/);
+  });
+
   it("defaults HOS_HINDSIGHT_MODE to real and accepts fake", () => {
     expect(loadConfig(valid).hindsightMode).toBe("real");
     expect(loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "fake" }).hindsightMode).toBe("fake");

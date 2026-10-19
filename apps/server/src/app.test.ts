@@ -23,6 +23,9 @@ const config: Config = {
   runtimeTickMs: 30_000,
   fakeAdapter: false,
   publicUrl: "http://localhost:0",
+  instanceDir: undefined,
+  secretsKeyFile: undefined,
+  secretsKey: undefined,
   agentMcpBin: undefined,
 };
 

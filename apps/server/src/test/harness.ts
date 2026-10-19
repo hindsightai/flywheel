@@ -67,6 +67,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeAdapter: true,
     publicUrl: "http://hos.test",
     agentMcpBin: undefined,
+    instanceDir: undefined,
+    secretsKeyFile: undefined,
+    secretsKey: undefined,
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();

@@ -20,6 +20,12 @@ const EnvSchema = z.object({
   HOS_PUBLIC_URL: z.url().optional(),
   /** Absolute path to a built hos-agent-mcp executable; unset runs the workspace's bin through tsx. */
   HOS_AGENT_MCP_BIN: z.string().min(1).optional(),
+  /** `~/.hindsight-os/<instance>`: where the CLI keeps this instance's config, logs, and data. */
+  HOS_INSTANCE_DIR: z.string().min(1).optional(),
+  /** The instance secrets key on disk (mode 0600); the CLI's supervisor points the server at it. */
+  HOS_SECRETS_KEY_FILE: z.string().min(1).optional(),
+  /** The same key inline as 32 hex-encoded bytes, for containers with no writable instance directory. */
+  HOS_SECRETS_KEY: z.string().regex(/^[0-9a-f]{64}$/, "must be 32 bytes as 64 hex characters").optional(),
 });
 
 export interface Config {
@@ -36,6 +42,9 @@ export interface Config {
   fakeAdapter: boolean;
   publicUrl: string;
   agentMcpBin: string | undefined;
+  instanceDir: string | undefined;
+  secretsKeyFile: string | undefined;
+  secretsKey: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -68,5 +77,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     fakeAdapter: e.HOS_FAKE_ADAPTER === "1",
     publicUrl: (e.HOS_PUBLIC_URL ?? `http://localhost:${e.HOS_SERVER_PORT}`).replace(/\/+$/, ""),
     agentMcpBin: e.HOS_AGENT_MCP_BIN,
+    instanceDir: e.HOS_INSTANCE_DIR,
+    secretsKeyFile: e.HOS_SECRETS_KEY_FILE,
+    secretsKey: e.HOS_SECRETS_KEY,
   };
 }
