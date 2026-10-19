@@ -85,7 +85,9 @@ export function distState(dir) {
 }
 
 function runNpm(args, cwd) {
-  const result = spawnSync("npm", args, { cwd, stdio: "inherit" });
+  // The client sits inside the checkout's root npm workspace; without --workspaces=false npm scopes the run to that
+  // root and its `prepare` hook (./scripts/setup-hooks.sh), which a sparse checkout (CI) does not have.
+  const result = spawnSync("npm", ["--workspaces=false", ...args], { cwd, stdio: "inherit" });
   if (result.error) console.error(`could not run npm: ${result.error.message}`);
   return result.status ?? 1;
 }

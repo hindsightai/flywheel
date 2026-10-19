@@ -26,9 +26,15 @@ async function hire(page: Page, agent: { name: string; title: string; manager?: 
 }
 
 async function removeCompany(request: APIRequestContext, id: string | null) {
-  if (!id) return;
+  // A failure between the create POST and reading the id back would otherwise leak the company and its bank.
+  if (!id) {
+    const lookup = await request.get(`${apiUrl}/api/v1/companies/by-slug/${company.slug}`);
+    if (!lookup.ok()) return;
+    id = ((await lookup.json()) as { id: string }).id;
+  }
   const res = await request.delete(`${apiUrl}/api/v1/companies/${id}?deleteBank=true`);
-  expect([204, 404]).toContain(res.status());
+  // Soft so a cleanup failure never masks the step that actually failed.
+  expect.soft([204, 404]).toContain(res.status());
 }
 
 test("foundation flow: company, memory card, agents, org chart, scope, project, task, thread, documents", async ({ page, request }) => {
@@ -101,7 +107,7 @@ test("foundation flow: company, memory card, agents, org chart, scope, project, 
       await projectDialog.getByLabel("Key").fill("LAU");
       await projectDialog.getByRole("button", { name: "Create project" }).click();
       await expect(projectDialog).toBeHidden();
-      await expect(page.getByRole("link", { name: /Launch/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Launch", exact: true })).toBeVisible();
 
       await page.goto(`/c/${company.slug}/tasks`);
       await page.getByRole("button", { name: "Create task" }).click();
@@ -112,7 +118,7 @@ test("foundation flow: company, memory card, agents, org chart, scope, project, 
       await page.getByRole("option", { name: "LAU", exact: true }).click();
       await taskDialog.getByRole("button", { name: "Create task" }).click();
       await expect(taskDialog).toBeHidden();
-      await page.getByRole("link", { name: /LAU-1/ }).click();
+      await page.getByRole("link", { name: "LAU-1", exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/LAU-1$`));
     });
 

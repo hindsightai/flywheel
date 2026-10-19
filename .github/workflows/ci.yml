@@ -48,6 +48,11 @@ jobs:
           git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
           git -C ../hindsight checkout -q --detach FETCH_HEAD
           test -f ../hindsight/hindsight-clients/typescript/generated/sdk.gen.ts
+      - name: Cache the Hindsight client's build tools
+        uses: actions/cache@v4
+        with:
+          path: ../hindsight/hindsight-clients/typescript/node_modules
+          key: hindsight-client-node_modules-${{ env.HINDSIGHT_REF }}
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -96,6 +101,12 @@ jobs:
           git -C ../hindsight sparse-checkout set hindsight-clients/typescript hindsight-docs/static
           git -C ../hindsight fetch -q --depth 1 --filter=blob:none origin "$HINDSIGHT_REF"
           git -C ../hindsight checkout -q --detach FETCH_HEAD
+          test -f ../hindsight/hindsight-clients/typescript/generated/sdk.gen.ts
+      - name: Cache the Hindsight client's build tools
+        uses: actions/cache@v4
+        with:
+          path: ../hindsight/hindsight-clients/typescript/node_modules
+          key: hindsight-client-node_modules-${{ env.HINDSIGHT_REF }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
