@@ -32,6 +32,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@hindsight-os/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@hindsight-os/hindsight-client':
         specifier: workspace:*
         version: link:../../packages/hindsight-client
@@ -44,6 +47,9 @@ importers:
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.3(hono@4.13.13)(zod@4.6.7)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(postgres@3.4.9)
       hono:
         specifier: ^4.13.13
         version: 4.13.13

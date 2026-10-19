@@ -1,8 +1,10 @@
 import { serve } from "@hono/node-server";
 import { pathToFileURL } from "node:url";
 import { describeError } from "@hindsight-os/shared";
-import { health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { createDatabase } from "@hindsight-os/db";
+import { createFakeHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createApp } from "./app";
+import { localOperatorResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { createLogger } from "./log";
@@ -21,10 +23,17 @@ export function main() {
 
   const log = createLogger(config.logLevel);
   const db = createDb(config.databaseUrl);
+  const database = createDatabase(db.sql);
+  // Phase 6 replaces this with the real client over the sibling Hindsight checkout.
+  const hindsight = createFakeHindsight();
+  log.warn("Hindsight bank provisioning is simulated in memory until phase 6 ships the real client; no banks are created in Hindsight");
   const app = createApp({
     config,
     deps: {
       log,
+      db: database,
+      hindsight,
+      currentUser: localOperatorResolver(database),
       pingPostgres: () => db.ping(),
       pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
     },

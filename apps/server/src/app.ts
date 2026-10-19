@@ -1,12 +1,21 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
+import type { Database } from "@hindsight-os/db";
+import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
 import { healthRoutes, type HealthDeps } from "./routes/health";
+import { meRoutes } from "./routes/me";
 
-export type AppDeps = HealthDeps & { log: Logger };
+export type AppDeps = HealthDeps & {
+  log: Logger;
+  db: Database;
+  hindsight: HindsightBanks;
+  currentUser: CurrentUserResolver;
+};
 
 export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   const app = new OpenAPIHono<AppEnv>({
@@ -29,6 +38,7 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   });
 
   app.route("/", healthRoutes(config, deps));
+  app.route("/", meRoutes(deps));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

@@ -1,5 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { HTTPException } from "hono/http-exception";
+import { schema } from "@hindsight-os/db";
+import { createFakeHindsight } from "@hindsight-os/hindsight-client";
+import type { User } from "@hindsight-os/shared";
 import { createApp } from "./app";
 import type { Config } from "./config";
 import type { AppEnv } from "./env";
@@ -17,11 +21,23 @@ const config: Config = {
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
+const operator: User = {
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
+  displayName: "Operator",
+  email: null,
+  avatarSeed: "op",
+  createdAt: "2026-10-18T00:00:00.000Z",
+};
+
 function deps(overrides: Partial<Parameters<typeof createApp>[0]["deps"]> = {}) {
   return {
     pingPostgres: async () => ({ ok: true as const, latencyMs: 2 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 9 }),
     log: silentLog,
+    // No query runs in this file; drizzle.mock throws if one does.
+    db: drizzle.mock({ schema }),
+    hindsight: createFakeHindsight(),
+    currentUser: async () => operator,
     ...overrides,
   };
 }

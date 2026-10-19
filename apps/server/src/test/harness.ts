@@ -1,0 +1,74 @@
+import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
+import { createFakeHindsight, type FakeHindsight } from "@hindsight-os/hindsight-client";
+import type { User } from "@hindsight-os/shared";
+import { createApp, type App } from "../app";
+import { localOperatorResolver } from "../auth/current-user";
+import type { Config } from "../config";
+import type { Logger } from "../log";
+
+export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+export interface TestContext {
+  app: App;
+  db: TestDatabase["db"];
+  hindsight: FakeHindsight;
+  /** The seeded operator as the API returns it; refreshed by reset(). */
+  operator: User;
+  /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
+  reset(): Promise<void>;
+  close(): Promise<void>;
+  /** JSON request against the in-process app. */
+  request(method: string, path: string, body?: unknown): Promise<Response>;
+}
+
+export async function createTestContext(configOverrides: Partial<Config> = {}): Promise<TestContext> {
+  const t = await createTestDatabase();
+  const config: Config = {
+    serverPort: 0,
+    databaseUrl: "postgresql://unused",
+    hindsightUrl: "http://hs.test",
+    hindsightApiKey: undefined,
+    hindsightUiUrl: undefined,
+    logLevel: "error",
+    ...configOverrides,
+  };
+  const hindsight = createFakeHindsight();
+  const currentUser = localOperatorResolver(t.db);
+  const app = createApp({
+    config,
+    deps: {
+      log: silentLog,
+      db: t.db,
+      hindsight,
+      currentUser,
+      pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
+      pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
+    },
+  });
+
+  const ctx: TestContext = {
+    app,
+    db: t.db,
+    hindsight,
+    operator: await currentUser(),
+    async reset() {
+      await t.reset();
+      hindsight.banks.clear();
+      hindsight.calls.length = 0;
+      hindsight.setUnreachable(null);
+      ctx.operator = await currentUser();
+    },
+    async close() {
+      await t.close();
+    },
+    async request(method, path, body) {
+      const init: RequestInit = { method };
+      if (body !== undefined) {
+        init.headers = { "content-type": "application/json" };
+        init.body = JSON.stringify(body);
+      }
+      return app.request(path, init);
+    },
+  };
+  return ctx;
+}
