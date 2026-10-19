@@ -23,6 +23,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/tasks/{id}/schedule-wake",
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
+      "/api/v1/companies/{companyId}/activity",
       "/api/v1/companies/{companyId}/agents",
       "/api/v1/companies/{companyId}/agents/{id}",
       "/api/v1/companies/{companyId}/agents/{id}/api-keys",
@@ -109,6 +110,7 @@ describe("OpenAPI document", () => {
       "Inbox",
       "InboxItem",
       "Overview",
+      "ActivityHub",
       "ActivityFeedItem",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();

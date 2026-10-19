@@ -1,0 +1,45 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { api, cmo, company, ids, liveRun, me, run, taskDetail, writer } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { RunPage } from "./run-page";
+
+const base = api(`/companies/${ids.company}`);
+const routes = (current = run()): MockRoute[] => [
+  { path: `${base}/runs/${ids.run1}`, body: current },
+  { path: `${base}/agents/${ids.writer}`, body: writer() },
+  { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+  { path: `${base}/tasks/${ids.task1}`, body: taskDetail({ status: "in_progress" }) },
+  { path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: [], nextAfter: null } },
+  { path: new RegExp(`${base}/runs/${ids.run1}/events\\?after=\\d+&limit=200`), body: { items: [], nextAfter: null } },
+  { path: api("/me"), body: me() },
+];
+
+describe("RunPage", () => {
+  it("leads with the agent and the task, then the transcript", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(screen.getByRole("region", { name: "Transcript" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "No activity" })).toBeNull();
+  });
+
+  it("asks what to do about a silent run and snoozes it for 30 minutes", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...routes(liveRun({ watchdog: "critical" })),
+      { method: "POST", path: `${base}/runs/${ids.run1}/watchdog-decisions`, body: { id: ids.wake1, runId: ids.run1, decision: "snooze", snoozedUntil: "2026-10-19T10:30:00.000Z", note: null, decidedBy: { kind: "user", id: ids.operator }, createdAt: "2026-10-19T10:00:00.000Z" } },
+    ]);
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    const group = await screen.findByRole("group", { name: "No activity" });
+    expect(group).toHaveTextContent("Wren Ito has shown no activity for a while. Keep waiting, mark this as fine, or stop the run and retry.");
+    expect(within(group).getByRole("button", { name: "This is fine" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "Stop it" })).toBeInTheDocument();
+    await user.click(within(group).getByRole("button", { name: "Keep waiting 30 min" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Waiting 30 more minutes"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ decision: "snooze", snoozeMinutes: 30 });
+  });
+});

@@ -10,6 +10,7 @@ import type { Config } from "./config";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { activityRoutes } from "./routes/activity";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
 import { companyRoutes } from "./routes/companies";
@@ -26,6 +27,7 @@ import { taskRoutes } from "./routes/tasks";
 import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
+import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
@@ -99,15 +101,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
+  const activity = createActivityService({ db: deps.db });
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, memory }, bus, runs, autoKick });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, memory, registry, runtime };
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, registry, runtime } = services;
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, registry, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -142,6 +145,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", documentRoutes({ documents, currentActor }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
+  app.route("/", activityRoutes({ activity }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

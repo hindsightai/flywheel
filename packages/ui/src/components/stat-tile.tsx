@@ -4,7 +4,8 @@ import { cn, formatCompact } from "../lib/utils";
 
 export interface StatTileProps extends React.HTMLAttributes<HTMLDivElement> {
   label: string;
-  value: number;
+  /** A count, formatted compactly, or an already-formatted string such as a money amount. */
+  value: number | string;
   trend?: string;
   trendDirection?: "up" | "down" | "neutral";
   icon?: React.ReactNode;
@@ -28,8 +29,8 @@ export function StatTile({ label, value, trend, trendDirection = "neutral", icon
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
         <div className="flex items-baseline gap-2">
-          <span title={value.toLocaleString("en-US")} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
-            {formatCompact(value)}
+          <span title={typeof value === "number" ? value.toLocaleString("en-US") : value} className="text-[22px] font-semibold leading-[22px] tracking-[-0.55px] tabular-nums text-foreground">
+            {typeof value === "number" ? formatCompact(value) : value}
           </span>
           {trend ? (
             <span className={cn("inline-flex items-center gap-1 text-[11px] font-medium", trendColor[trendDirection])}>

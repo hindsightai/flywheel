@@ -1,13 +1,19 @@
 import type {
+  ActivityHub,
   Agent,
+  AgentApiKey,
+  AgentHired,
   BlockedReason,
   BlockedReasonCode,
   BlockedReasonParams,
   Company,
+  DetectedHarness,
+  DetectedHarnessList,
   DocumentDetail,
   DocumentRevision,
   DocumentRevisionSummary,
   Document as DocumentRow,
+  EnvironmentTest,
   Goal,
   GoalDetail,
   GoalTree,
@@ -58,6 +64,7 @@ export const ids = {
   event2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff1",
   wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
   key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
+  key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -405,4 +412,71 @@ export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
 
 export function runEvent(overrides: Partial<RunEvent> = {}): RunEvent {
   return { id: ids.event1, runId: ids.run1, seq: 1, kind: "assistant", data: { text: "On it." }, createdAt: "2026-10-19T10:00:05.000Z", ...overrides };
+}
+
+export function agentKey(overrides: Partial<AgentApiKey> = {}): AgentApiKey {
+  return { id: ids.key1, agentId: ids.writer, name: "default", purpose: "standing", keyPrefix: "hos_ak_wren", claims: [], createdAt: at, lastUsedAt: null, revokedAt: null, ...overrides };
+}
+
+/** The 201 of a hire: the agent plus its standing key, whose plaintext the web app discards. */
+export function hired(agentRow: Agent = writer()): AgentHired {
+  return { ...agentRow, apiKey: { ...agentKey({ agentId: agentRow.id }), token: "hos_ak_wren_1234567890abcdef" } };
+}
+
+export function detectedHarness(overrides: Partial<DetectedHarness> = {}): DetectedHarness {
+  return {
+    kind: "process",
+    label: "Command",
+    binary: null,
+    status: "ready",
+    path: null,
+    version: null,
+    account: null,
+    adapter: true,
+    install: null,
+    apiKeyEnv: null,
+    models: [],
+    defaultModel: null,
+    fields: [
+      { key: "command", label: "Command", type: "text", required: true, hint: "A binary on PATH or an absolute path." },
+      { key: "args", label: "Arguments", type: "text", hint: "Space-separated." },
+      { key: "cwd", label: "Working directory", type: "text" },
+      { key: "timeoutSec", label: "Time limit (seconds)", type: "number", default: 0, hint: "0 means no limit." },
+    ],
+    ...overrides,
+  };
+}
+
+/** Claude Code detected and signed in, then the plain command harness. */
+export function harnessList(): DetectedHarnessList {
+  return {
+    items: [
+      detectedHarness({ kind: "claude_local", label: "Claude Code", binary: "claude", status: "ready", path: "/usr/local/bin/claude", version: "2.1.269", fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }] }),
+      detectedHarness(),
+    ],
+    recommended: "claude_local",
+  };
+}
+
+export function environmentTest(overrides: Partial<EnvironmentTest> = {}): EnvironmentTest {
+  return {
+    harness: "claude_local",
+    status: "fail",
+    checks: [
+      { code: "binary", level: "info", message: "claude is installed at /usr/local/bin/claude." },
+      { code: "login", level: "error", message: "claude is not signed in.", hint: "Run `claude login` in a terminal." },
+    ],
+    testedAt: "2026-10-19T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Three runs today (one failed), 5¢ spent, and the overview's feed. */
+export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
+  return {
+    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
+    today: { runs: 3, costCents: 5, failed: 1 },
+    feed: overview().recentActivity,
+    ...overrides,
+  };
 }

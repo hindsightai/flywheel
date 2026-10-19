@@ -7,6 +7,7 @@ import { Button, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { openTaskCount, useOverview } from "@/lib/api/overview";
+import { useLiveRuns } from "@/lib/api/runs";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { HireAgentDialog } from "@/components/agents/hire-agent-dialog";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -14,13 +15,16 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { RunCard } from "@/components/runs/run-card";
 import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
 
-/** Roadmap P0 overview over GET .../overview: three live tiles, the 20 most recent activity rows, and an empty state that hires and creates in place. */
+/** Roadmap P0 overview over GET .../overview: three live tiles, the live runs (P2), the 20 most recent activity rows, and an empty state that hires and creates in place. */
 export function OverviewPage() {
   const company = useCompany();
   const t = useTranslations("overview");
+  const tr = useTranslations("runs");
   const overview = useOverview(company.id);
+  const live = useLiveRuns(company.id);
   const projectKeys = useProjectKeys(company.id);
   const agents = useAgents(company.id);
   const [hireOpen, setHireOpen] = useState(false);
@@ -58,6 +62,27 @@ export function OverviewPage() {
         <StatTile label={t("openTasks")} value={openTaskCount(data.tasksByStatus)} icon={<ListChecks />} iconBadgeClassName="bg-info/10 text-info" />
         <StatTile label={t("awaitingYou")} value={data.awaitingYou} icon={<Inbox />} iconBadgeClassName="bg-warning/10 text-warning" />
       </div>
+      <section className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between">
+          <h2 id="overview-live" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
+            {tr("liveRuns")}
+          </h2>
+          <Link href={`/c/${company.slug}/activity`} className="text-[12px] text-primary hover:underline">
+            {tr("viewAll")}
+          </Link>
+        </div>
+        {live.data && live.data.items.length === 0 ? (
+          <EmptyState icon={Bot} title={tr("noLiveRuns")} description={tr("noLiveRunsHint")} />
+        ) : (
+          <ul aria-labelledby="overview-live" className="grid gap-2 md:grid-cols-2">
+            {(live.data?.items ?? []).slice(0, 6).map((item) => (
+              <li key={item.run.id}>
+                <RunCard item={item} slug={company.slug} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="flex flex-col gap-3">
         <h2 id="overview-activity" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
           {t("activity")}
