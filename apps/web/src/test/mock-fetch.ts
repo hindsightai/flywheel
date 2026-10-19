@@ -1,5 +1,5 @@
 export interface MockRoute {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** The full path including `/api/v1` and any query string, or a RegExp over it. */
   path: string | RegExp;
   /** Defaults: 200, or 201 for POST and 204 for DELETE. */

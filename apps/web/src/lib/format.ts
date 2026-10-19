@@ -4,3 +4,10 @@ const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeSty
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }
+
+const dateOnly = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
+/** A `CalendarDate` (`YYYY-MM-DD`, no zone) rendered as "Nov 1, 2026". */
+export function formatDate(calendarDate: string): string {
+  return dateOnly.format(new Date(`${calendarDate}T00:00:00Z`));
+}
