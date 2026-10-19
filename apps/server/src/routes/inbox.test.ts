@@ -53,4 +53,47 @@ describe("GET .../inbox", () => {
     expect(body.items.map((i: { task: { title: string } }) => i.task.title)).toEqual(["Review", "Newest", "Urgent", "Low", "None"]);
     expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN_ID}/inbox`)).status).toBe(404);
   });
+
+  it("is unread until PUT .../read, unread again after new activity, and counts unread items", async () => {
+    const mine = await createTask(ctx, companyId, { title: "Mine", assignee: me() });
+    const review = await createTask(ctx, companyId, { title: "Review", status: "in_review" });
+    let body = await inbox();
+    expect(body.items.map((i: { task: { title: string }; unread: boolean }) => [i.task.title, i.unread])).toEqual([
+      ["Review", true],
+      ["Mine", true],
+    ]);
+    expect(body.unreadCount).toBe(2);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${mine.id}/read`)).status).toBe(204);
+    body = await inbox();
+    expect(body.items.find((i: { task: { id: string } }) => i.task.id === mine.id).unread).toBe(false);
+    expect(body.unreadCount).toBe(1);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${mine.id}/comments`, { body: "Ping" });
+    body = await inbox();
+    expect(body.items.find((i: { task: { id: string } }) => i.task.id === mine.id).unread).toBe(true);
+    expect(body.unreadCount).toBe(2);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${review.id}/read`)).status).toBe(204);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${review.id}/read`)).status).toBe(204); // idempotent
+    expect((await inbox()).unreadCount).toBe(1);
+  });
+
+  it("dismisses a task on POST .../dismiss until new activity brings it back, and the overview follows", async () => {
+    const mine = await createTask(ctx, companyId, { title: "Mine", assignee: me() });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${mine.id}/dismiss`)).status).toBe(204);
+    expect((await inbox()).items).toEqual([]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).awaitingYou).toBe(0);
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${mine.id}`, { priority: 1 });
+    const body = await inbox();
+    expect(body.items.map((i: { task: { title: string } }) => i.task.title)).toEqual(["Mine"]);
+    expect(body.items[0].unread).toBe(true);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).awaitingYou).toBe(1);
+  });
+
+  it("404s read and dismiss for an unknown task, a task of another company, and an unknown company, and 400s a malformed id", async () => {
+    const mine = await createTask(ctx, companyId, { title: "Mine", assignee: me() });
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${UNKNOWN_ID}/read`)).status).toBe(404);
+    expect((await ctx.request("POST", `/api/v1/companies/${other}/tasks/${mine.id}/dismiss`)).status).toBe(404);
+    expect((await ctx.request("PUT", `/api/v1/companies/${UNKNOWN_ID}/tasks/${mine.id}/read`)).status).toBe(404);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/nope/read`)).status).toBe(400);
+  });
 });

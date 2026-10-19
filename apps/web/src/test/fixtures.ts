@@ -306,13 +306,15 @@ export function thread(): TaskThread {
   };
 }
 
-/** Review first, then the operator's own task. */
-export function inbox(): Inbox {
+/** Review first (unread), then the operator's own task (read). */
+export function inbox(overrides: Partial<Inbox> = {}): Inbox {
   return {
     items: [
-      { task: secondTask(), reason: "awaiting_review" },
-      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you" },
+      { task: secondTask(), reason: "awaiting_review", unread: true },
+      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
     ],
+    unreadCount: 1,
+    ...overrides,
   };
 }
 

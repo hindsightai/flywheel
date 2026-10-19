@@ -22,10 +22,13 @@ const task = {
 };
 
 describe("Inbox", () => {
-  it("tags every item with one of the two reasons", () => {
+  it("tags every item with one of the two reasons and an unread flag, and carries the unread count", () => {
     expect(InboxReason.options).toEqual(["assigned_to_you", "awaiting_review"]);
-    expect(Inbox.parse({ items: [{ task, reason: "awaiting_review" }] }).items[0]?.reason).toBe("awaiting_review");
-    expect(Inbox.safeParse({ items: [{ task, reason: "mentioned" }] }).success).toBe(false);
+    const parsed = Inbox.parse({ items: [{ task, reason: "awaiting_review", unread: true }], unreadCount: 1 });
+    expect(parsed.items[0]?.unread).toBe(true);
+    expect(parsed.unreadCount).toBe(1);
+    expect(Inbox.safeParse({ items: [{ task, reason: "mentioned", unread: false }], unreadCount: 0 }).success).toBe(false);
+    expect(Inbox.safeParse({ items: [{ task, reason: "awaiting_review" }], unreadCount: 0 }).success).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ import { InboxPage } from "./inbox-page";
 
 const base = api(`/companies/${ids.company}`);
 const routes = (items = inbox().items): MockRoute[] => [
-  { path: `${base}/inbox`, body: { items } },
+  { path: `${base}/inbox`, body: { items, unreadCount: items.filter((i) => i.unread).length } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: api("/me"), body: me() },
 ];

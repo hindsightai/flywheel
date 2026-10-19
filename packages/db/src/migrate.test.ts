@@ -17,6 +17,8 @@ const EXPECTED_TABLES = [
   "projects",
   "task_activity",
   "task_comments",
+  "task_inbox_dismissals",
+  "task_read_states",
   "task_relations",
   "tasks",
   "users",
