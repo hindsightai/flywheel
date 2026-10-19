@@ -129,13 +129,6 @@ export async function countCompanyRunsInWindow(db: Executor, companyId: string, 
   return row?.n ?? 0;
 }
 
-export async function sumCompanyCostCentsInWindow(db: Executor, companyId: string, start: Date, end: Date): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<number>`coalesce(sum(${runs.costCents}), 0)::int` })
-    .from(runs)
-    .where(and(eq(runs.companyId, companyId), gte(runs.finishedAt, start), lt(runs.finishedAt, end)));
-  return row?.total ?? 0;
-}
 
 export interface RunFilter {
   agentId?: string;

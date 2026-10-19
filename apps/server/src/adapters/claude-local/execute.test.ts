@@ -14,7 +14,7 @@ describe("claude_local execute", () => {
     const record = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "record.json");
     const ctx = makeContext({ prompt: "Write the hook", systemPrompt: "You are Wren.", config: { command: fakeClaude }, env: { FAKE_CLAUDE_RECORD: record } });
     const r = await createClaudeLocalAdapter().execute(ctx);
-    expect(r).toMatchObject({ exitCode: 0, failureCode: null, sessionId: SESSION, costCents: 4, usage: { inputTokens: 1200, outputTokens: 80 }, result: { resumeAttempted: false, resumeFallback: false } });
+    expect(r).toMatchObject({ exitCode: 0, failureCode: null, sessionId: SESSION, costCents: 4, usage: { inputTokens: 900, cacheWriteTokens: 300, outputTokens: 80 }, result: { resumeAttempted: false, resumeFallback: false } });
     const seen = JSON.parse(readFileSync(record, "utf8")) as { argv: string[]; stdin: string; mcpConfig: string; env: Record<string, string> };
     expect(seen.stdin).toBe("Write the hook");
     expect(seen.argv.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);

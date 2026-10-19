@@ -18,6 +18,7 @@ import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
 import { approvalRoutes } from "./routes/approvals";
 import { companyRoutes } from "./routes/companies";
+import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
@@ -42,6 +43,7 @@ import { createAgentService } from "./services/agents";
 import { createApprovalService, type ApprovalSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
+import { createCostService } from "./services/costs";
 import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
@@ -118,6 +120,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
   const bus = new RunEventBus();
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
+  // Built right after the run service, so its finish and usage listeners are attached before any run can finish: the
+  // ledger books a run's cost on the finish's own transaction and can never drift from the runs it bills.
+  const costs = createCostService({ db: deps.db, log: deps.log, runs });
   // Late binding, the second kind: the agent service needs the approval service, which needs wakes and the governance
   // recompute, which are built after it. A throwing default rather than null, so the dep is a function type and
   // `hireByAgent` needs no guard; `createServices` fills it below, before any route can be mounted.
@@ -156,7 +161,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
-  const activity = createActivityService({ db: deps.db });
+  const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
@@ -164,12 +169,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -212,6 +217,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));
+  app.route("/", costRoutes({ costs, currentActor }));
   app.route("/", secretRoutes({ secrets }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 

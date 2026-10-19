@@ -55,6 +55,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/approvals/{id}/tasks",
       "/api/v1/companies/{companyId}/approvals/{id}/tasks/{taskId}",
       "/api/v1/companies/{companyId}/comments/{id}",
+      "/api/v1/companies/{companyId}/cost-events",
+      "/api/v1/companies/{companyId}/costs/breakdown",
+      "/api/v1/companies/{companyId}/costs/summary",
       "/api/v1/companies/{companyId}/documents",
       "/api/v1/companies/{companyId}/documents/{id}",
       "/api/v1/companies/{companyId}/documents/{id}/revisions",
@@ -94,6 +97,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks/{id}",
       "/api/v1/companies/{companyId}/tasks/{id}/blockers",
       "/api/v1/companies/{companyId}/tasks/{id}/comments",
+      "/api/v1/companies/{companyId}/tasks/{id}/cost",
       "/api/v1/companies/{companyId}/tasks/{id}/dismiss",
       "/api/v1/companies/{companyId}/tasks/{id}/force-release",
       "/api/v1/companies/{companyId}/tasks/{id}/interactions",
@@ -202,6 +206,14 @@ describe("OpenAPI document", () => {
       "InteractionAccept",
       "InteractionReject",
       "InteractionVerdicts",
+      // P3 costs: the ledger row, the manual create body, the tiles, and the two aggregates the Costs page reads.
+      "CostEvent",
+      "CostEventCreate",
+      "CostEventList",
+      "CostSummary",
+      "CostBreakdown",
+      "CostBreakdownRow",
+      "TaskCost",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

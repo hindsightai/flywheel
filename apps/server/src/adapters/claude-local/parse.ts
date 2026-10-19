@@ -61,7 +61,7 @@ export function parseResetTime(text: string, now = new Date()): Date {
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
   const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0 };
-  const perMessage = new Map<string, { input: number; output: number; cached: number }>();
+  const perMessage = new Map<string, { input: number; output: number; cached: number; cacheWrite: number }>();
 
   function handle(record: Record<string, unknown>): void {
     state.records += 1;
@@ -79,8 +79,13 @@ export function createClaudeStreamParser(emit: Emit) {
       if (message.model && !message.model.startsWith("<")) state.model = message.model;
       if (message.id && message.usage) {
         // Paperclip de-dupes usage per message id with a max accumulator (parse.ts:102-112): streamed partials repeat the same id.
-        const prev = perMessage.get(message.id) ?? { input: 0, output: 0, cached: 0 };
-        perMessage.set(message.id, { input: Math.max(prev.input, (message.usage.input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0)), output: Math.max(prev.output, message.usage.output_tokens ?? 0), cached: Math.max(prev.cached, message.usage.cache_read_input_tokens ?? 0) });
+        const prev = perMessage.get(message.id) ?? { input: 0, output: 0, cached: 0, cacheWrite: 0 };
+        perMessage.set(message.id, {
+          input: Math.max(prev.input, message.usage.input_tokens ?? 0),
+          output: Math.max(prev.output, message.usage.output_tokens ?? 0),
+          cached: Math.max(prev.cached, message.usage.cache_read_input_tokens ?? 0),
+          cacheWrite: Math.max(prev.cacheWrite, message.usage.cache_creation_input_tokens ?? 0),
+        });
       }
       for (const block of message.content ?? []) {
         if (block.type === "text" && block.text) {
@@ -103,10 +108,12 @@ export function createClaudeStreamParser(emit: Emit) {
       const usage = (record.usage ?? {}) as Record<string, number>;
       const modelUsage = (record.modelUsage ?? {}) as Record<string, Record<string, number>>;
       const models = Object.keys(modelUsage);
+      // Cache writes are their own dimension in both halves: the rate card bills them above the input rate, so a
+      // fold here would charge every cache write twice, once at 1.0x input and once at 1.25x.
       const totals = models.length > 0
-        ? models.reduce((acc, m) => ({ input: acc.input + (modelUsage[m]!.inputTokens ?? 0) + (modelUsage[m]!.cacheCreationInputTokens ?? 0), output: acc.output + (modelUsage[m]!.outputTokens ?? 0), cached: acc.cached + (modelUsage[m]!.cacheReadInputTokens ?? 0) }), { input: 0, output: 0, cached: 0 })
-        : { input: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0 };
-      state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, cacheWriteTokens: 0, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic" };
+        ? models.reduce((acc, m) => ({ input: acc.input + (modelUsage[m]!.inputTokens ?? 0), output: acc.output + (modelUsage[m]!.outputTokens ?? 0), cached: acc.cached + (modelUsage[m]!.cacheReadInputTokens ?? 0), cacheWrite: acc.cacheWrite + (modelUsage[m]!.cacheCreationInputTokens ?? 0) }), { input: 0, output: 0, cached: 0, cacheWrite: 0 })
+        : { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
+      state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, cacheWriteTokens: totals.cacheWrite, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic" };
       state.costCents = typeof record.total_cost_usd === "number" ? Math.round(record.total_cost_usd * 100) : null;
       emit("usage", { ...state.usage, costUsd: record.total_cost_usd, durationMs: record.duration_ms, numTurns: state.numTurns });
       if (state.isError) {
