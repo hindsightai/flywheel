@@ -16,4 +16,22 @@ describe("blocked reason sentences", () => {
     expect(renderBlockedSentence({ code: "dependency", params: { blocker: "ACME-9" }, since: "2026-10-19T00:00:00.000Z" })).toBe("Blocked by ACME-9 until it is done.");
     expect(renderBlockedSentence({ code: "slot_full", params: {}, since: "2026-10-19T00:00:00.000Z" })).toBe("The agent is busy with another task; this one is queued behind it.");
   });
+  it("a setup the coding tool refuses reads as one plain sentence, and degrades to plain words when there is no message to show", () => {
+    const at = "2026-10-19T00:00:00.000Z";
+    expect(renderBlockedSentence({ code: "setup_invalid", params: { agent: "Engineer", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" }, since: at })).toBe(
+      "Engineer's coding tool refused its setup: The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account. Change its setup on the agent page, then start it again.",
+    );
+    expect(renderBlockedSentence({ code: "setup_invalid", params: { agent: "Engineer" }, since: at })).toBe("Engineer's coding tool refused its setup: no reason was given. Change its setup on the agent page, then start it again.");
+  });
+  it("every sentence that shows `{detail}` still reads as one sentence when the server could not extract a message", () => {
+    const sentences = (messages as { blocked: Record<string, string> }).blocked;
+    const withDetail = BLOCKED_REASON_CODES.filter((code) => sentences[code]?.includes("{detail}"));
+    expect(withDetail).toEqual(["agent_error", "adapter_failed", "retry_exhausted", "agent_blocked", "setup_invalid"]);
+    // The server drops machine output rather than passing it as a param (apps/server/src/runtime/detail.ts), so every one of these renders without it.
+    for (const code of withDetail) {
+      const sentence = renderBlockedSentence({ code, params: { agent: "Engineer", attempts: 3 }, since: "2026-10-19T00:00:00.000Z" });
+      expect(sentence).toContain("no reason was given");
+      expect(sentence).not.toContain("{");
+    }
+  });
 });

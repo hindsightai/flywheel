@@ -23,6 +23,7 @@ import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
+import { detailParam, operatorDetail } from "./detail";
 import { buildRunPrompt } from "./prompt";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
@@ -291,20 +292,22 @@ export function createExecutor(deps: ExecutorDeps) {
       if (task && task.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "operator", runId });
     } else if (failureCode === "auth_required") {
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
-      await deps.agents.recordError(run.companyId, agent.id, result.failureMessage ?? "Sign-in required", "auth_required");
+      // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.
+      await deps.agents.recordError(run.companyId, agent.id, operatorDetail(result.failureMessage) ?? "Sign-in required", "auth_required");
     } else {
       const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput });
       if (plan.retry) {
         await deps.runs.finish(runId, { ...base, status: "scheduled_retry", outcome: "failed", failureCode, retryAt: plan.at });
-        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, detail: result.failureMessage ?? failureCode, retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
       } else {
         await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
-        if (task) {
-          const cause = plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "adapter_failed";
-          await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, detail: result.failureMessage ?? failureCode, attempts: run.attempt }, runId });
-        }
+        // `setup_invalid` keeps its own sentence through an exhausted chain too: no number of retries will fix the setup.
+        const cause: BlockedReasonCode = failureCode === "setup_invalid" ? "setup_invalid" : plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "adapter_failed";
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
-        if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, detail: result.failureMessage ?? "" }, mirrorToTasks: true });
+        if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
+        // A setup the coding tool refuses applies to every task this agent holds, so the agent card says it too.
+        if (failureCode === "setup_invalid") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "setup_invalid", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
       }
     }
   }

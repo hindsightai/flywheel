@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createCodexStreamParser } from "./parse";
+import { createCodexStreamParser, unwrapCodexError } from "./parse";
 
 const fixture = readFileSync(new URL("./__fixtures__/events.jsonl", import.meta.url), "utf8");
 
@@ -25,7 +25,7 @@ describe("codex JSONL parser", () => {
     p.feed('ead_id":"t1"}\n');
     expect(p.result().sessionId).toBe("t1");
   });
-  it("classifies failures: login → auth_required, rate limit with 'try again at' → provider_quota and a reset time, overloaded → transient, anything else → adapter_failed", () => {
+  it("classifies failures: login → auth_required, rate limit with 'try again at' → provider_quota and a reset time, overloaded → transient, a refused model → setup_invalid, anything else → adapter_failed", () => {
     const err = (line: string) => {
       const p = createCodexStreamParser(() => {});
       p.feed(`${line}\n`);
@@ -37,13 +37,30 @@ describe("codex JSONL parser", () => {
     expect(quota.failureCode).toBe("provider_quota");
     expect(quota.retryNotBefore).not.toBeNull();
     expect(err('{"type":"error","message":"The server is overloaded (503)."}').failureCode).toBe("transient_upstream");
-    expect(err('{"type":"turn.failed","error":{"message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}}').failureCode).toBe("adapter_failed");
+    expect(err('{"type":"error","message":"codex crashed while writing the patch."}').failureCode).toBe("adapter_failed");
+    // Worded, with no envelope to read a status from: still the agent's setup, not the moment.
+    expect(err('{"type":"turn.failed","error":{"message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account."}}')).toMatchObject({ failureCode: "setup_invalid", retryNotBefore: null });
+  });
+
+  it("unwraps the provider envelope codex puts in `message`: the status classifies the failure and the message inside is what the run keeps", () => {
+    const p = createCodexStreamParser(() => {});
+    p.feed('{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"type\\":\\"invalid_request_error\\",\\"message\\":\\"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account.\\"}}"}}\n');
+    expect(p.result()).toMatchObject({
+      terminal: true,
+      failureCode: "setup_invalid",
+      failureMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
+      retryNotBefore: null,
+    });
+    expect(unwrapCodexError('{"type":"error","status":429,"error":{"message":"Rate limited."}}')).toEqual({ message: "Rate limited.", status: 429 });
+    expect(unwrapCodexError("plain text")).toEqual({ message: "plain text", status: null });
+    expect(unwrapCodexError("{not json")).toEqual({ message: "{not json", status: null });
   });
   it("keeps the turn.failed message when error and turn.failed both arrive, and a stream cut after thread.started is started but not terminal", () => {
     const p = createCodexStreamParser(() => {});
     p.feed('{"type":"thread.started","thread_id":"t1"}\n{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-5.5` not found."}}\n{"type":"turn.started"}\n');
     expect(p.result()).toMatchObject({ started: true, terminal: false, failureCode: null });
     p.feed('{"type":"error","message":"{\\"type\\":\\"error\\",\\"status\\":400}"}\n{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400}"}}\n');
-    expect(p.result()).toMatchObject({ terminal: true, failureCode: "adapter_failed", failureMessage: '{"type":"error","status":400}' });
+    // An envelope with no message inside it: the status still classifies, and the envelope stays the run's record (never a sentence; see runtime/detail).
+    expect(p.result()).toMatchObject({ terminal: true, failureCode: "setup_invalid", failureMessage: '{"type":"error","status":400}' });
   });
 });

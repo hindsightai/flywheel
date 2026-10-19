@@ -136,6 +136,7 @@ export const FailureCode = z.enum([
   "provider_quota",
   "transient_upstream",
   "configuration",
+  "setup_invalid",
   "deadline",
   "orphaned",
   "watchdog_killed",

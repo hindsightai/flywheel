@@ -22,6 +22,12 @@ export interface ClaudeParseResult {
 type Emit = (kind: "system" | "assistant" | "tool_use" | "tool_result" | "usage", data: Record<string, unknown>) => void;
 
 /**
+ * Rejections of the agent's own setup rather than of the moment: the wrong model for the account, a model that
+ * does not exist, a request the provider will refuse identically on every attempt. Shared with the codex adapter.
+ */
+export const SETUP_REJECTED = /invalid_request_error|invalid request|is not supported when using|model (`|')?[\w.-]+(`|')? (is )?(not supported|does not exist|not found)|unsupported model|unknown model|unsupported_country/;
+
+/**
  * Paperclip claude-local parse.ts:242-596, reduced to the four families P2 acts on. `apiErrorStatus` (the result record's
  * `api_error_status`) decides first when present; the text (subtype, terminal_reason, and result joined by the caller) decides otherwise.
  */
@@ -29,11 +35,14 @@ export function classifyClaudeFailure(text: string, apiErrorStatus: number | nul
   if (apiErrorStatus === 401 || apiErrorStatus === 403) return { code: "auth_required", retryNotBefore: null };
   if (apiErrorStatus === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
   if (apiErrorStatus !== null && apiErrorStatus >= 500) return { code: "transient_upstream", retryNotBefore: null };
+  // A request the provider will refuse every time: the wrong model for the account, a model that does not exist.
+  if (apiErrorStatus === 400 || apiErrorStatus === 404 || apiErrorStatus === 422) return { code: "setup_invalid", retryNotBefore: null };
   const t = text.toLowerCase();
   if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token (has )?expired/.test(t)) return { code: "auth_required", retryNotBefore: null };
   if (/usage limit|rate limit|rate_limit|429|quota/.test(t)) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
   if (/overloaded|529|502|503|504|internal server error|temporarily unavailable|econnreset|etimedout/.test(t)) return { code: "transient_upstream", retryNotBefore: null };
   if (/max turns|maximum number of turns|max_turns/.test(t)) return { code: "max_turns", retryNotBefore: null };
+  if (SETUP_REJECTED.test(t)) return { code: "setup_invalid", retryNotBefore: null };
   return { code: "adapter_failed", retryNotBefore: null };
 }
 

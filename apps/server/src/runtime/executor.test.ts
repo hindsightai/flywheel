@@ -90,6 +90,31 @@ describe("result contract", () => {
     expect(a.runtime).toMatchObject({ lastError: "Not logged in", blockedReason: { code: "auth_required", params: { command: "claude login" } } });
     expect((await task(t.id)).blockedReason.code).toBe("auth_required");
   });
+  it("a setup the coding tool refuses blocks once with setup_invalid, schedules no retry, and puts no machine output in the params", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    // What codex hands back for a model the account cannot use: the provider's envelope, already unwrapped by the adapter.
+    ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." });
+    await run();
+    const failed = await latestRun(t.id);
+    expect(failed).toMatchObject({ status: "failed", failureCode: "setup_invalid", attempt: 1, retryAt: null });
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "setup_invalid", params: { agent: "Writer", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" } });
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}`)).json();
+    expect(a.runtime.blockedReason.code).toBe("setup_invalid");
+    expect(a.runtime.lastError).toBeNull(); // a setup problem is not an error to clear
+    // Nothing more is queued: another tick must not start a second attempt.
+    await run();
+    expect((await latestRun(t.id)).id).toBe(failed.id);
+  });
+  it("a provider record with no readable message leaves `detail` unset rather than quoting the record", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: '{"type":"error","status":400}' });
+    await run();
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason.code).toBe("setup_invalid");
+    expect(reason.params.detail).toBeUndefined();
+    expect(JSON.stringify(reason.params)).not.toContain("status");
+  });
   it("cancel kills a running run, the task keeps its status, and a deferred wake is promoted after the run ends", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ sleepMs: 60_000 });

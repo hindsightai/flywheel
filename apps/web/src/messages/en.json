@@ -127,10 +127,11 @@
     "agent_blocked": "{agent} is blocked: {detail}.",
     "admission_lock": "The last attempt to start {agent} hit a busy database; start it again from its page.",
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
+    "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no details", "retryAt": "shortly", "command": "claude login" },
+  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login" },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",

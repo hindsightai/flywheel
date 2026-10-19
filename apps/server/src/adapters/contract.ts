@@ -24,7 +24,7 @@ export interface AdapterExecutionContext {
   onSession(sessionId: string, model: string | null): Promise<void>;
 }
 
-export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "configuration" | "max_turns" | "cancelled";
+export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
 
 export interface AdapterExecutionResult {
   exitCode: number | null;

@@ -33,6 +33,7 @@ export const BLOCKED_REASON_CODES = [
   "agent_blocked",
   "admission_lock",
   "no_harness",
+  "setup_invalid",
   "upstream_error",
   "stopped_inactive",
 ] as const;
@@ -41,7 +42,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
 
 /** Causes only the operator can clear; they form the inbox's "Needs you" group. `inactivity` joins once the watchdog is critical. */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
-  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "stranded", "agent_blocked", "no_harness", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock",
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "stranded", "agent_blocked", "no_harness", "setup_invalid", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock",
 ];
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
   if (reason.code === "inactivity") return reason.params.level === "critical";

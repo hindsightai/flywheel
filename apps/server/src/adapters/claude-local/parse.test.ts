@@ -26,7 +26,7 @@ describe("claude stream-json parser", () => {
     p.feed(b);
     expect(p.result().sessionId).toBe("s1");
   });
-  it("classifies failures: not logged in → auth_required, rate limit → provider_quota with the reset time, overloaded → transient, max turns", () => {
+  it("classifies failures: not logged in → auth_required, rate limit → provider_quota with the reset time, overloaded → transient, max turns, a refused request → setup_invalid", () => {
     const err = (text: string, extra = "", subtype = "success") => {
       const p = createClaudeStreamParser(() => {});
       p.feed(`{"type":"result","subtype":${JSON.stringify(subtype)},"is_error":true,"result":${JSON.stringify(text)},"terminal_reason":"api_error","session_id":"s"${extra}}\n`);
@@ -47,6 +47,10 @@ describe("claude stream-json parser", () => {
     expect(err("something else", ',"api_error_status":529').failureCode).toBe("transient_upstream");
     expect(err("something else", ',"api_error_status":503').failureCode).toBe("transient_upstream");
     expect(err("Not logged in", ',"api_error_status":500').failureCode).toBe("transient_upstream"); // the status wins over the words
+    // A request the provider refuses identically every time: the agent's setup, never a retry.
+    expect(err("something else", ',"api_error_status":400')).toMatchObject({ failureCode: "setup_invalid", retryNotBefore: null });
+    expect(err("something else", ',"api_error_status":404').failureCode).toBe("setup_invalid");
+    expect(err("The 'opus-9' model is not supported when using Claude with this account.").failureCode).toBe("setup_invalid");
     expect(err("x").records).toBe(1);
   });
 });

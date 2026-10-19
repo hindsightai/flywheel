@@ -28,6 +28,7 @@ describe("BlockedReasonCode", () => {
       "agent_blocked",
       "admission_lock",
       "no_harness",
+      "setup_invalid",
       "upstream_error",
       "stopped_inactive",
     ]);
