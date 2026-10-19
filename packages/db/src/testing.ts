@@ -3,7 +3,8 @@ import { createDatabase, type Database } from "./client";
 import { migrate } from "./migrate";
 import { seed } from "./seed";
 
-export const DEFAULT_DATABASE_URL = "postgresql://hos:hos@localhost:5440/hindsight_os";
+/** Mirrors scripts/env.mjs: vitest does not load .env, so honor HOS_PG_PORT the same way `pnpm dev` does. */
+export const DEFAULT_DATABASE_URL = `postgresql://hos:hos@localhost:${process.env.HOS_PG_PORT ?? "5440"}/hindsight_os`;
 
 export interface TestDatabase {
   db: Database;

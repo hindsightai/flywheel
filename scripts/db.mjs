@@ -10,4 +10,5 @@ if (!["migrate", "seed"].includes(command)) {
 }
 loadDotEnv();
 const result = spawnSync("pnpm", ["--filter", "@hindsight-os/db", "run", command], { stdio: "inherit", env: withDefaults(process.env) });
+if (result.error) console.error(`could not run pnpm: ${result.error.message}`);
 process.exit(result.status ?? 1);

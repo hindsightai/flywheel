@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { describeError } from "@hindsight-os/shared";
 import { createDatabase } from "./client";
 import { migrate } from "./migrate";
 import { seed } from "./seed";
@@ -23,7 +24,7 @@ try {
   const result = await seed(db);
   console.log(result.created ? `seeded operator user ${result.userId}` : `operator user present (${result.userId})`);
 } catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+  console.error(describeError(err));
   process.exitCode = 1;
 } finally {
   await sql.end({ timeout: 2 });
