@@ -3,6 +3,9 @@ import type {
   Actor,
   Task,
   TaskActivityKind,
+  TaskComment,
+  TaskCommentCreate,
+  TaskCommentPatch,
   TaskCreate,
   TaskDetail,
   TaskList,
@@ -11,6 +14,8 @@ import type {
   TaskRelation,
   TaskRelationCreate,
   TaskRelationKind,
+  TaskThread,
+  ThreadItem,
 } from "@hindsight-os/shared";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
@@ -19,7 +24,8 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
-import { insertActivity } from "../repos/task-activity";
+import { insertActivity, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
+import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
@@ -40,6 +46,22 @@ interface ActivityEvent {
 export function normalizeRelation(taskId: string, relatedTaskId: string, kind: TaskRelationKind): { taskId: string; relatedTaskId: string } {
   if (kind === "blocks" || taskId < relatedTaskId) return { taskId, relatedTaskId };
   return { taskId: relatedTaskId, relatedTaskId: taskId };
+}
+
+/**
+ * Spec §5 thread view: comments and activity merged by time, ascending; `commented` rows are
+ * suppressed because the comment itself is rendered. Rows from one transaction share a timestamp,
+ * so the time-ordered id breaks ties.
+ */
+export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[]): ThreadItem[] {
+  const keyed: { at: number; id: string; item: ThreadItem }[] = [
+    ...commentRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "comment" as const, comment: comments.toTaskComment(row) } })),
+    ...activityRows
+      .filter((row) => row.kind !== "commented")
+      .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(row) } })),
+  ];
+  keyed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return keyed.map((entry) => entry.item);
 }
 
 export function createTaskService(deps: TaskServiceDeps) {
@@ -272,6 +294,38 @@ export function createTaskService(deps: TaskServiceDeps) {
         await record(tx, companyId, removed.taskId, actor, event);
         await record(tx, companyId, removed.relatedTaskId, actor, event);
       });
+    },
+
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: Actor): Promise<TaskComment> {
+      await requireCompany(companyId);
+      const row = await db.transaction(async (tx) => {
+        await load(tx, companyId, taskId);
+        const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
+        // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
+        await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
+        return inserted;
+      });
+      return comments.toTaskComment(row);
+    },
+
+    async editComment(companyId: string, commentId: string, input: TaskCommentPatch): Promise<TaskComment> {
+      await requireCompany(companyId);
+      const row = await comments.updateCommentBody(db, companyId, commentId, input.body);
+      if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
+      return comments.toTaskComment(row);
+    },
+
+    /** The comment goes; its `commented` activity row stays (append-only, spec §5). */
+    async removeComment(companyId: string, commentId: string): Promise<void> {
+      await requireCompany(companyId);
+      if (!(await comments.deleteComment(db, companyId, commentId))) throw new NotFoundError("Comment not found", { companyId, commentId });
+    },
+
+    async thread(companyId: string, taskId: string): Promise<TaskThread> {
+      await requireCompany(companyId);
+      await load(db, companyId, taskId);
+      const [commentRows, activityRows] = await Promise.all([comments.listCommentsForTask(db, companyId, taskId), listActivityForTask(db, companyId, taskId)]);
+      return { items: mergeThread(commentRows, activityRows) };
     },
   };
 }

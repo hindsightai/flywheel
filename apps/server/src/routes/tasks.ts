@@ -1,5 +1,18 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Task, TaskCreate, TaskDetail, TaskList, TaskListQuery, TaskPatch, TaskRelation, TaskRelationCreate } from "@hindsight-os/shared";
+import {
+  Task,
+  TaskComment,
+  TaskCommentCreate,
+  TaskCommentPatch,
+  TaskCreate,
+  TaskDetail,
+  TaskList,
+  TaskListQuery,
+  TaskPatch,
+  TaskRelation,
+  TaskRelationCreate,
+  TaskThread,
+} from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import { userActor } from "../services/actors";
@@ -97,6 +110,54 @@ const removeRelationRoute = createRoute({
   responses: { 204: { description: "Removed" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
 
+const threadRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/thread",
+  tags,
+  summary: "Comments and activity merged by time, ascending",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: { description: "Thread", content: { "application/json": { schema: TaskThread } } },
+    400: errorResponse("Malformed id"),
+    404: errorResponse("Not found"),
+  },
+});
+
+const addCommentRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/comments",
+  tags,
+  summary: "Comment on a task as the current user",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskCommentCreate } } } },
+  responses: {
+    201: { description: "Created", content: { "application/json": { schema: TaskComment } } },
+    400: errorResponse("Validation failed"),
+    404: errorResponse("Task not found"),
+  },
+});
+
+const editCommentRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/companies/{companyId}/comments/{id}",
+  tags,
+  summary: "Edit a comment's body; stamps edited_at",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskCommentPatch } } } },
+  responses: {
+    200: { description: "Updated", content: { "application/json": { schema: TaskComment } } },
+    400: errorResponse("Validation failed"),
+    404: errorResponse("Not found"),
+  },
+});
+
+const removeCommentRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/comments/{id}",
+  tags,
+  summary: "Delete a comment; its activity row stays",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Deleted" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
 export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
@@ -126,6 +187,24 @@ export function taskRoutes(deps: TaskRouteDeps) {
   app.openapi(removeRelationRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     await deps.tasks.removeRelation(companyId, id, userActor(await deps.currentUser(c)));
+    return c.body(null, 204);
+  });
+  app.openapi(threadRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.tasks.thread(companyId, id), 200);
+  });
+  app.openapi(addCommentRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = userActor(await deps.currentUser(c));
+    return c.json(await deps.tasks.addComment(companyId, id, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(editCommentRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.tasks.editComment(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(removeCommentRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.removeComment(companyId, id);
     return c.body(null, 204);
   });
   return app;
