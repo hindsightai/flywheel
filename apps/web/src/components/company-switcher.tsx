@@ -10,6 +10,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Skeleton,
 } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
@@ -21,7 +22,14 @@ export function CompanySwitcher({ slug }: { slug?: string | undefined }) {
   const router = useRouter();
   const companies = useCompanies();
   const current = companies.data?.find((c) => c.slug === slug);
-  const label = current?.name ?? (companies.data && companies.data.length > 0 ? t("chooseCompany") : t("noCompany"));
+  // "No company yet" is a verdict only the loaded list can give. Until it is in, the URL's slug is the best name we have
+  // (undefined renders a skeleton); if the list failed, the banner explains and the pill still offers the menu.
+  const label = (() => {
+    if (current) return current.name;
+    if (companies.isPending) return slug;
+    if (!companies.data) return slug ?? t("chooseCompany");
+    return companies.data.length > 0 ? t("chooseCompany") : t("noCompany");
+  })();
 
   const go = (nextSlug: string) => {
     rememberLastCompany(nextSlug);
@@ -37,7 +45,7 @@ export function CompanySwitcher({ slug }: { slug?: string | undefined }) {
           className="inline-flex max-w-[280px] items-center gap-1.5 rounded-[10px] border border-border bg-transparent px-2 py-0.5 transition-colors hover:bg-accent"
         >
           <span className={cn("size-1.5 shrink-0 rounded-full", current ? "bg-success" : "bg-muted-foreground/40")} />
-          <span className="truncate text-[13px] font-medium leading-[19px] text-foreground">{label}</span>
+          {label ? <span className="truncate text-[13px] font-medium leading-[19px] text-foreground">{label}</span> : <Skeleton data-testid="company-switcher-skeleton" className="h-4 w-24" />}
           <ChevronDown className="size-2.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>

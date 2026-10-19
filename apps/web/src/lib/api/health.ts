@@ -6,10 +6,10 @@ import { queryKeys } from "./keys";
 /** Spec §7: the shell polls health every 30 seconds. */
 export const HEALTH_POLL_MS = 30_000;
 
-export function fetchHealth(): Promise<HealthResponse> {
-  return apiFetch("/health", { schema: HealthResponse });
+export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return apiFetch("/health", { schema: HealthResponse, signal });
 }
 
 export function useHealth() {
-  return useQuery({ queryKey: queryKeys.health, queryFn: fetchHealth, refetchInterval: HEALTH_POLL_MS, retry: false });
+  return useQuery({ queryKey: queryKeys.health, queryFn: ({ signal }) => fetchHealth(signal), refetchInterval: HEALTH_POLL_MS, retry: false });
 }

@@ -7,7 +7,7 @@ import type { Agent } from "@hindsight-os/shared";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Label, Textarea } from "@hindsight-os/ui";
 import { usePatchAgent } from "@/lib/api/agents";
 
-/** Mount with `key={agent.updatedAt}` so a saved charter resets the draft. Retired agents are read-only (the server rejects edits). */
+/** The draft lives as long as the agent is mounted; a saved charter equals the draft, so the form settles clean. Retired agents are read-only (the server rejects edits). */
 export function CharterEditor({ agent }: { agent: Agent }) {
   const t = useTranslations("agents.page");
   const patch = usePatchAgent(agent.companyId, agent.id);

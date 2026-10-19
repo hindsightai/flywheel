@@ -3,7 +3,8 @@ import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
-const apiUrl = process.env.HOS_API_URL ?? "http://localhost:4800";
+// Trailing slashes would produce `//api/...` in the rewrite destination.
+const apiUrl = (process.env.HOS_API_URL ?? "http://localhost:4800").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@hindsight-os/ui", "@hindsight-os/shared"],

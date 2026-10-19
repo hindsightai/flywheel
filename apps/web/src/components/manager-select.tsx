@@ -15,6 +15,7 @@ export function ManagerSelect({
   candidates,
   excludeId,
   disabled,
+  ...aria
 }: {
   id?: string | undefined;
   value: string | null;
@@ -22,12 +23,14 @@ export function ManagerSelect({
   candidates: Agent[];
   excludeId?: string | undefined;
   disabled?: boolean | undefined;
+  "aria-describedby"?: string | undefined;
+  "aria-invalid"?: boolean | undefined;
 }) {
   const t = useTranslations("agents");
   const options = candidates.filter((agent) => agent.status !== "retired" && agent.id !== excludeId);
   return (
     <Select value={value ?? NONE} onValueChange={(next) => onChange(next === NONE ? null : next)} {...(disabled ? { disabled: true } : {})}>
-      <SelectTrigger id={id} aria-label={t("page.manager")}>
+      <SelectTrigger id={id} aria-label={t("page.manager")} {...aria}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -77,4 +77,43 @@ describe("AgentPage", () => {
     expect(await screen.findByText("Hindsight unreachable")).toBeInTheDocument();
     expect(screen.getByText("Hindsight unreachable: connect ECONNREFUSED")).toBeInTheDocument();
   });
+
+  it("keeps an unsaved charter draft when the manager changes", async () => {
+    const user = userEvent.setup();
+    // Stateful: the PATCH moves the agent to a newer updatedAt, as the server would, and the GETs serve it from then on.
+    let current = writer();
+    mockFetch([
+      { path: `${base}/agents/${ids.writer}`, body: () => current },
+      { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
+      { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
+      { method: "PATCH", path: `${base}/agents/${ids.writer}`, body: (body: unknown) => (current = writer({ ...(body as Partial<ReturnType<typeof writer>>), updatedAt: "2026-10-18T13:00:00.000Z" })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    const editor = await screen.findByRole("textbox", { name: "Charter" });
+    await user.type(editor, "Keep me.");
+    await user.click(await screen.findByRole("combobox", { name: "Manager" }));
+    await user.click(await screen.findByRole("option", { name: "No manager" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Manager updated"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Manager" })).toHaveTextContent("No manager"));
+    expect(screen.getByRole("textbox", { name: "Charter" })).toHaveValue("Keep me.");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("disables Retire until the agents list has loaded, since the dialog names where reports go", async () => {
+    mockFetch([
+      { path: `${base}/agents/${ids.writer}`, body: writer() },
+      { path: `${base}/agents`, body: new Promise<never>(() => {}) },
+      { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("button", { name: "Retire agent" })).toBeDisabled();
+  });
+
+  it("renders the memory scope card without a link when the bank has no Hindsight URL", async () => {
+    mockFetch([...routes().slice(0, 2), { path: `${base}/agents/${ids.writer}/memory`, body: { ...agentMemory(), hindsightUrl: undefined } }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    const card = await screen.findByTestId("memory-scope-card");
+    expect(await within(card).findByText("hos-acme")).toBeInTheDocument();
+    expect(within(card).queryByRole("link", { name: "Open in Hindsight" })).toBeNull();
+  });
 });

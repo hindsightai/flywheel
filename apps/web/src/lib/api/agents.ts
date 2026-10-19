@@ -4,12 +4,12 @@ import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
-export async function fetchAgents(companyId: string): Promise<Agent[]> {
-  return (await apiFetch(`/companies/${companyId}/agents`, { schema: AgentList })).items;
+export async function fetchAgents(companyId: string, signal?: AbortSignal): Promise<Agent[]> {
+  return (await apiFetch(`/companies/${companyId}/agents`, { schema: AgentList, signal })).items;
 }
 
-export function fetchAgent(companyId: string, agentId: string): Promise<Agent> {
-  return apiFetch(`/companies/${companyId}/agents/${agentId}`, { schema: Agent });
+export function fetchAgent(companyId: string, agentId: string, signal?: AbortSignal): Promise<Agent> {
+  return apiFetch(`/companies/${companyId}/agents/${agentId}`, { schema: Agent, signal });
 }
 
 export function hireAgent(companyId: string, input: AgentHireInput): Promise<Agent> {
@@ -25,11 +25,11 @@ export function retireAgent(companyId: string, agentId: string): Promise<Agent> 
 }
 
 export function useAgents(companyId: string, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.agents(companyId), queryFn: () => fetchAgents(companyId), enabled: options.enabled ?? true });
+  return useQuery({ queryKey: queryKeys.agents(companyId), queryFn: ({ signal }) => fetchAgents(companyId, signal), enabled: options.enabled ?? true });
 }
 
 export function useAgent(companyId: string, agentId: string) {
-  return useQuery({ queryKey: queryKeys.agent(companyId, agentId), queryFn: () => fetchAgent(companyId, agentId) });
+  return useQuery({ queryKey: queryKeys.agent(companyId, agentId), queryFn: ({ signal }) => fetchAgent(companyId, agentId, signal) });
 }
 
 export function useHireAgent(companyId: string) {

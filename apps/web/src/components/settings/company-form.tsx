@@ -7,9 +7,9 @@ import type { Company, CompanyPatch } from "@hindsight-os/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from "@hindsight-os/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany } from "@/lib/api/companies";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 
-/** Mount with `key={company.updatedAt}` so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only. */
+/** The page keys this on name, description, and mission, so a save resets the drafts and a disposition save leaves them alone. Slug and task key are immutable (spec §5) and shown read-only. */
 export function CompanyForm({ company }: { company: Company }) {
   const t = useTranslations("settings.company");
   const patch = usePatchCompany(company.id);
@@ -38,7 +38,7 @@ export function CompanyForm({ company }: { company: Company }) {
       <CardContent className="p-[21px] pt-4">
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="settings-name" label={t("name")} error={errors.name}>
-            <Input id="settings-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+            <Input id="settings-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} {...fieldControlProps("settings-name", { error: errors.name })} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="settings-slug" label={t("slug")}>
@@ -49,10 +49,10 @@ export function CompanyForm({ company }: { company: Company }) {
             </Field>
           </div>
           <Field id="settings-description" label={t("description")} error={errors.description}>
-            <Textarea id="settings-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} />
+            <Textarea id="settings-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} {...fieldControlProps("settings-description", { error: errors.description })} />
           </Field>
           <Field id="settings-mission" label={t("mission")} hint={t("missionHint")} error={errors.mission}>
-            <Textarea id="settings-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={5} />
+            <Textarea id="settings-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={5} {...fieldControlProps("settings-mission", { error: errors.mission, hint: t("missionHint") })} />
           </Field>
           <div className="flex justify-end">
             <Button type="submit" variant="gradient" disabled={!dirty || patch.isPending}>

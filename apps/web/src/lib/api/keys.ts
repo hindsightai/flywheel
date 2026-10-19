@@ -6,6 +6,8 @@
 export const queryKeys = {
   health: ["health"] as const,
   me: ["me"] as const,
+  /** Prefix of every companies query (list and by-slug); invalidated when a company is deleted. */
+  companiesRoot: ["companies"] as const,
   companies: ["companies", "list"] as const,
   companyBySlug: (slug: string) => ["companies", "by-slug", slug] as const,
   company: (companyId: string) => ["company", companyId] as const,

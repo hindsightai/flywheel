@@ -54,7 +54,8 @@ export function AgentPage({ agentId }: { agentId: string }) {
             <p className="text-[13px] leading-[19px] text-muted-foreground">{current.title}</p>
           </div>
         </div>
-        <RetireAgentButton agent={current} managerName={manager?.name ?? null} />
+        {/* The dialog names where reports go, so the trigger waits until the agents list says who the manager is. */}
+        <RetireAgentButton agent={current} managerName={agents.isPending ? undefined : (manager?.name ?? null)} />
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -65,7 +66,8 @@ export function AgentPage({ agentId }: { agentId: string }) {
               <TabsTrigger value="tasks">{t("tasks")}</TabsTrigger>
             </TabsList>
             <TabsContent value="charter">
-              <CharterEditor key={current.updatedAt} agent={current} />
+              {/* Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft. */}
+              <CharterEditor key={current.id} agent={current} />
             </TabsContent>
             <TabsContent value="tasks">
               <EmptyState icon={ListChecks} title={t("tasksSoon")} description={t("tasksSoonHint")} />

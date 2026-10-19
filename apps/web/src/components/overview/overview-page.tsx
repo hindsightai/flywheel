@@ -27,7 +27,9 @@ export function OverviewPage() {
         {agents.isPending ? (
           <CardSkeleton className="h-[86px]" />
         ) : agents.error ? (
-          <ErrorState error={agents.error} onRetry={() => void agents.refetch()} />
+          <div className="md:col-span-3">
+            <ErrorState error={agents.error} onRetry={() => void agents.refetch()} />
+          </div>
         ) : (
           <StatTile label={t("activeAgents")} value={active} icon={<Bot />} />
         )}

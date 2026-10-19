@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
 import { api, company, otherCompany } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { CompanySwitcher } from "./company-switcher";
 
@@ -33,5 +33,19 @@ describe("CompanySwitcher", () => {
     mockFetch([{ path: api("/companies"), body: { items: [] } }]);
     renderWithProviders(<CompanySwitcher />);
     expect(await screen.findByText("No company yet")).toBeInTheDocument();
+  });
+
+  it("shows the slug, not a verdict, while companies are still loading", () => {
+    pendingFetch();
+    renderWithProviders(<CompanySwitcher slug="acme" />);
+    expect(screen.getByRole("button", { name: "Switch company" })).toHaveTextContent("acme");
+    expect(screen.queryByText("No company yet")).toBeNull();
+  });
+
+  it("shows a skeleton while loading without a company in the URL", () => {
+    pendingFetch();
+    renderWithProviders(<CompanySwitcher />);
+    expect(screen.getByTestId("company-switcher-skeleton")).toBeInTheDocument();
+    expect(screen.queryByText("No company yet")).toBeNull();
   });
 });

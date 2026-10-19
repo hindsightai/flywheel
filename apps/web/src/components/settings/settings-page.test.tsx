@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
+import { CompanyContext } from "@/components/company-context";
 import { api, company, companyMemory, health, ids } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -75,5 +76,63 @@ describe("SettingsPage", () => {
     expect(calls.find((c) => c.method === "DELETE")?.url).toBe(`${companyPath}?deleteBank=true`);
     expect(document.cookie).not.toContain("hos-last-company=acme");
     expect(toast.success).toHaveBeenCalledWith("Acme Video deleted");
+  });
+
+  it("keeps the bank by default and forgets a ticked box once the dialog is cancelled", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...routes(), { method: "DELETE", path: /\/api\/v1\/companies\/[^/?]+\?deleteBank=(true|false)$/ }]);
+    renderWithProviders(<SettingsPage />, { company: company() });
+    await user.click(screen.getByRole("button", { name: "Delete company" }));
+    let dialog = await screen.findByRole("alertdialog", { name: "Delete Acme Video?" });
+    const box = () => within(dialog).getByRole("checkbox", { name: "Also delete the Hindsight bank hos-acme" });
+    expect(box()).not.toBeChecked();
+    await user.click(box());
+    expect(box()).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    await user.click(screen.getByRole("button", { name: "Delete company" }));
+    dialog = await screen.findByRole("alertdialog", { name: "Delete Acme Video?" });
+    expect(box()).not.toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Delete company" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/"));
+    expect(calls.find((c) => c.method === "DELETE")?.url).toBe(`${companyPath}?deleteBank=false`);
+  });
+
+  it("offers no bank option when the company has no bank", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes());
+    renderWithProviders(<SettingsPage />, { company: company({ hindsightBankId: null }) });
+    await user.click(screen.getByRole("button", { name: "Delete company" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Acme Video?" });
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(dialog).toHaveTextContent("Everything in the company is removed.");
+    expect(dialog).not.toHaveTextContent("Hindsight bank");
+  });
+
+  it("keeps the company form's draft when a disposition save refreshes the company", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes());
+    const before = company();
+    const { rerender } = renderWithProviders(
+      <CompanyContext.Provider value={before}>
+        <SettingsPage />
+      </CompanyContext.Provider>,
+    );
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Acme");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+
+    // What the provider hands down after usePatchCompany writes the saved disposition into the by-slug query.
+    const after = company({ settings: { disposition: { skepticism: 4, literalism: 3, empathy: 3 } }, updatedAt: "2026-10-18T13:00:00.000Z" });
+    rerender(
+      <CompanyContext.Provider value={after}>
+        <SettingsPage />
+      </CompanyContext.Provider>,
+    );
+    expect(screen.getByRole("slider", { name: "Skepticism" })).toHaveAttribute("aria-valuenow", "4");
+    expect(screen.getByRole("button", { name: "Save disposition" })).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("Acme");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 });

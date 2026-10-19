@@ -7,7 +7,7 @@ import type { Agent } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Textarea } from "@hindsight-os/ui";
 import { useHireAgent } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 import { ManagerSelect } from "@/components/manager-select";
 
 /** Spec §8 Hire agent dialog: name, title, charter, manager. */
@@ -55,16 +55,16 @@ export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: {
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="hire-name" label={t("name")} error={errors.name}>
-            <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={120} />
+            <Input id="hire-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={120} {...fieldControlProps("hire-name", { error: errors.name })} />
           </Field>
           <Field id="hire-title" label={t("title")} error={errors.title}>
-            <Input id="hire-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
+            <Input id="hire-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} {...fieldControlProps("hire-title", { error: errors.title })} />
           </Field>
           <Field id="hire-manager" label={t("manager")} error={errors.reportsToAgentId}>
-            <ManagerSelect id="hire-manager" value={managerId} onChange={setManagerId} candidates={candidates} />
+            <ManagerSelect id="hire-manager" value={managerId} onChange={setManagerId} candidates={candidates} {...fieldControlProps("hire-manager", { error: errors.reportsToAgentId })} />
           </Field>
           <Field id="hire-charter" label={t("charter")} hint={t("charterHint")} error={errors.charter}>
-            <Textarea id="hire-charter" value={charter} onChange={(e) => setCharter(e.target.value)} rows={5} className="font-mono text-[12px]" />
+            <Textarea id="hire-charter" value={charter} onChange={(e) => setCharter(e.target.value)} rows={5} className="font-mono text-[12px]" {...fieldControlProps("hire-charter", { error: errors.charter, hint: t("charterHint") })} />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)}>

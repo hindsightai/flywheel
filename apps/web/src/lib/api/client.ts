@@ -40,7 +40,8 @@ export interface ApiRequestOptions<T> {
   body?: unknown;
   /** Parses the JSON body. Omit for routes that answer 204. */
   schema?: ResponseParser<T>;
-  signal?: AbortSignal;
+  /** TanStack passes its query signal so an unmounted or superseded query aborts its request. */
+  signal?: AbortSignal | undefined;
 }
 
 export const API_PREFIX = "/api/v1";
@@ -48,7 +49,7 @@ export const API_PREFIX = "/api/v1";
 /** In the browser the API is same-origin through the Next rewrite; a server component calls the server directly. */
 export function apiOrigin(): string {
   if (typeof window !== "undefined") return "";
-  return process.env.HOS_API_URL ?? "http://localhost:4800";
+  return (process.env.HOS_API_URL ?? "http://localhost:4800").replace(/\/+$/, "");
 }
 
 export async function apiFetch<T = void>(path: string, options: ApiRequestOptions<T> = {}): Promise<T> {

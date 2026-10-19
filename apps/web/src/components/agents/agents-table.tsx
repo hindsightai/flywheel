@@ -28,7 +28,7 @@ export function AgentsTable({ agents, slug }: { agents: Agent[]; slug: string })
             <TableRow key={agent.id}>
               <TableCell>
                 <Link href={`/c/${slug}/agents/${agent.id}`} className="inline-flex items-center gap-3 text-[13px] font-medium text-foreground hover:underline">
-                  <Avatar name={agent.name} size="sm" />
+                  <Avatar name={agent.name} size="sm" aria-hidden />
                   {agent.name}
                 </Link>
               </TableCell>

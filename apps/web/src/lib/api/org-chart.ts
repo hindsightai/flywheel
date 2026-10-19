@@ -3,10 +3,10 @@ import { OrgChart } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
-export function fetchOrgChart(companyId: string): Promise<OrgChart> {
-  return apiFetch(`/companies/${companyId}/org-chart`, { schema: OrgChart });
+export function fetchOrgChart(companyId: string, signal?: AbortSignal): Promise<OrgChart> {
+  return apiFetch(`/companies/${companyId}/org-chart`, { schema: OrgChart, signal });
 }
 
 export function useOrgChart(companyId: string) {
-  return useQuery({ queryKey: queryKeys.orgChart(companyId), queryFn: () => fetchOrgChart(companyId) });
+  return useQuery({ queryKey: queryKeys.orgChart(companyId), queryFn: ({ signal }) => fetchOrgChart(companyId, signal) });
 }

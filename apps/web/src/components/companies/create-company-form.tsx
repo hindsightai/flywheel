@@ -9,7 +9,7 @@ import { useRouter } from "@/i18n/navigation";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useCreateCompany } from "@/lib/api/companies";
 import { rememberLastCompany } from "@/lib/last-company";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 
 /**
  * Spec §8 /companies/new: name, slug derived with slugify and editable, description, mission,
@@ -36,6 +36,15 @@ export function CreateCompanyForm() {
   const serverFields = fieldErrors(create.error);
   const conflictField = isApiError(create.error, "conflict") && typeof create.error.details?.field === "string" ? create.error.details.field : null;
   const errorFor = (field: string): string | undefined => serverFields[field] ?? (conflictField === field && create.error ? create.error.message : undefined);
+  const nameError = errorFor("name");
+  // A one-character name derives a one-character slug; say what is missing rather than quoting the whole rule.
+  const slugError = errorFor("slug") ?? (slug && !slugValid ? (slug.length < 2 ? t("slugTooShort") : t("slugInvalid")) : undefined);
+  const slugHint = t("slugHint", { slug: slug || "…" });
+  const keyError = errorFor("taskKey") ?? (!keyValid ? t("taskKeyInvalid") : undefined);
+  const keyHint = t("taskKeyHint", { key: taskKey });
+  const descriptionError = errorFor("description");
+  const missionError = errorFor("mission");
+  const missionHint = t("missionHint");
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -56,22 +65,22 @@ export function CreateCompanyForm() {
     <Card>
       <CardContent className="p-[21px]">
         <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
-          <Field id="company-name" label={t("name")} error={errorFor("name")}>
-            <Input id="company-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required maxLength={120} />
+          <Field id="company-name" label={t("name")} error={nameError}>
+            <Input id="company-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus required maxLength={120} {...fieldControlProps("company-name", { error: nameError })} />
           </Field>
           <div className="grid gap-5 sm:grid-cols-[1fr_160px]">
-            <Field id="company-slug" label={t("slug")} hint={t("slugHint", { slug: slug || "…" })} error={errorFor("slug") ?? (slug && !slugValid ? t("slugInvalid") : undefined)}>
-              <Input id="company-slug" value={slug} onChange={(e) => setSlugDraft(e.target.value)} className="font-mono" maxLength={64} />
+            <Field id="company-slug" label={t("slug")} hint={slugHint} error={slugError}>
+              <Input id="company-slug" value={slug} onChange={(e) => setSlugDraft(e.target.value)} className="font-mono" maxLength={64} {...fieldControlProps("company-slug", { error: slugError, hint: slugHint })} />
             </Field>
-            <Field id="company-task-key" label={t("taskKey")} hint={t("taskKeyHint", { key: taskKey })} error={errorFor("taskKey") ?? (!keyValid ? t("taskKeyInvalid") : undefined)}>
-              <Input id="company-task-key" value={taskKey} onChange={(e) => setKeyDraft(e.target.value.toUpperCase())} className="font-mono uppercase" maxLength={6} />
+            <Field id="company-task-key" label={t("taskKey")} hint={keyHint} error={keyError}>
+              <Input id="company-task-key" value={taskKey} onChange={(e) => setKeyDraft(e.target.value.toUpperCase())} className="font-mono uppercase" maxLength={6} {...fieldControlProps("company-task-key", { error: keyError, hint: keyHint })} />
             </Field>
           </div>
-          <Field id="company-description" label={t("description")} error={errorFor("description")}>
-            <Textarea id="company-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} />
+          <Field id="company-description" label={t("description")} error={descriptionError}>
+            <Textarea id="company-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} {...fieldControlProps("company-description", { error: descriptionError })} />
           </Field>
-          <Field id="company-mission" label={t("mission")} hint={t("missionHint")} error={errorFor("mission")}>
-            <Textarea id="company-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={4} />
+          <Field id="company-mission" label={t("mission")} hint={missionHint} error={missionError}>
+            <Textarea id="company-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={4} {...fieldControlProps("company-mission", { error: missionError, hint: missionHint })} />
           </Field>
           <div className="flex justify-end">
             <Button type="submit" variant="gradient" disabled={!canSubmit}>

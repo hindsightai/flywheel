@@ -5,12 +5,12 @@ import { apiFetch, isApiError } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
-export async function fetchCompanies(): Promise<Company[]> {
-  return (await apiFetch("/companies", { schema: CompanyList })).items;
+export async function fetchCompanies(signal?: AbortSignal): Promise<Company[]> {
+  return (await apiFetch("/companies", { schema: CompanyList, signal })).items;
 }
 
-export function fetchCompanyBySlug(slug: string): Promise<Company> {
-  return apiFetch(`/companies/by-slug/${encodeURIComponent(slug)}`, { schema: Company });
+export function fetchCompanyBySlug(slug: string, signal?: AbortSignal): Promise<Company> {
+  return apiFetch(`/companies/by-slug/${encodeURIComponent(slug)}`, { schema: Company, signal });
 }
 
 export function createCompany(input: CompanyCreateInput): Promise<Company> {
@@ -26,11 +26,11 @@ export function deleteCompany(companyId: string, options: { deleteBank: boolean 
 }
 
 export function useCompanies() {
-  return useQuery({ queryKey: queryKeys.companies, queryFn: fetchCompanies });
+  return useQuery({ queryKey: queryKeys.companies, queryFn: ({ signal }) => fetchCompanies(signal) });
 }
 
 export function useCompanyBySlug(slug: string) {
-  return useQuery({ queryKey: queryKeys.companyBySlug(slug), queryFn: () => fetchCompanyBySlug(slug) });
+  return useQuery({ queryKey: queryKeys.companyBySlug(slug), queryFn: ({ signal }) => fetchCompanyBySlug(slug, signal) });
 }
 
 export function useCreateCompany() {
@@ -69,7 +69,8 @@ export function useDeleteCompany(companyId: string) {
     mutationFn: (options: { deleteBank: boolean }) => deleteCompany(companyId, options),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: queryKeys.company(companyId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
+      // The list and the by-slug entry both still hold the deleted company.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companiesRoot });
     },
     onError: (err) => toastError(err),
   });

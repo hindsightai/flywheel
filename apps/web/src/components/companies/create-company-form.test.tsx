@@ -49,7 +49,12 @@ describe("CreateCompanyForm", () => {
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Create company" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent('Company slug "acme" is already in use');
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent('Company slug "acme" is already in use');
+    expect(alert).toHaveAttribute("id", "company-slug-message");
+    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-describedby", "company-slug-message");
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
   });
 
   it("explains that the company was not created when Hindsight is unreachable", async () => {
@@ -60,5 +65,19 @@ describe("CreateCompanyForm", () => {
     await user.click(screen.getByRole("button", { name: "Create company" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Hindsight unreachable: connect ECONNREFUSED", { description: "The company was not created." }));
     expect(useRouter().push).not.toHaveBeenCalled();
+  });
+
+  it("asks for at least two characters while the derived slug is too short", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CreateCompanyForm />);
+    await user.type(screen.getByLabelText("Name"), "A");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use at least two characters");
+    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Name"), "b");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Slug")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-describedby", "company-slug-message");
+    expect(document.getElementById("company-slug-message")).toHaveTextContent("Used in links and as the bank id hos-ab.");
   });
 });
