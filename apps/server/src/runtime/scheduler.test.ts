@@ -43,6 +43,19 @@ describe("scheduler tick", () => {
     expect(runs.items.map((r: { taskId: string; status: string }) => [r.taskId, r.status]).sort()).toEqual([[first.id, "completed"], [second.id, "running"]].sort());
   });
 
+  it("two tasks for one agent claimed in the same tick: one run, the other waits with slot_full (a run admitted a moment ago is still queued)", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const me = { kind: "agent", id: agent.id };
+    const first = await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
+    const second = await createTask(ctx, companyId, { title: "Second", assignee: me, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ claimed: 2, admitted: 1, refused: 1 });
+    const live = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json();
+    expect(live.items.map((i: { task: { id: string } }) => i.task.id)).toEqual([first.id]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${second.id}`)).json()).blockedReason).toMatchObject({ code: "slot_full" });
+  });
+
   it("a comment on a task parked behind a full slot keeps the slot_full sentence (coalescing never overwrites an admission reason)", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const me = { kind: "agent", id: agent.id };

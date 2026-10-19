@@ -130,7 +130,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", meRoutes(deps));
   app.route("/", harnessRoutes({ registry }));
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
-  app.route("/", agentRoutes({ agents, keys, runs, currentActor }));
+  app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));

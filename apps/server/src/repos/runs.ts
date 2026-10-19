@@ -95,6 +95,12 @@ export async function countRunningForAgent(db: Executor, agentId: string): Promi
   return row?.n ?? 0;
 }
 
+/** For the concurrency gate: a run admitted a moment ago in the same tick is still `queued`, and it holds a slot too. */
+export async function countActiveForAgent(db: Executor, agentId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.agentId, agentId), inArray(runs.status, ["queued", "running"])));
+  return row?.n ?? 0;
+}
+
 /** Paperclip's daily run cap counts runs that started today and are past queued/scheduled_retry (queue.ts:472-494). */
 export async function countRunsStartedInWindow(db: Executor, agentId: string, start: Date, end: Date): Promise<number> {
   const [row] = await db

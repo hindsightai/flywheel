@@ -46,6 +46,23 @@ describe("checkout and release", () => {
     expect(detail).toMatchObject({ status: "todo", assignee: null, checkout: null });
   });
 
+  it("a re-checkout by the same agent from a later run takes over the lock's run id; release refuses a task assigned to a person", async () => {
+    const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W" });
+    const task = await createTask(ctx, companyId, { title: "T", status: "todo" });
+    const run1 = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run1.id);
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, auth(writer.apiKey.token, run1.id));
+    await ctx.runtime.runs.finish(run1.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: 0, summary: null, outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
+    const run2 = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run2.id);
+    const again = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, auth(writer.apiKey.token, run2.id));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ agentId: writer.id, runId: run2.id });
+    const mine = await createTask(ctx, companyId, { title: "Mine", status: "todo", assignee: { kind: "user", id: ctx.operator.id } });
+    const refused = await ctx.request("POST", `/api/v1/agents/me/tasks/${mine.id}/release`, {}, auth(writer.apiKey.token, run2.id));
+    expect(refused.status).toBe(409);
+  });
+
   it("the operator force-releases a stuck checkout and writes released activity", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W" });
     const task = await createTask(ctx, companyId, { title: "T", status: "todo" });
@@ -59,6 +76,9 @@ describe("checkout and release", () => {
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
     // The run bound to the task writes run_started and todo → in_progress when it starts; the checkout then takes the lock and the assignee.
     expect(thread.items.map((i: { type: string; activity?: { kind: string } }) => i.activity?.kind).filter(Boolean)).toEqual(["created", "run_started", "status_changed", "checked_out", "assigned", "released"]);
+    // The run that held the lock is asked to stop once the release has committed.
+    const events = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/events`)).json();
+    expect(events.items.some((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "Cancel requested")).toBe(true);
   });
 
   it("an agent writes a task document with its key and the revision is authored by the agent", async () => {

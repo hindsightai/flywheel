@@ -1,4 +1,8 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../env";
+import { RunEventBus } from "../runtime/event-bus";
 import { createCompany, hireAgent } from "../test/fixtures";
+import { streamRunEvents } from "./runs";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -49,5 +53,18 @@ describe("GET .../runs/{id}/events/stream", () => {
       ["assistant", "3"],
     ]);
     await vi.waitFor(() => expect(ctx.runtime.bus.listenerCount(run.id)).toBe(0));
+  });
+});
+
+describe("SSE keepalive", () => {
+  it("is a comment frame (`: ping`), never a named event a client would dispatch", async () => {
+    const bus = new RunEventBus();
+    const app = new Hono<AppEnv>().get("/", (c) => streamRunEvents(c, bus, { channel: "x", replay: async () => [], pingMs: 20 }));
+    const res = await app.request("/");
+    const reader = res.body!.getReader();
+    let raw = "";
+    while (!raw.includes("\n\n")) raw += new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    expect(raw).toBe(": ping\n\n");
   });
 });

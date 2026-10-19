@@ -22,9 +22,23 @@ export interface SpawnResult {
   spawnError: string | null;
 }
 
+/** What a harness child inherits from the server: these, and nothing else (no database URL, no secrets, no HOS_* of the server's own). */
+export const CHILD_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM", "USER"] as const;
+
+/** The allowlisted variables from `base`, with every HOS_* dropped, then `extra` (the run's own HOS_* identity) on top. */
+export function childEnvironment(extra: Record<string, string>, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of CHILD_ENV_ALLOWLIST) {
+    const value = base[key];
+    if (value !== undefined && !key.startsWith("HOS_")) env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
 /**
- * One child in its own process group (so a harness's grandchildren die with it), stdout and stderr delivered
- * line by line in order, stdin written once and closed. Never throws: a spawn failure is a result.
+ * One child in its own process group (so a harness's grandchildren die with it), stdout and stderr delivered as
+ * they arrive, each stream in order, stdin written once and closed. Never throws: a spawn failure is a result, and
+ * a child that exits before reading its stdin (EPIPE) is an ordinary exit.
  */
 export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
   return new Promise((resolve) => {
@@ -46,6 +60,7 @@ export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
     child.stdout.on("data", feed(options.onStdout));
     child.stderr.on("data", feed(options.onStderr));
     child.on("error", (err) => finish({ exitCode: null, signal: null, aborted, timedOut: false, spawnError: err.message }));
+    child.stdin.on("error", () => {}); // EPIPE when the child exits early: not an event to crash the server on
     child.on("spawn", () => {
       void options.onSpawn(child.pid ?? -1);
       if (options.stdin !== null) child.stdin.end(options.stdin);

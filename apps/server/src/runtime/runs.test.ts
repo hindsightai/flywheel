@@ -65,6 +65,14 @@ describe("run records", () => {
     expect(capped.logBytes).toBeLessThanOrEqual(1000 + 200);
     const tail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/log?offset=${capped.logBytes - 60}`)).json();
     expect(tail.content).toContain("run output truncated");
+    // Past the cap nothing more is stored: no second marker, no late output, and the byte count stays put.
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "z".repeat(2000));
+    await ctx.runtime.runs.appendLog(run.id, "stderr", "late\n");
+    const after = await ctx.runtime.runs.get(companyId, run.id);
+    expect(after.logBytes).toBe(capped.logBytes);
+    const chunks = await ctx.runtime.runs.listLogChunks(run.id);
+    expect(chunks.filter((c) => c.chunk.includes("run output truncated"))).toHaveLength(1);
+    expect(chunks.some((c) => c.chunk.includes("zzzz") || c.chunk.includes("late"))).toBe(false);
   });
 
   it("splits a chunk larger than 64 KiB", async () => {
@@ -77,6 +85,14 @@ describe("run records", () => {
       await big.runtime.runs.appendLog(run.id, "stdout", "y".repeat(70 * 1024));
       const chunks = await big.runtime.runs.listLogChunks(run.id);
       expect(chunks.map((c) => c.byteLength)).toEqual([65536, 70 * 1024 - 65536]);
+      // A split that would land inside a surrogate pair moves back one code unit, so no chunk holds half an emoji.
+      const emoji = await big.runtime.runs.create(null, { companyId: cid, agentId: aid, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+      const text = "a" + "😀".repeat(16384); // 65537 bytes: the proportional cut (32768 code units) lands on a high surrogate
+      await big.runtime.runs.appendLog(emoji.id, "stdout", text);
+      const whole = await big.runtime.runs.readLog(cid, emoji.id, 0, 1_048_576);
+      expect(whole.content).toBe(text);
+      expect(whole.content.includes("\uFFFD")).toBe(false);
+      expect((await big.runtime.runs.listLogChunks(emoji.id)).map((c) => c.byteLength)).toEqual([65533, 4]);
     } finally {
       await big.close();
     }

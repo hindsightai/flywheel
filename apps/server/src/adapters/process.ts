@@ -2,7 +2,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
-import { spawnWithStreams } from "./spawn";
+import { childEnvironment, spawnWithStreams } from "./spawn";
 
 export function resolveOnPath(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
   if (isAbsolute(command) || command.includes("/")) return exists(command) ? command : null;
@@ -67,7 +67,7 @@ export function createProcessAdapter(): AdapterModule {
           args,
           stdin: ctx.prompt,
           cwd,
-          env: { ...process.env, ...ctx.env } as Record<string, string>,
+          env: childEnvironment(ctx.env),
           signal: controller.signal,
           onStdout: async (c) => {
             stdout += c;

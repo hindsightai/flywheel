@@ -25,3 +25,8 @@ export async function deleteCheckout(tx: Executor, taskId: string): Promise<Chec
 export async function listCheckoutsForRun(db: Executor, runId: string): Promise<CheckoutRow[]> {
   return db.select().from(taskCheckouts).where(eq(taskCheckouts.runId, runId));
 }
+/** The same agent checking out again from a later run: the lock follows the live run. */
+export async function updateCheckoutRun(tx: Executor, taskId: string, runId: string): Promise<CheckoutRow | null> {
+  const [row] = await tx.update(taskCheckouts).set({ runId }).where(eq(taskCheckouts.taskId, taskId)).returning();
+  return row ?? null;
+}

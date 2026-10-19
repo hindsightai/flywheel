@@ -17,6 +17,15 @@ describe("http adapter", () => {
     expect(seen[0]).toMatchObject({ url: "https://agent.example/run", headers: { "x-token": "t", "content-type": "application/json" }, body: { runId: ctx.runId, agentId: ctx.agent.id, taskId: ctx.task?.id, prompt: "p", api: { url: ctx.env.HOS_API_URL } } });
     expect(r).toMatchObject({ exitCode: 0, summary: "done", usage: { inputTokens: 3, outputTokens: 4, cachedInputTokens: 0 } });
   });
+  it("a reply that does not fit the contract is adapter_failed; an empty reply is fine; unparseable headers are configuration", async () => {
+    const reply = (body: string) => (async () => new Response(body, { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const bad = await createHttpAdapter(reply(JSON.stringify({ usage: { inputTokens: "lots", outputTokens: -1 } }))).execute(makeContext({ config: { url: "https://a/b" } }));
+    expect(bad).toMatchObject({ failureCode: "adapter_failed", failureMessage: "Malformed agent response" });
+    expect((await createHttpAdapter(reply(JSON.stringify({ summary: 1 }))).execute(makeContext({ config: { url: "https://a/b" } }))).failureCode).toBe("adapter_failed");
+    expect((await createHttpAdapter(reply("")).execute(makeContext({ config: { url: "https://a/b" } }))).failureCode).toBeNull();
+    const headers = await createHttpAdapter(reply("{}")).execute(makeContext({ config: { url: "https://a/b", headers: "{not json" } }));
+    expect(headers).toMatchObject({ failureCode: "configuration" });
+  });
   it("maps 429 to provider_quota with Retry-After, 5xx to transient_upstream, 4xx to adapter_failed, a timeout to adapter_failed", async () => {
     const mk = (status: number, headers: Record<string, string> = {}) => (async () => new Response("x", { status, headers })) as typeof fetch;
     expect((await createHttpAdapter(mk(429, { "retry-after": "120" })).execute(makeContext({ config: { url: "https://a/b" } }))).retryNotBefore).not.toBeNull();

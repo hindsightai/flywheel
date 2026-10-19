@@ -219,11 +219,11 @@ export function createRunService(deps: RunServiceDeps) {
 
     appendEvent,
 
-    /** Chunks are split at 64 KiB on byte boundaries (never inside a UTF-8 sequence); past the cap only the marker is written once. */
+    /** Chunks are split at 64 KiB on byte boundaries (never inside a UTF-8 sequence or a surrogate pair); past the cap the marker is written once and nothing more. */
     async appendLog(runId: string, stream: "stdout" | "stderr" | "system", text: string): Promise<void> {
       if (!text) return;
       const run = await load(runId);
-      if (run.logBytes >= deps.logMaxBytes) return;
+      if (run.logBytes >= deps.logMaxBytes || run.marks.logTruncated) return;
       let remaining = text;
       let total = run.logBytes;
       while (remaining.length > 0) {
@@ -233,10 +233,16 @@ export function createRunService(deps: RunServiceDeps) {
           piece = piece.slice(0, Math.floor(piece.length * (MAX_LOG_CHUNK_BYTES / bytes.length)));
           bytes = encoder.encode(piece);
         }
+        // A cut that lands between a high and a low surrogate would store two replacement characters; move it back one code unit.
+        if (piece.length < remaining.length && /[\uD800-\uDBFF]$/.test(piece)) {
+          piece = piece.slice(0, -1);
+          bytes = encoder.encode(piece);
+        }
         if (total + bytes.length > deps.logMaxBytes) {
           const marker = encoder.encode(TRUNCATION_MARK);
           const pos = await nextLogPosition(db, runId);
           await insertLogChunk(db, { id: newId(), companyId: run.companyId, runId, seq: pos.seq, stream: "system", byteOffset: pos.offset, byteLength: marker.length, chunk: TRUNCATION_MARK });
+          await repo.mergeMarks(db, runId, { logTruncated: true }); // later appends stop here, so no output and no second marker ever follow the marker
           return;
         }
         const pos = await nextLogPosition(db, runId);

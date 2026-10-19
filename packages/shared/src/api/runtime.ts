@@ -136,8 +136,8 @@ export const RunEffects = z
   .meta({ id: "RunEffects" });
 export type RunEffects = z.infer<typeof RunEffects>;
 
-/** Written during the run by the agent action routes and the watchdog; its own `runs.marks` column so finish() can never overwrite it. */
-export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional() });
+/** Written during the run by the agent action routes, the watchdog, and the log writer; its own `runs.marks` column so finish() can never overwrite it. */
+export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional() });
 export type RunMarks = z.infer<typeof RunMarks>;
 
 export const Run = z

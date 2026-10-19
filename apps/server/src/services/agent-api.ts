@@ -5,7 +5,7 @@ import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout } from "../repos/checkouts";
+import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
@@ -76,7 +76,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (!stale) throw new ConflictError("Task is checked out by another agent", { checkedOutBy: existing.agentId, runId: existing.runId });
           await deleteCheckout(tx, taskId); // Paperclip's adoptStaleCheckoutRun
         }
-        if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing);
+        if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing.runId === runId ? existing : ((await updateCheckoutRun(tx, taskId, runId)) ?? existing));
         const row = await tryInsertCheckout(tx, { taskId, companyId: p.companyId, agentId: p.agentId, runId, forced: false });
         if (!row) throw new ConflictError("Task is checked out by another agent", { taskId });
         const actor = { kind: "agent" as const, id: p.agentId };
@@ -105,6 +105,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const checkout = await lockCheckout(tx, taskId);
         if (checkout && checkout.agentId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { checkedOutBy: checkout.agentId });
         if (task.assigneeKind === "agent" && task.assigneeId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { assignee: task.assigneeId });
+        if (task.assigneeKind === "user") throw new ConflictError("The task is assigned to a person; only the operator can reassign it", { assignee: task.assigneeId });
         await deleteCheckout(tx, taskId);
         const terminal = task.status === "done" || task.status === "cancelled";
         const changes: TaskChanges = {};
@@ -121,19 +122,23 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     /** Operator only: clears the lock without ownership checks (Paperclip adminForceRelease); optionally the assignee too. */
     async forceRelease(companyId: string, taskId: string, actor: Actor, clearAssignee: boolean): Promise<Task> {
-      return db.transaction(async (tx) => {
+      const { task, cancelRunId } = await db.transaction(async (tx) => {
         const task = await findTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         const previous = await deleteCheckout(tx, taskId);
+        let cancelRunId: string | null = null;
         if (previous?.runId) {
           const run = await findRunById(tx, previous.runId);
-          if (run && (run.status === "queued" || run.status === "running")) await deps.runs.requestCancel(companyId, run.id, "Task force-released by the operator");
+          if (run && (run.status === "queued" || run.status === "running")) cancelRunId = run.id;
         }
         const updated = clearAssignee && task.assigneeKind ? (await updateTask(tx, companyId, taskId, { assigneeKind: null, assigneeId: null }))! : task;
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
         if (task.blockedReasonCode === "task_locked" || task.blockedReasonCode === "stranded") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
-        return toTask(updated);
+        return { task: toTask(updated), cancelRunId };
       });
+      // After the commit: the cancel writes its own run row and event, and must never run inside the release's transaction.
+      if (cancelRunId) await deps.runs.requestCancel(companyId, cancelRunId, "Task force-released by the operator");
+      return task;
     },
 
     /**

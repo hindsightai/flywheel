@@ -177,6 +177,17 @@ describe("PATCH .../agents/{id}", () => {
     expect(chart.roots[0].reports[0].reports).toEqual([]);
   });
 
+  it("an agent key cannot change a harness (401); the operator can", async () => {
+    const { body: agent } = await hire({ name: "Writer", title: "Writer" });
+    const bearer = { authorization: `Bearer ${agent.apiKey.token}` };
+    const harness = { kind: "process", config: { command: "/bin/sh" } };
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness }, bearer)).status).toBe(401);
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { title: "Senior Writer" }, bearer)).status).toBe(200);
+    const res = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness });
+    expect(res.status).toBe(200);
+    expect((await res.json()).harness).toEqual(harness);
+  });
+
   it("rejects an empty patch, status retired, a slug change, a manager from another company, and edits to a retired agent", async () => {
     const { w1 } = await team();
     const url = `${base(companyId)}/${w1.id}`;

@@ -53,10 +53,12 @@ export interface StreamOptions {
   replay: () => Promise<RunEvent[]>;
   /** Keeps only the frames this stream is about; the run stream takes everything on its channel. */
   accept?: ((event: RunEvent) => boolean) | undefined;
+  /** Keepalive interval; 15 s in the product, shorter in a test. */
+  pingMs?: number | undefined;
 }
 
 /**
- * One SSE loop for the run stream and the task stream: replay, then drain the bus queue, pinging every 15 s and
+ * One SSE loop for the run stream and the task stream: replay, then drain the bus queue, a `: ping` comment every 15 s and
  * waking at most every 250 ms so an aborted client is noticed and its listener dropped promptly.
  */
 export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: StreamOptions): Response {
@@ -89,8 +91,8 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
           }
           continue;
         }
-        if (Date.now() - lastPing > 15_000) {
-          await stream.writeSSE({ data: "", event: "ping" });
+        if (Date.now() - lastPing > (options.pingMs ?? 15_000)) {
+          await stream.write(": ping\n\n"); // a comment frame: keeps proxies awake and is never dispatched to an EventSource listener
           lastPing = Date.now();
         }
         await new Promise<void>((resolve) => {

@@ -9,6 +9,25 @@ describe("process adapter", () => {
     expect(r).toMatchObject({ exitCode: 0, failureCode: null, summary: `echo:hello run=${ctx.runId}` });
     expect(ctx.logs.stdout.join("")).toContain("echo:hello");
   });
+  it("the child sees an allowlisted environment plus its HOS_* identity, never the server's own variables", async () => {
+    const before = { HOS_DATABASE_URL: process.env.HOS_DATABASE_URL, SERVER_SECRET: process.env.SERVER_SECRET };
+    process.env.HOS_DATABASE_URL = "postgresql://secret";
+    process.env.SERVER_SECRET = "s3cret";
+    try {
+      const ctx = makeContext({ prompt: "", config: { command: process.execPath, args: ["-e", "const e=process.env;process.stdout.write(JSON.stringify({HOS_RUN_ID:e.HOS_RUN_ID,PATH:e.PATH,HOS_DATABASE_URL:e.HOS_DATABASE_URL,SERVER_SECRET:e.SERVER_SECRET}))"] } });
+      const r = await createProcessAdapter().execute(ctx);
+      const env = JSON.parse(r.summary ?? "{}") as Record<string, string>;
+      expect(env.HOS_RUN_ID).toBe(ctx.runId);
+      expect(env.PATH).toBe(process.env.PATH);
+      expect(env.HOS_DATABASE_URL).toBeUndefined();
+      expect(env.SERVER_SECRET).toBeUndefined();
+    } finally {
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
   it("reports a missing command as configuration and a non-zero exit as adapter_failed", async () => {
     expect((await createProcessAdapter().execute(makeContext({ config: {} }))).failureCode).toBe("configuration");
     expect((await createProcessAdapter().execute(makeContext({ config: { command: process.execPath, args: ["-e", "process.exit(2)"] } }))).failureCode).toBe("adapter_failed");

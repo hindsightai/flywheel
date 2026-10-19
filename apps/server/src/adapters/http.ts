@@ -1,5 +1,25 @@
+import { z } from "zod";
 import type { AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
+
+/** What a reply may carry; anything else in these fields is a malformed response, not a run that worked. */
+const Reply = z.object({
+  summary: z.string().optional(),
+  usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), cachedInputTokens: z.number().int().nonnegative().optional() }).optional(),
+  costCents: z.number().int().nonnegative().optional(),
+  result: z.record(z.string(), z.unknown()).optional(),
+});
+const Headers = z.record(z.string(), z.string());
+
+function parseHeaders(raw: unknown): Record<string, string> | null {
+  try {
+    const value = typeof raw === "string" ? (raw.trim() ? JSON.parse(raw) : {}) : (raw ?? {});
+    const parsed = Headers.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * POST the run envelope; the reply may carry `{ summary?, usage?: { inputTokens, outputTokens, cachedInputTokens? }, costCents?, result? }`.
@@ -36,7 +56,8 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       if (!/^https?:\/\//.test(url)) return failed("configuration", "No valid http(s) URL configured");
       const method = ctx.config.method === "PUT" ? "PUT" : "POST";
       const timeoutSec = typeof ctx.config.timeoutSec === "number" ? ctx.config.timeoutSec : 600;
-      const extra = typeof ctx.config.headers === "object" && ctx.config.headers ? (ctx.config.headers as Record<string, string>) : typeof ctx.config.headers === "string" && ctx.config.headers ? (JSON.parse(ctx.config.headers) as Record<string, string>) : {};
+      const extra = parseHeaders(ctx.config.headers);
+      if (!extra) return failed("configuration", "Headers must be a JSON object of header names to string values");
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutSec * 1000);
       const onAbort = () => controller.abort();
@@ -56,12 +77,17 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         }
         if (res.status >= 500) return failed("transient_upstream", `HTTP ${res.status}`, { exitCode: res.status });
         if (!res.ok) return failed("adapter_failed", `HTTP ${res.status}`, { exitCode: res.status });
-        const body = (await res.json().catch(() => ({}))) as { summary?: string; usage?: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }; costCents?: number; result?: Record<string, unknown> };
-        const usage = body.usage ? { inputTokens: body.usage.inputTokens ?? 0, outputTokens: body.usage.outputTokens ?? 0, cachedInputTokens: body.usage.cachedInputTokens ?? 0, model: null, provider: "http" } : null;
-        return { exitCode: 0, signal: null, usage, costCents: typeof body.costCents === "number" ? body.costCents : null, summary: body.summary ?? `HTTP ${method} ${url}`, sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: body.result ?? {} };
+        // Paperclip never reads the body, so an empty or non-JSON reply is fine; a JSON reply must fit the contract.
+        const text = await res.text();
+        const parsed = Reply.safeParse(text.trim() ? JSON.parse(text) : {});
+        if (!parsed.success) return failed("adapter_failed", "Malformed agent response", { exitCode: res.status });
+        const body = parsed.data;
+        const usage = body.usage ? { inputTokens: body.usage.inputTokens, outputTokens: body.usage.outputTokens, cachedInputTokens: body.usage.cachedInputTokens ?? 0, model: null, provider: "http" } : null;
+        return { exitCode: 0, signal: null, usage, costCents: body.costCents ?? null, summary: body.summary ?? `HTTP ${method} ${url}`, sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: body.result ?? {} };
       } catch (err) {
         if (ctx.signal.aborted) return failed("cancelled", "Cancelled");
         if (err instanceof DOMException && err.name === "AbortError") return failed("adapter_failed", `Request timed out after ${timeoutSec}s`);
+        if (err instanceof SyntaxError) return failed("adapter_failed", "Malformed agent response");
         return failed("transient_upstream", err instanceof Error ? err.message : String(err));
       } finally {
         clearTimeout(timer);

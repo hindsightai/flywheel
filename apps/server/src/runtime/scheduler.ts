@@ -6,7 +6,7 @@ import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
 import { findCheckout } from "../repos/checkouts";
-import { countRunningForAgent, countRunsStartedInWindow, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
+import { countActiveForAgent, countRunsStartedInWindow, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
 import { claimDueWakes, updateWake, type WakeRow } from "../repos/wakes";
@@ -113,7 +113,7 @@ export function createScheduler(deps: SchedulerDeps) {
       agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
       harnessConfigured: deps.harnessConfigured(agent.harness),
       wake: { reason: wake.reason, taskId: wake.taskId },
-      runningRuns: await countRunningForAgent(tx, agent.id),
+      runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
       costTodayCents: await sumCostCentsInWindow(tx, agent.id, window.start, window.end),
       task: taskSnapshot,

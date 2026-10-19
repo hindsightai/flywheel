@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import type { BlockedReasonCode, RunEffects, RunOutcome, WakeReason } from "@hindsight-os/shared";
+import type { BlockedReasonCode, FailureCode, RunEffects, RunOutcome, WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -50,6 +50,9 @@ export interface ExecutorDeps {
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment">;
   memory?: RunMemory | undefined;
 }
+
+/** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
+type FinalizeResult = Omit<AdapterExecutionResult, "failureCode"> & { failureCode: FailureCode | null };
 
 export const MAX_CONTINUATIONS = 2; // Paperclip DEFAULT_MAX_LIVENESS_CONTINUATION_ATTEMPTS
 const FINALIZE_DEADLINE_MS = 60_000; // Paperclip runtime-execution.ts:932-940
@@ -235,7 +238,7 @@ export function createExecutor(deps: ExecutorDeps) {
     return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }
 
-  async function finalize(runId: string, result: AdapterExecutionResult, producedOutput: boolean, aborted: boolean): Promise<void> {
+  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean): Promise<void> {
     const run = await findRunById(db, runId);
     if (!run || run.status !== "running") return;
     const agent = await findAgent(db, run.companyId, run.agentId);
@@ -326,7 +329,7 @@ export function createExecutor(deps: ExecutorDeps) {
     async sweep(now: Date): Promise<void> {
       for (const run of await listPastDeadline(db, now)) {
         await updateRun(db, run.id, { executionControlDeadlineAt: null });
-        await finalize(run.id, { exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "deadline" as never, failureMessage: "Finalization exceeded its 60 s deadline", retryNotBefore: null, result: run.result ?? {} }, true, false);
+        await finalize(run.id, { exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "deadline", failureMessage: "Finalization exceeded its 60 s deadline", retryNotBefore: null, result: run.result ?? {} }, true, false);
       }
       await deps.watchdog.evaluate(now);
     },
@@ -335,7 +338,7 @@ export function createExecutor(deps: ExecutorDeps) {
       const run = await findRunById(db, runId);
       if (!run) return false;
       if (run.status === "queued") await deps.runs.start(runId);
-      await finalize(runId, { exitCode: null, signal: null, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "orphaned" as never, failureMessage: "Interrupted by a server restart", retryNotBefore: null, result: { ...(run.result ?? {}), orphaned: true } }, false, false);
+      await finalize(runId, { exitCode: null, signal: null, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "orphaned", failureMessage: "Interrupted by a server restart", retryNotBefore: null, result: { ...(run.result ?? {}), orphaned: true } }, false, false);
       return (await findRunById(db, runId))?.status === "scheduled_retry";
     },
     async drain(): Promise<void> {

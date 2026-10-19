@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { RunService } from "../runtime/runs";
@@ -14,6 +14,7 @@ export interface AgentRouteDeps {
   keys: AgentKeyService;
   runs: Pick<RunService, "list">;
   currentActor: CurrentActorResolver;
+  principal: PrincipalResolver;
 }
 
 const AgentKeyParam = z.object({ companyId: z.uuid(), id: z.uuid(), keyId: z.uuid() });
@@ -65,6 +66,7 @@ const patchRoute = createRoute({
   responses: {
     200: agentJson("Updated"),
     400: errorResponse("Validation failed"),
+    401: errorResponse("An agent key cannot change a harness"),
     404: errorResponse("Agent or manager not found"),
     409: errorResponse("Cycle, self-report, retired manager, or retired agent"),
   },
@@ -213,7 +215,10 @@ export function agentRoutes(deps: AgentRouteDeps) {
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.agents.patch(companyId, id, c.req.valid("json")), 200);
+    const patch = c.req.valid("json");
+    // Which binary an agent runs is the operator's call: an agent key may edit its own words, never its harness.
+    if (patch.harness !== undefined) await requireUser(deps.principal, c);
+    return c.json(await deps.agents.patch(companyId, id, patch), 200);
   });
   app.openapi(retireRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
