@@ -12,11 +12,37 @@ cp .env.example .env        # edit if your ports differ
 pnpm dev                    # starts Postgres (Docker, host port 5440), the API on :4800, the web app on :3200
 ```
 
-Hindsight runs separately from the sibling checkout:
+## Hindsight
+
+The server talks to Hindsight through `packages/hindsight-client`, a thin wrapper over the TypeScript client in the
+sibling checkout (`@vectorize-io/hindsight-client`, linked with pnpm `link:` from `../hindsight/hindsight-clients/typescript`
+relative to this repository's parent). The link is a symlink, so the client always matches the checkout. The checkout
+commits the client's `generated/` layer but not its `dist/`; `pnpm dev` (and `node scripts/hindsight-client.mjs`)
+builds `dist/` with tsup whenever it is missing or older than the client's sources. Regenerating the client after an
+OpenAPI change in Hindsight is `npm run generate` inside that directory (it needs `prettier` on `PATH`); that is a
+sub-project B step.
+
+Clone the checkout next to this repository if you have not:
 
 ```bash
-pnpm hindsight:dev          # uses HOS_HINDSIGHT_SOURCE_DIR, default ../hindsight/hindsight-api-slim
+git clone git@github.com:vectorize-io/hindsight.git ../hindsight
 ```
+
+Run Hindsight from it against the compose Postgres:
+
+```bash
+pnpm hindsight:dev          # uv run --project $HOS_HINDSIGHT_SOURCE_DIR hindsight-api --port $HOS_HINDSIGHT_PORT
+```
+
+`HOS_HINDSIGHT_SOURCE_DIR` defaults to `../hindsight/hindsight-api-slim` relative to the repo root and must point into
+the same checkout the client is linked from. If something else already listens on `8888` (another Hindsight, for
+example), set `HOS_HINDSIGHT_PORT=8889` and `HOS_HINDSIGHT_URL=http://localhost:8889` in `.env`. The script runs from
+this repository's root on purpose: Hindsight's entry point loads the nearest `.env` above its working directory and
+lets it override the environment, so running inside the checkout would pick up the checkout's own `.env`.
+
+`HOS_HINDSIGHT_MODE` selects the client: `real` (default) provisions banks in Hindsight and answers
+`502 hindsight_unavailable` while it is unreachable; `fake` simulates provisioning in memory (used by the CI
+end-to-end job, handy for UI work with no Hindsight running).
 
 The default `HOS_HINDSIGHT_SOURCE_DIR` is relative to the repo root. If you're running from a git worktree (e.g. `.worktrees/<branch>`), that relative path won't resolve — set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path to the sibling checkout instead.
 

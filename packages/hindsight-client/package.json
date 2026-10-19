@@ -5,6 +5,10 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
-  "dependencies": { "@hindsight-os/shared": "workspace:*" },
+  "dependencies": {
+    "@hindsight-os/shared": "workspace:*",
+    "@vectorize-io/hindsight-client": "link:../../../hindsight/hindsight-clients/typescript",
+    "zod": "^4.6.7"
+  },
   "devDependencies": { "vitest": "^5.0.5" }
 }
