@@ -23,8 +23,9 @@ function pgCode(err: unknown): string | undefined {
 let t: TestDatabase;
 
 beforeAll(async () => {
-  // fresh: drop and recreate, so this file proves the migration applies to an empty database.
-  t = await createTestDatabase({ fresh: true });
+  // fresh: drop and recreate, so this file proves the migration applies to an empty database. The suffix keeps that
+  // drop off the database the server suite shares — WITH (FORCE) would disconnect it mid-run.
+  t = await createTestDatabase({ fresh: true, suffix: "migrate" });
 });
 
 afterAll(async () => {

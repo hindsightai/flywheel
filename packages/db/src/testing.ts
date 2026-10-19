@@ -20,15 +20,25 @@ export interface TestDatabase {
 export interface TestDatabaseOptions {
   /** Base URL; the test database name is derived from it. Defaults to HOS_DATABASE_URL, then the compose default. */
   url?: string;
-  /** Drop and recreate first, to prove the migration applies to an empty database. */
+  /**
+   * Drop and recreate first, to prove the migration applies to an empty database. Requires `suffix`: the drop is a
+   * `WITH (FORCE)`, which disconnects every other suite on that database, so a suite that recreates owns its own.
+   */
   fresh?: boolean;
+  /**
+   * Names a database of this suite's own, `<base>_test_<suffix>`, instead of the shared `<base>_test`. Suites that
+   * only truncate can share; a suite that drops, recreates, or migrates from empty cannot, so it passes one.
+   */
+  suffix?: string;
 }
 
-/** `hindsight_os` → `hindsight_os_test`, so tests never touch the development data. */
-export function testDatabaseName(url: string): string {
+/** `hindsight_os` → `hindsight_os_test`, so tests never touch the development data. A suffix gives one suite its own. */
+export function testDatabaseName(url: string, suffix?: string): string {
   const name = new URL(url).pathname.replace(/^\//, "");
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`Cannot derive a test database name from "${name}"`);
-  return `${name}_test`;
+  if (suffix === undefined) return `${name}_test`;
+  if (!/^[a-z][a-z0-9_]*$/.test(suffix)) throw new Error(`Not a usable test database suffix: "${suffix}"`);
+  return `${name}_test_${suffix}`;
 }
 
 function withDatabase(url: string, name: string): string {
@@ -39,7 +49,10 @@ function withDatabase(url: string, name: string): string {
 
 export async function createTestDatabase(options: TestDatabaseOptions = {}): Promise<TestDatabase> {
   const baseUrl = options.url ?? process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;
-  const name = testDatabaseName(baseUrl);
+  if (options.fresh && options.suffix === undefined) {
+    throw new Error("createTestDatabase({ fresh: true }) needs a suffix: a fresh database is dropped WITH (FORCE), which would disconnect every other suite sharing it");
+  }
+  const name = testDatabaseName(baseUrl, options.suffix);
 
   // CREATE DATABASE cannot run inside a transaction and needs a connection to another database.
   const maintenance = postgres(withDatabase(baseUrl, "postgres"), { max: 1, onnotice: () => {} });
