@@ -26,6 +26,9 @@ describe("RunTranscript", () => {
     expect(within(section).getByText("Done.")).toBeInTheDocument();
     expect(within(section).getByText("Used add_comment")).toBeInTheDocument();
     expect(within(section).getByText("1 system lines")).toBeInTheDocument();
+    // The group reads in words; the kind identifier never shows as copy.
+    expect(section).toHaveTextContent('Error output: {"text":"warning: slow network"}');
+    expect(section).not.toHaveTextContent("stderr:");
     expect(section).toHaveTextContent("10 in · 5 out · 0 cached");
     expect(section).toHaveTextContent("1¢");
     expect(within(section).getByText("Completed")).toBeInTheDocument();

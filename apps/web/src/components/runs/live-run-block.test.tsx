@@ -78,6 +78,8 @@ describe("LiveRunBlock", () => {
     mockFetch(routes());
     renderWithProviders(<LiveRunBlock run={run({ effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false }, costCents: 2 })} task={taskDetail()} companyId={ids.company} />);
     const block = await screen.findByRole("article", { name: "Finished" });
+    // The sentence and the badge sit in a polite live region, so the change of state is announced.
+    expect(block.querySelector('[aria-live="polite"]')).toHaveTextContent("Finished");
     expect(block).toHaveTextContent("1 comments");
     expect(block).toHaveTextContent("2¢");
     expect(within(block).queryByRole("button", { name: "Cancel run" })).toBeNull();

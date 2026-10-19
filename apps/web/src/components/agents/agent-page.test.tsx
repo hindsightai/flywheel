@@ -229,4 +229,10 @@ describe("AgentPage", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes"));
     expect(screen.getByText("1 active")).toBeInTheDocument(); // the API keys row
   });
+
+  it("shows the nearest offered interval when the API holds one the picker does not offer", async () => {
+    mockFetch(routes(writer({ heartbeat: { ...writer().heartbeat, intervalSec: 2400 } })));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes");
+  });
 });

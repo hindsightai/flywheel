@@ -28,6 +28,12 @@ import { RetireAgentButton } from "@/components/agents/retire-agent-button";
 /** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). */
 const CHECK_IN_MINUTES = [0, 15, 30, 60, 240, 1440] as const;
 
+/** The API accepts any interval; an interval the picker does not offer snaps to the nearest one it does, so the trigger always reads. */
+export function nearestCheckInMinutes(intervalSec: number): number {
+  const minutes = Math.max(0, Math.round(intervalSec / 60));
+  return CHECK_IN_MINUTES.reduce<number>((best, option) => (Math.abs(option - minutes) < Math.abs(best - minutes) ? option : best), CHECK_IN_MINUTES[0]);
+}
+
 /**
  * Spec §8 agent page: profile header with the runtime controls and the agent's reason sentence, charter and harness, tasks,
  * runs, and documents tabs, context pane with manager, reports, check-ins, and API keys. The agent's memory scope is
@@ -128,7 +134,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
             </PropertyRow>
             <PropertyRow label={t("checkIns")}>
               <Select
-                value={String(Math.round(current.heartbeat.intervalSec / 60))}
+                value={String(nearestCheckInMinutes(current.heartbeat.intervalSec))}
                 disabled={current.status === "retired" || patch.isPending}
                 onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}
               >

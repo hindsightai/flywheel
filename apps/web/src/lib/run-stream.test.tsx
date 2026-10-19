@@ -6,6 +6,26 @@ import { useRunStream } from "./run-stream";
 
 const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>;
 
+type Frame = { data: string; lastEventId: string };
+
+/** jsdom has no EventSource; this one hands the test its listeners so frames, errors, and reopens can be pushed. */
+function fakeEventSource(): Record<string, (e: Frame) => void> {
+  const listeners: Record<string, (e: Frame) => void> = {};
+  class FakeEventSource {
+    constructor(public url: string) {}
+    addEventListener(name: string, cb: (e: Frame) => void) {
+      listeners[name] = cb;
+    }
+    close() {}
+  }
+  (globalThis as { EventSource?: unknown }).EventSource = FakeEventSource;
+  return listeners;
+}
+
+afterEach(() => {
+  delete (globalThis as { EventSource?: unknown }).EventSource;
+});
+
 describe("useRunStream", () => {
   it("falls back to polling the events route when EventSource is unavailable (jsdom) and invalidates the task on status frames", async () => {
     jest.useFakeTimers();
@@ -39,5 +59,40 @@ describe("useRunStream", () => {
     unmount();
     expect(closed).toHaveBeenCalled();
     delete (globalThis as { EventSource?: unknown }).EventSource;
+  });
+
+  it("runs one transport at a time: the poll starts when the stream errors and stops again when it reopens", async () => {
+    jest.useFakeTimers();
+    const listeners = fakeEventSource();
+    const calls = mockFetch([{ path: new RegExp(`${api(`/companies/${ids.company}/runs/${ids.run1}/events`)}`), body: { items: [], nextAfter: null } }]);
+    const { result } = renderHook(() => useRunStream(ids.company, ids.run1, { active: true }), { wrapper });
+    expect(result.current.transport).toBe("sse");
+
+    act(() => listeners.error!({ data: "", lastEventId: "" }));
+    expect(result.current.transport).toBe("polling");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3100);
+    });
+    const polled = calls.length;
+    expect(polled).toBeGreaterThan(0);
+
+    act(() => listeners.open!({ data: "", lastEventId: "" }));
+    expect(result.current.transport).toBe("sse");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(calls).toHaveLength(polled);
+    jest.useRealTimers();
+  });
+
+  it("drops a malformed frame and never counts the same seq twice", async () => {
+    const listeners = fakeEventSource();
+    const { result } = renderHook(() => useRunStream(ids.company, ids.run1, { active: true }), { wrapper });
+    act(() => listeners.assistant!({ data: "{ truncated", lastEventId: "1" }));
+    expect(result.current.events).toHaveLength(0);
+    const frame = { data: JSON.stringify(runEvent({ seq: 1, data: { text: "hi" } })), lastEventId: "1" };
+    act(() => listeners.assistant!(frame));
+    act(() => listeners.assistant!(frame));
+    expect(result.current.events.map((e) => e.seq)).toEqual([1]);
   });
 });

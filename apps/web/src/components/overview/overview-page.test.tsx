@@ -72,4 +72,13 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("No agent is running right now")).toBeInTheDocument();
     expect(screen.getByText("Assign a task to an agent and its run appears here.")).toBeInTheDocument();
   });
+
+  it("says the live runs could not be loaded instead of claiming nothing is running", async () => {
+    mockFetch(routes().filter((route) => route.path !== `${base}/runs/live`));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Something went wrong");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText("No agent is running right now")).toBeNull();
+  });
 });

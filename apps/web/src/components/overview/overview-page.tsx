@@ -52,6 +52,7 @@ export function OverviewPage() {
     );
   }
   const data = overview.data;
+  const liveItems = live.data?.items ?? [];
   const tasksHref = `/c/${company.slug}/tasks`;
 
   return (
@@ -71,11 +72,15 @@ export function OverviewPage() {
             {tr("viewAll")}
           </Link>
         </div>
-        {live.data && live.data.items.length === 0 ? (
+        {live.isPending ? (
+          <CardSkeleton className="h-[86px]" />
+        ) : live.error ? (
+          <ErrorState error={live.error} onRetry={() => void live.refetch()} />
+        ) : liveItems.length === 0 ? (
           <EmptyState icon={Bot} title={tr("noLiveRuns")} description={tr("noLiveRunsHint")} />
         ) : (
           <ul aria-labelledby="overview-live" className="grid gap-2 md:grid-cols-2">
-            {(live.data?.items ?? []).slice(0, 6).map((item) => (
+            {liveItems.slice(0, 6).map((item) => (
               <li key={item.run.id}>
                 <RunCard item={item} slug={company.slug} />
               </li>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Run } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
@@ -10,7 +10,14 @@ import { TAIL_BYTES, useRunLog } from "@/lib/api/runs";
 export function RunOutput({ run, companyId, live, defaultOpen = false }: { run: Run; companyId: string; live: boolean; defaultOpen?: boolean | undefined }) {
   const t = useTranslations("runs");
   const [open, setOpen] = useState(defaultOpen);
-  const [offset, setOffset] = useState(() => Math.max(0, run.logBytes - TAIL_BYTES));
+  const tail = Math.max(0, run.logBytes - TAIL_BYTES);
+  const [offset, setOffset] = useState(tail);
+  // Once the operator has loaded earlier output the window is theirs; until then the tail follows the run as it writes.
+  const [pagedBack, setPagedBack] = useState(false);
+  useEffect(() => {
+    if (!live || pagedBack) return;
+    setOffset(tail);
+  }, [live, pagedBack, tail]);
   const log = useRunLog(companyId, run.id, offset, { enabled: open, refetchMs: live ? 3000 : false });
   return (
     <details open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)} className="rounded-[10px] border border-border/60 bg-muted/30">
@@ -21,7 +28,14 @@ export function RunOutput({ run, companyId, live, defaultOpen = false }: { run: 
       {open ? (
         <div className="flex flex-col gap-2 px-3 pb-3">
           {offset > 0 ? (
-            <Button variant="ghost" size="sm" onClick={() => setOffset(Math.max(0, offset - TAIL_BYTES))}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPagedBack(true);
+                setOffset(Math.max(0, offset - TAIL_BYTES));
+              }}
+            >
               {t("loadMore")}
             </Button>
           ) : null}

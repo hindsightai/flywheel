@@ -56,12 +56,12 @@ export function useRuns(companyId: string, filters: RunFilters = {}) {
   return useQuery({ queryKey: queryKeys.runs(companyId, filters), queryFn: ({ signal }) => fetchRuns(companyId, filters, undefined, signal) });
 }
 
-/** Refetches every 5 s while anything is live; otherwise a status frame or a mutation invalidates it. */
+/** Refetches every 5 s while anything is live, and every 15 s while nothing is: a run the runtime starts on its own has to show up without a reload. */
 export function useLiveRuns(companyId: string) {
   return useQuery({
     queryKey: queryKeys.liveRuns(companyId),
     queryFn: ({ signal }) => fetchLiveRuns(companyId, signal),
-    refetchInterval: (query) => (query.state.data && query.state.data.items.length > 0 ? 5000 : false),
+    refetchInterval: (query) => (query.state.data ? (query.state.data.items.length > 0 ? 5000 : 15000) : false),
   });
 }
 

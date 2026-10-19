@@ -10,6 +10,9 @@ import { BlockedReasonLine } from "@/components/blocked-reason";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
 
+/** The event kinds that reach the system group and have their own words; anything else is labelled as a system line. */
+const SYSTEM_KINDS: readonly string[] = ["system", "stderr", "adapter", "comment_delivered"];
+
 type Block = { kind: "text"; text: string; key: string } | { kind: "tool"; tool: string; input: unknown; result: unknown; isError: boolean; key: string } | { kind: "group"; label: string; items: RunEvent[]; key: string };
 
 /** Assistant text as paragraphs; a tool_use and its tool_result as one collapsible row; stderr/system/adapter/watchdog grouped and collapsed. */
@@ -95,7 +98,9 @@ export function RunTranscript({ run, companyId, blockedReason }: { run: Run; com
                   <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground">{t("systemGroup", { count: b.items.length })}</summary>
                   <ul className="px-3 pb-3 font-mono text-[12px] text-muted-foreground">
                     {b.items.map((e) => (
-                      <li key={`${e.seq}-${e.id}`}>{e.kind === "watchdog" ? t("event.watchdog", { level: t(`watchdogLevel.${String(e.data.level ?? "ok")}`) }) : `${e.kind}: ${JSON.stringify(e.data)}`}</li>
+                      <li key={`${e.seq}-${e.id}`}>
+                        {e.kind === "watchdog" ? t("event.watchdog", { level: t(`watchdogLevel.${String(e.data.level ?? "ok")}`) }) : `${t(SYSTEM_KINDS.includes(e.kind) ? `event.${e.kind}` : "event.system")}: ${JSON.stringify(e.data)}`}
+                      </li>
                     ))}
                   </ul>
                 </details>

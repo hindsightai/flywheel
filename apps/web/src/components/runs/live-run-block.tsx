@@ -35,7 +35,8 @@ export function useElapsed(since: string | null, running: boolean): string {
 export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDetail; companyId: string }) {
   const t = useTranslations("runs");
   const label = useActorLabel(companyId);
-  const agentName = label({ kind: "agent", id: run.agentId }) ?? "";
+  // Before the agents list resolves the name is unknown; "Agent is working" still reads as a sentence.
+  const agentName = label({ kind: "agent", id: run.agentId }) ?? t("agent");
   const live = isLiveStatus(run.status);
   const stream = useRunStream(companyId, run.id, { active: live });
   const elapsed = useElapsed(run.startedAt, run.status === "running");
@@ -54,8 +55,11 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
     <article aria-label={heading} data-run-id={run.id} className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
       <header className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
         <Avatar name={agentName} size="xs" />
-        <span className="font-medium text-foreground">{heading}</span>
-        <RunStatusBadge status={run.status} />
+        {/* The run changes state under the operator, so the sentence and the badge are announced when they change. */}
+        <span aria-live="polite" className="inline-flex items-center gap-2">
+          <span className="font-medium text-foreground">{heading}</span>
+          <RunStatusBadge status={run.status} />
+        </span>
         {run.status === "running" ? <span className="tabular-nums">{t("workingFor", { elapsed })}</span> : null}
         {run.finishedAt ? (
           <time dateTime={run.finishedAt} className="tabular-nums">

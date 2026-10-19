@@ -152,7 +152,16 @@
     "costCents": "{cents}¢",
     "comments": "{count} comments",
     "status": { "queued": "Queued", "running": "Running", "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "scheduled_retry": "Retrying" },
-    "event": { "tool_use": "Used {tool}", "tool_result": "Tool result", "system": "System", "watchdog": "No activity ({level})", "usage": "Usage" },
+    "event": {
+      "tool_use": "Used {tool}",
+      "tool_result": "Tool result",
+      "system": "System",
+      "stderr": "Error output",
+      "adapter": "Coding tool",
+      "comment_delivered": "Comment delivered",
+      "watchdog": "No activity ({level})",
+      "usage": "Usage"
+    },
     "watchdogLevel": { "suspicious": "5 minutes", "critical": "15 minutes", "snoozed": "snoozed", "ok": "ok" },
     "live": "Live",
     "liveRuns": "Live runs",
