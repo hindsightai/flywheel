@@ -230,6 +230,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
+      // The boundary is checked here, not at the route, because this is where the owner is known: the body may name any
+      // owner, and the default is only filled in above. A reviewed agent writes on a task inside its boundary or on
+      // itself; a goal, the company, or another agent is somewhere the operator never listed for it.
+      const ownsItself = input.ownerKind === "agent" && ownerId === p.agentId;
+      if (!ownsItself) await deps.trust.assertInsideBoundary(p, input.ownerKind === "task" ? { taskId: ownerId } : {});
       const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
       const options = stamp ? { sourceTrust: stamp } : {};
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
