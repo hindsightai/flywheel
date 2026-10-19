@@ -508,14 +508,5 @@
       "deleted": "{name} deleted"
     },
     "documents": { "heading": "Documents" }
-  },
-  "placeholder": {
-    "title": "Arrives in the next phase",
-    "hint": "Agents and the org chart are ready now.",
-    "goToAgents": "Go to agents",
-    "inbox": "Work that needs you lands here.",
-    "tasks": "Tasks, with list and board views, arrive next.",
-    "projects": "Projects arrive next.",
-    "goals": "Goals arrive next."
   }
 }
