@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot, Building2, Plus, Search } from "lucide-react";
+import { Bot, Building2, ListChecks, Plus, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useCompanies } from "@/lib/api/companies";
+import { flattenTasks, useTasks } from "@/lib/api/tasks";
 import { rememberLastCompany } from "@/lib/last-company";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { companyHref, NAV_ITEMS } from "@/components/nav-items";
 
-/** ⌘K / Ctrl+K palette. Navigation, agents, and companies now; task search joins in phase 5. */
+/** ⌘K / Ctrl+K palette: navigation, agents, tasks, and companies. */
 export function CommandPalette({ slug }: { slug?: string | undefined }) {
   const t = useTranslations("palette");
   const tn = useTranslations("nav");
@@ -20,6 +22,11 @@ export function CommandPalette({ slug }: { slug?: string | undefined }) {
   const current = companies.data?.find((c) => c.slug === slug);
   const companyId = current?.id ?? "";
   const agents = useAgents(companyId, { enabled: companyId !== "" });
+  const [query, setQuery] = useState("");
+  const q = useDebouncedValue(query.trim(), 150);
+  // Spec §8: task search. Two characters or more, debounced, through GET .../tasks?q=.
+  const search = useTasks(companyId, { q }, { enabled: companyId !== "" && q.length >= 2 });
+  const tasks = flattenTasks(search.data);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -34,6 +41,7 @@ export function CommandPalette({ slug }: { slug?: string | undefined }) {
 
   const go = (href: string) => {
     setOpen(false);
+    setQuery("");
     router.push(href);
   };
 
@@ -48,8 +56,16 @@ export function CommandPalette({ slug }: { slug?: string | undefined }) {
         <span>{t("open")}</span>
         <kbd className="rounded-[6px] border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground">⌘K</kbd>
       </button>
-      <CommandDialog open={open} onOpenChange={setOpen} title={t("title")} description={t("description")}>
-        <CommandInput placeholder={t("placeholder")} />
+      <CommandDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setQuery("");
+        }}
+        title={t("title")}
+        description={t("description")}
+      >
+        <CommandInput placeholder={t("placeholder")} value={query} onValueChange={setQuery} />
         <CommandList>
           <CommandEmpty>{t("empty")}</CommandEmpty>
           {slug ? (
@@ -69,6 +85,17 @@ export function CommandPalette({ slug }: { slug?: string | undefined }) {
                   <Bot />
                   <span>{agent.name}</span>
                   <span className="text-muted-foreground">{agent.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {slug && tasks.length > 0 ? (
+            <CommandGroup heading={t("tasks")}>
+              {tasks.map((task) => (
+                <CommandItem key={task.id} value={`task ${task.identifier} ${task.title}`} onSelect={() => go(`/c/${slug}/tasks/${task.identifier}`)}>
+                  <ListChecks />
+                  <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
+                  <span>{task.title}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

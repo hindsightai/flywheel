@@ -1,4 +1,30 @@
-import type { Agent, AgentMemory, Company, CompanyMemory, HealthResponse, OrgChart } from "@hindsight-os/shared";
+import type {
+  Agent,
+  AgentMemory,
+  Company,
+  CompanyMemory,
+  DocumentDetail,
+  DocumentRevision,
+  DocumentRevisionSummary,
+  Document as DocumentRow,
+  Goal,
+  GoalDetail,
+  GoalTree,
+  HealthResponse,
+  Inbox,
+  MeResponse,
+  OrgChart,
+  Overview,
+  Project,
+  Task,
+  TaskActivity,
+  TaskComment,
+  TaskDetail,
+  TaskStatus,
+  TaskSummary,
+  TaskThread,
+  TasksByStatus,
+} from "@hindsight-os/shared";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -6,6 +32,21 @@ export const ids = {
   cmo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f60",
   writer: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f61",
   retired: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62",
+  operator: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01",
+  project: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
+  goal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f80",
+  childGoal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81",
+  task1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90",
+  task2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
+  task3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f92",
+  relation: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa0",
+  comment: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb0",
+  activity: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb1",
+  activity2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb2",
+  document: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc0",
+  document2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc1",
+  revision1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd0",
+  revision2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd1",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -53,6 +94,13 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
 export const cmo = (): Agent => agent();
 export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
 export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", name: "Old Hand", title: "Editor", status: "retired" });
+
+export function me(): MeResponse {
+  return {
+    user: { id: ids.operator, displayName: "Local Operator", email: null, avatarSeed: ids.operator, createdAt: at },
+    memberships: [{ companyId: ids.company, companySlug: "acme", companyName: "Acme Video", role: "owner" }],
+  };
+}
 
 export function health(overrides: Partial<HealthResponse> = {}): HealthResponse {
   return {
@@ -111,5 +159,203 @@ export function orgChart(): OrgChart {
         reports: [{ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", status: "active", reports: [] }],
       },
     ],
+  };
+}
+
+// ---- Phase 5: work model ----
+
+export function task(overrides: Partial<Task> = {}): Task {
+  return {
+    id: ids.task1,
+    companyId: ids.company,
+    projectId: null,
+    identifier: "ACME-1",
+    title: "Write the script",
+    description: "",
+    status: "todo",
+    priority: 2,
+    assignee: { kind: "agent", id: ids.writer },
+    parentTaskId: null,
+    goalId: ids.goal,
+    dueDate: "2026-11-01",
+    createdBy: { kind: "user", id: ids.operator },
+    completedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2", title: "Record voiceover", status: "in_review", priority: 1, createdAt: "2026-10-18T13:00:00.000Z" });
+export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, goalId: null, dueDate: null });
+
+export function taskSummary(t: Task = task()): TaskSummary {
+  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee };
+}
+
+export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
+  return { ...task(), parent: null, children: [], relations: [], ...overrides };
+}
+
+export function project(overrides: Partial<Project> = {}): Project {
+  return {
+    id: ids.project,
+    companyId: ids.company,
+    key: "OPS",
+    name: "Operations",
+    summary: "Studio, gear, and bookings.",
+    status: "active",
+    goalId: ids.goal,
+    lead: { kind: "agent", id: ids.cmo },
+    startDate: "2026-10-01",
+    targetDate: null,
+    nextTaskNumber: 2,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export function goal(overrides: Partial<Goal> = {}): Goal {
+  return {
+    id: ids.goal,
+    companyId: ids.company,
+    slug: "video-1",
+    title: "Launch video 1",
+    description: "The first channel video, end to end.",
+    status: "active",
+    parentGoalId: null,
+    owner: { kind: "agent", id: ids.cmo },
+    targetDate: "2026-12-01",
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export function emptyTasksByStatus(): TasksByStatus {
+  const out = {} as Record<TaskStatus, TaskSummary[]>;
+  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const) out[status] = [];
+  return out;
+}
+
+export function goalDetail(overrides: Partial<GoalDetail> = {}): GoalDetail {
+  const tasks = emptyTasksByStatus();
+  tasks.todo = [taskSummary(task())];
+  tasks.in_review = [taskSummary(secondTask())];
+  return { ...goal(), tasks, ...overrides };
+}
+
+export function goalTree(): GoalTree {
+  return {
+    roots: [
+      {
+        id: ids.goal,
+        slug: "video-1",
+        title: "Launch video 1",
+        status: "active",
+        targetDate: "2026-12-01",
+        children: [{ id: ids.childGoal, slug: "script-approved", title: "Script approved", status: "achieved", targetDate: null, children: [] }],
+      },
+    ],
+  };
+}
+
+export function documentRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
+  return {
+    id: ids.document,
+    companyId: ids.company,
+    ownerKind: "task",
+    ownerId: ids.task1,
+    key: "script",
+    title: "Script",
+    format: "markdown",
+    currentRevisionId: ids.revision1,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+export function revision(overrides: Partial<DocumentRevision> = {}): DocumentRevision {
+  return {
+    id: ids.revision1,
+    companyId: ids.company,
+    documentId: ids.document,
+    revisionNumber: 1,
+    body: "# Script\n\nHook first, then the offer.",
+    author: { kind: "user", id: ids.operator },
+    summary: null,
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+export function revisionSummary(overrides: Partial<DocumentRevisionSummary> = {}): DocumentRevisionSummary {
+  return { id: ids.revision1, documentId: ids.document, revisionNumber: 1, author: { kind: "user", id: ids.operator }, summary: null, createdAt: at, ...overrides };
+}
+
+export function documentDetail(overrides: Partial<DocumentDetail> = {}): DocumentDetail {
+  return { ...documentRow(), currentRevision: revision(), ...overrides };
+}
+
+export function comment(overrides: Partial<TaskComment> = {}): TaskComment {
+  return {
+    id: ids.comment,
+    companyId: ids.company,
+    taskId: ids.task1,
+    author: { kind: "user", id: ids.operator },
+    body: "Looks good, ship it.",
+    createdAt: "2026-10-18T11:00:00.000Z",
+    updatedAt: "2026-10-18T11:00:00.000Z",
+    editedAt: null,
+    ...overrides,
+  };
+}
+
+export function activity(overrides: Partial<TaskActivity> = {}): TaskActivity {
+  return {
+    id: ids.activity,
+    companyId: ids.company,
+    taskId: ids.task1,
+    actor: { kind: "user", id: ids.operator },
+    kind: "status_changed",
+    data: { before: "triage", after: "todo" },
+    createdAt: "2026-10-18T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Ascending: a status change, then the operator's comment, then an assignment by the CMO. */
+export function thread(): TaskThread {
+  return {
+    items: [
+      { type: "activity", activity: activity() },
+      { type: "comment", comment: comment() },
+      { type: "activity", activity: activity({ id: ids.activity2, actor: { kind: "agent", id: ids.cmo }, kind: "assigned", data: { before: null, after: { kind: "agent", id: ids.writer } }, createdAt: "2026-10-18T12:00:00.000Z" }) },
+    ],
+  };
+}
+
+/** Review first, then the operator's own task. */
+export function inbox(): Inbox {
+  return {
+    items: [
+      { task: secondTask(), reason: "awaiting_review" },
+      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you" },
+    ],
+  };
+}
+
+export function overview(overrides: Partial<Overview> = {}): Overview {
+  return {
+    agentsByStatus: { draft: 0, active: 2, paused: 0, retired: 1 },
+    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, done: 3, cancelled: 0 },
+    awaitingYou: 4,
+    recentActivity: [
+      { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
+      { activity: activity(), task: taskSummary(task()) },
+    ],
+    ...overrides,
   };
 }

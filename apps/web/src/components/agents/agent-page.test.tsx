@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentMemory, api, cmo, company, ids, writer } from "@/test/fixtures";
+import { agentMemory, api, cmo, company, ids, me, task, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
@@ -115,5 +115,22 @@ describe("AgentPage", () => {
     const card = await screen.findByTestId("memory-scope-card");
     expect(await within(card).findByText("hos-acme")).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "Open in Hindsight" })).toBeNull();
+  });
+
+  it("lists the tasks assigned to the agent on the Tasks tab", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes(), { path: `${base}/tasks?assignee=agent%3A${ids.writer}`, body: { items: [task()], nextCursor: null } }, { path: api("/me"), body: me() }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("tab", { name: "Tasks" }));
+    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(screen.getByText("Write the script")).toBeInTheDocument();
+  });
+
+  it("shows the agent's documents on the Documents tab", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes(), { path: `${base}/documents?ownerKind=agent&ownerId=${ids.writer}`, body: { items: [] } }, { path: api("/me"), body: me() }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    await user.click(await screen.findByRole("tab", { name: "Documents" }));
+    expect(await screen.findByText("No documents yet")).toBeInTheDocument();
   });
 });

@@ -1,0 +1,92 @@
+"use client";
+
+import { useState } from "react";
+import { FileText, Plus } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { DocumentOwnerKind } from "@hindsight-os/shared";
+import { Button, cn } from "@hindsight-os/ui";
+import { useDocuments } from "@/lib/api/documents";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { DocumentView } from "@/components/documents/document-view";
+import { NewDocumentDialog } from "@/components/documents/new-document-dialog";
+
+/**
+ * Spec §8: one panel for the four document owners (task, goal, agent, company). Master–detail:
+ * the owner's documents on the left, the selected one on the right; stacked below `lg`.
+ * Its buttons are `outline`: every page that mounts it already carries the view's gradient action.
+ */
+export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: DocumentOwnerKind; ownerId: string; heading?: string | undefined }) {
+  const company = useCompany();
+  const t = useTranslations("documents");
+  const documents = useDocuments(company.id, { ownerKind, ownerId });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [removedId, setRemovedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
+  const list = (documents.data ?? []).filter((doc) => doc.id !== removedId);
+  const selected = selectedId ?? list[0]?.id ?? null;
+
+  const dialog = <NewDocumentDialog open={createOpen} onOpenChange={setCreateOpen} companyId={company.id} ownerKind={ownerKind} ownerId={ownerId} onCreated={(created) => setSelectedId(created.id)} />;
+  const newButton = (
+    <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+      <Plus />
+      {t("new")}
+    </Button>
+  );
+
+  if (documents.isPending) return <CardSkeleton className="h-48" />;
+  if (documents.error) return <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />;
+  if (list.length === 0) {
+    return (
+      <>
+        <EmptyState icon={FileText} title={t("empty")} description={t("emptyHint")} action={newButton} />
+        {dialog}
+      </>
+    );
+  }
+
+  return (
+    <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-[16px] border border-border bg-card p-[21px]">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>
+        {newButton}
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
+        <nav aria-label={t("list")} className="flex flex-col gap-1 lg:border-r lg:border-border/60 lg:pr-4">
+          {list.map((doc) => (
+            <button
+              key={doc.id}
+              type="button"
+              aria-current={doc.id === selected ? "true" : undefined}
+              onClick={() => setSelectedId(doc.id)}
+              className={cn(
+                "flex flex-col items-start gap-0.5 rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent",
+                doc.id === selected ? "bg-accent/60 text-foreground" : "text-muted-foreground",
+              )}
+            >
+              <span className="text-[13px] font-medium leading-[19px]">{doc.title}</span>
+              <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>
+            </button>
+          ))}
+        </nav>
+        {selected ? (
+          <DocumentView
+            key={selected}
+            companyId={company.id}
+            documentId={selected}
+            onDeleted={() => {
+              setRemovedId(selected);
+              setSelectedId(null);
+            }}
+          />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{t("select")}</p>
+        )}
+      </div>
+      {dialog}
+    </section>
+  );
+}

@@ -1,6 +1,5 @@
 "use client";
 
-import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Avatar, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
@@ -10,10 +9,11 @@ import { PageContainer } from "@/components/app-shell";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { useCompany } from "@/components/company-context";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
-import { EmptyState } from "@/components/empty-state";
+import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { ErrorState } from "@/components/error-state";
 import { ManagerSelect } from "@/components/manager-select";
 import { PageSkeleton } from "@/components/page-skeleton";
+import { TaskListView } from "@/components/task-list-view";
 import { CharterEditor } from "@/components/agents/charter-editor";
 import { MemoryScopeCard } from "@/components/agents/memory-scope-card";
 import { RetireAgentButton } from "@/components/agents/retire-agent-button";
@@ -64,13 +64,22 @@ export function AgentPage({ agentId }: { agentId: string }) {
             <TabsList>
               <TabsTrigger value="charter">{t("charter")}</TabsTrigger>
               <TabsTrigger value="tasks">{t("tasks")}</TabsTrigger>
+              <TabsTrigger value="documents">{t("documents")}</TabsTrigger>
             </TabsList>
             <TabsContent value="charter">
               {/* Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft. */}
               <CharterEditor key={current.id} agent={current} />
             </TabsContent>
             <TabsContent value="tasks">
-              <EmptyState icon={ListChecks} title={t("tasksSoon")} description={t("tasksSoonHint")} />
+              <TaskListView
+                companyId={company.id}
+                slug={company.slug}
+                filters={{ assignee: { kind: "agent", id: current.id } }}
+                empty={{ title: t("tasksEmpty"), description: t("tasksEmptyHint", { name: current.name }) }}
+              />
+            </TabsContent>
+            <TabsContent value="documents">
+              <DocumentsPanel ownerKind="agent" ownerId={current.id} />
             </TabsContent>
           </Tabs>
         </div>

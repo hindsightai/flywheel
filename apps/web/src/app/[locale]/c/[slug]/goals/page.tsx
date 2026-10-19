@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { GoalsPage } from "@/components/goals/goals-page";
 import { pageTitle } from "@/lib/page-title";
 
 type Params = Promise<{ locale: string; slug: string }>;
@@ -13,5 +13,5 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function Page({ params }: { params: Params }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  return <PlaceholderPage section="goals" />;
+  return <GoalsPage />;
 }

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import { CompanyContext } from "@/components/company-context";
-import { api, company, companyMemory, health, ids } from "@/test/fixtures";
+import { api, company, companyMemory, health, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { SettingsPage } from "./settings-page";
@@ -134,5 +134,11 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("button", { name: "Save disposition" })).toBeDisabled();
     expect(screen.getByLabelText("Name")).toHaveValue("Acme");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  });
+
+  it("mounts the company's documents panel", async () => {
+    mockFetch([...routes(), { path: `${companyPath}/documents?ownerKind=company&ownerId=${ids.company}`, body: { items: [] } }, { path: api("/me"), body: me() }, { path: `${companyPath}/agents`, body: { items: [] } }]);
+    renderWithProviders(<SettingsPage />, { company: company() });
+    expect(await screen.findByText("No documents yet")).toBeInTheDocument();
   });
 });
