@@ -7,6 +7,7 @@ import type { Company, CompanyPatch } from "@hindsight-os/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from "@hindsight-os/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany } from "@/lib/api/companies";
+import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
 
 /** The page keys this on name, description, and mission, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only; the mission is optional and the server keeps memory in sync with it. */
@@ -40,20 +41,22 @@ export function CompanyForm({ company }: { company: Company }) {
           <Field id="settings-name" label={t("name")} error={errors.name}>
             <Input id="settings-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} {...fieldControlProps("settings-name", { error: errors.name })} />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="settings-slug" label={t("slug")}>
-              <Input id="settings-slug" value={company.slug} readOnly className="font-mono text-muted-foreground" />
-            </Field>
-            <Field id="settings-task-key" label={t("taskKey")}>
-              <Input id="settings-task-key" value={company.taskKey} readOnly className="font-mono text-muted-foreground" />
-            </Field>
-          </div>
           <Field id="settings-description" label={t("description")} error={errors.description}>
             <Textarea id="settings-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} {...fieldControlProps("settings-description", { error: errors.description })} />
           </Field>
           <Field id="settings-mission" label={t("mission")} hint={t("missionHint")} error={errors.mission}>
             <Textarea id="settings-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={5} {...fieldControlProps("settings-mission", { error: errors.mission, hint: t("missionHint") })} />
           </Field>
+          <Disclosure label={t("advanced")}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="settings-slug" label={t("slug")}>
+                <Input id="settings-slug" value={company.slug} readOnly className="font-mono text-muted-foreground" />
+              </Field>
+              <Field id="settings-task-key" label={t("taskKey")}>
+                <Input id="settings-task-key" value={company.taskKey} readOnly className="font-mono text-muted-foreground" />
+              </Field>
+            </div>
+          </Disclosure>
           <div className="flex justify-end">
             <Button type="submit" variant="gradient" disabled={!dirty || patch.isPending}>
               {patch.isPending ? t("saving") : t("save")}

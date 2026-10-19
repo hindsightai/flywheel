@@ -21,6 +21,8 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Company saved"));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Acme" });
+    expect(screen.queryByLabelText("Slug")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText("Slug")).toHaveAttribute("readonly");
     expect(screen.getByLabelText("Task key")).toHaveAttribute("readonly");
   });

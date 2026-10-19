@@ -8,12 +8,16 @@ import { renderWithProviders } from "@/test/render";
 import { CreateCompanyForm } from "./create-company-form";
 
 describe("CreateCompanyForm", () => {
-  it("asks only for a name and a description", () => {
+  it("asks only for a name; the description waits behind More", async () => {
+    const user = userEvent.setup();
     renderWithProviders(<CreateCompanyForm />);
-    expect(screen.getAllByRole("textbox")).toHaveLength(2);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
     expect(screen.getByLabelText("Name")).toBeInTheDocument();
-    expect(screen.getByLabelText("Description")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Description")).toBeNull();
     expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByLabelText("Description")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")).toHaveLength(2);
   });
 
   it("creates the company with the slug and task key derived from the name, remembers it, and opens its overview", async () => {
@@ -21,6 +25,7 @@ describe("CreateCompanyForm", () => {
     const calls = mockFetch([{ method: "POST", path: api("/companies"), body: company({ slug: "acme-video-2", name: "Acme Video 2", taskKey: "ACMEVI" }) }]);
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "Acme Video 2");
+    await user.click(screen.getByRole("button", { name: "More" }));
     await user.type(screen.getByLabelText("Description"), "Short videos.");
     await user.click(screen.getByRole("button", { name: "Create company" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme-video-2/overview"));
@@ -40,7 +45,7 @@ describe("CreateCompanyForm", () => {
     expect(alert).toHaveAttribute("id", "company-name-message");
     expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Name")).toHaveAttribute("aria-describedby", "company-name-message");
-    expect(screen.getByLabelText("Description")).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByLabelText("Description")).toBeNull();
   });
 
   it("shows the server's field errors inline", async () => {

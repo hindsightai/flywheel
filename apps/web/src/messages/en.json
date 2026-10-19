@@ -71,6 +71,7 @@
       "nameTaken": "A company with this name already exists; choose a different name.",
       "nameTooShort": "Use at least two letters or digits.",
       "description": "Description",
+      "more": "More",
       "submit": "Create company",
       "submitting": "Creating…",
       "created": "{name} created"
@@ -145,7 +146,8 @@
     },
     "newDialog": {
       "heading": "Create task",
-      "description": "Give the task a title. Everything else can change later.",
+      "description": "Give the task a title. It starts in Todo; everything else can change later.",
+      "more": "More",
       "title": "Title",
       "descriptionField": "Description",
       "descriptionHint": "Markdown.",
@@ -452,6 +454,7 @@
       "description": "Description",
       "mission": "Mission",
       "missionHint": "Optional. What the company is working toward.",
+      "advanced": "Advanced",
       "save": "Save changes",
       "saving": "Saving…",
       "saved": "Company saved"
