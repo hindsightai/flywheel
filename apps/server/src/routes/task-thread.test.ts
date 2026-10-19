@@ -75,7 +75,7 @@ describe("PATCH and DELETE .../comments/{id}", () => {
 describe("GET .../tasks/{id}/thread", () => {
   it("merges comments and activity ascending and suppresses commented rows", async () => {
     const task = await createTask(ctx, companyId, { title: "t" });
-    await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "todo" });
+    await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_progress" });
     const first = (await comment(task.id, { body: "Looks good" })).body;
     await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { priority: 1 });
     await comment(task.id, { body: "Ship it" });
@@ -90,7 +90,7 @@ describe("GET .../tasks/{id}/thread", () => {
       ["comment", "Ship it"],
     ]);
     expect(thread.items[2].comment).toEqual(first);
-    expect(thread.items[1].activity).toMatchObject({ taskId: task.id, actor: { kind: "user", id: ctx.operator.id }, data: { before: "triage", after: "todo" } });
+    expect(thread.items[1].activity).toMatchObject({ taskId: task.id, actor: { kind: "user", id: ctx.operator.id }, data: { before: "todo", after: "in_progress" } });
     expect((await ctx.request("GET", `${base()}/tasks/${UNKNOWN_ID}/thread`)).status).toBe(404);
   });
 });

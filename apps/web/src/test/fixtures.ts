@@ -77,6 +77,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     companyId: ids.company,
     slug: "cmo",
     name: "Casey Morgan",
+    role: "cmo",
     title: "CMO",
     charter: "Own the channel strategy.",
     status: "active",
@@ -90,8 +91,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
 }
 
 export const cmo = (): Agent => agent();
-export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
-export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", name: "Old Hand", title: "Editor", status: "retired" });
+export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", role: "engineer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
+export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", role: "general", name: "Old Hand", title: "Editor", status: "retired" });
 
 export function me(): MeResponse {
   return {
@@ -317,7 +318,7 @@ export function inbox(): Inbox {
 
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
-    agentsByStatus: { draft: 0, active: 2, paused: 0, retired: 1 },
+    agentsByStatus: { active: 2, paused: 0, retired: 1 },
     tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [

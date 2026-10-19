@@ -1,26 +1,33 @@
 import { AgentHire, AgentMemory, AgentPatch, OrgChart } from "./agents";
 
 describe("AgentHire", () => {
-  it("defaults charter, status, and manager", () => {
-    expect(AgentHire.parse({ name: "Writer", title: "Staff writer" })).toEqual({
-      name: "Writer",
-      title: "Staff writer",
-      charter: "",
+  it("defaults the role to general and the status to active, and leaves name, title, charter, and manager for the server to fill from the role", () => {
+    expect(AgentHire.parse({})).toEqual({ role: "general", status: "active" });
+    expect(AgentHire.parse({ role: "cto", name: "Ada", title: "Head of Engineering", charter: "# Ada", reportsToAgentId: null })).toEqual({
+      role: "cto",
+      name: "Ada",
+      title: "Head of Engineering",
+      charter: "# Ada",
       status: "active",
       reportsToAgentId: null,
     });
   });
 
-  it("cannot hire straight into retired", () => {
-    expect(AgentHire.safeParse({ name: "W", title: "T", status: "retired" }).success).toBe(false);
+  it("rejects an unknown role, a blank name, and the statuses retired and draft", () => {
+    expect(AgentHire.safeParse({ role: "intern" }).success).toBe(false);
+    expect(AgentHire.safeParse({ name: "   " }).success).toBe(false);
+    expect(AgentHire.safeParse({ status: "retired" }).success).toBe(false);
+    expect(AgentHire.safeParse({ status: "draft" }).success).toBe(false);
   });
 });
 
 describe("AgentPatch", () => {
-  it("requires at least one field, forbids slug, and forbids status retired", () => {
+  it("requires at least one field, forbids slug and role, and forbids the statuses retired and draft", () => {
     expect(AgentPatch.safeParse({}).success).toBe(false);
     expect(AgentPatch.safeParse({ slug: "x" }).success).toBe(false);
+    expect(AgentPatch.safeParse({ role: "cto" }).success).toBe(false);
     expect(AgentPatch.safeParse({ status: "retired" }).success).toBe(false);
+    expect(AgentPatch.safeParse({ status: "draft" }).success).toBe(false);
     expect(AgentPatch.parse({ reportsToAgentId: null })).toEqual({ reportsToAgentId: null });
   });
 });

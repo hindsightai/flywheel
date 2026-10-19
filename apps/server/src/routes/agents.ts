@@ -28,13 +28,13 @@ const hireRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/agents",
   tags,
-  summary: "Hire an agent",
+  summary: "Hire an agent from a role; name, title, charter, and manager default from it",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: AgentHire } } } },
   responses: {
     201: agentJson("Hired"),
     400: errorResponse("Validation failed"),
     404: errorResponse("Company or manager not found"),
-    409: errorResponse("Slug in use or retired manager"),
+    409: errorResponse("Explicit slug in use or retired manager"),
   },
 });
 

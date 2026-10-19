@@ -1,7 +1,7 @@
 import type { Database } from "@hindsight-os/db";
 import { AgentStatus, OVERVIEW_ACTIVITY_LIMIT, TaskStatus, type Overview, type User } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
-import { countAgentsByStatus } from "../repos/agents";
+import { countAgentsByStatus, toApiStatus } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import { listRecentActivity, toTaskActivity } from "../repos/task-activity";
 import { countTasksByStatus, toTaskSummary } from "../repos/tasks";
@@ -16,7 +16,7 @@ export interface OverviewServiceDeps {
 export function countsByKey<K extends string>(keys: readonly K[], rows: readonly { key: K; n: number }[]): Record<K, number> {
   const out = {} as Record<K, number>;
   for (const key of keys) out[key] = 0;
-  for (const row of rows) out[row.key] = row.n;
+  for (const row of rows) out[row.key] = (out[row.key] ?? 0) + row.n;
   return out;
 }
 
@@ -33,7 +33,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         listRecentActivity(db, companyId, OVERVIEW_ACTIVITY_LIMIT),
       ]);
       return {
-        agentsByStatus: countsByKey(AgentStatus.options, agentRows.map((row) => ({ key: row.status, n: row.n }))),
+        agentsByStatus: countsByKey(AgentStatus.options, agentRows.map((row) => ({ key: toApiStatus(row.status), n: row.n }))),
         tasksByStatus: countsByKey(TaskStatus.options, taskRows.map((row) => ({ key: row.status, n: row.n }))),
         awaitingYou: inboxResult.items.length,
         recentActivity: recent.map((row) => ({ activity: toTaskActivity(row.activity), task: toTaskSummary(row.task) })),

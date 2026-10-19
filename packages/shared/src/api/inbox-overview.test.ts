@@ -32,7 +32,7 @@ describe("Inbox", () => {
 describe("Overview", () => {
   it("requires a count for every agent and task status", () => {
     const full = {
-      agentsByStatus: { draft: 0, active: 2, paused: 0, retired: 1 },
+      agentsByStatus: { active: 2, paused: 0, retired: 1 },
       tasksByStatus: { triage: 1, backlog: 0, todo: 0, in_progress: 0, in_review: 1, done: 0, cancelled: 0 },
       awaitingYou: 1,
       recentActivity: [],

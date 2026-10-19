@@ -1,3 +1,4 @@
+import { AGENT_ROLE_CHARTERS } from "@hindsight-os/shared";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -31,47 +32,73 @@ async function team() {
 }
 
 describe("POST .../agents (hire)", () => {
-  it("hires an active agent with a slug derived from the name", async () => {
-    const { res, body } = await hire({ name: "Content Lead", title: "Lead" });
+  it("hires from a role alone: name, title, and charter come from the role, the slug from the name, status active", async () => {
+    const { res, body } = await hire({ role: "cto" });
     expect(res.status).toBe(201);
     expect(body).toMatchObject({
       companyId,
-      slug: "content-lead",
-      name: "Content Lead",
-      title: "Lead",
-      charter: "",
+      role: "cto",
+      slug: "cto",
+      name: "CTO",
+      title: "Chief Technology Officer",
+      charter: AGENT_ROLE_CHARTERS.cto,
       status: "active",
       reportsToAgentId: null,
       harness: null,
     });
     expect(typeof body.avatarSeed).toBe("string");
+    expect((await hire({})).body).toMatchObject({ role: "general", name: "Generalist", slug: "generalist", title: "Generalist" });
   });
 
-  it("accepts an explicit slug, charter, status, and manager", async () => {
-    const cmo = (await hire({ name: "CMO", title: "CMO" })).body;
-    const { res, body } = await hire({ name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "draft", reportsToAgentId: cmo.id });
+  it("accepts an explicit name, slug, title, charter, status, and manager", async () => {
+    const cmo = (await hire({ role: "cmo" })).body;
+    const { res, body } = await hire({ role: "engineer", name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ slug: "lead", charter: "# Lead", status: "draft", reportsToAgentId: cmo.id });
+    expect(body).toMatchObject({ role: "engineer", slug: "lead", name: "Lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
   });
 
-  it("rejects a duplicate slug within the company but allows it in another company", async () => {
+  it("numbers a repeated name, keeps an explicit duplicate slug a 409, and allows the name in another company", async () => {
     await hire({ name: "Writer", title: "W" });
-    const { res, body } = await hire({ name: "Writer", title: "W" });
-    expect(res.status).toBe(409);
-    expect(body.error.details.field).toBe("slug");
+    const second = await hire({ name: "Writer", title: "W" });
+    expect(second.res.status).toBe(201);
+    expect(second.body).toMatchObject({ name: "Writer 2", slug: "writer-2" });
+    expect((await hire({ role: "ceo" })).body.name).toBe("CEO");
+    expect((await hire({ role: "ceo" })).body).toMatchObject({ name: "CEO 2", slug: "ceo-2" });
+    const explicit = await hire({ name: "Writer", slug: "writer", title: "W" });
+    expect(explicit.res.status).toBe(409);
+    expect(explicit.body.error.details.field).toBe("slug");
     const other = (await (await ctx.request("POST", "/api/v1/companies", { name: "Other", slug: "other" })).json()).id;
-    expect((await hire({ name: "Writer", title: "W" }, other)).res.status).toBe(201);
+    expect((await hire({ name: "Writer", title: "W" }, other)).body.slug).toBe("writer");
+  });
+
+  it("defaults the manager to the company's CEO, to nobody for a CEO or when there is none, and honours an explicit null", async () => {
+    expect((await hire({ role: "engineer" })).body.reportsToAgentId).toBeNull();
+    const ceo = (await hire({ role: "ceo" })).body;
+    expect(ceo.reportsToAgentId).toBeNull();
+    expect((await hire({ role: "designer" })).body.reportsToAgentId).toBe(ceo.id);
+    expect((await hire({ role: "qa", reportsToAgentId: null })).body.reportsToAgentId).toBeNull();
+    await ctx.request("POST", `${base(companyId)}/${ceo.id}/retire`);
+    expect((await hire({ role: "pm" })).body.reportsToAgentId).toBeNull();
+    expect((await hire({ role: "ceo" })).body.reportsToAgentId).toBeNull();
   });
 
   it("returns 400 when no slug can be derived, 404 for an unknown company or manager, 409 for a retired manager", async () => {
     const noSlug = await hire({ name: "!!!", title: "T" });
     expect(noSlug.res.status).toBe(400);
-    expect(noSlug.body.error.details.fields[0].path).toBe("slug");
+    expect(noSlug.body.error.details.fields[0].path).toBe("name");
     expect((await hire({ name: "Xavier", title: "T" }, UNKNOWN)).res.status).toBe(404);
     expect((await hire({ name: "Xavier", title: "T", reportsToAgentId: UNKNOWN })).res.status).toBe(404);
     const gone = (await hire({ name: "Gone", title: "T" })).body;
     await ctx.request("POST", `${base(companyId)}/${gone.id}/retire`);
     expect((await hire({ name: "Yves", title: "T", reportsToAgentId: gone.id })).res.status).toBe(409);
+  });
+
+  it("never produces draft: hire and patch reject it, and the overview counts three statuses", async () => {
+    expect((await hire({ role: "qa", status: "draft" })).res.status).toBe(400);
+    const agent = (await hire({ role: "qa" })).body;
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { status: "draft" })).status).toBe(400);
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json();
+    expect(Object.keys(overview.agentsByStatus).sort()).toEqual(["active", "paused", "retired"]);
   });
 });
 

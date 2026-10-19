@@ -14,15 +14,21 @@ export interface AgentChanges {
   reportsToAgentId?: string | null;
 }
 
+/** `draft` is still a Postgres enum value (see packages/db schema); migration 0001 cleared every row that had it and nothing writes it, so this never fires on real data. */
+export function toApiStatus(status: AgentRow["status"]): AgentStatus {
+  return status === "draft" ? "active" : status;
+}
+
 export function toAgent(row: AgentRow): Agent {
   return {
     id: row.id,
     companyId: row.companyId,
     slug: row.slug,
     name: row.name,
+    role: row.role,
     title: row.title,
     charter: row.charter,
-    status: row.status,
+    status: toApiStatus(row.status),
     reportsToAgentId: row.reportsToAgentId,
     harness: row.harness ?? null,
     avatarSeed: row.avatarSeed,
@@ -71,6 +77,6 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
   return rows.length;
 }
 
-export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentStatus; n: number }[]> {
+export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
   return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
 }
