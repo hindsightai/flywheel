@@ -1,0 +1,149 @@
+import { and, asc, desc, eq, max } from "drizzle-orm";
+import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
+import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary } from "@hindsight-os/shared";
+import { toActor } from "../db/actors";
+
+export type DocumentRow = typeof documents.$inferSelect;
+export type NewDocumentRow = typeof documents.$inferInsert;
+export type RevisionRow = typeof documentRevisions.$inferSelect;
+export type NewRevisionRow = typeof documentRevisions.$inferInsert;
+
+export function toDocument(row: DocumentRow): Document {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    ownerKind: row.ownerKind,
+    ownerId: row.ownerId,
+    key: row.key,
+    title: row.title,
+    format: row.format,
+    currentRevisionId: row.currentRevisionId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function toRevision(row: RevisionRow): DocumentRevision {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    documentId: row.documentId,
+    revisionNumber: row.revisionNumber,
+    body: row.body,
+    author: toActor(row.authorKind, row.authorId),
+    summary: row.summary,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toRevisionSummary(row: RevisionRow): DocumentRevisionSummary {
+  return {
+    id: row.id,
+    documentId: row.documentId,
+    revisionNumber: row.revisionNumber,
+    author: toActor(row.authorKind, row.authorId),
+    summary: row.summary,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function listDocumentsByOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<DocumentRow[]> {
+  return db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)))
+    .orderBy(asc(documents.title), asc(documents.key));
+}
+
+/** Always scoped by company (spec §5): an id from another company is simply not found. */
+export async function findDocument(db: Executor, companyId: string, id: string): Promise<DocumentRow | null> {
+  const [row] = await db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, id))).limit(1);
+  return row ?? null;
+}
+
+/** `SELECT ... FOR UPDATE` on the document row: revision numbers are allocated under it (spec §5). */
+export async function lockDocument(tx: Executor, companyId: string, id: string): Promise<DocumentRow | null> {
+  const [row] = await tx
+    .select()
+    .from(documents)
+    .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
+    .for("update");
+  return row ?? null;
+}
+
+export async function insertDocument(db: Executor, row: NewDocumentRow): Promise<DocumentRow> {
+  const [inserted] = await db.insert(documents).values(row).returning();
+  if (!inserted) throw new Error("insert into documents returned no row");
+  return inserted;
+}
+
+/** Moves the current pointer; called in the same transaction as the revision insert (spec §5). */
+export async function setCurrentRevision(tx: Executor, id: string, revisionId: string): Promise<DocumentRow | null> {
+  const [row] = await tx.update(documents).set({ currentRevisionId: revisionId, updatedAt: new Date() }).where(eq(documents.id, id)).returning();
+  return row ?? null;
+}
+
+export async function updateDocumentTitle(db: Executor, companyId: string, id: string, title: string): Promise<DocumentRow | null> {
+  const [row] = await db
+    .update(documents)
+    .set({ title, updatedAt: new Date() })
+    .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
+    .returning();
+  return row ?? null;
+}
+
+/** Revisions go with the document through the FK cascade. */
+export async function deleteDocument(db: Executor, companyId: string, id: string): Promise<boolean> {
+  const rows = await db
+    .delete(documents)
+    .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
+    .returning({ id: documents.id });
+  return rows.length > 0;
+}
+
+/** Removes every document an entity owns (used when the owner is deleted); returns the removed ids so links can be cleaned. */
+export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<string[]> {
+  const rows = await tx
+    .delete(documents)
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)))
+    .returning({ id: documents.id });
+  return rows.map((row) => row.id);
+}
+
+export async function insertRevision(db: Executor, row: NewRevisionRow): Promise<RevisionRow> {
+  const [inserted] = await db.insert(documentRevisions).values(row).returning();
+  if (!inserted) throw new Error("insert into document_revisions returned no row");
+  return inserted;
+}
+
+export async function findRevisionById(db: Executor, companyId: string, id: string): Promise<RevisionRow | null> {
+  const [row] = await db
+    .select()
+    .from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function findRevisionByNumber(db: Executor, companyId: string, documentId: string, revisionNumber: number): Promise<RevisionRow | null> {
+  const [row] = await db
+    .select()
+    .from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, documentId), eq(documentRevisions.revisionNumber, revisionNumber)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function listRevisions(db: Executor, companyId: string, documentId: string): Promise<RevisionRow[]> {
+  return db
+    .select()
+    .from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.documentId, documentId)))
+    .orderBy(desc(documentRevisions.revisionNumber));
+}
+
+/** Call under `lockDocument`; 0 for a document with no revisions yet. */
+export async function maxRevisionNumber(tx: Executor, documentId: string): Promise<number> {
+  const [row] = await tx.select({ n: max(documentRevisions.revisionNumber) }).from(documentRevisions).where(eq(documentRevisions.documentId, documentId));
+  return row?.n ?? 0;
+}

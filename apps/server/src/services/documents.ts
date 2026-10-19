@@ -1,0 +1,180 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import {
+  Slug,
+  slugify,
+  type Actor,
+  type Document,
+  type DocumentCreate,
+  type DocumentDetail,
+  type DocumentOwnerKind,
+  type DocumentPatch,
+  type DocumentRevise,
+  type DocumentRevision,
+  type DocumentRevisionList,
+} from "@hindsight-os/shared";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import { findAgent } from "../repos/agents";
+import { findCompanyById } from "../repos/companies";
+import * as repo from "../repos/documents";
+import { findGoal } from "../repos/goals";
+import { deleteLinks } from "../repos/hindsight-links";
+import { findTask } from "../repos/tasks";
+
+export interface DocumentServiceDeps {
+  db: Database;
+  log: Logger;
+}
+
+async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<boolean> {
+  switch (ownerKind) {
+    case "company":
+      return ownerId === companyId;
+    case "agent":
+      return (await findAgent(db, companyId, ownerId)) !== null;
+    case "goal":
+      return (await findGoal(db, companyId, ownerId)) !== null;
+    case "task":
+      return (await findTask(db, companyId, ownerId)) !== null;
+    default: {
+      const unreachable: never = ownerKind;
+      throw new Error(`Unknown document owner kind ${String(unreachable)}`);
+    }
+  }
+}
+
+/** Spec §5: documents have no foreign key to their owner, so the owner is resolved here and must belong to the company. */
+export async function validateOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
+  if (!(await ownerExists(db, companyId, ownerKind, ownerId))) {
+    throw new NotFoundError("Document owner not found in this company", { field: "ownerId", ownerKind, ownerId });
+  }
+}
+
+export function createDocumentService(deps: DocumentServiceDeps) {
+  const { db, log } = deps;
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  async function load(executor: Executor, companyId: string, id: string): Promise<repo.DocumentRow> {
+    const row = await repo.findDocument(executor, companyId, id);
+    if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
+    return row;
+  }
+
+  async function detail(executor: Executor, doc: repo.DocumentRow): Promise<DocumentDetail> {
+    // The pointer is set in the same transaction as revision 1, so a null here is a broken invariant (500), not a client error.
+    if (!doc.currentRevisionId) throw new Error(`document ${doc.id} has no current revision`);
+    const revision = await repo.findRevisionById(executor, doc.companyId, doc.currentRevisionId);
+    if (!revision) throw new Error(`document ${doc.id} points at a missing revision`);
+    return { ...repo.toDocument(doc), currentRevision: repo.toRevision(revision) };
+  }
+
+  const keyTaken = (key: string) => new ConflictError(`Document key "${key}" is already used by this owner`, { field: "key" });
+
+  return {
+    async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<Document[]> {
+      await requireCompany(companyId);
+      await validateOwner(db, companyId, ownerKind, ownerId);
+      return (await repo.listDocumentsByOwner(db, companyId, ownerKind, ownerId)).map(repo.toDocument);
+    },
+
+    /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
+    async create(companyId: string, input: DocumentCreate, actor: Actor): Promise<DocumentDetail> {
+      await requireCompany(companyId);
+      const key = input.key ?? slugify(input.title);
+      if (!Slug.safeParse(key).success) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "key", message: "Provide a key; one could not be derived from the title" }] });
+      }
+      const row = await db.transaction(async (tx) => {
+        await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
+        const id = newId();
+        try {
+          await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title });
+        } catch (err) {
+          if (isUniqueViolation(err)) throw keyTaken(key);
+          throw err;
+        }
+        const revision = await repo.insertRevision(tx, {
+          id: newId(),
+          companyId,
+          documentId: id,
+          revisionNumber: 1,
+          body: input.body,
+          authorKind: actor.kind,
+          authorId: actor.id,
+          summary: input.summary ?? null,
+        });
+        const current = await repo.setCurrentRevision(tx, id, revision.id);
+        if (!current) throw new Error("document vanished inside its own transaction");
+        return current;
+      });
+      log.info("document created", { companyId, documentId: row.id, ownerKind: row.ownerKind, ownerId: row.ownerId, key });
+      return detail(db, row);
+    },
+
+    async get(companyId: string, id: string): Promise<DocumentDetail> {
+      await requireCompany(companyId);
+      return detail(db, await load(db, companyId, id));
+    },
+
+    /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
+    async revise(companyId: string, id: string, input: DocumentRevise, actor: Actor): Promise<DocumentDetail> {
+      await requireCompany(companyId);
+      const row = await db.transaction(async (tx) => {
+        const doc = await repo.lockDocument(tx, companyId, id);
+        if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+        const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
+        const revision = await repo.insertRevision(tx, {
+          id: newId(),
+          companyId,
+          documentId: doc.id,
+          revisionNumber,
+          body: input.body,
+          authorKind: actor.kind,
+          authorId: actor.id,
+          summary: input.summary ?? null,
+        });
+        const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
+        if (!current) throw new Error("document vanished under its own lock");
+        return current;
+      });
+      return detail(db, row);
+    },
+
+    /** `PATCH`: title only, no revision (spec §5). */
+    async patch(companyId: string, id: string, patch: DocumentPatch): Promise<Document> {
+      await requireCompany(companyId);
+      const row = await repo.updateDocumentTitle(db, companyId, id, patch.title);
+      if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      return repo.toDocument(row);
+    },
+
+    async revisions(companyId: string, id: string): Promise<DocumentRevisionList> {
+      await requireCompany(companyId);
+      await load(db, companyId, id);
+      return { items: (await repo.listRevisions(db, companyId, id)).map(repo.toRevisionSummary) };
+    },
+
+    async revision(companyId: string, id: string, revisionNumber: number): Promise<DocumentRevision> {
+      await requireCompany(companyId);
+      await load(db, companyId, id);
+      const row = await repo.findRevisionByNumber(db, companyId, id, revisionNumber);
+      if (!row) throw new NotFoundError("Revision not found", { companyId, documentId: id, revisionNumber });
+      return repo.toRevision(row);
+    },
+
+    async remove(companyId: string, id: string): Promise<void> {
+      await requireCompany(companyId);
+      await db.transaction(async (tx) => {
+        await deleteLinks(tx, companyId, "document", [id]);
+        if (!(await repo.deleteDocument(tx, companyId, id))) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      });
+      log.info("document deleted", { companyId, documentId: id });
+    },
+  };
+}
+
+export type DocumentService = ReturnType<typeof createDocumentService>;
