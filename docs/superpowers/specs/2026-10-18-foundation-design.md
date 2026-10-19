@@ -30,7 +30,7 @@ When the foundation is done, a person can:
 
 1. Run the local stack with the documented commands (Postgres via compose, Hindsight from the sibling checkout, server and web via pnpm).
 2. Create a company.
-3. Hire agents with a title and charter, set reporting lines, and view the org chart. The company has one Hindsight bank provisioned at creation; each agent has a memory scope (its tags) shown on its page, and the company settings page shows live bank stats from Hindsight.
+3. Hire agents with a title and charter, set reporting lines, and view the org chart. The company's memory is provisioned at creation and is never surfaced as implementation detail in the UI.
 4. Define goals (a goal is a deliverable, such as one video) and projects, create tasks with identifiers like `OPS-12` as the stages of a goal, set status, priority, assignee (agent or person), parent, and relations.
 5. Comment on tasks in a thread and see an activity history.
 5a. Keep markdown documents with revision history on the company, an agent, a goal, or a task (a channel's direction, a fact sheet, a script), and see who wrote each revision.
@@ -380,3 +380,4 @@ Heartbeats, runs, adapters, approvals, review records, budgets, costs, retaining
 | 2026-10-18 | Documents with authored revisions in the foundation | Standing and working documents are the operating memory of a team; trust-by-last-author rules need authorship that Hindsight documents lack |
 | 2026-10-18 | Cheap during a goal, one document extraction at close (approval or rejection), verdicts and operator feedback synchronous | Run context dominates cost; document extraction is batched where it adds nothing mid-goal, while feedback is small and must reach the retry immediately |
 | 2026-10-18 | Server tests isolate with a dedicated `hindsight_os_test` database, truncated and reseeded per test, not a schema per test file | drizzle-kit's generated SQL hard-codes the `hindsight_os` schema on every statement, so per-file schemas cannot be created from the migrations; files already run serially |
+| 2026-10-18 | Memory internals (bank ids, scope tags, bank stats, disposition) are not shown in the product UI | A user hiring agents must not see the memory system's plumbing; integration is proven by tests, not by the product surface. |

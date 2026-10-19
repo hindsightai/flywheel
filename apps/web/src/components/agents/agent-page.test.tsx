@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentMemory, api, cmo, company, ids, me, task, writer } from "@/test/fixtures";
-import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
+import { api, cmo, company, ids, me, task, writer } from "@/test/fixtures";
+import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
 
@@ -10,7 +10,6 @@ const base = api(`/companies/${ids.company}`);
 const routes = (): MockRoute[] => [
   { path: `${base}/agents/${ids.writer}`, body: writer() },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
-  { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
 ];
 
 describe("AgentPage", () => {
@@ -20,8 +19,8 @@ describe("AgentPage", () => {
     expect(screen.getByTestId("page-skeleton")).toBeInTheDocument();
   });
 
-  it("renders the profile, the properties pane, and the memory scope card", async () => {
-    mockFetch(routes());
+  it("renders the profile and the properties pane, with no memory internals", async () => {
+    const calls = mockFetch(routes());
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Wren Ito" })).toBeInTheDocument();
     expect(screen.getAllByText("Staff writer").length).toBeGreaterThan(0);
@@ -29,14 +28,9 @@ describe("AgentPage", () => {
     expect(await screen.findByRole("combobox", { name: "Manager" })).toHaveTextContent("Casey Morgan");
     expect(screen.getByText("No direct reports")).toBeInTheDocument();
 
-    const card = await screen.findByTestId("memory-scope-card");
-    await within(card).findByText("Reads");
-    // Twice in the tag lists (reads, writes to) and once more as the default write tag.
-    expect(within(card).getAllByText("agent:writer")).toHaveLength(3);
-    expect(within(card).getAllByText("team:cmo")).toHaveLength(2);
-    expect(within(card).getByText("3")).toBeInTheDocument();
-    expect(within(card).getByText("hos-acme")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Open in Hindsight" })).toHaveAttribute("href", "http://localhost:3001/banks/hos-acme");
+    expect(screen.queryByTestId("memory-scope-card")).toBeNull();
+    expect(screen.queryByText(/hos-acme|agent:writer|Hindsight|Memory scope/)).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/memory"))).toBe(false);
   });
 
   it("saves the charter", async () => {
@@ -58,7 +52,6 @@ describe("AgentPage", () => {
     const calls = mockFetch([
       { path: `${base}/agents/${ids.writer}`, body: () => current },
       { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
-      { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
       { method: "POST", path: `${base}/agents/${ids.writer}/retire`, status: 200, body: () => (current = writer({ status: "retired", reportsToAgentId: null })) },
     ]);
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
@@ -71,13 +64,6 @@ describe("AgentPage", () => {
     expect(await screen.findAllByText("Retired")).not.toHaveLength(0);
   });
 
-  it("explains when the memory scope needs Hindsight", async () => {
-    mockFetch([...routes().slice(0, 2), { path: `${base}/agents/${ids.writer}/memory`, status: 502, body: apiError("hindsight_unavailable", "Hindsight unreachable: connect ECONNREFUSED", { operation: "countDocuments" }) }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    expect(await screen.findByText("Hindsight unreachable")).toBeInTheDocument();
-    expect(screen.getByText("Hindsight unreachable: connect ECONNREFUSED")).toBeInTheDocument();
-  });
-
   it("keeps an unsaved charter draft when the manager changes", async () => {
     const user = userEvent.setup();
     // Stateful: the PATCH moves the agent to a newer updatedAt, as the server would, and the GETs serve it from then on.
@@ -85,7 +71,6 @@ describe("AgentPage", () => {
     mockFetch([
       { path: `${base}/agents/${ids.writer}`, body: () => current },
       { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
-      { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
       { method: "PATCH", path: `${base}/agents/${ids.writer}`, body: (body: unknown) => (current = writer({ ...(body as Partial<ReturnType<typeof writer>>), updatedAt: "2026-10-18T13:00:00.000Z" })) },
     ]);
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
@@ -103,18 +88,9 @@ describe("AgentPage", () => {
     mockFetch([
       { path: `${base}/agents/${ids.writer}`, body: writer() },
       { path: `${base}/agents`, body: new Promise<never>(() => {}) },
-      { path: `${base}/agents/${ids.writer}/memory`, body: agentMemory() },
     ]);
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     expect(await screen.findByRole("button", { name: "Retire agent" })).toBeDisabled();
-  });
-
-  it("renders the memory scope card without a link when the bank has no Hindsight URL", async () => {
-    mockFetch([...routes().slice(0, 2), { path: `${base}/agents/${ids.writer}/memory`, body: { ...agentMemory(), hindsightUrl: undefined } }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    const card = await screen.findByTestId("memory-scope-card");
-    expect(await within(card).findByText("hos-acme")).toBeInTheDocument();
-    expect(within(card).queryByRole("link", { name: "Open in Hindsight" })).toBeNull();
   });
 
   it("lists the tasks assigned to the agent on the Tasks tab", async () => {

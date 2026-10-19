@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { Company, CompanyList, type CompanyCreateInput, type CompanyPatch } from "@hindsight-os/shared";
 import { apiFetch, isApiError } from "./client";
 import { useErrorToast } from "./errors";
@@ -43,8 +44,8 @@ export function useCreateCompany() {
       queryClient.setQueryData(queryKeys.companyBySlug(created.slug), created);
       void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
     },
-    // Spec §7: when Hindsight is unreachable the UI explains that the company was not created.
-    onError: (err) => toastError(err, isApiError(err, "hindsight_unavailable") ? t("notCreated") : undefined),
+    // Spec §7: when the memory service is unreachable the UI says the company was not created, and nothing more technical.
+    onError: (err) => (isApiError(err, "hindsight_unavailable") ? toast.error(t("notCreated")) : toastError(err)),
   });
 }
 

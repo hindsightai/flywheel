@@ -8,62 +8,61 @@ import { renderWithProviders } from "@/test/render";
 import { CreateCompanyForm } from "./create-company-form";
 
 describe("CreateCompanyForm", () => {
-  it("derives the slug from the name and the task key from the slug", async () => {
+  it("asks only for a name and a description", () => {
+    renderWithProviders(<CreateCompanyForm />);
+    expect(screen.getAllByRole("textbox")).toHaveLength(2);
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Description")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
+  });
+
+  it("creates the company with the slug and task key derived from the name, remembers it, and opens its overview", async () => {
     const user = userEvent.setup();
+    const calls = mockFetch([{ method: "POST", path: api("/companies"), body: company({ slug: "acme-video-2", name: "Acme Video 2", taskKey: "ACMEVI" }) }]);
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "Acme Video 2");
-    expect(screen.getByLabelText("Slug")).toHaveValue("acme-video-2");
-    expect(screen.getByLabelText("Task key")).toHaveValue("ACMEVI");
-  });
-
-  it("lets the operator override the slug and the key", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<CreateCompanyForm />);
-    await user.type(screen.getByLabelText("Name"), "Acme Video");
-    await user.clear(screen.getByLabelText("Slug"));
-    await user.type(screen.getByLabelText("Slug"), "ops-team");
-    expect(screen.getByLabelText("Task key")).toHaveValue("OPSTEA");
-    await user.clear(screen.getByLabelText("Task key"));
-    await user.type(screen.getByLabelText("Task key"), "ops");
-    await user.type(screen.getByLabelText("Name"), " Co");
-    expect(screen.getByLabelText("Slug")).toHaveValue("ops-team");
-    expect(screen.getByLabelText("Task key")).toHaveValue("OPS");
-  });
-
-  it("creates the company, remembers it, and opens its overview", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch([{ method: "POST", path: api("/companies"), body: company({ slug: "acme-video", name: "Acme Video", taskKey: "ACMEVI" }) }]);
-    renderWithProviders(<CreateCompanyForm />);
-    await user.type(screen.getByLabelText("Name"), "Acme Video");
-    await user.type(screen.getByLabelText("Mission"), "One great video a week.");
+    await user.type(screen.getByLabelText("Description"), "Short videos.");
     await user.click(screen.getByRole("button", { name: "Create company" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme-video/overview"));
-    expect(calls[0]?.body).toEqual({ name: "Acme Video", slug: "acme-video", taskKey: "ACMEVI", description: "", mission: "One great video a week." });
-    expect(document.cookie).toContain("hos-last-company=acme-video");
-    expect(toast.success).toHaveBeenCalledWith("Acme Video created");
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme-video-2/overview"));
+    expect(calls[0]?.body).toEqual({ name: "Acme Video 2", slug: "acme-video-2", taskKey: "ACMEVI", description: "Short videos." });
+    expect(document.cookie).toContain("hos-last-company=acme-video-2");
+    expect(toast.success).toHaveBeenCalledWith("Acme Video 2 created");
   });
 
-  it("shows the server's field errors inline", async () => {
+  it("reports a duplicate slug as a taken name under the Name field", async () => {
     const user = userEvent.setup();
     mockFetch([{ method: "POST", path: api("/companies"), status: 409, body: apiError("conflict", 'Company slug "acme" is already in use', { field: "slug" }) }]);
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Create company" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent('Company slug "acme" is already in use');
-    expect(alert).toHaveAttribute("id", "company-slug-message");
-    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-describedby", "company-slug-message");
+    expect(alert).toHaveTextContent("A company with this name already exists; choose a different name.");
+    expect(alert).toHaveAttribute("id", "company-name-message");
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-describedby", "company-name-message");
+    expect(screen.getByLabelText("Description")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows the server's field errors inline", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ method: "POST", path: api("/companies"), status: 400, body: apiError("validation_failed", "Request validation failed", { fields: [{ path: "description", message: "Too long" }] }) }]);
+    renderWithProviders(<CreateCompanyForm />);
+    await user.type(screen.getByLabelText("Name"), "Acme");
+    await user.click(screen.getByRole("button", { name: "Create company" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Too long");
+    expect(screen.getByLabelText("Description")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
   });
 
-  it("explains that the company was not created when Hindsight is unreachable", async () => {
+  it("explains that the company was not created when the memory service is unreachable, without the technical reason", async () => {
     const user = userEvent.setup();
     mockFetch([{ method: "POST", path: api("/companies"), status: 502, body: apiError("hindsight_unavailable", "Hindsight unreachable: connect ECONNREFUSED", { operation: "ensureBank", bankId: "hos-acme" }) }]);
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Create company" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Hindsight unreachable: connect ECONNREFUSED", { description: "The company was not created." }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The company was not created because the memory service is unreachable."));
+    expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining("ECONNREFUSED"));
     expect(useRouter().push).not.toHaveBeenCalled();
   });
 
@@ -71,13 +70,12 @@ describe("CreateCompanyForm", () => {
     const user = userEvent.setup();
     renderWithProviders(<CreateCompanyForm />);
     await user.type(screen.getByLabelText("Name"), "A");
-    expect(screen.getByRole("alert")).toHaveTextContent("Use at least two characters");
-    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use at least two letters or digits.");
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
     await user.type(screen.getByLabelText("Name"), "b");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByLabelText("Slug")).not.toHaveAttribute("aria-invalid");
-    expect(screen.getByLabelText("Slug")).toHaveAttribute("aria-describedby", "company-slug-message");
-    expect(document.getElementById("company-slug-message")).toHaveTextContent("Used in links and as the bank id hos-ab.");
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("button", { name: "Create company" })).toBeEnabled();
   });
 });

@@ -9,7 +9,7 @@ import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany } from "@/lib/api/companies";
 import { Field, fieldControlProps } from "@/components/field";
 
-/** The page keys this on name, description, and mission, so a save resets the drafts and a disposition save leaves them alone. Slug and task key are immutable (spec §5) and shown read-only. */
+/** The page keys this on name, description, and mission, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only; the mission is optional and the server keeps memory in sync with it. */
 export function CompanyForm({ company }: { company: Company }) {
   const t = useTranslations("settings.company");
   const patch = usePatchCompany(company.id);

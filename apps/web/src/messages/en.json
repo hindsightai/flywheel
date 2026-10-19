@@ -42,44 +42,35 @@
     "searchHint": "Type two or more characters to search tasks"
   },
   "health": {
-    "hindsightDown": "Hindsight unreachable",
-    "hindsightDownHint": "Memory stats and bank provisioning are paused until it is back.",
+    "memoryDown": "Memory service unreachable",
+    "memoryDownHint": "Agents can't learn or remember until it is back.",
     "apiDown": "API unreachable",
-    "apiDownHint": "Start it with pnpm dev and reload.",
-    "postgres": "Postgres",
-    "hindsight": "Hindsight",
-    "down": "down"
+    "apiDownHint": "Start it with pnpm dev and reload."
   },
   "errors": {
     "title": "Something went wrong",
     "network": "The API is unreachable. Start it with pnpm dev.",
     "unexpectedResponse": "The API returned something unexpected.",
     "unknown": "Unknown error",
+    "memoryUnavailable": "The memory service is unreachable. Try again when it is back.",
     "retry": "Try again",
     "home": "Go to start"
   },
   "loading": "Loading",
   "company": {
     "notFound": "Company not found",
-    "notFoundHint": "There is no company at /c/{slug}. It may have been deleted.",
+    "notFoundHint": "This company may have been deleted.",
     "create": "Create company"
   },
   "companies": {
-    "notCreated": "The company was not created.",
+    "notCreated": "The company was not created because the memory service is unreachable.",
     "create": {
       "title": "Create company",
-      "subtitle": "A company is one Hindsight bank and the agents that share it.",
+      "subtitle": "Name your company. You can hire agents next.",
       "name": "Name",
-      "slug": "Slug",
-      "slugHint": "Used in links and as the bank id hos-{slug}. Cannot change later.",
-      "slugInvalid": "Use lowercase letters, digits, and single hyphens.",
-      "slugTooShort": "Use at least two characters",
-      "taskKey": "Task key",
-      "taskKeyHint": "Tasks without a project are numbered {key}-1, {key}-2, and so on. Cannot change later.",
-      "taskKeyInvalid": "Use 2 to 6 uppercase letters.",
+      "nameTaken": "A company with this name already exists; choose a different name.",
+      "nameTooShort": "Use at least two letters or digits.",
       "description": "Description",
-      "mission": "Mission",
-      "missionHint": "Becomes the bank's reflect mission; agents read it on every reflect.",
       "submit": "Create company",
       "submitting": "Creating…",
       "created": "{name} created"
@@ -287,7 +278,7 @@
     "target": "Target {date}",
     "newDialog": {
       "heading": "Create goal",
-      "description": "A goal is one deliverable. Its slug names its documents and memory tag and cannot change later.",
+      "description": "A goal is one deliverable. Its slug names its documents and cannot change later.",
       "title": "Title",
       "slug": "Slug",
       "slugInvalid": "Use lowercase letters, digits, and single hyphens.",
@@ -432,17 +423,6 @@
       "confirmRetire": "Retire agent",
       "cancel": "Cancel",
       "retired": "{name} retired"
-    },
-    "memory": {
-      "title": "Memory scope",
-      "readTags": "Reads",
-      "writeTargets": "Writes to",
-      "defaultWrite": "Default write tag",
-      "documents": "Documents",
-      "bank": "Bank",
-      "open": "Open in Hindsight",
-      "unavailable": "Hindsight unreachable",
-      "unavailableHint": "The scope and document count return when Hindsight is back."
     }
   },
   "org": {
@@ -454,7 +434,7 @@
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "Company identity, bank disposition, memory, and deletion.",
+    "subtitle": "Company identity, documents, and deletion.",
     "company": {
       "heading": "Company",
       "name": "Name",
@@ -462,48 +442,17 @@
       "taskKey": "Task key",
       "description": "Description",
       "mission": "Mission",
-      "missionHint": "Saving resyncs the bank's reflect mission.",
+      "missionHint": "Optional. What the company is working toward.",
       "save": "Save changes",
       "saving": "Saving…",
       "saved": "Company saved"
-    },
-    "disposition": {
-      "heading": "Disposition",
-      "description": "How the company bank reasons when it reflects. Saved to Hindsight.",
-      "skepticism": "Skepticism",
-      "literalism": "Literalism",
-      "empathy": "Empathy",
-      "level": "{value} / 5",
-      "save": "Save disposition",
-      "saving": "Saving…",
-      "saved": "Disposition saved"
-    },
-    "memory": {
-      "heading": "Memory",
-      "description": "Live stats for the company bank.",
-      "bank": "Bank",
-      "connection": "Connection",
-      "memories": "Memories",
-      "documents": "Documents",
-      "observations": "Observations",
-      "mentalModels": "Mental models",
-      "lastWrite": "Last memory write",
-      "lastConsolidated": "Last consolidated",
-      "never": "Never",
-      "operations": "Operations",
-      "operationCounts": "{pending} pending · {failed} failed",
-      "open": "Open in Hindsight",
-      "unavailable": "Hindsight unreachable",
-      "unavailableHint": "Stats return when Hindsight is back."
     },
     "danger": {
       "heading": "Delete company",
       "description": "Deletes every agent, task, and document in {name}. This cannot be undone.",
       "delete": "Delete company",
       "confirmHeading": "Delete {name}?",
-      "confirmDescription": "Everything in the company is removed. The Hindsight bank {bankId} is kept unless you tick the box.",
-      "confirmDescriptionNoBank": "Everything in the company is removed.",
-      "deleteBank": "Also delete the Hindsight bank {bankId}",
+      "confirmDescription": "Everything in the company is removed, including what its agents have learned. This cannot be undone.",
       "confirm": "Delete company",
       "cancel": "Cancel",
       "deleted": "{name} deleted"

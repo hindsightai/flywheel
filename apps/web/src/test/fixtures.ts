@@ -1,8 +1,6 @@
 import type {
   Agent,
-  AgentMemory,
   Company,
-  CompanyMemory,
   DocumentDetail,
   DocumentRevision,
   DocumentRevisionSummary,
@@ -116,36 +114,6 @@ export const hindsightDown = (): HealthResponse => ({
   postgres: { ok: true, latencyMs: 2 },
   hindsight: { ok: false, latencyMs: 12, url: "http://localhost:8888", error: "connect ECONNREFUSED 127.0.0.1:8888" },
 });
-
-export function companyMemory(overrides: Partial<CompanyMemory> = {}): CompanyMemory {
-  return {
-    bankId: "hos-acme",
-    memories: 1200,
-    documents: 14,
-    observations: 7,
-    mentalModels: 2,
-    lastMemoryWriteAt: at,
-    lastConsolidatedAt: null,
-    pendingOperations: 0,
-    failedOperations: 1,
-    hindsightUrl: "http://localhost:3001/banks/hos-acme",
-    ...overrides,
-  };
-}
-
-export function agentMemory(overrides: Partial<AgentMemory> = {}): AgentMemory {
-  return {
-    bankId: "hos-acme",
-    hindsightUrl: "http://localhost:3001/banks/hos-acme",
-    scope: {
-      readTags: ["agent:writer", "team:cmo", "company"],
-      writeTargets: ["agent:writer", "team:cmo", "company"],
-      defaultWriteTag: "agent:writer",
-    },
-    documents: 3,
-    ...overrides,
-  };
-}
 
 export function orgChart(): OrgChart {
   return {

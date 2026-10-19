@@ -1,14 +1,16 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { slugify } from "@hindsight-os/shared";
 
-// Spec §11, as one test: create company → settings memory card shows live bank stats → hire two agents with a
-// reporting line → org chart shows the tree → the report's memory scope card lists agent: and team: tags → create
-// project and task → comment → thread shows comment and activity → Documents tab: create a document, write a
-// second revision → revision history shows the operator as author of both.
-const mode = process.env.HOS_HINDSIGHT_MODE ?? "real";
+// Spec §11, as one test: create company (name and description only) → settings: save the mission → hire two agents
+// with a reporting line → org chart shows the tree → open the report's page → create project and task → comment →
+// thread shows comment and activity → Documents tab: create a document, write a second revision → revision history
+// shows the operator as author of both. Memory provisioning is asserted through the API only; the UI never shows it
+// (spec §13).
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
-const hindsightUrl = (process.env.HOS_HINDSIGHT_URL ?? "http://localhost:8888").replace(/\/+$/, "");
 const stamp = Date.now().toString(36);
-const company = { name: `E2E ${stamp}`, slug: `e2e-${stamp}`, mission: "Ship one great video a week." };
+const name = `E2E ${stamp}`;
+// The form derives the slug from the name the same way, so the test and the app agree on the company's URL.
+const company = { name, slug: slugify(name), description: "Playwright's company.", mission: "Ship one great video a week." };
 const bankId = `hos-${company.slug}`;
 
 async function hire(page: Page, agent: { name: string; title: string; manager?: string }) {
@@ -26,7 +28,7 @@ async function hire(page: Page, agent: { name: string; title: string; manager?: 
 }
 
 async function removeCompany(request: APIRequestContext, id: string | null) {
-  // A failure between the create POST and reading the id back would otherwise leak the company and its bank.
+  // A failure between the create POST and reading the id back would otherwise leak the company and its memory.
   if (!id) {
     const lookup = await request.get(`${apiUrl}/api/v1/companies/by-slug/${company.slug}`);
     if (!lookup.ok()) return;
@@ -37,38 +39,36 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
   expect.soft([204, 404]).toContain(res.status());
 }
 
-test("foundation flow: company, memory card, agents, org chart, scope, project, task, thread, documents", async ({ page, request }) => {
+test("foundation flow: company, mission, agents, org chart, project, task, thread, documents", async ({ page, request }) => {
   let companyId: string | null = null;
   try {
-    await test.step("create the company", async () => {
+    await test.step("create the company from a name and a description", async () => {
       await page.goto("/companies/new");
+      await expect(page.getByRole("textbox")).toHaveCount(2);
       await page.getByLabel("Name", { exact: true }).fill(company.name);
-      await expect(page.getByLabel("Slug")).toHaveValue(company.slug);
-      await page.getByLabel("Mission").fill(company.mission);
+      await page.getByLabel("Description", { exact: true }).fill(company.description);
       await page.getByRole("button", { name: "Create company" }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/overview$`));
       const res = await request.get(`${apiUrl}/api/v1/companies/by-slug/${company.slug}`);
       expect(res.ok()).toBe(true);
-      const body = (await res.json()) as { id: string; hindsightBankId: string };
+      const body = (await res.json()) as { id: string; description: string; hindsightBankId: string };
       companyId = body.id;
+      expect(body.description).toBe(company.description);
+      // Provisioned silently at creation; the UI never shows it.
       expect(body.hindsightBankId).toBe(bankId);
     });
 
-    await test.step("settings memory card shows the bank and its stats", async () => {
+    await test.step("settings: save the mission; no memory internals on the page", async () => {
       await page.goto(`/c/${company.slug}/settings`);
-      const card = page.getByTestId("memory-card");
-      await expect(card).toContainText(bankId);
-      for (const label of ["Memories", "Documents", "Observations", "Mental models"]) await expect(card.getByText(label, { exact: true })).toBeVisible();
-      await expect(card.locator('[title="0"]')).toHaveCount(4);
-      await expect(card.getByText("0 pending · 0 failed")).toBeVisible();
-      await expect(card.getByText("Never", { exact: true })).toHaveCount(2);
-      if (mode === "real") {
-        await expect(card.getByText(/^Hindsight · \d+ms$/)).toBeVisible();
-        await expect(page.getByTestId("hindsight-banner-ok")).toBeAttached();
-        const cfg = await request.get(`${hindsightUrl}/v1/default/banks/${bankId}/config`);
-        expect(cfg.ok()).toBe(true);
-        expect(((await cfg.json()) as { config: Record<string, unknown> }).config.reflect_mission).toBe(company.mission);
-      }
+      await expect(page.getByTestId("memory-card")).toHaveCount(0);
+      await expect(page.getByRole("slider")).toHaveCount(0);
+      await expect(page.getByText(bankId)).toHaveCount(0);
+      await page.getByLabel("Mission").fill(company.mission);
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect(page.getByText("Company saved")).toBeVisible();
+      const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}`);
+      expect(res.ok()).toBe(true);
+      expect(((await res.json()) as { mission: string }).mission).toBe(company.mission);
     });
 
     await test.step("hire two agents with a reporting line", async () => {
@@ -88,15 +88,13 @@ test("foundation flow: company, memory card, agents, org chart, scope, project, 
       await reports.getByRole("link", { name: /Wren Ito/ }).click();
     });
 
-    await test.step("the report's memory scope card lists its agent and team tags", async () => {
+    await test.step("the report's page shows its manager and no memory internals", async () => {
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/agents/[0-9a-f-]+$`));
-      const scope = page.getByTestId("memory-scope-card");
-      await expect(scope.getByText("Reads", { exact: true })).toBeVisible();
-      await expect(scope.getByText("agent:wren-ito", { exact: true }).first()).toBeVisible();
-      await expect(scope.getByText("team:casey-morgan", { exact: true }).first()).toBeVisible();
-      await expect(scope.getByText("company", { exact: true }).first()).toBeVisible();
-      await expect(scope.getByText("Default write tag", { exact: true })).toBeVisible();
-      await expect(scope).toContainText(bankId);
+      await expect(page.getByRole("heading", { name: "Wren Ito" })).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "Manager" })).toContainText("Casey Morgan");
+      await expect(page.getByTestId("memory-scope-card")).toHaveCount(0);
+      await expect(page.getByText("agent:wren-ito")).toHaveCount(0);
+      await expect(page.getByText(bankId)).toHaveCount(0);
     });
 
     await test.step("create a project and a task", async () => {

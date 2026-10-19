@@ -44,7 +44,7 @@ export function CompanyProvider({ slug, children }: { slug: string; children: Re
         <EmptyState
           icon={Building2}
           title={t("notFound")}
-          description={t("notFoundHint", { slug })}
+          description={t("notFoundHint")}
           action={
             <Button variant="gradient" asChild>
               <Link href="/companies/new">{t("create")}</Link>

@@ -259,8 +259,8 @@ function Overlays() {
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Create a memory bank</DialogTitle>
-              <DialogDescription>Banks group memories so recall stays scoped to one domain.</DialogDescription>
+              <DialogTitle>Create a project</DialogTitle>
+              <DialogDescription>Projects group tasks so work stays scoped to one effort.</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline">Cancel</Button>
@@ -275,8 +275,8 @@ function Overlays() {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete this bank?</AlertDialogTitle>
-              <AlertDialogDescription>Every memory in the bank is removed. This cannot be undone.</AlertDialogDescription>
+              <AlertDialogTitle>Delete this project?</AlertDialogTitle>
+              <AlertDialogDescription>Every task in the project is removed. This cannot be undone.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -401,7 +401,7 @@ export default function DesignShowcasePage() {
         <AnnouncementBanner
           tone="warning"
           title="Sample warning banner"
-          description="A static example of the warning tone. Live Hindsight status is on the home page."
+          description="A static example of the warning tone. The live outage banner sits at the top of the app shell."
           onDismiss={() => setOutageVisible(false)}
         />
       ) : null}

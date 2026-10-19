@@ -15,10 +15,9 @@ import { ManagerSelect } from "@/components/manager-select";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { TaskListView } from "@/components/task-list-view";
 import { CharterEditor } from "@/components/agents/charter-editor";
-import { MemoryScopeCard } from "@/components/agents/memory-scope-card";
 import { RetireAgentButton } from "@/components/agents/retire-agent-button";
 
-/** Spec §8 agent page: profile header, charter editor, tasks tab (phase 5), context pane with manager, reports, and the memory scope card. */
+/** Spec §8 agent page: profile header, charter editor, tasks and documents tabs, context pane with manager and reports. The agent's memory scope is server-side plumbing and is not shown. */
 export function AgentPage({ agentId }: { agentId: string }) {
   const company = useCompany();
   const t = useTranslations("agents.page");
@@ -116,7 +115,6 @@ export function AgentPage({ agentId }: { agentId: string }) {
               )}
             </PropertyRow>
           </ContextPaneSection>
-          <MemoryScopeCard companyId={company.id} agentId={current.id} />
         </ContextPane>
       </div>
     </PageContainer>

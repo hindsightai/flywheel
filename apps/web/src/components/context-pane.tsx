@@ -1,6 +1,6 @@
 /**
  * Spec §8 context pane: w-80 beside the main column from `lg` up; below `lg` it stacks under
- * the content at full width rather than disappearing (the memory scope card must stay reachable).
+ * the content at full width rather than disappearing (the properties must stay reachable).
  * Use inside `<div className="flex flex-col gap-6 lg:flex-row lg:items-start">` next to a `min-w-0 flex-1` main column.
  */
 export function ContextPane({ children, label }: { children: React.ReactNode; label?: string | undefined }) {
