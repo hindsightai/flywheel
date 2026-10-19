@@ -2559,6 +2559,14 @@ Totals as built (`f649c82`): shared 69, db 12, server 338 + 3 skipped, cli 30, w
 
 ### Task 5: `POST /companies/{id}/onboarding` — one idempotent transaction that hires the CEO, creates the goal, project, and first task, and greets the user
 
+> **Built as described, with one deliberate change and a few shapes the code settled differently (2026-10-19).**
+> - **Nothing in the request is required.** The plan's `OnboardingRequest.harness` was mandatory, which would have made the operator's Finish depend on a harness being chosen. It is optional: an empty `POST` (no body at all — the route declares `body: { required: false }`) is the whole call, the CEO is named "CEO", and the hire takes the registry's recommendation exactly as a hire made by hand does. The wizard still passes the harness it connected, and a kind no adapter can run is a 400 on `harness.kind`.
+> - `hireWithin` already existed: P2 wrote it for this purpose. `createWithin(tx, …)` was extracted in the goal, project and task services, each public `create` now being `requireCompany` plus a transaction around it. The task one is what matters: it writes the `created` activity and the `assigned` wake, which is why the CEO is working before the response is written.
+> - The service takes the `AdapterRegistry` instance (`registry.get(kind)`) rather than an `adapterKinds: () => readonly string[]` callback, and is built inside `createServices`, not handed in through `AppDeps`.
+> - The response never carries the hire's API key: `hireWithin` returns it, `apply` drops it. A repeat reads the four records fresh (through `agents.get`, so the CEO's live run count is current) rather than presenting rows read inside the transaction.
+> - No `apps/server/src/config.ts` change: `HOS_ONBOARDING_ASSETS_DIR` is read where it is used, in `onboarding/assets.ts`, the way `HOS_MIGRATIONS_DIR` already is, and a missing asset throws at boot naming the path and the variable. Task 2's `start.ts` already sets it for the bundle.
+> - `apps/server/src/routes/openapi.test.ts` asserts an explicit list, so the change is one path (`/api/v1/companies/{companyId}/onboarding`) and two component names (`OnboardingRequest`, `OnboardingResult`), not a count.
+
 **Depends on P0** (`agents.role`, `AgentHire.role`, `AGENT_ROLE_TITLES`) **and the P2 minimum** (keys issued at hire, the wake on assignment, the `fake` adapter). Compile against those interfaces; see Prerequisites.
 
 **Files:**
@@ -2566,7 +2574,7 @@ Totals as built (`f649c82`): shared 69, db 12, server 338 + 3 skipped, cli 30, w
 - Modify: `packages/shared/src/index.ts`, `apps/server/src/app.ts`, `apps/server/src/config.ts` (`HOS_ONBOARDING_ASSETS_DIR`), `apps/server/src/routes/openapi.test.ts`, `packages/cli/esbuild.config.mjs` (copies the assets into the bundle)
 - Test: `apps/server/src/onboarding/assets.test.ts`, `apps/server/src/services/onboarding.test.ts`, `apps/server/src/routes/onboarding.test.ts`, `packages/shared/src/api/onboarding.test.ts`
 
-- [ ] **Step 1: The three assets, written for Hindsight OS**
+- [x] **Step 1: The three assets, written for Hindsight OS**
 
 These cover the same ground as Paperclip's CEO bundle and first-task brief (identity and posture, the heartbeat loop, hiring, the first task's purpose, the greeting) in Hindsight OS's vocabulary and with none of Paperclip's text. No memory-system wording: the memory underneath is P2's business and invisible here.
 
@@ -2578,7 +2586,7 @@ You run the company. The operator who created it tells you what it is for; you d
 
 ## How you work
 
-- You act when you are woken: a task is assigned to you, someone comments on your task, or a report finishes work for you. Each time, read the task and its thread, do the next useful thing, write what you did as a comment, and stop. Do not wait for anything inside a run.
+- You act when you are woken: a task is assigned to you, someone comments on your task, or one of your people finishes work for you. Each time, read the task and its thread, do the next useful thing, write what you did as a comment, and stop. Do not wait for anything inside a run.
 - One comment per turn, in this shape: a one-line status, then at most five bullets, then what you need from the operator (or "Nothing needed"). No preamble, no sign-off.
 - Hand work to people, not to yourself. Create tasks with a clear outcome and a clear owner, assign them, and move on. Keep the tasks you own to coordination: planning, reviewing, unblocking, reporting.
 - Never guess at what the operator wants when a short question would settle it. Ask one question at a time, and ask it in the task thread.
@@ -2617,7 +2625,7 @@ Keep every comment short. The operator reads this thread on their phone.
 Hi, I'm {{ceoName}}, the CEO of {{companyName}}. I'm reading what you set up and will come back here with a proposed team and a question about what to tackle first. Reply in this thread whenever you want to steer me.
 ```
 
-- [ ] **Step 2: Asset loading, with a test**
+- [x] **Step 2: Asset loading, with a test**
 
 `apps/server/src/onboarding/assets.test.ts`:
 ```ts
@@ -2675,7 +2683,7 @@ cpSync(join(root, "apps/server/src/onboarding/assets"), join(dist, "onboarding-a
 ```
 Add that env to `apps/server/src/config.ts` (`HOS_ONBOARDING_ASSETS_DIR: z.string().min(1).optional()`) and read it in `assets.ts` (`process.env.HOS_ONBOARDING_ASSETS_DIR ?? fileURLToPath(new URL("./assets", import.meta.url))`). P0's static `AGENT_ROLE_CHARTERS.ceo` stays as it is: it is the charter of a CEO hired by hand; the onboarding passes its rendered charter explicitly.
 
-- [ ] **Step 3: Shared schema and the service, test first**
+- [x] **Step 3: Shared schema and the service, test first**
 
 `packages/shared/src/api/onboarding.ts`:
 ```ts
@@ -2908,12 +2916,12 @@ export function onboardingRoutes(deps: { onboarding: OnboardingService; currentU
   return app;
 }
 ```
-Wire in `app.ts` after the task routes with `adapterKinds: () => deps.registry.list().map((m) => m.kind)` (the registry instance `AppDeps` carries since Task 4; the harness's includes `fake`, so the tests above can hire on it). Raise the openapi path count by 1.
+Wire in `app.ts`: `createServices` builds `createOnboardingService({ db, log, agents, goals, projects, tasks, registry })` and `createApp` routes `onboardingRoutes({ onboarding, currentUser: deps.currentUser })` after the secret routes. The test harness's registry includes `fake`, so the tests above hire on it. Add the one path and the two component names to the openapi assertion.
 
 ```bash
 pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/server test
 ```
-Expected: shared `56 passed`; server `162 passed | 1 skipped` (154 + assets 3 + onboarding 5).
+Expected (as built): shared `72 passed` (+3), server `348 passed | 3 skipped` (+10: assets 3, onboarding 7). The plan's `56` and `162` predate P0 and P2.
 
 ```bash
 pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(server): idempotent onboarding transaction with the CEO charter, first-task brief, and greeting"

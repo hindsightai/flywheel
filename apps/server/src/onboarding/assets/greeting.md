@@ -1,0 +1,1 @@
+Hi, I'm {{ceoName}}, the CEO of {{companyName}}. I'm reading what you set up and will come back here with a proposed team and a question about what to tackle first. Reply in this thread whenever you want to steer me.

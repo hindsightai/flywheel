@@ -48,6 +48,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/goals/{id}",
       "/api/v1/companies/{companyId}/inbox",
       "/api/v1/companies/{companyId}/memory",
+      "/api/v1/companies/{companyId}/onboarding",
       "/api/v1/companies/{companyId}/org-chart",
       "/api/v1/companies/{companyId}/overview",
       "/api/v1/companies/{companyId}/projects",
@@ -146,6 +147,8 @@ describe("OpenAPI document", () => {
       "CompanySecretSummary",
       "CompanySecretList",
       "CompanySecretPut",
+      "OnboardingRequest",
+      "OnboardingResult",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
