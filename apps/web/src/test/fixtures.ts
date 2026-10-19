@@ -1,5 +1,8 @@
 import type {
   Agent,
+  BlockedReason,
+  BlockedReasonCode,
+  BlockedReasonParams,
   Company,
   DocumentDetail,
   DocumentRevision,
@@ -10,10 +13,13 @@ import type {
   GoalTree,
   HealthResponse,
   Inbox,
+  LiveRun,
   MeResponse,
   OrgChart,
   Overview,
   Project,
+  Run,
+  RunEvent,
   Task,
   TaskActivity,
   TaskComment,
@@ -46,6 +52,12 @@ export const ids = {
   document2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fc1",
   revision1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd0",
   revision2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fd1",
+  run1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe0",
+  run2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
+  event1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff0",
+  event2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff1",
+  wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
+  key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -333,4 +345,64 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     ],
     ...overrides,
   };
+}
+
+// ---- P2: runtime ----
+
+export function blocked(code: BlockedReasonCode, params: BlockedReasonParams = {}): BlockedReason {
+  return { code, params, since: "2026-10-19T10:00:00.000Z" };
+}
+
+/** A finished run by the writer on ACME-1: one comment, 1¢. Override `status` and the timestamps for the live states. */
+export function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: ids.run1,
+    companyId: ids.company,
+    agentId: ids.writer,
+    taskId: ids.task1,
+    wakeId: ids.wake1,
+    scope: "task",
+    invocationSource: "assigned",
+    status: "completed",
+    harness: "fake",
+    model: null,
+    sessionId: null,
+    attempt: 1,
+    retryOfRunId: null,
+    retryAt: null,
+    startedAt: "2026-10-19T10:00:00.000Z",
+    processStartedAt: "2026-10-19T10:00:00.000Z",
+    lastOutputAt: "2026-10-19T10:00:20.000Z",
+    finishedAt: "2026-10-19T10:00:20.000Z",
+    executionControlDeadlineAt: null,
+    exitCode: 0,
+    signal: null,
+    usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: null, provider: null },
+    costCents: 1,
+    outcome: "advanced",
+    effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false },
+    failureCode: null,
+    failureMessage: null,
+    summary: null,
+    logBytes: 0,
+    watchdog: "ok",
+    marks: {},
+    createdAt: "2026-10-19T10:00:00.000Z",
+    updatedAt: "2026-10-19T10:00:20.000Z",
+    ...overrides,
+  };
+}
+
+/** A run that started a few seconds ago and is still going. */
+export function liveRun(overrides: Partial<Run> = {}): Run {
+  const startedAt = new Date(Date.now() - 42_000).toISOString();
+  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
+}
+
+export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
+  return { run: liveRun(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "in_progress" })), ...overrides };
+}
+
+export function runEvent(overrides: Partial<RunEvent> = {}): RunEvent {
+  return { id: ids.event1, runId: ids.run1, seq: 1, kind: "assistant", data: { text: "On it." }, createdAt: "2026-10-19T10:00:05.000Z", ...overrides };
 }

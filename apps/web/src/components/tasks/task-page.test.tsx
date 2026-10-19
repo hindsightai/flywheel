@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { api, cmo, comment, company, goal, ids, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
+import { api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -35,6 +35,7 @@ const shared = (): MockRoute[] => [
   { path: `${base}/goals`, body: { items: [goal()] } },
   { path: api("/me"), body: me() },
   { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
+  { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },
 ];
 
 const open = () => renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
@@ -171,5 +172,36 @@ describe("TaskPage", () => {
     open();
     await screen.findByTestId("task-header");
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === `${base}/tasks/${ids.task1}/read`)).toBe(true));
+  });
+
+  it("says in the header why the task is not moving, as a sentence", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }))]);
+    open();
+    await screen.findByRole("heading", { name: "Write the script" });
+    const header = screen.getByTestId("task-header").parentElement as HTMLElement;
+    expect(within(header).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+  });
+
+  it("shows the live run in the thread and queues the composer's comment for the next run", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...shared().filter((r) => !String(r.path).endsWith("/runs")),
+      ...liveTask(taskDetail({ status: "in_progress" })),
+      { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [liveRun()], nextCursor: null } },
+      { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [], nextAfter: null } },
+      { method: "POST", path: `${base}/tasks/${ids.task1}/queued-comments`, body: (body: unknown) => ({ id: ids.comment, taskId: ids.task1, author: { kind: "user", id: ids.operator }, body: (body as { body: string }).body, mode: (body as { mode: string }).mode, position: 1, status: "queued", deliveredRunId: null, createdAt: at }) },
+    ]);
+    open();
+    const list = await screen.findByRole("list", { name: "Thread" });
+    expect(await within(list).findByRole("article", { name: "Wren Ito is working" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "Comment" }), "Shorter, please.");
+    await user.click(screen.getByRole("button", { name: "Queue for the next run" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Comment queued for the next run"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ body: "Shorter, please.", mode: "steer" });
+    await user.type(screen.getByRole("textbox", { name: "Comment" }), "Stop and read this.");
+    await user.click(screen.getByRole("button", { name: "Interrupt and send" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "POST")[1]?.body).toEqual({ body: "Stop and read this.", mode: "interrupt" });
   });
 });

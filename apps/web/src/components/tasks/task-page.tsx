@@ -9,8 +9,10 @@ import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/
 import { Link } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useMarkTaskRead } from "@/lib/api/inbox";
+import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { PageContainer } from "@/components/app-shell";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { EmptyState } from "@/components/empty-state";
@@ -60,6 +62,10 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const t = useTranslations("task");
   const patch = usePatchTask(companyId, task.id);
   const { mutate: markRead } = useMarkTaskRead(companyId);
+  // P2: while a run is live the task refreshes every 5 s, so the status, the sentence, and the thread keep up without the operator touching anything.
+  const runs = useTaskRuns(companyId, task.id);
+  const live = (runs.data?.items ?? []).some((run) => isLiveStatus(run.status));
+  useTaskByIdentifier(companyId, task.identifier, { refetchInterval: 5000, enabled: live });
   // Roadmap P0: opening the task is reading it. `mutate` is stable, so this runs once per task.
   useEffect(() => {
     markRead(task.id);
@@ -80,6 +86,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <DeleteTaskButton task={task} companyId={companyId} slug={slug} />
         </div>
         <TaskTitle task={task} companyId={companyId} />
+        <BlockedReasonLine reason={task.blockedReason} />
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -108,7 +115,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>
             </TabsList>
             <TabsContent value="thread">
-              <TaskThread companyId={companyId} taskId={task.id} />
+              <TaskThread companyId={companyId} task={task} />
             </TabsContent>
             <TabsContent value="documents">
               <DocumentsPanel ownerKind="task" ownerId={task.id} />

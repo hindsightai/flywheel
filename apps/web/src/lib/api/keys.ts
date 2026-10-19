@@ -35,4 +35,18 @@ export const queryKeys = {
   revision: (companyId: string, documentId: string, n: number) => ["company", companyId, "documents", "detail", documentId, "revisions", n] as const,
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
   overview: (companyId: string) => ["company", companyId, "overview"] as const,
+  // P2: runs and the runtime
+  runs: (companyId: string, filters: unknown) => ["company", companyId, "runs", "list", filters] as const,
+  liveRuns: (companyId: string) => ["company", companyId, "runs", "live"] as const,
+  run: (companyId: string, runId: string) => ["company", companyId, "runs", "detail", runId] as const,
+  runEvents: (companyId: string, runId: string) => ["company", companyId, "runs", "detail", runId, "events"] as const,
+  runLog: (companyId: string, runId: string, offset: number) => ["company", companyId, "runs", "detail", runId, "log", offset] as const,
+  taskRuns: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs"] as const,
+  taskBlockers: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "blockers"] as const,
+  queuedComments: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "queued-comments"] as const,
+  agentRuns: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "runs"] as const,
+  agentKeys: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "api-keys"] as const,
+  activity: (companyId: string) => ["company", companyId, "activity"] as const,
+  /** Instance-wide, not company-scoped: which coding tools this machine has. */
+  harnesses: ["instance", "harnesses"] as const,
 };

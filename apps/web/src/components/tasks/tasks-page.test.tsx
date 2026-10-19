@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, goal, ids, me, project, secondTask, task, thirdTask, writer } from "@/test/fixtures";
+import { api, blocked, cmo, company, goal, ids, me, project, secondTask, task, thirdTask, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TasksPage } from "./tasks-page";
@@ -137,5 +137,22 @@ describe("TasksPage", () => {
       parentTaskId: null,
       dueDate: null,
     });
+  });
+
+  it("puts the reason sentence under the title in the list", async () => {
+    mockFetch(routes([task({ blockedReason: blocked("dependency", { blocker: "ACME-9" }) }), secondTask()]));
+    renderWithProviders(<TasksPage />, { company: company() });
+    const row = (await screen.findByRole("link", { name: "ACME-1" })).closest("tr") as HTMLTableRowElement;
+    expect(within(row).getByRole("status")).toHaveTextContent("Blocked by ACME-9 until it is done.");
+    expect(within(screen.getByRole("link", { name: "ACME-2" }).closest("tr") as HTMLTableRowElement).queryByRole("status")).toBeNull();
+  });
+
+  it("puts the reason sentence on the board card", async () => {
+    window.localStorage.setItem("hos-tasks-view", "board");
+    mockFetch(routes([task({ blockedReason: blocked("slot_full", { agent: "Wren Ito" }) })]));
+    renderWithProviders(<TasksPage />, { company: company() });
+    const todo = await screen.findByRole("region", { name: "Todo" });
+    expect(within(todo).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
+    expect(screen.getByRole("region", { name: "Blocked" })).toBeInTheDocument(); // the column exists even when empty
   });
 });

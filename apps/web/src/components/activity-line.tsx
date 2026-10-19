@@ -3,9 +3,10 @@
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TaskStatus, type TaskActivity } from "@hindsight-os/shared";
+import { BlockedReason, RunOutcome, TaskStatus, type TaskActivity } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
+import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { useProjects } from "@/lib/api/projects";
 import { formatDateTime } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
@@ -37,8 +38,11 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
   const tt = useTranslations("tasks");
   const tp = useTranslations("tasks.priority");
   const tr = useTranslations("tasks.relation");
+  const to = useTranslations("tasks.activity.outcome");
+  const tru = useTranslations("runs");
   const label = useActorLabel(companyId);
-  const actor = label(activity.actor) ?? tt("someone");
+  // Rows the runtime writes have no actor: blocked, unblocked, wake_refused. They read as "The runtime …", never "Someone …".
+  const actor = label(activity.actor) ?? (activity.actor === null ? t("runtime") : tt("someone"));
   const change = activityChange(activity);
 
   let detail: React.ReactNode = null;
@@ -72,6 +76,24 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
     case "created": {
       const identifier = asString(activity.data.identifier);
       detail = identifier ? <span className="font-mono">{identifier}</span> : null;
+      break;
+    }
+    case "blocked":
+    case "wake_refused": {
+      // The sentence, from the same catalog as the task header, so the thread never shows a code.
+      const reason = BlockedReason.safeParse({ code: activity.data.code, params: activity.data.params ?? {}, since: activity.createdAt });
+      detail = reason.success ? <span className="text-foreground">{renderBlockedSentence(reason.data)}</span> : null;
+      break;
+    }
+    case "run_finished": {
+      const outcome = RunOutcome.safeParse(activity.data.outcome);
+      const cents = asNumber(activity.data.costCents);
+      detail = (
+        <span className="inline-flex items-center gap-1.5">
+          {outcome.success ? <span>{to(outcome.data)}</span> : null}
+          {cents !== null ? <span className="tabular-nums">· {tru("costCents", { cents })}</span> : null}
+        </span>
+      );
       break;
     }
     default:

@@ -1,0 +1,114 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LiveRuns, Run, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
+import { apiFetch } from "./client";
+import { useErrorToast } from "./errors";
+import { queryKeys } from "./keys";
+
+export interface RunFilters {
+  agentId?: string | undefined;
+  taskId?: string | undefined;
+  status?: RunStatus[] | undefined;
+}
+
+export const TAIL_BYTES = 64 * 1024;
+
+export const isLiveStatus = (status: RunStatus): boolean => status === "queued" || status === "running";
+
+export function buildRunListSearch(filters: RunFilters, cursor?: string): string {
+  const params = new URLSearchParams();
+  if (filters.agentId) params.set("agentId", filters.agentId);
+  if (filters.taskId) params.set("taskId", filters.taskId);
+  for (const status of filters.status ?? []) params.append("status", status);
+  if (cursor) params.set("cursor", cursor);
+  const search = params.toString();
+  return search ? `?${search}` : "";
+}
+
+export function fetchRuns(companyId: string, filters: RunFilters, cursor?: string, signal?: AbortSignal): Promise<RunList> {
+  return apiFetch(`/companies/${companyId}/runs${buildRunListSearch(filters, cursor)}`, { schema: RunList, ...(signal ? { signal } : {}) });
+}
+export function fetchLiveRuns(companyId: string, signal?: AbortSignal): Promise<LiveRuns> {
+  return apiFetch(`/companies/${companyId}/runs/live`, { schema: LiveRuns, ...(signal ? { signal } : {}) });
+}
+export function fetchRun(companyId: string, runId: string, signal?: AbortSignal): Promise<Run> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}`, { schema: Run, ...(signal ? { signal } : {}) });
+}
+export function fetchRunEvents(companyId: string, runId: string, after: number, limit: number, signal?: AbortSignal): Promise<RunEventList> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}/events?after=${after}&limit=${limit}`, { schema: RunEventList, ...(signal ? { signal } : {}) });
+}
+export function fetchRunLog(companyId: string, runId: string, offset: number, limitBytes: number, signal?: AbortSignal): Promise<RunLogChunk> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}/log?offset=${offset}&limitBytes=${limitBytes}`, { schema: RunLogChunk, ...(signal ? { signal } : {}) });
+}
+export function fetchTaskRuns(companyId: string, taskId: string, signal?: AbortSignal): Promise<RunList> {
+  return apiFetch(`/companies/${companyId}/tasks/${taskId}/runs`, { schema: RunList, ...(signal ? { signal } : {}) });
+}
+export function cancelRun(companyId: string, runId: string): Promise<Run> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}/cancel`, { method: "POST", schema: Run });
+}
+export function retryRun(companyId: string, runId: string): Promise<WakeupResult> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}/retry-now`, { method: "POST", schema: WakeupResult });
+}
+export function decideWatchdog(companyId: string, runId: string, input: WatchdogDecisionCreate): Promise<WatchdogDecision> {
+  return apiFetch(`/companies/${companyId}/runs/${runId}/watchdog-decisions`, { method: "POST", body: input, schema: WatchdogDecision });
+}
+
+export function useRuns(companyId: string, filters: RunFilters = {}) {
+  return useQuery({ queryKey: queryKeys.runs(companyId, filters), queryFn: ({ signal }) => fetchRuns(companyId, filters, undefined, signal) });
+}
+
+/** Refetches every 5 s while anything is live; otherwise a status frame or a mutation invalidates it. */
+export function useLiveRuns(companyId: string) {
+  return useQuery({
+    queryKey: queryKeys.liveRuns(companyId),
+    queryFn: ({ signal }) => fetchLiveRuns(companyId, signal),
+    refetchInterval: (query) => (query.state.data && query.state.data.items.length > 0 ? 5000 : false),
+  });
+}
+
+export function useRun(companyId: string, runId: string) {
+  return useQuery({
+    queryKey: queryKeys.run(companyId, runId),
+    queryFn: ({ signal }) => fetchRun(companyId, runId, signal),
+    refetchInterval: (query) => (query.state.data && isLiveStatus(query.state.data.status) ? 5000 : false),
+  });
+}
+
+/** The stored events of a finished run; the live ones come through useRunStream. */
+export function useRunEvents(companyId: string, runId: string, options: { enabled: boolean }) {
+  return useQuery({ queryKey: queryKeys.runEvents(companyId, runId), queryFn: ({ signal }) => fetchRunEvents(companyId, runId, 0, 1000, signal), enabled: options.enabled });
+}
+
+export function useRunLog(companyId: string, runId: string, offset: number, options: { enabled: boolean; refetchMs: number | false }) {
+  return useQuery({
+    queryKey: queryKeys.runLog(companyId, runId, offset),
+    queryFn: ({ signal }) => fetchRunLog(companyId, runId, offset, TAIL_BYTES, signal),
+    enabled: options.enabled,
+    refetchInterval: options.refetchMs,
+  });
+}
+
+/** The task's runs, newest first; polled while one is live so the thread's block flips to Finished on its own. */
+export function useTaskRuns(companyId: string, taskId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.taskRuns(companyId, taskId),
+    queryFn: ({ signal }) => fetchTaskRuns(companyId, taskId, signal),
+    enabled: options.enabled ?? true,
+    refetchInterval: (query) => (query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
+  });
+}
+
+function useRunMutation<TResult, TInput>(companyId: string, fn: (companyId: string, input: TInput) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (input: TInput) => fn(companyId, input),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+export const useCancelRun = (companyId: string) => useRunMutation(companyId, cancelRun);
+export const useRetryRun = (companyId: string) => useRunMutation(companyId, retryRun);
+export function useWatchdogDecision(companyId: string, runId: string) {
+  return useRunMutation(companyId, (company: string, input: WatchdogDecisionCreate) => decideWatchdog(company, runId, input));
+}

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agent, api, cmo, company, ids, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, company, ids, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentsPage } from "./agents-page";
@@ -125,5 +125,15 @@ describe("AgentsPage", () => {
     expect(within(dialog).getByLabelText("Name")).toHaveAttribute("aria-describedby", "hire-name-message");
     expect(toast.error).toHaveBeenCalledWith("Request validation failed", undefined);
     expect(screen.getByRole("dialog", { name: "Hire agent" })).toBeInTheDocument();
+  });
+
+  it("puts the agent's reason sentence under its status badge", async () => {
+    const stuck = writer({ status: "paused", runtime: { ...writer().runtime, pausedAt: "2026-10-19T10:00:00.000Z", blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) } });
+    mockFetch([{ path: agentsPath, body: { items: [cmo(), stuck] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const row = (await screen.findByRole("link", { name: "Wren Ito" })).closest("tr") as HTMLTableRowElement;
+    expect(within(row).getByText("Paused")).toBeInTheDocument();
+    expect(within(row).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+    expect(within(screen.getByRole("link", { name: "Casey Morgan" }).closest("tr") as HTMLTableRowElement).queryByRole("status")).toBeNull();
   });
 });
