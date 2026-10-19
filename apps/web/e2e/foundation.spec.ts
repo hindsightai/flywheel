@@ -1,11 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { deriveTaskKey, slugify } from "@hindsight-os/shared";
 
-// Spec §11, as one test: create company (name and description only) → settings: save the mission → hire two agents
-// with a reporting line → org chart shows the tree → open the report's page → create project and task → comment →
-// thread shows comment and activity → Documents tab: create a document, write a second revision → revision history
-// shows the operator as author of both. Memory provisioning is asserted through the API only; the UI never shows it
-// (spec §13).
+// Roadmap P0, as one test: create company (name only; description behind More) → settings: mission, slug and task key
+// behind Advanced → hire a CEO from the role alone and an engineer by name whose manager defaults to the CEO → org chart →
+// the engineer's page (role badge, seeded charter, no copy about runs) → project and task (project picked behind More,
+// task starts in Todo) → comment → documents → inbox (unread, read on open, dismiss, sidebar count). Memory provisioning
+// is asserted through the API only; the UI never shows it (spec §13).
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E ${stamp}`;
@@ -13,18 +13,31 @@ const name = `E2E ${stamp}`;
 const company = { name, slug: slugify(name), description: "Playwright's company.", mission: "Ship one great video a week." };
 const bankId = `hos-${company.slug}`;
 
-async function hire(page: Page, agent: { name: string; title: string; manager?: string }) {
+interface AgentJson {
+  id: string;
+  role: string;
+  name: string;
+  title: string;
+  charter: string;
+  status: string;
+  reportsToAgentId: string | null;
+}
+
+/** Picks the role tile, types the name only when given, chooses a manager behind More only when given. */
+async function hire(page: Page, agent: { role: string; name?: string; manager?: string }) {
   await page.getByRole("button", { name: "Hire agent" }).click();
   const dialog = page.getByRole("dialog", { name: "Hire agent" });
-  await dialog.getByLabel("Name", { exact: true }).fill(agent.name);
-  await dialog.getByLabel("Title", { exact: true }).fill(agent.title);
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: agent.role, exact: true }).click();
+  if (agent.name) await dialog.getByLabel("Name", { exact: true }).fill(agent.name);
   if (agent.manager) {
+    await dialog.getByRole("button", { name: "More" }).click();
     await dialog.getByRole("combobox", { name: "Manager" }).click();
     await page.getByRole("option", { name: new RegExp(agent.manager) }).click();
   }
   await dialog.getByRole("button", { name: "Hire agent" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("link", { name: new RegExp(agent.name) })).toBeVisible();
+  await expect(page.getByRole("link", { name: agent.name ?? agent.role, exact: true })).toBeVisible();
 }
 
 async function removeCompany(request: APIRequestContext, id: string | null) {
@@ -39,13 +52,14 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
   expect.soft([204, 404]).toContain(res.status());
 }
 
-test("foundation flow: company, mission, agents, org chart, project, task, thread, documents", async ({ page, request }) => {
+test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents, inbox", async ({ page, request }) => {
   let companyId: string | null = null;
   try {
-    await test.step("create the company from a name and a description", async () => {
+    await test.step("create the company from a name; the description waits behind More", async () => {
       await page.goto("/companies/new");
-      await expect(page.getByRole("textbox")).toHaveCount(2);
+      await expect(page.getByRole("textbox")).toHaveCount(1);
       await page.getByLabel("Name", { exact: true }).fill(company.name);
+      await page.getByRole("button", { name: "More" }).click();
       await page.getByLabel("Description", { exact: true }).fill(company.description);
       await page.getByRole("button", { name: "Create company" }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/overview$`));
@@ -58,11 +72,15 @@ test("foundation flow: company, mission, agents, org chart, project, task, threa
       expect(body.hindsightBankId).toBe(bankId);
     });
 
-    await test.step("settings: save the mission; no memory internals on the page", async () => {
+    await test.step("settings: save the mission; slug and task key behind Advanced; no memory internals", async () => {
       await page.goto(`/c/${company.slug}/settings`);
       await expect(page.getByTestId("memory-card")).toHaveCount(0);
       await expect(page.getByRole("slider")).toHaveCount(0);
       await expect(page.getByText(bankId)).toHaveCount(0);
+      await expect(page.getByLabel("Slug")).toHaveCount(0);
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await expect(page.getByLabel("Slug")).toHaveValue(company.slug);
+      await expect(page.getByLabel("Task key")).toHaveValue(deriveTaskKey(company.slug));
       await page.getByLabel("Mission").fill(company.mission);
       await page.getByRole("button", { name: "Save changes" }).click();
       await expect(page.getByText("Company saved")).toBeVisible();
@@ -71,33 +89,45 @@ test("foundation flow: company, mission, agents, org chart, project, task, threa
       expect(((await res.json()) as { mission: string }).mission).toBe(company.mission);
     });
 
-    await test.step("hire two agents with a reporting line", async () => {
+    await test.step("hire a CEO from the role alone, then an engineer by name whose manager defaults to the CEO", async () => {
       await page.goto(`/c/${company.slug}/agents`);
-      await hire(page, { name: "Casey Morgan", title: "CMO" });
-      await hire(page, { name: "Wren Ito", title: "Staff writer", manager: "Casey Morgan" });
+      await hire(page, { role: "CEO" });
+      await hire(page, { role: "Engineer", name: "Wren Ito" });
       const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: /Wren Ito/ }) });
-      await expect(row).toContainText("Casey Morgan");
+      await expect(row).toContainText("CEO");
+      await expect(row).toContainText("Software Engineer");
+      const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}/agents`);
+      const agents = ((await res.json()) as { items: AgentJson[] }).items;
+      const ceo = agents.find((a) => a.role === "ceo");
+      const wren = agents.find((a) => a.name === "Wren Ito");
+      expect(ceo).toMatchObject({ name: "CEO", title: "Chief Executive Officer", status: "active", reportsToAgentId: null });
+      expect(ceo?.charter).toContain("# Chief Executive Officer");
+      expect(wren).toMatchObject({ role: "engineer", title: "Software Engineer", status: "active", reportsToAgentId: ceo?.id });
+      expect(wren?.charter).toContain("# Software Engineer");
     });
 
     await test.step("org chart shows the tree", async () => {
       await page.goto(`/c/${company.slug}/org`);
       const root = page.getByRole("tree").getByRole("treeitem").first();
-      await expect(root.getByRole("link", { name: /Casey Morgan/ })).toBeVisible();
+      await expect(root.getByRole("link", { name: /CEO/ })).toBeVisible();
       const reports = root.getByRole("group");
       await expect(reports.getByRole("link", { name: /Wren Ito/ })).toBeVisible();
       await reports.getByRole("link", { name: /Wren Ito/ }).click();
     });
 
-    await test.step("the report's page shows its manager and no memory internals", async () => {
+    await test.step("the engineer's page shows the role, the seeded charter, its manager, and no memory internals", async () => {
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/agents/[0-9a-f-]+$`));
       await expect(page.getByRole("heading", { name: "Wren Ito" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Manager" })).toContainText("Casey Morgan");
+      await expect(page.getByText("Engineer", { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Charter" })).toHaveValue(/# Software Engineer/);
+      await expect(page.getByText(/once runs arrive/)).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "Manager" })).toContainText("CEO");
       await expect(page.getByTestId("memory-scope-card")).toHaveCount(0);
       await expect(page.getByText("agent:wren-ito")).toHaveCount(0);
       await expect(page.getByText(bankId)).toHaveCount(0);
     });
 
-    await test.step("create a project and a task", async () => {
+    await test.step("create a project and a task; the task starts in Todo", async () => {
       await page.goto(`/c/${company.slug}/projects`);
       await page.getByRole("button", { name: "Create project" }).click();
       const projectDialog = page.getByRole("dialog", { name: "Create project" });
@@ -110,12 +140,16 @@ test("foundation flow: company, mission, agents, org chart, project, task, threa
       await page.goto(`/c/${company.slug}/tasks`);
       await page.getByRole("button", { name: "Create task" }).click();
       const taskDialog = page.getByRole("dialog", { name: "Create task" });
+      await expect(taskDialog.getByRole("textbox")).toHaveCount(2);
       await taskDialog.getByLabel("Title", { exact: true }).fill("Write the launch script");
+      await taskDialog.getByRole("button", { name: "More" }).click();
       await taskDialog.getByRole("combobox", { name: "Project" }).click();
       // The option's accessible name is its ItemText (the project key); the name shows as a description below it.
       await page.getByRole("option", { name: "LAU", exact: true }).click();
       await taskDialog.getByRole("button", { name: "Create task" }).click();
       await expect(taskDialog).toBeHidden();
+      const created = await request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/by-identifier/LAU-1`);
+      expect(((await created.json()) as { status: string }).status).toBe("todo");
       await page.getByRole("link", { name: "LAU-1", exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/LAU-1$`));
     });
@@ -143,9 +177,7 @@ test("foundation flow: company, mission, agents, org chart, project, task, threa
       await docDialog.getByRole("button", { name: "Create document" }).click();
       await expect(docDialog).toBeHidden();
       const panel = page.getByTestId("documents-panel");
-      // The document view is the panel's <article>: its heading, the rendered markdown body, and the editor live there.
       const doc = panel.getByRole("article");
-      // Level 3 is the document title; the body's `# Script` renders one level down as an h2.
       await expect(doc.getByRole("heading", { name: "Script", level: 3 })).toBeVisible();
       await expect(doc.getByText("Draft one.", { exact: true })).toBeVisible();
 
@@ -163,6 +195,28 @@ test("foundation flow: company, mission, agents, org chart, project, task, threa
       await expect(items.nth(0)).toContainText("Second draft");
       await expect(items.nth(1)).toContainText("Revision 1");
       await expect(items.nth(1)).toContainText("by Operator");
+    });
+
+    await test.step("inbox: assigned work is unread, read on open, dismissable, and counted in the sidebar", async () => {
+      // Still on LAU-1. Assigning it to the operator is activity after the page's read mark, so the inbox shows it unread.
+      await page.getByRole("combobox", { name: "Assignee" }).click();
+      await page.getByRole("option", { name: "Operator" }).click();
+      await expect(page.getByText("Task updated")).toBeVisible();
+      await page.goto(`/c/${company.slug}/inbox`);
+      const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /LAU-1/ }) });
+      await expect(row).toContainText("Unread");
+      await expect(page.getByRole("link", { name: /Inbox/ })).toContainText("1");
+      // The read mark fires in an effect after the by-identifier fetch; wait for it before leaving, or the inbox races it.
+      const read = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/read") && r.status() === 204);
+      await row.getByRole("link", { name: /LAU-1/ }).click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/LAU-1$`));
+      await read;
+      await page.goto(`/c/${company.slug}/inbox`);
+      await expect(row).toBeVisible();
+      await expect(row).not.toContainText("Unread");
+      await expect(page.getByRole("link", { name: /Inbox/ })).toHaveText(/^Inbox$/);
+      await row.getByRole("button", { name: "Dismiss LAU-1" }).click();
+      await expect(page.getByText("Nothing needs you")).toBeVisible();
     });
   } finally {
     await removeCompany(request, companyId);
