@@ -43,8 +43,10 @@ export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry
     cache = { at: Date.now(), items };
     return items;
   }
+  /** Settled without any detection, so a hire in the Playwright flow or on CI never spawns a CLI (the hello probe waits up to 15 s). */
+  const fakePreferred = () => options.preferFake === true && modules.some((m) => m.kind === "fake");
   async function recommended(items: DetectedHarness[]): Promise<DetectedHarnessKind | null> {
-    if (options.preferFake && modules.some((m) => m.kind === "fake")) return "fake";
+    if (fakePreferred()) return "fake";
     const cli = items.find((h) => (h.kind === "claude_local" || h.kind === "codex_local") && h.status === "ready");
     return cli?.kind ?? null;
   }
@@ -56,6 +58,8 @@ export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry
       return { items, recommended: await recommended(items) };
     },
     async defaultKind() {
+      // The fake answers before describeAll(): a hire must not wait on (or spawn) the operator's coding agent.
+      if (fakePreferred()) return "fake";
       return (await recommended(await describeAll())) ?? "process";
     },
   };

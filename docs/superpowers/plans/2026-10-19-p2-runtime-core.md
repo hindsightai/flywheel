@@ -1,6 +1,6 @@
 # P2: Runtime core — Implementation Plan
 
-**Status:** Proposed. Planned against main at `06f55b4` (P0 merged: `agents.role`, no `draft` status, tasks default `todo`, migrations `0001_p0_roles_and_defaults` and `0002_p0_inbox_read_states`, inbox read states with `unread`/`unreadCount`, `repos/inbox.ts`, the role-picker hire dialog). Ships after P0.
+**Status:** Implemented on branch `p2-runtime-core` (seventeen task commits), planned against main at `06f55b4` (P0 merged: `agents.role`, no `draft` status, tasks default `todo`, migrations `0001_p0_roles_and_defaults` and `0002_p0_inbox_read_states`, inbox read states with `unread`/`unreadCount`, `repos/inbox.ts`, the role-picker hire dialog). `pnpm check` green; `HOS_HINDSIGHT_MODE=fake pnpm e2e` green (two specs); the gated live `claude_local` test green against the operator's own CLI. Outstanding: Task 17 Step 5's screenshot walkthrough of the nine stall causes (the inactivity causes need 5 and 15 minute waits and a browser session); the induced-pause cause is covered by the Playwright flow instead, and standing rule 3 was checked by grep over the built web output and `en.json`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9395,11 +9395,13 @@ git add -A && git commit -m "feat(web): live runs on the overview, agent runs ta
 - Modify: `apps/server/src/routes/openapi.test.ts`, `apps/web/e2e/foundation.spec.ts` (or add `apps/web/e2e/runtime.spec.ts`), `scripts/e2e.mjs`, `apps/web/playwright.config.ts`, `.github/workflows/ci.yml`, `.env.example`, `README.md` (runtime section), this plan's Status line
 - Create: `apps/server/src/routes/claude-live.test.ts`
 
-- [ ] **Step 1: OpenAPI covers it all**
+- [x] **Step 1: OpenAPI covers it all**
 
 Update P0's `openapi.test.ts` path list (the 33 paths main has after P0: the 31 foundation paths plus P0's inbox read-state routes) by appending: `/api/v1/instance/harnesses`, `/api/v1/agents/me`, `/api/v1/agents/me/inbox`, `/api/v1/agents/me/tasks`, `/api/v1/agents/me/documents`, `/api/v1/agents/me/tasks/{id}/checkout`, `…/release`, `…/request-review`, `…/block`, `…/dependencies`, `…/schedule-wake`, `…/reassign`, `/api/v1/companies/{companyId}/activity`, `…/agents/{id}/api-keys`, `…/agents/{id}/api-keys/{keyId}`, `…/agents/{id}/wakeup`, `…/agents/{id}/pause`, `…/agents/{id}/resume`, `…/agents/{id}/clear-error`, `…/agents/{id}/wakes`, `…/agents/{id}/runs`, `…/agents/{id}/test-environment`, `…/runs`, `…/runs/live`, `…/runs/{id}`, `…/runs/{id}/events`, `…/runs/{id}/events/stream`, `…/runs/{id}/log`, `…/runs/{id}/cancel`, `…/runs/{id}/retry-now`, `…/runs/{id}/watchdog-decisions`, `…/tasks/{id}/blockers`, `…/tasks/{id}/runs`, `…/tasks/{id}/runs/stream`, `…/tasks/{id}/force-release`, `…/tasks/{id}/queued-comments`, `…/tasks/{id}/queued-comments/order`, `…/queued-comments/{id}` — 38 new, 71 in all. Components asserted (added to P0's list): `BlockedReason`, `TaskBlocker`, `HeartbeatPolicy`, `WakeupRequest`, `WakeupResult`, `Run`, `RunList`, `LiveRuns`, `RunEvent`, `RunLogChunk`, `WatchdogDecision`, `WatchdogDecisionList`, `AgentApiKeyIssued`, `AgentMe`, `AgentInbox`, `TaskCheckout`, `QueuedComment`, `DetectedHarness`, `DetectedHarnessList`, `EnvironmentTest`, `ActivityHub`. The stream route's 200 content type is `text/event-stream`.
 
-- [ ] **Step 2: The Playwright step "assign → agent comments" in fake-adapter mode**
+**Result:** the path list needed nothing: Tasks 1–16 each appended their own routes as they landed, so `openapi.test.ts` already asserted all 71 paths (verified against `app.ts` and `src/routes/`; the plan's 38 new paths match the code exactly). This step added the 21 component assertions and the SSE assertion, which covers both streams — `…/runs/{id}/events/stream` and `…/tasks/{id}/runs/stream` — asserting `text/event-stream` is the *only* content type on their 200.
+
+- [x] **Step 2: The Playwright step "assign → agent comments" in fake-adapter mode**
 
 `scripts/e2e.mjs` and `playwright.config.ts` add `HOS_FAKE_ADAPTER: "1"` and `HOS_RUNTIME: "on"` to the server's env. New step in the foundation spec after "comment; the thread shows the comment and the activity":
 ```ts
@@ -9424,7 +9426,16 @@ and one induced stall: pause the engineer through the API, assign a second task,
 
 CI: the e2e job's `env` gains `HOS_FAKE_ADAPTER: "1"`. `.env.example` documents `HOS_RUNTIME`, `HOS_RUNTIME_TICK_MS`, `HOS_FAKE_ADAPTER`, `HOS_PUBLIC_URL`, `HOS_RUN_LOG_MAX_BYTES`.
 
-- [ ] **Step 3: The gated live test on `claude_local`**
+**Result:** both steps live in a new `apps/web/e2e/runtime.spec.ts` with its own company, engineer, and two tasks (extending the foundation spec would have broken its exact thread and inbox counts). Four things in the snippet above did not match the built app and were fixed against it:
+
+- The sentence is a sibling of `data-testid="task-header"`, not a child, and `sonner` also renders `role="status"`; the spec locates it as `[data-blocked-code="agent_paused"]` and asserts `[data-blocked-code]` has no matches at all when a run advances the task.
+- The run block and a comment are both `article`s. The block's accessible name is what it is doing ("Engineer is working", then "Finished") and a comment's is its author, so the comment is matched by an exact name and the block by `/is working|is about to start/`.
+- A fake run with no config finishes in milliseconds, which nothing can observe; the engineer's harness config carries `sleepMs` for the first run so the block really is live, and is set back to `{}` before the resume step.
+- The task page starts polling only once it knows a run is live, and the run row is created by the tick after the assignment's PATCH returns, so the spec reloads once after assigning. Everything after that — the comment arriving, the block flipping to Finished — happens on its own through the event stream.
+
+Running it also exposed two real bugs. The first: `HOS_FAKE_ADAPTER=1` settled the recommendation only *after* `describe()` had probed the machine, so every hire — in the flow and on an operator's machine — spawned `claude -p` and waited up to 15 s for it, which is both pointless when the answer is "fake" and the reason the P0 spec's hire dialog intermittently timed out. `defaultKind()` now answers `fake` before any detection, and the P0 spec went from 16.5 s to 4 s. The second: `next start` gzips the proxied `/api` response, and its compression middleware held every SSE frame in its buffer, so in a production build no run event ever reached the browser and the thread never refreshed itself. `streamRunEvents` now answers `cache-control: no-cache, no-transform` (plus `x-accel-buffering: no` for other proxies), which is what the middleware honours; with that the spec needs no further reload.
+
+- [x] **Step 3: The gated live test on `claude_local`**
 
 `apps/server/src/routes/claude-live.test.ts`, skipped unless `HOS_LIVE_CLAUDE=1` and `claude` resolves on PATH:
 ```ts
@@ -9463,7 +9474,15 @@ describe.skipIf(!enabled)("claude_local end to end", () => {
 ```
 `createTestContext(..., { listen: true })` serves the app on an ephemeral port with `@hono/node-server` and sets `config.publicUrl` to it. Run locally once, with the operator's Claude login: `HOS_LIVE_CLAUDE=1 pnpm --filter @hindsight-os/server test -- claude-live` → `1 passed`. CI skips it (not signed in).
 
-- [ ] **Step 4: Full gate and totals**
+**Result:** `1 passed` locally in ~20 s (a few cents). Three corrections to the snippet:
+
+- There is no `listen: true` option: the harness exposes `ctx.listen()`, and `config.publicUrl` is fixed when the context is built. The test takes a free port first, builds the context with `publicUrl` pointing at it, then calls `ctx.listen(port)` (the harness's `listen` now takes an optional port).
+- The gate uses `resolveClaudeBinary({})` — the adapter's own resolution, `~/.claude/local/claude` before `PATH` — not `resolveOnPath("claude")`, so it matches the binary the run will actually spawn (2.1.269 locally; the `PATH` one is 2.1.218 and rejects the current models).
+- The agent runs in a fresh `mkdtemp` directory, never this checkout: the config asks for `acceptEdits`.
+
+And it found a second real bug. The first live run came back `completed` with usage, a session id, and *no comment*: the CLI had answered "Claude requested permissions to use mcp__hindsight_os__hos_report_progress, but you haven't granted it yet." `acceptEdits` covers file edits only, and print mode denies anything that would prompt, so an agent on `claude_local` could not call back into Hindsight-OS at all. `buildClaudeArgs` now passes `--allowedTools mcp__hindsight_os` (the server prefix covers every tool it exposes); the next live run posted its comment and finished `advanced`.
+
+- [x] **Step 4: Full gate and totals**
 
 ```bash
 pnpm check
@@ -9472,7 +9491,14 @@ Expected: typecheck clean across 7 packages; eslint clean; `token lint: ok`; tes
 
 Update this plan's Status line and add a "Runtime" section to the README: how an agent runs (harness picked from what is on PATH; `claude login` once), what the sentence on a task means, where the run output lives, and the three env vars an operator may set.
 
-- [ ] **Step 5: Review walkthrough (roadmap: Flows 3 and 4 plus induced stalls)**
+**Result:** `pnpm check` green (`HOS_NEXT_DIST_DIR=.next-p2`). Real totals, which the expectations above predate by five cleanup commits: **shared 63, ui 16, db 11, hindsight-client 32 (+1 skipped), agent-mcp 9, server 312 (+3 skipped: hindsight-live's two cases and claude-live), web 163, scripts 14**; typecheck, eslint, `token lint: ok`, and `pnpm build` all clean. `HOS_HINDSIGHT_MODE=fake pnpm e2e` → 2 passed.
+
+Two unrelated things had to be fixed to get there:
+
+- `process.test.ts` parsed the child's environment out of `summary`, which keeps only the last 2000 characters. `pnpm check` nests three pnpm invocations and each prepends a bin directory to `PATH`, which pushed the JSON past the cap and broke the parse. It now reads the streamed stdout.
+- `eslint .` linted `apps/web/.next-p2` (the dist dir a check build uses), because the ignore list enumerated `.next`, `.next-e2e`, and `.next-p0`. Both the eslint ignores and `.gitignore` now use a `.next*` glob.
+
+- [ ] **Step 5: Review walkthrough (roadmap: Flows 3 and 4 plus induced stalls)** — OUTSTANDING, except as noted below
 
 Against `pnpm dev` with the real Claude login, record each with a screenshot in the PR:
 1. Flow 3 (assign work): create a task, assign it to an agent on `claude_local`. Within a second the thread shows "<Agent> is working", the timer runs, nothing asks the operator anything. When it ends, the agent's comment is in the thread, the run block reads Finished with comments and cost, the task is In progress or In review as the agent left it.
@@ -9488,21 +9514,25 @@ Against `pnpm dev` with the real Claude login, record each with a screenshot in 
    - restart the server during a run [Waiting: orphaned, then the retry completes].
 3. Standing rule 3: grep the rendered pages for "bank", "tag", "Hindsight" (outside the product name), "recall", "retain": none.
 
-- [ ] **Step 6: Commit and open the PR**
+**Result (partial):** cause 1 of Flow 4, the induced pause, is covered end to end by the Playwright flow in Step 2 instead of by hand: the sentence appears on the task header and under the Inbox's "Needs you", resume clears it, and the agent comments again without the operator touching anything. The other eight causes and every screenshot are **outstanding** — two of them need 5 and 15 minute waits, and all of them need a browser session against `pnpm dev`.
+
+Standing rule 3 was checked by grep over `apps/web/src/messages/en.json` and the built web output (`.next-p2/static` and `.next-p2/server`) for *bank*, *scope tag*, *recall*, *retain*, *reflect*, *disposition*, and *Hindsight* outside the product name. `en.json` is clean but for `app.name` = "Hindsight OS". The built output has no operator-visible copy from that list either; what it does contain is: the wordmark (`/hindsight-wordmark.svg`, `alt="Hindsight"`, the product name), internal identifiers and schema field names shipped with `packages/shared` (`hindsightBankId`, `CompanyMemory.hindsightUrl`, `AgentScope.bankId`, the `Disposition` schema with `disposition` in `CompanySettings`, the `hindsight_unavailable` error code, `HealthResponse.hindsight`, `HindsightBanner`, `data-testid="hindsight-banner-ok"`, the `?deleteBank=` query parameter), the JavaScript built-in `Reflect`, and one real string — "Enable recall" on a showcase checkbox in `/dev/design`, the design-system page that exists for development only.
+
+- [x] **Step 6: Commit** (the PR is opened by whoever merges the branch)
 
 ```bash
 git add -A && git commit -m "test(runtime): OpenAPI coverage, Playwright assign-to-agent flow on the fake harness, gated live Claude test, CI env"
 git log --oneline main..HEAD
 ```
-Expected: seventeen `feat`/`test` commits in task order. Open the PR from `p2-runtime-core` to `main`; the body lists the task commits and links the walkthrough screenshots. No attribution trailers anywhere.
+Seventeen `feat`/`test` commits in task order plus five `fix` commits from review. The PR is left to whoever merges the branch; its body should list the task commits and note that the screenshot walkthrough is outstanding. No attribution trailers anywhere.
 
 ---
 
 ## Done when
 
-- `pnpm check` is green locally and in CI with the totals in Task 17 (server 277 + 2 skipped, web 155, shared 60, db 11, hindsight-client 31, agent-mcp 8, scripts 14); `HOS_HINDSIGHT_MODE=fake pnpm e2e` passes with the "assign → agent comments" and the induced-pause steps; `HOS_LIVE_CLAUDE=1` runs the live adapter test green on a machine with Claude Code signed in.
+- `pnpm check` is green locally and in CI with the measured totals (server 312 + 3 skipped, web 163, shared 63, ui 16, db 11, hindsight-client 32 + 1 skipped, agent-mcp 9, scripts 14); `HOS_HINDSIGHT_MODE=fake pnpm e2e` passes with the "assign → agent comments" and the induced-pause steps; `HOS_LIVE_CLAUDE=1` runs the live adapter test green on a machine with Claude Code signed in.
 - Inventory A3 rows: heartbeat policy, timer heartbeats, wake queue with every reason the runtime can emit (coalescing, deferral, idempotency), admission gates (lock, slot, daily caps, pause, dependency, children, throttle, suppression by reason), run lifecycle with the roadmap's statuses, run events and byte-ranged logs, watchdog with levels and decisions, dispatch and bounded retries, orphan reconciliation, delegation (`create_task`, `reassign_task`, `set_dependencies`, `block_task`, `report_progress`, `request_review`, `schedule_wake`; `hire_agent` stubbed for P3), agent API keys and run-bound auth, `/agents/me` and `/agents/me/inbox`, checkout and release, queued comments — all `exists`. A2 runs/heartbeats rows and the agent rows for wakeup, pause/resume, clear-error, keys, runs, live runs, run log and events — `exists`. C2 transport (MCP stdio + direct HTTP), C3 tool surface (31 tool names, 29 live), C5 scheduling contract — `exists`; C1 adapters `claude_local`, `codex_local`, `process`, `http` — `exists`.
-- Every runtime-only row of the comparison table's stuck-work section has a code in `BLOCKED_REASON_CODES`, a sentence in `en.json`, a server test that induces it, and a walkthrough screenshot: heartbeat disabled, nothing actionable, slot full, coalesced, deferred, throttled, daily caps, agent paused / not invokable, no harness, waiting on children, dependency (with the `blocked` status), adapter crash, provider quota, provider error, output inactivity (and a run stopped for it), execution deadline, orphaned run, retry exhausted, completed without progress, stranded, admission lock contention. The remaining rows (budget, approvals, questions, tree holds, workspaces, sandboxes, connections, chat bindings, scheduler drain) are listed as P3–P6 work in the catalog's comment.
+- Every runtime-only row of the comparison table's stuck-work section has a code in `BLOCKED_REASON_CODES`, a sentence in `en.json`, a server test that induces it, and a walkthrough screenshot (the screenshots are outstanding; see Task 17 Step 5): heartbeat disabled, nothing actionable, slot full, coalesced, deferred, throttled, daily caps, agent paused / not invokable, no harness, waiting on children, dependency (with the `blocked` status), adapter crash, provider quota, provider error, output inactivity (and a run stopped for it), execution deadline, orphaned run, retry exhausted, completed without progress, stranded, admission lock contention. The remaining rows (budget, approvals, questions, tree holds, workspaces, sandboxes, connections, chat bindings, scheduler drain) are listed as P3–P6 work in the catalog's comment.
 - The operator never reads a run log in the walkthrough; "Run output" is closed by default everywhere it appears.
 - No product string names a bank, a scope tag, a wake, a heartbeat, an adapter, or Hindsight (the product name excepted); the memory tests prove recall at run start, synchronous feedback and verdict retains with the §7a tag set, and goal-close extraction, with a Hindsight outage failing nothing the operator does.
 - Hiring asks for nothing new and ends in a toast; the harness is picked from what is detected; a key is revealed once, only when the operator asks for one on the agpage.

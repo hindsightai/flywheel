@@ -31,8 +31,12 @@ export interface TestContext {
   close(): Promise<void>;
   /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-hos-run-id`). */
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>;
-  /** Serve the app on an ephemeral loopback port for a child process (the stdio MCP server) that must reach it over HTTP. */
-  listen(): Promise<{ url: string; close(): Promise<void> }>;
+  /**
+   * Serve the app on a loopback port for a child process (the stdio MCP server) that must reach it over HTTP.
+   * The port is ephemeral unless one is given; the live adapter test picks one first, because `config.publicUrl`
+   * (what agents are told to call back on) is fixed when the context is built.
+   */
+  listen(port?: number): Promise<{ url: string; close(): Promise<void> }>;
 }
 
 export interface TestContextOptions {
@@ -143,9 +147,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       if (Object.keys(merged).length > 0) init.headers = merged;
       return app.request(path, init);
     },
-    async listen() {
+    async listen(requestedPort = 0) {
       const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-        const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () => resolve(s));
+        const s = serve({ fetch: app.fetch, port: requestedPort, hostname: "127.0.0.1" }, () => resolve(s));
       });
       const { port } = server.address() as AddressInfo;
       return {

@@ -91,6 +91,9 @@ jobs:
       CI: "true"
       HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
       HOS_HINDSIGHT_MODE: fake
+      # No coding-agent CLI is installed on the runner: agents run on the fake harness, which calls the agent API over
+      # HTTP exactly as a real one does (scripts/e2e.mjs sets this too; here so the job's env says it out loud).
+      HOS_FAKE_ADAPTER: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the Hindsight TypeScript client (sibling checkout, pinned)

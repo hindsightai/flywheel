@@ -15,6 +15,8 @@ describe("buildClaudeArgs", () => {
     expect(args).toContain("--permission-mode");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
+    // Without this the CLI denies the agent's own callbacks ("Claude requested permissions to use mcp__hindsight_os__…").
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
     expect(args).not.toContain("--bare");
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");

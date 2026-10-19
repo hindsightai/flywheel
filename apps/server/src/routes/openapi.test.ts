@@ -112,6 +112,27 @@ describe("OpenAPI document", () => {
       "Overview",
       "ActivityHub",
       "ActivityFeedItem",
+      // P2 runtime: every response schema the runtime, the agent API, and the harness pages answer with.
+      "BlockedReason",
+      "TaskBlocker",
+      "HeartbeatPolicy",
+      "WakeupRequest",
+      "WakeupResult",
+      "Run",
+      "RunList",
+      "LiveRuns",
+      "RunEvent",
+      "RunLogChunk",
+      "WatchdogDecision",
+      "WatchdogDecisionList",
+      "AgentApiKeyIssued",
+      "AgentMe",
+      "AgentInbox",
+      "TaskCheckout",
+      "QueuedComment",
+      "DetectedHarness",
+      "DetectedHarnessList",
+      "EnvironmentTest",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
@@ -122,5 +143,9 @@ describe("OpenAPI document", () => {
     expect(doc.paths["/api/v1/companies/{companyId}/documents/{id}"].put.responses["200"].content["application/json"].schema).toEqual({
       $ref: "#/components/schemas/DocumentDetail",
     });
+    // The two event streams are documented as SSE, not JSON, so a generated client never tries to parse one as a body.
+    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream"]) {
+      expect(Object.keys(doc.paths[path].get.responses["200"].content), path).toEqual(["text/event-stream"]);
+    }
   });
 });

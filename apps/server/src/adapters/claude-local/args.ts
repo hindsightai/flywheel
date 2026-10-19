@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AdapterExecutionContext } from "../contract";
 import { CLAUDE_DENIED_ARGS, filterExtraArgs } from "../extra-args";
+import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
 import { isExecutableFile, resolveOnPath } from "../process";
 import { childEnvironment } from "../spawn";
 
@@ -64,6 +65,11 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
   // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
+  // The agent's own callbacks have to be allowed by name: in print mode anything that would prompt is denied, and
+  // `acceptEdits` covers file edits only — a live 2.1.269 run answered "Claude requested permissions to use
+  // mcp__hindsight_os__hos_report_progress" and the task never heard from its agent. One token (the CLI takes a comma
+  // or space separated list) and the server prefix, so every tool the MCP server exposes is covered.
+  args.push("--allowedTools", `mcp__${AGENT_MCP_SERVER_NAME}`);
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
   args.push(...filterExtraArgs(config.extraArgs, CLAUDE_DENIED_ARGS));
   return args;

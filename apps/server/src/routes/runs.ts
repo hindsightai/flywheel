@@ -62,7 +62,7 @@ export interface StreamOptions {
  * waking at most every 250 ms so an aborted client is noticed and its listener dropped promptly.
  */
 export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: StreamOptions): Response {
-  return streamSSE(c, async (stream) => {
+  const response = streamSSE(c, async (stream) => {
     let cursor = 0;
     const queue: RunEvent[] = [];
     let notify: (() => void) | null = null;
@@ -105,6 +105,13 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
       off();
     }
   });
+  // streamSSE writes `Cache-Control: no-cache` itself, which is not enough in front of a proxy that compresses:
+  // `next start` gzips the proxied /api response and then holds the frames in its compression buffer, so the browser
+  // sees nothing until the stream closes. Both hints below are the standard opt-outs (the compression middleware
+  // skips `no-transform`; nginx and friends read `x-accel-buffering`).
+  response.headers.set("cache-control", "no-cache, no-transform");
+  response.headers.set("x-accel-buffering", "no");
+  return response;
 }
 
 export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver }) {

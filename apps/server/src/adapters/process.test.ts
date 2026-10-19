@@ -15,8 +15,10 @@ describe("process adapter", () => {
     process.env.SERVER_SECRET = "s3cret";
     try {
       const ctx = makeContext({ prompt: "", config: { command: process.execPath, args: ["-e", "const e=process.env;process.stdout.write(JSON.stringify({HOS_RUN_ID:e.HOS_RUN_ID,PATH:e.PATH,HOS_DATABASE_URL:e.HOS_DATABASE_URL,SERVER_SECRET:e.SERVER_SECRET}))"] } });
-      const r = await createProcessAdapter().execute(ctx);
-      const env = JSON.parse(r.summary ?? "{}") as Record<string, string>;
+      await createProcessAdapter().execute(ctx);
+      // The streamed log, not the summary: the summary keeps only the last 2000 characters, and a long PATH (pnpm
+      // prepends a bin directory per nesting level, so `pnpm check` has a longer one than a direct run) overruns it.
+      const env = JSON.parse(ctx.logs.stdout.join("") || "{}") as Record<string, string>;
       expect(env.HOS_RUN_ID).toBe(ctx.runId);
       expect(env.PATH).toBe(process.env.PATH);
       expect(env.HOS_DATABASE_URL).toBeUndefined();

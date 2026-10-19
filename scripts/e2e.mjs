@@ -19,6 +19,10 @@ const env = {
   HOS_API_URL: `http://localhost:${serverPort}`,
   HOS_NEXT_DIST_DIR: ".next-e2e",
   HOS_HINDSIGHT_MODE: mode,
+  // The flow assigns a task to an agent and waits for its comment: the scheduler has to be running, and the harness
+  // has to be the fake one (no CLI is installed on CI, and a local `claude` must never be spawned by the e2e run).
+  HOS_RUNTIME: "on",
+  HOS_FAKE_ADAPTER: "1",
 };
 
 function run(cmd, args) {

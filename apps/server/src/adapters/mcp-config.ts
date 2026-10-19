@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The MCP server's name inside the harness; the tool names the model sees are `mcp__<name>__<tool>`. */
+export const AGENT_MCP_SERVER_NAME = "hindsight_os";
+
 export interface McpServerSpec {
   name: string;
   command: string;
@@ -15,9 +18,9 @@ export interface McpServerSpec {
  * installed build, P1's installer) the binary runs directly; otherwise the workspace's .mjs is run through tsx.
  */
 export function agentMcpSpec(env: Record<string, string>, bin?: string | undefined): McpServerSpec {
-  if (bin) return { name: "hindsight_os", command: bin, args: [], env };
+  if (bin) return { name: AGENT_MCP_SERVER_NAME, command: bin, args: [], env };
   const mjs = fileURLToPath(new URL("../../../../packages/agent-mcp/bin/hos-agent-mcp.mjs", import.meta.url));
-  return { name: "hindsight_os", command: process.execPath, args: [mjs], env };
+  return { name: AGENT_MCP_SERVER_NAME, command: process.execPath, args: [mjs], env };
 }
 
 /** The `--mcp-config` document (`claude --help` accepts a file path or the JSON string; the path form is used, see writeClaudeMcpConfig). */
