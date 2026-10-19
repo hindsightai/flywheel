@@ -1,6 +1,7 @@
 import { and, asc, count, eq } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import type { Agent, AgentStatus } from "@hindsight-os/shared";
+import { toBlockedReason } from "../db/blocked";
 
 export type AgentRow = typeof agents.$inferSelect;
 export type NewAgentRow = typeof agents.$inferInsert;
@@ -19,6 +20,9 @@ export function toApiStatus(status: AgentRow["status"]): AgentStatus {
   return status === "draft" ? "active" : status;
 }
 
+/** Replaced by runtime/policy.ts's nextCheckIn in Task 4; until then no agent has a timer. */
+const nextCheckIn = (): string | null => null;
+
 export function toAgent(row: AgentRow): Agent {
   return {
     id: row.id,
@@ -31,6 +35,16 @@ export function toAgent(row: AgentRow): Agent {
     status: toApiStatus(row.status),
     reportsToAgentId: row.reportsToAgentId,
     harness: row.harness ?? null,
+    heartbeat: row.heartbeat,
+    runtime: {
+      pausedAt: row.pausedAt ? row.pausedAt.toISOString() : null,
+      lastError: row.lastError,
+      blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+      lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
+      nextCheckInAt: nextCheckIn(),
+      // Filled by the agent service from countRunningForAgent in Task 4.
+      runningRuns: 0,
+    },
     avatarSeed: row.avatarSeed,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

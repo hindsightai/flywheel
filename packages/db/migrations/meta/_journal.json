@@ -22,6 +22,13 @@
       "when": 1792397056153,
       "tag": "0002_p0_inbox_read_states",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792399516857,
+      "tag": "0003_runtime_core",
+      "breakpoints": true
     }
   ]
 }

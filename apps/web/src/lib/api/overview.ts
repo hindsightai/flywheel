@@ -13,5 +13,5 @@ export function useOverview(companyId: string) {
 
 /** Tasks that are neither done nor cancelled. */
 export function openTaskCount(tasksByStatus: Overview["tasksByStatus"]): number {
-  return tasksByStatus.triage + tasksByStatus.backlog + tasksByStatus.todo + tasksByStatus.in_progress + tasksByStatus.in_review;
+  return tasksByStatus.triage + tasksByStatus.backlog + tasksByStatus.todo + tasksByStatus.in_progress + tasksByStatus.in_review + tasksByStatus.blocked;
 }

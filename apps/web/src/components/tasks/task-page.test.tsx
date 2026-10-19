@@ -133,7 +133,7 @@ describe("TaskPage", () => {
     const calls = mockFetch([
       ...shared(),
       ...liveTask(withRelation),
-      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [] } },
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], checkout: null } },
       { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
       { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
       { method: "DELETE", path: `${base}/relations/${ids.relation}` },

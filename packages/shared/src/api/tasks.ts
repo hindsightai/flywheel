@@ -2,8 +2,9 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
+import { BlockedReason } from "./blockers";
 
-export const TaskStatus = z.enum(["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"]);
+export const TaskStatus = z.enum(["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
 /** 0 none, 1 urgent, 2 high, 3 medium, 4 low (spec §5). */
@@ -32,6 +33,8 @@ const taskShape = {
   dueDate: CalendarDate.nullable(),
   createdBy: Actor.nullable(),
   completedAt: z.iso.datetime().nullable(),
+  /** P7 slice one: why the task is not moving, or null. The status is the workflow position; this is the sentence. */
+  blockedReason: BlockedReason.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
@@ -41,7 +44,7 @@ export type Task = z.infer<typeof Task>;
 
 /** The slice of a task other resources embed (goal groups, parent and children, inbox-free feeds). */
 export const TaskSummary = z
-  .object({ id: Id, identifier: TaskIdentifier, title: TaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable() })
+  .object({ id: Id, identifier: TaskIdentifier, title: TaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable(), blockedReason: BlockedReason.nullable() })
   .meta({ id: "TaskSummary" });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
@@ -106,6 +109,8 @@ export const TaskListQuery = z.object({
   goalId: Id.optional(),
   parentTaskId: Id.optional(),
   q: z.string().trim().min(1).max(200).optional(),
+  /** Only tasks that carry a blocked reason. */
+  blocked: z.coerce.boolean().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
   cursor: z.string().min(1).optional(),
@@ -127,9 +132,15 @@ export type TaskRelation = z.infer<typeof TaskRelation>;
 export const TaskRelationCreate = z.object({ relatedTaskId: Id, kind: TaskRelationKind }).meta({ id: "TaskRelationCreate" });
 export type TaskRelationCreate = z.infer<typeof TaskRelationCreate>;
 
-/** Spec §6 task `get`: the task with its relations, parent, and children summary. */
+/** The agent currently holding the task (P2 checkout); declared here because TaskDetail embeds it, re-exported from runtime.ts. */
+export const TaskCheckout = z
+  .object({ taskId: Id, agentId: Id, runId: Id.nullable(), checkedOutAt: z.iso.datetime(), forced: z.boolean() })
+  .meta({ id: "TaskCheckout" });
+export type TaskCheckout = z.infer<typeof TaskCheckout>;
+
+/** Spec §6 task `get`: the task with its relations, parent, children summary, and (P2) its checkout. */
 export const TaskDetail = z
-  .object({ ...taskShape, parent: TaskSummary.nullable(), children: z.array(TaskSummary), relations: z.array(TaskRelation) })
+  .object({ ...taskShape, parent: TaskSummary.nullable(), children: z.array(TaskSummary), relations: z.array(TaskRelation), checkout: z.lazy(() => TaskCheckout).nullable() })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;
 
@@ -165,6 +176,14 @@ export const TaskActivityKind = z.enum([
   "parent_changed",
   "project_changed",
   "commented",
+  "run_started",
+  "run_finished",
+  "blocked",
+  "unblocked",
+  "checked_out",
+  "released",
+  "wake_refused",
+  "comment_queued",
 ]);
 export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
 

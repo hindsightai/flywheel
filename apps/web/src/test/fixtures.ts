@@ -23,6 +23,7 @@ import type {
   TaskThread,
   TasksByStatus,
 } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -83,6 +84,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     status: "active",
     reportsToAgentId: null,
     harness: null,
+    heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
+    runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
     avatarSeed: ids.cmo,
     createdAt: at,
     updatedAt: at,
@@ -149,6 +152,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     dueDate: "2026-11-01",
     createdBy: { kind: "user", id: ids.operator },
     completedAt: null,
+    blockedReason: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
@@ -159,11 +163,11 @@ export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2"
 export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, goalId: null, dueDate: null });
 
 export function taskSummary(t: Task = task()): TaskSummary {
-  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee };
+  return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee, blockedReason: t.blockedReason };
 }
 
 export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
-  return { ...task(), parent: null, children: [], relations: [], ...overrides };
+  return { ...task(), parent: null, children: [], relations: [], checkout: null, ...overrides };
 }
 
 export function project(overrides: Partial<Project> = {}): Project {
@@ -204,7 +208,7 @@ export function goal(overrides: Partial<Goal> = {}): Goal {
 
 export function emptyTasksByStatus(): TasksByStatus {
   const out = {} as Record<TaskStatus, TaskSummary[]>;
-  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const) out[status] = [];
+  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const) out[status] = [];
   return out;
 }
 
@@ -321,7 +325,7 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
 export function overview(overrides: Partial<Overview> = {}): Overview {
   return {
     agentsByStatus: { active: 2, paused: 0, retired: 1 },
-    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, done: 3, cancelled: 0 },
+    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, blocked: 0, done: 3, cancelled: 0 },
     awaitingYou: 4,
     recentActivity: [
       { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },

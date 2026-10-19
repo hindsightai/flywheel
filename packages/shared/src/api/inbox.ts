@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { Task } from "./tasks";
 
-/** Why a task is in the inbox (spec §6). `awaiting_review` wins when both apply. */
-export const InboxReason = z.enum(["assigned_to_you", "awaiting_review"]);
+/** Why a task is in the inbox (spec §6, P2). `needs_you` wins over everything (a stall only the operator can clear); `waiting` is a stall the runtime will clear itself. */
+export const InboxReason = z.enum(["needs_you", "awaiting_review", "assigned_to_you", "waiting"]);
 export type InboxReason = z.infer<typeof InboxReason>;
 
 export const InboxItem = z

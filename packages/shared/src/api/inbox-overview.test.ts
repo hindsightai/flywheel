@@ -17,13 +17,14 @@ const task = {
   dueDate: null,
   createdBy: { kind: "user", id: ID },
   completedAt: null,
+  blockedReason: null,
   createdAt: "2026-10-18T00:00:00.000Z",
   updatedAt: "2026-10-18T00:00:00.000Z",
 };
 
 describe("Inbox", () => {
-  it("tags every item with one of the two reasons and an unread flag, and carries the unread count", () => {
-    expect(InboxReason.options).toEqual(["assigned_to_you", "awaiting_review"]);
+  it("tags every item with one of the four reasons and an unread flag, and carries the unread count", () => {
+    expect(InboxReason.options).toEqual(["needs_you", "awaiting_review", "assigned_to_you", "waiting"]);
     const parsed = Inbox.parse({ items: [{ task, reason: "awaiting_review", unread: true }], unreadCount: 1 });
     expect(parsed.items[0]?.unread).toBe(true);
     expect(parsed.unreadCount).toBe(1);
@@ -36,7 +37,7 @@ describe("Overview", () => {
   it("requires a count for every agent and task status", () => {
     const full = {
       agentsByStatus: { active: 2, paused: 0, retired: 1 },
-      tasksByStatus: { triage: 1, backlog: 0, todo: 0, in_progress: 0, in_review: 1, done: 0, cancelled: 0 },
+      tasksByStatus: { triage: 1, backlog: 0, todo: 0, in_progress: 0, in_review: 1, blocked: 0, done: 0, cancelled: 0 },
       awaitingYou: 1,
       recentActivity: [],
     };

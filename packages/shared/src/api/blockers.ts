@@ -1,0 +1,79 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+
+/**
+ * P7 slice one. Every stall cause the P2 runtime can produce, one code each, mapped to one plain sentence
+ * in apps/web/src/messages/en.json under `blocked.<code>` (a web test asserts the catalog and the messages agree).
+ * Comparison table rows with no P2 counterpart (budgets, approvals, questions, workspaces, sandboxes,
+ * connections, chat bindings, scheduler drain) are added by the sub-project that produces them.
+ */
+export const BLOCKED_REASON_CODES = [
+  "heartbeat_disabled",
+  "nothing_actionable",
+  "slot_full",
+  "coalesced",
+  "deferred",
+  "throttled",
+  "daily_run_cap",
+  "daily_cost_cap",
+  "agent_paused",
+  "agent_error",
+  "task_locked",
+  "waiting_on_children",
+  "dependency",
+  "adapter_failed",
+  "auth_required",
+  "provider_quota",
+  "inactivity",
+  "deadline",
+  "orphaned",
+  "retry_exhausted",
+  "completed_without_progress",
+  "stranded",
+  "agent_blocked",
+  "admission_lock",
+  "no_harness",
+  "upstream_error",
+  "stopped_inactive",
+] as const;
+
+export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
+
+/** Causes only the operator can clear; they form the inbox's "Needs you" group. `inactivity` joins once the watchdog is critical. */
+export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "stranded", "agent_blocked", "no_harness", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock",
+];
+export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
+  if (reason.code === "inactivity") return reason.params.level === "critical";
+  return NEEDS_YOU_CODES.includes(reason.code);
+}
+export type BlockedReasonCode = z.infer<typeof BlockedReasonCode>;
+
+/** Params are the sentence's placeholders: agent, task, blocker, count, detail, minutes, attempt, max, retryAt, other, harness. */
+export const BlockedReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
+export type BlockedReasonParams = z.infer<typeof BlockedReasonParams>;
+
+export const BlockedReason = z
+  .object({ code: BlockedReasonCode, params: BlockedReasonParams.default({}), since: z.iso.datetime() })
+  .meta({ id: "BlockedReason" });
+export type BlockedReason = z.infer<typeof BlockedReason>;
+
+/** The history P7 learns from: one row per set, resolved when cleared. */
+export const TaskBlocker = z
+  .object({
+    id: Id,
+    companyId: Id,
+    taskId: Id,
+    cause: BlockedReasonCode,
+    params: BlockedReasonParams,
+    runId: Id.nullable(),
+    wakeId: Id.nullable(),
+    since: z.iso.datetime(),
+    resolvedAt: z.iso.datetime().nullable(),
+    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded"]).nullable(),
+  })
+  .meta({ id: "TaskBlocker" });
+export type TaskBlocker = z.infer<typeof TaskBlocker>;
+
+export const TaskBlockerList = z.object({ items: z.array(TaskBlocker) }).meta({ id: "TaskBlockerList" });
+export type TaskBlockerList = z.infer<typeof TaskBlockerList>;

@@ -52,9 +52,11 @@ describe("POST .../agents (hire)", () => {
 
   it("accepts an explicit name, slug, title, charter, status, and manager", async () => {
     const cmo = (await hire({ role: "cmo" })).body;
-    const { res, body } = await hire({ role: "engineer", name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
+    const { res, body } = await hire({ role: "engineer", name: "Lead", slug: "lead", title: "Lead", charter: "# Lead", status: "active", reportsToAgentId: cmo.id });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ role: "engineer", slug: "lead", name: "Lead", title: "Lead", charter: "# Lead", status: "paused", reportsToAgentId: cmo.id });
+    expect(body).toMatchObject({ role: "engineer", slug: "lead", name: "Lead", title: "Lead", charter: "# Lead", status: "active", reportsToAgentId: cmo.id });
+    // Pausing is a POST .../pause from P2 on, never a status value in the body.
+    expect((await hire({ name: "Paused", title: "P", status: "paused" })).res.status).toBe(400);
   });
 
   it("numbers a repeated name, keeps an explicit duplicate slug a 409, and allows the name in another company", async () => {
@@ -135,11 +137,12 @@ describe("PATCH .../agents/{id}", () => {
       name: "Senior Writer",
       title: "Senior",
       charter: "Write",
-      status: "paused",
+      status: "active",
       reportsToAgentId: cmo.id,
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ slug: "writer-1", name: "Senior Writer", title: "Senior", charter: "Write", status: "paused", reportsToAgentId: cmo.id });
+    expect(await res.json()).toMatchObject({ slug: "writer-1", name: "Senior Writer", title: "Senior", charter: "Write", status: "active", reportsToAgentId: cmo.id });
+    expect((await ctx.request("PATCH", `${base(companyId)}/${w1.id}`, { status: "paused" })).status).toBe(400);
     const cleared = await ctx.request("PATCH", `${base(companyId)}/${w1.id}`, { reportsToAgentId: null });
     expect((await cleared.json()).reportsToAgentId).toBeNull();
   });

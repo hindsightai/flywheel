@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   check,
   date,
   index,
@@ -13,7 +15,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, CompanySettings } from "@hindsight-os/shared";
+import type { AgentHarness, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -28,7 +30,7 @@ export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abando
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
-export const taskStatus = hos.enum("task_status", ["triage", "backlog", "todo", "in_progress", "in_review", "done", "cancelled"]);
+export const taskStatus = hos.enum("task_status", ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export const taskRelationKind = hos.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
 export const taskActivityKind = hos.enum("task_activity_kind", [
   "created",
@@ -40,9 +42,32 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   "parent_changed",
   "project_changed",
   "commented",
+  "run_started",
+  "run_finished",
+  "blocked",
+  "unblocked",
+  "checked_out",
+  "released",
+  "wake_refused",
+  "comment_queued",
 ]);
 export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "goal", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
+
+// ---- P2 runtime core ----
+export const wakeReason = hos.enum("wake_reason", [
+  "assigned", "reassigned", "commented", "mentioned", "children_completed", "continuation", "dependency_cleared", "reopened", "cancelled",
+  "approval_approved", "checked_out", "scheduled", "timer", "manual", "retry", "recovery",
+]);
+export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
+export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
+export const runScope = hos.enum("run_scope", ["company", "task"]);
+export const runEventKind = hos.enum("run_event_kind", ["status", "system", "assistant", "tool_use", "tool_result", "stderr", "usage", "adapter", "watchdog", "effect", "comment_delivered", "log"]);
+export const logStream = hos.enum("log_stream", ["stdout", "stderr", "system"]);
+export const watchdogDecisionKind = hos.enum("watchdog_decision_kind", ["snooze", "dismiss", "kill"]);
+export const queuedCommentMode = hos.enum("queued_comment_mode", ["steer", "interrupt"]);
+export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", "delivered", "discarded"]);
+export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -107,6 +132,15 @@ export const agents = hos.table(
     status: agentStatus("status").notNull().default("active"),
     reportsToAgentId: uuid("reports_to_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
+    heartbeat: jsonb("heartbeat").$type<HeartbeatPolicy>().notNull().default(sql`'{"enabled":true,"intervalSec":0,"wakeOnDemand":true,"maxConcurrentRuns":1,"skipTimerWhenNoActionableWork":true,"maxDailyRuns":null,"maxDailyCostCents":null}'::jsonb`),
+    pausedAt: tz("paused_at"),
+    lastError: text("last_error"),
+    blockedReasonCode: text("blocked_reason_code"),
+    blockedReasonParams: jsonb("blocked_reason_params").$type<BlockedReasonParams>(),
+    blockedSince: tz("blocked_since"),
+    lastRunAt: tz("last_run_at"),
+    /** Paperclip's agents.lastHeartbeatAt: the last timer consideration; the next check-in is derived as lastCheckInAt + intervalSec. */
+    lastCheckInAt: tz("last_check_in_at"),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -115,6 +149,7 @@ export const agents = hos.table(
     unique("agents_company_slug_unique").on(t.companyId, t.slug),
     index("agents_company_id_idx").on(t.companyId),
     index("agents_reports_to_idx").on(t.reportsToAgentId),
+    index("agents_last_check_in_idx").on(t.lastCheckInAt),
   ],
 );
 
@@ -175,6 +210,8 @@ export const documentRevisions = hos.table(
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
     summary: text("summary"),
+    /** The run that wrote the revision, when an agent did. */
+    runId: uuid("run_id"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -229,6 +266,11 @@ export const tasks = hos.table(
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     completedAt: tz("completed_at"),
+    blockedReasonCode: text("blocked_reason_code"),
+    blockedReasonParams: jsonb("blocked_reason_params").$type<BlockedReasonParams>(),
+    blockedSince: tz("blocked_since"),
+    /** The run that created the task through the agent API (Task 9 counts delegation as an effect). */
+    createdByRunId: uuid("created_by_run_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -238,6 +280,7 @@ export const tasks = hos.table(
     index("tasks_company_project_idx").on(t.companyId, t.projectId),
     index("tasks_company_goal_idx").on(t.companyId, t.goalId),
     index("tasks_parent_idx").on(t.parentTaskId),
+    index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     check("tasks_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
     actorPair("tasks_assignee_pair", t.assigneeKind, t.assigneeId),
     actorPair("tasks_created_by_pair", t.createdByKind, t.createdById),
@@ -352,4 +395,218 @@ export const hindsightLinks = hos.table(
     unique("hindsight_links_unique").on(t.entityKind, t.entityId, t.hindsightKind, t.hindsightId),
     index("hindsight_links_company_idx").on(t.companyId),
   ],
+);
+
+// ---- P2 runtime core tables ----
+
+export const agentApiKeys = hos.table(
+  "agent_api_keys",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    purpose: text("purpose").notNull().default("standing"),
+    keyPrefix: text("key_prefix").notNull(),
+    /** sha256 hex of the plaintext; the plaintext is returned once at issue and never stored (Paperclip agent-records.ts:14-20). */
+    keyHash: text("key_hash").notNull().unique(),
+    claims: jsonb("claims").$type<string[]>().notNull(),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_api_keys_agent_idx").on(t.companyId, t.agentId)],
+);
+
+export const agentWakeupRequests = hos.table(
+  "agent_wakeup_requests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    reason: wakeReason("reason").notNull(),
+    status: wakeStatus("status").notNull().default("pending"),
+    requestedByKind: actorKind("requested_by_kind"),
+    requestedById: uuid("requested_by_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    idempotencyKey: text("idempotency_key").notNull(),
+    coalescedCount: integer("coalesced_count").notNull().default(0),
+    coalescedIntoId: uuid("coalesced_into_id"),
+    runId: uuid("run_id"),
+    refusedCode: text("refused_code"),
+    notBefore: tz("not_before"),
+    claimedAt: tz("claimed_at"),
+    resolvedAt: tz("resolved_at"),
+    /** Bounded lock retries (Decisions: admission_lock). */
+    claimAttempts: integer("claim_attempts").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("agent_wakeup_requests_idempotency_unique").on(t.companyId, t.idempotencyKey),
+    index("agent_wakeup_requests_due_idx").on(t.status, t.notBefore, t.createdAt),
+    index("agent_wakeup_requests_agent_idx").on(t.agentId, t.status),
+    index("agent_wakeup_requests_task_idx").on(t.taskId, t.status),
+    actorPair("agent_wakeup_requests_requested_by_pair", t.requestedByKind, t.requestedById),
+  ],
+);
+
+export const runs = hos.table(
+  "runs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    wakeId: uuid("wake_id").references(() => agentWakeupRequests.id, { onDelete: "set null" }),
+    scope: runScope("scope").notNull(),
+    invocationSource: wakeReason("invocation_source").notNull(),
+    status: runStatus("status").notNull().default("queued"),
+    harness: text("harness").notNull(),
+    model: text("model"),
+    sessionId: text("session_id"),
+    attempt: integer("attempt").notNull().default(1),
+    retryOfRunId: uuid("retry_of_run_id"),
+    retryAt: tz("retry_at"),
+    startedAt: tz("started_at"),
+    processStartedAt: tz("process_started_at"),
+    lastOutputAt: tz("last_output_at"),
+    finishedAt: tz("finished_at"),
+    executionControlDeadlineAt: tz("execution_control_deadline_at"),
+    exitCode: integer("exit_code"),
+    signal: text("signal"),
+    usage: jsonb("usage").$type<RunUsage>(),
+    costCents: integer("cost_cents"),
+    outcome: text("outcome"),
+    effects: jsonb("effects").$type<RunEffects>(),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    summary: text("summary"),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    /** Written during the run by the agent action routes and the watchdog (blocked, reviewRequested, wakeScheduled, watchdogKill); its own column so finish() can never overwrite it. */
+    marks: jsonb("marks").$type<RunMarks>().notNull().default(sql`'{}'::jsonb`),
+    logBytes: bigint("log_bytes", { mode: "number" }).notNull().default(0),
+    /** Paperclip heartbeat_runs.next_event_seq: the allocator for run_events.seq (Task 5). */
+    nextEventSeq: integer("next_event_seq").notNull().default(1),
+    watchdog: text("watchdog").notNull().default("ok"),
+    watchdogSnoozedUntil: tz("watchdog_snoozed_until"),
+    watchdogDismissed: boolean("watchdog_dismissed").notNull().default(false),
+    cancelRequestedAt: tz("cancel_requested_at"),
+    forceFreshSession: boolean("force_fresh_session").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("runs_company_created_idx").on(t.companyId, t.createdAt),
+    index("runs_agent_status_idx").on(t.agentId, t.status),
+    index("runs_task_idx").on(t.taskId, t.createdAt),
+    index("runs_status_idx").on(t.status),
+    check("runs_attempt_positive", sql`${t.attempt} >= 1`),
+  ],
+);
+
+export const runEvents = hos.table(
+  "run_events",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    runId: uuid("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: runEventKind("kind").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("run_events_run_seq_unique").on(t.runId, t.seq)],
+);
+
+export const runLogs = hos.table(
+  "run_logs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    runId: uuid("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    stream: logStream("stream").notNull(),
+    byteOffset: bigint("byte_offset", { mode: "number" }).notNull(),
+    byteLength: integer("byte_length").notNull(),
+    chunk: text("chunk").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("run_logs_run_seq_unique").on(t.runId, t.seq), index("run_logs_run_offset_idx").on(t.runId, t.byteOffset)],
+);
+
+export const runWatchdogDecisions = hos.table(
+  "run_watchdog_decisions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    runId: uuid("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    decision: watchdogDecisionKind("decision").notNull(),
+    snoozedUntil: tz("snoozed_until"),
+    note: text("note"),
+    decidedByKind: actorKind("decided_by_kind"),
+    decidedById: uuid("decided_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("run_watchdog_decisions_run_idx").on(t.runId), actorPair("run_watchdog_decisions_actor_pair", t.decidedByKind, t.decidedById)],
+);
+
+export const taskCheckouts = hos.table("task_checkouts", {
+  taskId: uuid("task_id").primaryKey().references(() => tasks.id, { onDelete: "cascade" }),
+  companyId: companyId(),
+  agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+  checkedOutAt: tz("checked_out_at").notNull().defaultNow(),
+  forced: boolean("forced").notNull().default(false),
+});
+
+export const queuedComments = hos.table(
+  "queued_comments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    body: text("body").notNull(),
+    mode: queuedCommentMode("mode").notNull().default("steer"),
+    position: integer("position").notNull(),
+    status: queuedCommentStatus("status").notNull().default("queued"),
+    deliveredRunId: uuid("delivered_run_id"),
+    deliveredAt: tz("delivered_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("queued_comments_task_idx").on(t.taskId, t.status, t.position), actorPair("queued_comments_author_pair", t.authorKind, t.authorId)],
+);
+
+export const taskBlockers = hos.table(
+  "task_blockers",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    cause: text("cause").notNull(),
+    params: jsonb("params").$type<BlockedReasonParams>().notNull().default(sql`'{}'::jsonb`),
+    runId: uuid("run_id"),
+    wakeId: uuid("wake_id"),
+    since: tz("since").notNull().defaultNow(),
+    resolvedAt: tz("resolved_at"),
+    resolvedBy: blockerResolution("resolved_by"),
+  },
+  (t) => [index("task_blockers_task_idx").on(t.taskId, t.since), index("task_blockers_open_idx").on(t.companyId, t.resolvedAt)],
+);
+
+/** The harness session an agent keeps per task, so a second run on the same task resumes the conversation (Paperclip sessionParams). */
+export const agentTaskSessions = hos.table(
+  "agent_task_sessions",
+  {
+    agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    companyId: companyId(),
+    harness: text("harness").notNull(),
+    sessionId: text("session_id").notNull(),
+    cwd: text("cwd"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.taskId] })],
 );

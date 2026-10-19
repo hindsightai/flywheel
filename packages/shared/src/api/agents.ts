@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
+import { AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy } from "./runtime";
 
 /** `draft` stays a Postgres enum value for compatibility; P0's migration cleared every row that had it and nothing writes it, so the API never returns it. */
 export const AgentStatus = z.enum(["active", "paused", "retired"]);
 export type AgentStatus = z.infer<typeof AgentStatus>;
 
-/** Statuses an operator may set directly; `retired` only through POST .../retire. */
-export const SettableAgentStatus = z.enum(["active", "paused"]);
+/** The only status a hire or patch may set; `paused` goes through POST .../pause (so the cancel-and-refuse side effects run) and `retired` through POST .../retire. */
+export const SettableAgentStatus = z.enum(["active"]);
 
-/** Reserved for sub-project C; no route writes it in the foundation. */
+/** How the agent runs: an adapter kind from the registry and its config. */
 export const AgentHarness = z
   .object({ kind: z.string(), config: z.record(z.string(), z.unknown()) })
   .meta({ id: "AgentHarness" });
@@ -31,6 +32,8 @@ export const Agent = z
     status: AgentStatus,
     reportsToAgentId: Id.nullable(),
     harness: AgentHarness.nullable(),
+    heartbeat: HeartbeatPolicy,
+    runtime: AgentRuntimeState,
     avatarSeed: z.string(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -53,6 +56,8 @@ export const AgentHire = z
     status: SettableAgentStatus.default("active"),
     /** Omitted: reports to the company's CEO when one exists. `null`: reports to nobody. */
     reportsToAgentId: Id.nullable().optional(),
+    /** Omitted: the registry's recommended harness. */
+    harness: AgentHarnessPatch.optional(),
   })
   .meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;
@@ -65,6 +70,8 @@ export const AgentPatch = z
     charter: Charter.optional(),
     status: SettableAgentStatus.optional(),
     reportsToAgentId: Id.nullable().optional(),
+    heartbeat: HeartbeatPolicy.partial().optional(),
+    harness: AgentHarnessPatch.optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")

@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, ilike, inArray, lt, or, type SQL } from "dri
 import { tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import { toBlockedReason } from "../db/blocked";
 
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
@@ -22,13 +23,22 @@ export function toTask(row: TaskRow): Task {
     dueDate: row.dueDate,
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 export function toTaskSummary(row: TaskRow): TaskSummary {
-  return { id: row.id, identifier: row.identifier, title: row.title, status: row.status, priority: row.priority, assignee: toActor(row.assigneeKind, row.assigneeId) };
+  return {
+    id: row.id,
+    identifier: row.identifier,
+    title: row.title,
+    status: row.status,
+    priority: row.priority,
+    assignee: toActor(row.assigneeKind, row.assigneeId),
+    blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+  };
 }
 
 /** A goal's stage tasks (linked through `goal_id` only, spec §5) in creation order; ids are time-ordered. */

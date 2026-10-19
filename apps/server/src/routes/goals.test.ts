@@ -89,8 +89,8 @@ describe("GET .../goals, .../goals/{id}, .../goals/by-slug/{slug}", () => {
     expect(byId.status).toBe(200);
     const detail = await byId.json();
     expect(detail).toMatchObject(alpha);
-    expect(Object.keys(detail.tasks).sort()).toEqual(["backlog", "cancelled", "done", "in_progress", "in_review", "todo", "triage"]);
-    expect(Object.values(detail.tasks)).toEqual([[], [], [], [], [], [], []]);
+    expect(Object.keys(detail.tasks).sort()).toEqual(["backlog", "blocked", "cancelled", "done", "in_progress", "in_review", "todo", "triage"]);
+    expect(Object.values(detail.tasks)).toEqual([[], [], [], [], [], [], [], []]);
     expect(await (await ctx.request("GET", `${base()}/by-slug/alpha`)).json()).toEqual(detail);
   });
 

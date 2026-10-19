@@ -128,7 +128,7 @@ describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
     expect(detail).toMatchObject({ ...parent, parent: null, relations: [] });
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([child1.identifier, child2.identifier]);
     const childDetail = await (await ctx.request("GET", `${base()}/by-identifier/${child1.identifier}`)).json();
-    expect(childDetail.parent).toEqual({ id: parent.id, identifier: "ACME-1", title: "Parent", status: "todo", priority: 0, assignee: null });
+    expect(childDetail.parent).toEqual({ id: parent.id, identifier: "ACME-1", title: "Parent", status: "todo", priority: 0, assignee: null, blockedReason: null });
     expect(childDetail.children).toEqual([]);
   });
 

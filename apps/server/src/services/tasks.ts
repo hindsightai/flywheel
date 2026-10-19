@@ -143,6 +143,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map(repo.toTaskSummary),
           relations: relationRows.map(relations.toTaskRelation),
+          // Task checkouts arrive with the agent API (Task 7).
+          checkout: null,
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

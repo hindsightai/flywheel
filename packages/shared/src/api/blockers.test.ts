@@ -1,0 +1,49 @@
+import { BlockedReasonCode, BLOCKED_REASON_CODES, BlockedReason, isNeedsYou } from "./blockers";
+
+describe("BlockedReasonCode", () => {
+  it("lists every runtime-only stall cause from the comparison table", () => {
+    expect(BLOCKED_REASON_CODES).toEqual([
+      "heartbeat_disabled",
+      "nothing_actionable",
+      "slot_full",
+      "coalesced",
+      "deferred",
+      "throttled",
+      "daily_run_cap",
+      "daily_cost_cap",
+      "agent_paused",
+      "agent_error",
+      "task_locked",
+      "waiting_on_children",
+      "dependency",
+      "adapter_failed",
+      "auth_required",
+      "provider_quota",
+      "inactivity",
+      "deadline",
+      "orphaned",
+      "retry_exhausted",
+      "completed_without_progress",
+      "stranded",
+      "agent_blocked",
+      "admission_lock",
+      "no_harness",
+      "upstream_error",
+      "stopped_inactive",
+    ]);
+    expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
+  });
+
+  it("isNeedsYou: operator-only causes, and inactivity only once it is critical", () => {
+    const at = "2026-10-19T10:00:00.000Z";
+    expect(isNeedsYou({ code: "agent_paused", params: {}, since: at })).toBe(true);
+    expect(isNeedsYou({ code: "deferred", params: {}, since: at })).toBe(false);
+    expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
+    expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
+  });
+
+  it("parses a reason with params and a since timestamp", () => {
+    const parsed = BlockedReason.parse({ code: "dependency", params: { blocker: "ACME-3" }, since: "2026-10-19T10:00:00.000Z" });
+    expect(parsed.params.blocker).toBe("ACME-3");
+  });
+});

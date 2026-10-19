@@ -132,7 +132,7 @@
     "someone": "Someone",
     "unknownAgent": "Unknown agent",
     "columns": { "identifier": "ID", "title": "Title", "status": "Status", "priority": "Priority", "assignee": "Assignee", "dueDate": "Due" },
-    "status": { "triage": "Triage", "backlog": "Backlog", "todo": "Todo", "in_progress": "In progress", "in_review": "In review", "done": "Done", "cancelled": "Cancelled" },
+    "status": { "triage": "Triage", "backlog": "Backlog", "todo": "Todo", "in_progress": "In progress", "in_review": "In review", "blocked": "Blocked", "done": "Done", "cancelled": "Cancelled" },
     "priority": { "none": "None", "urgent": "Urgent", "high": "High", "medium": "Medium", "low": "Low" },
     "relation": { "blocks": "Blocks", "blocked_by": "Blocked by", "relates_to": "Relates to", "duplicates": "Duplicates" },
     "activity": {
