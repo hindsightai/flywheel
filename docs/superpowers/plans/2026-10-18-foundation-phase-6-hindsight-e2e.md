@@ -1,6 +1,6 @@
 # Foundation Phase 6: Hindsight Provisioning, Memory Card, Health Banner, End-to-End Flow — Implementation Plan
 
-**Status:** Draft, ready to implement on branch `foundation-phase-6` from `main` once the phase 3, 4, and 5 branches have merged (the Playwright flow drives pages those phases build).
+**Status:** Implemented on branch `foundation-phase-6`; merged to main. Foundation (sub-project A) complete.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -120,7 +120,7 @@ hindsight-os/
 - Create: `scripts/hindsight-client.mjs`
 - Test: `scripts/hindsight-client.test.mjs`
 
-- [ ] **Step 1: Write the failing test `scripts/hindsight-client.test.mjs`**
+- [x] **Step 1: Write the failing test `scripts/hindsight-client.test.mjs`**
 
 ```js
 import { test } from "node:test";
@@ -196,12 +196,12 @@ test("ensureBuilt explains an absent checkout and a failed build", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `pnpm test:scripts`
 Expected: FAIL with `Cannot find module '.../scripts/hindsight-client.mjs'`. The existing env and token-lint tests still pass.
 
-- [ ] **Step 3: Create `scripts/hindsight-client.mjs`**
+- [x] **Step 3: Create `scripts/hindsight-client.mjs`**
 
 ```js
 #!/usr/bin/env node
@@ -290,12 +290,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 }
 ```
 
-- [ ] **Step 4: Run the script tests green**
+- [x] **Step 4: Run the script tests green**
 
 Run: `pnpm test:scripts`
 Expected: all pass, including the four new tests (`# pass` count rises by 4).
 
-- [ ] **Step 5: Add the `link:` dependency and `zod`**
+- [x] **Step 5: Add the `link:` dependency and `zod`**
 
 In `packages/hindsight-client/package.json` replace the `dependencies` block:
 
@@ -310,7 +310,7 @@ In `packages/hindsight-client/package.json` replace the `dependencies` block:
 Run: `pnpm install`
 Expected: `pnpm-lock.yaml` gains, under `importers.packages/hindsight-client.dependencies`, `'@vectorize-io/hindsight-client': { specifier: link:../../../hindsight/hindsight-clients/typescript, version: link:../../../hindsight/hindsight-clients/typescript }` and a `zod` entry; `ls -l packages/hindsight-client/node_modules/@vectorize-io/` shows `hindsight-client -> ../../../../../hindsight/hindsight-clients/typescript`.
 
-- [ ] **Step 6: Build the sibling client once and check it resolves**
+- [x] **Step 6: Build the sibling client once and check it resolves**
 
 Run: `node scripts/hindsight-client.mjs`
 Expected (first run on this machine; the checkout's `dist/` is older than its sources): `▸ Building the Hindsight TypeScript client (dist/ is older than its sources)` followed by tsup's `ESM ⚡️ Build success`, `CJS ⚡️ Build success`, `DTS ⚡️ Build success`. Run it again: `Hindsight TypeScript client is built: /Users/christopher/repos/hindsight/hindsight-clients/typescript`.
@@ -318,7 +318,7 @@ Expected (first run on this machine; the checkout's `dist/` is older than its so
 Run: `node -e 'import("@vectorize-io/hindsight-client").then(m => console.log(m.CLIENT_VERSION, typeof m.sdk.getAgentStats))' --input-type=module` from `packages/hindsight-client`
 Expected: `0.9.2 function`.
 
-- [ ] **Step 7: Wire it into `pnpm dev`**
+- [x] **Step 7: Wire it into `pnpm dev`**
 
 In `scripts/dev.mjs`, after the `▸ Checking Hindsight` block and before `▸ Starting server`, add:
 
@@ -332,7 +332,7 @@ try {
 }
 ```
 
-- [ ] **Step 8: README**
+- [x] **Step 8: README**
 
 Replace the "Hindsight runs separately from the sibling checkout" paragraph in `README.md` with:
 
@@ -372,7 +372,7 @@ end-to-end job, handy for UI work with no Hindsight running).
 
 (The `## Database` and `## Checks` sections stay. The "worktree" note about `HOS_HINDSIGHT_SOURCE_DIR` stays below the new section.)
 
-- [ ] **Step 9: Verify and commit**
+- [x] **Step 9: Verify and commit**
 
 Run: `pnpm typecheck && pnpm lint && pnpm test:scripts`
 Expected: all green (nothing imports the linked package yet).
@@ -390,7 +390,7 @@ git commit -m "feat(hindsight-client): link the sibling Hindsight TypeScript cli
 - Modify: `packages/hindsight-client/src/banks.ts`, `packages/hindsight-client/src/fake.ts`, `packages/hindsight-client/src/index.ts`
 - Test: `packages/hindsight-client/src/fake.test.ts`
 
-- [ ] **Step 1: Add the failing test to `fake.test.ts`**
+- [x] **Step 1: Add the failing test to `fake.test.ts`**
 
 Append inside the `describe("createFakeHindsight", ...)` block:
 
@@ -409,7 +409,7 @@ Append inside the `describe("createFakeHindsight", ...)` block:
 Run: `pnpm --filter @hindsight-os/hindsight-client test`
 Expected: FAIL, `hs.getBankConfig is not a function`.
 
-- [ ] **Step 2: Extend `banks.ts`**
+- [x] **Step 2: Extend `banks.ts`**
 
 Add after `BankStats`:
 
@@ -433,7 +433,7 @@ Add to the `HindsightBanks` interface, after `ensureBank`:
 
 Update the interface's doc comment: replace "The real client over the sibling checkout lands in phase 6; phase 2 ships `createFakeHindsight()`." with "`createRealHindsight()` implements it over the sibling checkout's client; `createFakeHindsight()` is the in-memory stand-in for tests and `HOS_HINDSIGHT_MODE=fake`."
 
-- [ ] **Step 3: Implement it in `fake.ts`**
+- [x] **Step 3: Implement it in `fake.ts`**
 
 Add after `ensureBank` in the returned object:
 
@@ -450,11 +450,11 @@ Add after `ensureBank` in the returned object:
 
 Also import the type: `import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks } from "./banks";` is not needed unless referenced; keep the import line as it is (`FakeHindsight extends HindsightBanks` picks the method up).
 
-- [ ] **Step 4: Export the type**
+- [x] **Step 4: Export the type**
 
 In `index.ts`: `export type { HindsightBanks, EnsureBankInput, BankStats, BankConfig } from "./banks";`
 
-- [ ] **Step 5: Run green and commit**
+- [x] **Step 5: Run green and commit**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test && pnpm --filter @hindsight-os/hindsight-client typecheck && pnpm --filter @hindsight-os/server typecheck`
 Expected: hindsight-client tests pass (one more than before); both typechecks pass (the server's harness types `hindsight` as `FakeHindsight`, which now has the method).
@@ -473,7 +473,7 @@ git commit -m "feat(hindsight-client): add getBankConfig to the HindsightBanks i
 - Modify: `packages/hindsight-client/src/index.ts`
 - Test: `packages/hindsight-client/src/real.unit.test.ts`
 
-- [ ] **Step 1: Write the failing test `real.unit.test.ts`**
+- [x] **Step 1: Write the failing test `real.unit.test.ts`**
 
 ```ts
 import { HindsightError } from "./errors";
@@ -648,7 +648,7 @@ describe("createRealHindsight", () => {
 Run: `pnpm --filter @hindsight-os/hindsight-client test`
 Expected: FAIL, `Cannot find module './real'`.
 
-- [ ] **Step 2: Create `real.ts`**
+- [x] **Step 2: Create `real.ts`**
 
 ```ts
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
@@ -841,7 +841,7 @@ function isoOrNull(value: string | null | undefined): string | null {
 }
 ```
 
-- [ ] **Step 3: Export it**
+- [x] **Step 3: Export it**
 
 In `index.ts` add:
 
@@ -850,12 +850,12 @@ export { createRealHindsight, DEFAULT_TIMEOUT_MS } from "./real";
 export type { RealHindsightOptions } from "./real";
 ```
 
-- [ ] **Step 4: Run green**
+- [x] **Step 4: Run green**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test && pnpm --filter @hindsight-os/hindsight-client typecheck && pnpm lint`
 Expected: the 12 unit tests pass along with the existing fake and health tests; typecheck and lint are clean. If typecheck complains that an `sdk.*` result is not assignable to `SdkResult`, the fix is in the `run` callback's declared type only (widen `SdkResult.response` to `Response | undefined`, which it already is), never a cast on the SDK call.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/hindsight-client/src
@@ -869,7 +869,7 @@ git commit -m "feat(hindsight-client): real client over the sibling checkout's g
 **Files:**
 - Create: `packages/hindsight-client/src/real.test.ts`
 
-- [ ] **Step 1: Write the test**
+- [x] **Step 1: Write the test**
 
 ```ts
 import { HindsightError } from "./errors";
@@ -911,12 +911,12 @@ describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url} (contrac
 });
 ```
 
-- [ ] **Step 2: Confirm it is skipped without the variable**
+- [x] **Step 2: Confirm it is skipped without the variable**
 
 Run: `pnpm --filter @hindsight-os/hindsight-client test`
 Expected: the console shows `real.test.ts: HOS_HINDSIGHT_URL is not set; the live contract test is skipped` and the summary counts the test as skipped (`1 skipped`).
 
-- [ ] **Step 3: Point this repository at its own Hindsight on 8889 (before any real-mode run)**
+- [x] **Step 3: Point this repository at its own Hindsight on 8889 (before any real-mode run)**
 
 The repository has no `.env` today. With `HOS_HINDSIGHT_MODE=real` as the default and `http://localhost:8888` as the default URL, a real-mode server, test, or e2e run would reach **another** Hindsight that happens to listen on 8888 on this machine (the coding-agent memory instance) and provision `hos-*` banks there. So:
 
@@ -929,7 +929,7 @@ Expected: `HOS_HINDSIGHT_URL=http://localhost:8889` and `HOS_HINDSIGHT_PORT=8889
 
 **No real-mode server, contract test, server test, visual check, e2e run, or walkthrough happens before this step, and port 8888 is never used by this plan.** `pnpm dev`, `pnpm e2e`, and `pnpm hindsight:dev` read `.env`; vitest does not, so every test command below sets `HOS_HINDSIGHT_URL=http://localhost:8889` explicitly in the shell.
 
-- [ ] **Step 4: Run it against a live Hindsight**
+- [x] **Step 4: Run it against a live Hindsight**
 
 Start Hindsight from the checkout on 8889 (Task 5 fixes the script; until then start it by hand from the repo root so the checkout's `.env` is not loaded):
 
@@ -942,7 +942,7 @@ In another shell:
 Run: `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test -- real.test.ts`
 Expected: `✓ createRealHindsight against http://localhost:8889 (contract) > provisions, reads back, counts, resyncs, and deletes idempotently`, 1 passed. `curl -s -o /dev/null -w '%{http_code}' http://localhost:8889/v1/default/banks/<the bank id from the run>/config` afterwards prints `404` (the cleanup ran). If the first `ensureBank` fails with HTTP 500 mentioning `last_memory_seen_at`, Hindsight is running against a database it did not migrate: check the `Database URL` line in its boot log and start it as above. Leave this Hindsight running for Task 5; stop it only if you started it.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/hindsight-client/src/real.test.ts
@@ -957,7 +957,7 @@ git commit -m "test(hindsight-client): contract test against a live Hindsight, g
 - Modify: `apps/server/src/config.ts`, `apps/server/src/config.test.ts`, `apps/server/src/index.ts`, `apps/server/src/app.test.ts`, `apps/server/src/test/harness.ts`, `scripts/hindsight-dev.sh`, `.env.example`, `README.md`
 - Create: `apps/server/src/routes/hindsight-live.test.ts`
 
-- [ ] **Step 1: Failing config test**
+- [x] **Step 1: Failing config test**
 
 Append to `apps/server/src/config.test.ts` inside `describe("loadConfig")`:
 
@@ -969,19 +969,19 @@ Append to `apps/server/src/config.test.ts` inside `describe("loadConfig")`:
   });
 ```
 
-Run: `pnpm --filter @hindsight-os/server test -- config.test.ts`
+Run: `pnpm --filter @hindsight-os/server test config.test.ts`
 Expected: FAIL, `expected undefined to be 'real'`.
 
-- [ ] **Step 2: `config.ts`**
+- [x] **Step 2: `config.ts`**
 
 Add to `EnvSchema`: `HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),`. Add to `Config`: `hindsightMode: "real" | "fake";`. Add to the returned object: `hindsightMode: e.HOS_HINDSIGHT_MODE,`.
 
 Add `hindsightMode: "fake",` to the two `Config` literals that exist outside `config.ts`: `apps/server/src/app.test.ts` (line 18 area) and `apps/server/src/test/harness.ts` (the `config` object in `createTestContext`).
 
-Run: `pnpm --filter @hindsight-os/server test -- config.test.ts && pnpm --filter @hindsight-os/server typecheck`
+Run: `pnpm --filter @hindsight-os/server test config.test.ts && pnpm --filter @hindsight-os/server typecheck`
 Expected: green.
 
-- [ ] **Step 3: `index.ts` selection**
+- [x] **Step 3: `index.ts` selection**
 
 Replace the import and the two lines that build `hindsight`:
 
@@ -1008,7 +1008,7 @@ import { createFakeHindsight, createRealHindsight, health as hindsightHealth } f
 
 Remove the phase 2 comment line `// Phase 6 replaces this with the real client over the sibling Hindsight checkout.`
 
-- [ ] **Step 4: Harness accepts an injected client**
+- [x] **Step 4: Harness accepts an injected client**
 
 In `apps/server/src/test/harness.ts` change the signature and the `hindsight` wiring:
 
@@ -1033,7 +1033,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       // ...
 ```
 
-- [ ] **Step 5: The gated server test `apps/server/src/routes/hindsight-live.test.ts`**
+- [x] **Step 5: The gated server test `apps/server/src/routes/hindsight-live.test.ts`**
 
 ```ts
 import { createRealHindsight, health } from "@hindsight-os/hindsight-client";
@@ -1108,10 +1108,10 @@ If phase 2's `deriveAgentScope` orders tags differently from `["agent:wren-ito",
 Run: `pnpm --filter @hindsight-os/server test`
 Expected: all server tests pass; the live file is reported skipped with its console line.
 
-Run (with Hindsight on 8889 from Task 4 still up): `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live`
+Run (with Hindsight on 8889 from Task 4 still up): `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live`
 Expected: 1 passed.
 
-- [ ] **Step 6: Rewrite `scripts/hindsight-dev.sh`**
+- [x] **Step 6: Rewrite `scripts/hindsight-dev.sh`**
 
 ```bash
 #!/usr/bin/env bash
@@ -1157,7 +1157,7 @@ Stop the hand-started Hindsight from Task 4 Step 4 (Ctrl-C in its terminal; it i
 Run: `pnpm hindsight:dev` (reads `.env` from Task 4 Step 3: `HOS_HINDSIGHT_PORT=8889`)
 Expected: the boot log's `Database URL:` line names `localhost:5440/hindsight`, migrations run (or report "already at head"), then `Uvicorn running on http://0.0.0.0:8889`. Stop it with Ctrl-C when done, or leave it for Task 8.
 
-- [ ] **Step 7: `.env.example`**
+- [x] **Step 7: `.env.example`**
 
 Replace the Hindsight block:
 
@@ -1172,7 +1172,7 @@ HOS_HINDSIGHT_MODE=real
 
 (Keep the API key, UI URL, source dir, database URL, and LLM lines that follow.)
 
-- [ ] **Step 8: README**
+- [x] **Step 8: README**
 
 Under the `## Checks` section add:
 
@@ -1182,11 +1182,11 @@ Run them with the URL in the shell (the `.env` value is not read by vitest):
 
 ```bash
 HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
-HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test -- hindsight-live
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
 ```
 ````
 
-- [ ] **Step 9: Full server check and commit**
+- [x] **Step 9: Full server check and commit**
 
 Run: `pnpm --filter @hindsight-os/server test && pnpm typecheck && pnpm lint && pnpm test:scripts`
 Expected: green; the companies route tests still pass against the fake (the harness default is unchanged).
@@ -1204,7 +1204,7 @@ git commit -m "feat(server): provision banks through the real Hindsight client; 
 - Modify: `apps/web/next.config.ts`, `apps/web/tsconfig.json`, `.gitignore`
 - Verify only: `apps/web/src/messages/en.json`, the settings Memory card, the agent memory scope card, the banner
 
-- [ ] **Step 1: Audit the copy for anything that calls provisioning simulated**
+- [x] **Step 1: Audit the copy for anything that calls provisioning simulated**
 
 Run: `grep -rn -i "simulat\|fake\|phase 6\|until the real" apps/web/src packages/ui/src --include='*.ts' --include='*.tsx' --include='*.json' | grep -v "\.test\.\|/test/"`
 Expected: no matches in user-facing strings. Phase 4's catalog describes the Memory card as "Live stats for the company bank." and the connection row from `/api/v1/health`; nothing says simulated. If a match appears in `en.json`, reword it to the live meaning in this task and note it in the commit.
@@ -1212,7 +1212,7 @@ Expected: no matches in user-facing strings. Phase 4's catalog describes the Mem
 Run: `grep -n "memory-card\|ConnectionStatus\|useCompanyMemory" apps/web/src/components/settings/memory-card.tsx && grep -n "refetchInterval" apps/web/src/lib/api/health.ts`
 Expected: the card renders `ConnectionStatus` (from `/api/v1/health`, 30 s poll) and `useCompanyMemory` (from `GET .../memory`); nothing to change.
 
-- [ ] **Step 2: `distDir` switch for the e2e build**
+- [x] **Step 2: `distDir` switch for the e2e build**
 
 In `apps/web/next.config.ts` add `distDir` to the config object:
 
@@ -1231,11 +1231,11 @@ Append to `.gitignore`: `apps/web/.next-e2e/`.
 
 In `eslint.config.mjs` add `"**/.next-e2e/"` to the `ignores` array (next to `"**/.next/"`), so `pnpm lint` never lints the e2e build output.
 
-- [ ] **Step 3: Visual check against the real client**
+- [x] **Step 3: Visual check against the real client**
 
 With `pnpm hindsight:dev` (Task 5, on 8889) running, start a private stack on the alternate ports so the operator's own `pnpm dev` on 3200/4800 is untouched: `HOS_SERVER_PORT=4810 HOS_WEB_PORT=3210 HOS_API_URL=http://localhost:4810 pnpm dev`. At `http://localhost:3210`: create a company at `/companies/new`, open its Settings. Expected: the Memory card shows the bank id `hos-<slug>`, `Hindsight · <n>ms`, four zero tiles, `0 pending · 0 failed`, `Never` twice; no banner. `curl -s $HOS_HINDSIGHT_URL/v1/default/banks/hos-<slug>/config | python3 -c 'import json,sys; print(json.load(sys.stdin)["config"]["reflect_mission"])'` prints the mission you typed. Stop Hindsight (Ctrl-C in its terminal, only if you started it): within 30 s the banner reads `Hindsight unreachable` with the ECONNREFUSED reason and the Memory card shows `Hindsight unreachable` / `Stats return when Hindsight is back.`; creating another company shows the toast with `The company was not created.`; start Hindsight again and the banner clears on the next poll with no server restart. Delete the test company from Settings with the bank checkbox ticked; the config URL then answers 404. Stop the private `pnpm dev` you started with Ctrl-C; never kill a process this step did not start.
 
-- [ ] **Step 4: Check and commit**
+- [x] **Step 4: Check and commit**
 
 Run: `pnpm --filter @hindsight-os/web typecheck && pnpm --filter @hindsight-os/web test && pnpm lint:tokens`
 Expected: green.
@@ -1253,7 +1253,7 @@ git commit -m "chore(web): distDir switch for the e2e build"
 - Modify: `apps/web/package.json`, `package.json`, `README.md`
 - Create: `apps/web/playwright.config.ts`, `apps/web/e2e/foundation.spec.ts`, `scripts/e2e.mjs`
 
-- [ ] **Step 1: Read the phase 5 copy before writing selectors**
+- [x] **Step 1: Read the phase 5 copy before writing selectors**
 
 Run: `cat apps/web/src/messages/en.json | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(k, json.dumps(d[k])[:400]) for k in ("projects","tasks","thread","documents") if k in d]'` and open the phase 5 components for the project dialog, task dialog, task page tabs, comment composer, and documents panel.
 
@@ -1261,12 +1261,12 @@ The flow below uses these selectors, taken from the phase 5 plan's `en.json` and
 
 | Step | Selector (phase 5 plan) |
 |---|---|
-| Projects page | button and dialog `Create project` (`projects.create`, `projects.newDialog.heading`); labels `Name`, `Key`; the new project appears as a link named by its name |
-| Tasks page | button and dialog `Create task`; label `Title`; the Project select (`tasks.dialog.project` = "Project"; if it is a Radix `Select`, `getByRole("combobox", { name: "Project" })`, then `getByRole("option", { name: /Launch/ })`); after submit the dialog closes and the list shows a link named exactly `LAU-1` |
+| Projects page | button and dialog `Create project` (`projects.create`, `projects.newDialog.heading`); labels `Name`, `Key`; the new project appears as a link named exactly by its name (`getByRole("link", { name: "Launch", exact: true })`; the key cell is a separate link named `LAU`) |
+| Tasks page | button and dialog `Create task`; label `Title`; the Project select is a Radix `Select`: `getByRole("combobox", { name: "Project" })`, then `getByRole("option", { name: "LAU", exact: true })` (the merged `SelectItem` renders the project key as `ItemText` and the name as a description outside it; Radix labels the option by its `ItemText`, so `/Launch/` does not match); after submit the dialog closes and the list shows a link named exactly `LAU-1` (`getByRole("link", { name: "LAU-1", exact: true })`; the title cell is a separate link) |
 | Task page | tabs `Thread` and `Documents` (`task.tabThread`, `task.tabDocuments`); textbox `Comment` (`task.composerLabel`); button `Comment` (`task.comment`); the thread is `getByRole("list", { name: "Thread" })` with one `listitem` per comment or activity; creation activity reads `created this task`; the comment author is the operator's display name, `Operator` |
-| Documents tab | `getByTestId("documents-panel")`; button and dialog `New document`; labels `Title`, `Key`, `Body`; button `Create document`; heading named by the title; body under `getByTestId("markdown")`; button `Edit` → textbox `Body`, textbox `Revision summary`, button `Save revision`; button `History` → `getByRole("list", { name: "History" })` with one `listitem` per revision whose button reads `Revision <n>` and `by Operator` |
+| Documents tab | button and dialog `New document` (for the first document the button is in the empty state, outside the panel: `page.getByRole("button", { name: "New document" })`; `getByTestId("documents-panel")` renders once a document exists); labels `Title`, `Key`, `Body`; button `Create document`; the document view is the panel's `<article>` (`panel.getByRole("article")`): `getByRole("heading", { name: <title>, level: 3 })` (the markdown body's `#` heading renders as an h2 with the same text, so the level disambiguates); the rendered body as text inside it (the merged `Markdown` component has no `data-testid`, so the flow asserts the paragraph text, e.g. `getByText("Draft one.", { exact: true })`); button `Edit` → textbox `Body`, textbox `Revision summary`, button `Save revision`; button `History` → `getByRole("list", { name: "History" })` with one `listitem` per revision whose button reads `Revision <n>` and `by Operator` |
 
-- [ ] **Step 2: Dependencies and scripts**
+- [x] **Step 2: Dependencies and scripts**
 
 `apps/web/package.json`: add `"@playwright/test": "1.64.1"` to `devDependencies` and these scripts:
 
@@ -1285,7 +1285,7 @@ Root `package.json` scripts:
 Run: `pnpm install && pnpm e2e:install`
 Expected: `pnpm-lock.yaml` gains `@playwright/test` 1.64.1 (and `playwright`, `playwright-core` 1.64.1); the browser download finishes (`Chromium ... downloaded to ~/Library/Caches/ms-playwright/...`).
 
-- [ ] **Step 3: `apps/web/playwright.config.ts`**
+- [x] **Step 3: `apps/web/playwright.config.ts`**
 
 ```ts
 import { defineConfig, devices } from "@playwright/test";
@@ -1343,7 +1343,7 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 4: `scripts/e2e.mjs`**
+- [x] **Step 4: `scripts/e2e.mjs`**
 
 ```js
 #!/usr/bin/env node
@@ -1399,7 +1399,7 @@ console.log(`▸ Playwright: server :${serverPort}, web :${webPort}, Hindsight m
 process.exit(run("pnpm", ["--filter", "@hindsight-os/web", "exec", "playwright", "test", ...process.argv.slice(2)]));
 ```
 
-- [ ] **Step 5: The flow `apps/web/e2e/foundation.spec.ts`**
+- [x] **Step 5: The flow `apps/web/e2e/foundation.spec.ts`**
 
 ```ts
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -1564,7 +1564,7 @@ test("foundation flow: company, memory card, agents, org chart, scope, project, 
 });
 ```
 
-- [ ] **Step 6: Run it, fake first, then real**
+- [x] **Step 6: Run it, fake first, then real**
 
 Run: `HOS_HINDSIGHT_MODE=fake pnpm e2e`
 Expected: `▸ Migrating …`, `▸ Playwright: server :4810, web :3210, Hindsight mode fake`, Playwright starts both servers (`next build` output, then `Ready`), then `✓ 1 [chromium] › e2e/foundation.spec.ts › foundation flow … (…s)`, `1 passed`. The operator's `pnpm dev`, if running, is untouched (`lsof -nP -iTCP:3200 -iTCP:4800 -sTCP:LISTEN` shows the same pids before and after). `curl -s localhost:4810/api/v1/health` fails afterwards: Playwright stopped the servers it started.
@@ -1574,7 +1574,7 @@ Expected: `1 passed`; the `settings memory card` step's real-mode assertions ran
 
 To iterate on the spec without rebuilding the web app each time, start the e2e web server by hand once and let `reuseExistingServer` pick it up: `HOS_WEB_PORT=3210 HOS_API_URL=http://localhost:4810 HOS_NEXT_DIST_DIR=.next-e2e pnpm dev:web` (and `HOS_SERVER_PORT=4810 pnpm dev:server` in another shell), then `pnpm e2e`.
 
-- [ ] **Step 7: README**
+- [x] **Step 7: README**
 
 Under `## Checks` add:
 
@@ -1592,7 +1592,7 @@ It migrates the development database, creates a company named `E2E <stamp>`, and
 end. A running `pnpm dev` is never touched. Traces and screenshots of a failed run land in `apps/web/test-results/`.
 ````
 
-- [ ] **Step 8: Lint, typecheck, commit**
+- [x] **Step 8: Lint, typecheck, commit**
 
 Run: `pnpm typecheck && pnpm lint && pnpm --filter @hindsight-os/web test`
 Expected: green; Jest ignores `e2e/` (its `testMatch` is `src/**`), and `tsc` type-checks `playwright.config.ts` and the spec with the Playwright types.
@@ -1609,7 +1609,7 @@ git commit -m "test(web): Playwright foundation flow and pnpm e2e on private por
 **Files:**
 - Modify: `.github/workflows/ci.yml`, `docs/superpowers/plans/2026-10-18-foundation-phase-6-hindsight-e2e.md` (results table in "Done when")
 
-- [ ] **Step 1: `ci.yml`**
+- [x] **Step 1: `ci.yml`**
 
 Replace the file with:
 
@@ -1736,7 +1736,7 @@ Run: `gh workflow view ci --yaml >/dev/null 2>&1 || true; node -e 'require("fs")
 Run: `git -C ../hindsight fetch -q origin main && git -C ../hindsight merge-base --is-ancestor 5be9ad9156b8c02896b9c522671d516aeefc5cd4 origin/main && echo "ref is public"`
 Expected: `ref is public`. The pinned ref must be reachable from `origin/main`; the local checkout's `HEAD` is not (it has unpushed commits), which is why CI does not pin it. At this ref `hindsight-clients/typescript` and `hindsight-docs/static/openapi.json` are byte-identical to the verified checkout (`git -C ../hindsight diff --stat 5be9ad91 HEAD -- hindsight-clients/typescript hindsight-docs/static/openapi.json` prints nothing). Rerun both lines whenever `HINDSIGHT_REF` is bumped.
 
-- [ ] **Step 2: The full gate**
+- [x] **Step 2: The full gate**
 
 Run: `pnpm db:up && pnpm check`
 Expected: every step exits 0. Test totals: shared 52, db 9, hindsight-client 25 passed + 1 skipped (`real.test.ts`), server 132 passed + 1 skipped (`hindsight-live.test.ts`), ui 16, web 109 (phase 5's final count), scripts 11; `token lint: ok (apps/web/src, packages/ui/src)`; the web build succeeds. Use main's counts as the baseline if phase 5 merged with different totals; this phase adds exactly 12 + 1 skipped to hindsight-client, 1 + 1 skipped to server, and 4 to scripts. `pnpm check` does not run the e2e (it stays a separate gate, as spec §11 keeps it on main).
@@ -1744,7 +1744,7 @@ Expected: every step exits 0. Test totals: shared 52, db 9, hindsight-client 25 
 Run (Hindsight up on 8889 from `pnpm hindsight:dev`): `HOS_HINDSIGHT_URL=http://localhost:8889 pnpm test`
 Expected: the two gated tests report passed instead of skipped; nothing else changes.
 
-- [ ] **Step 3: Acceptance walkthrough (spec §2) against `pnpm dev` + `pnpm hindsight:dev`**
+- [x] **Step 3: Acceptance walkthrough (spec §2) against `pnpm dev` + `pnpm hindsight:dev`**
 
 Do this with the `.env` from Task 4 Step 3 (`HOS_HINDSIGHT_PORT=8889`, `HOS_HINDSIGHT_URL=http://localhost:8889`). The stack runs on the alternate ports `4810`/`3210` so the operator's own `pnpm dev` on `4800`/`3200`, if running, is never touched; every URL below is on `http://localhost:3210`. Never kill a process this walkthrough did not start. Record what you observe in the table under "Done when".
 
@@ -1759,7 +1759,7 @@ Do this with the `.env` from Task 4 Step 3 (`HOS_HINDSIGHT_PORT=8889`, `HOS_HIND
 8. **Outage.** Stop the `pnpm hindsight:dev` you started in item 1 (Ctrl-C in its terminal): the banner appears within 30 s; creating a company fails with the toast; start it again: the banner clears without restarting `pnpm dev`.
 9. **Cleanup.** Delete `Acme Video` from Settings with the bank checkbox ticked; `curl -s -o /dev/null -w '%{http_code}' localhost:8889/v1/default/banks/hos-acme-video/config` answers `404`. Stop the `pnpm dev` and `pnpm hindsight:dev` you started (Ctrl-C in their terminals).
 
-- [ ] **Step 4: Open the pull request**
+- [x] **Step 4: Open the pull request**
 
 ```bash
 git log --oneline main..HEAD
@@ -1780,15 +1780,15 @@ Expected: eight commits from Tasks 1–8 in order (Task 8's commit is the workfl
 
 | § 2 item | Observed (date, result, notes) |
 |---|---|
-| 1. Local stack with the documented commands | _fill in_ |
-| 2. Create a company (bank provisioned) | _fill in_ |
-| 3. Agents, reporting lines, org chart, memory scope, live stats | _fill in_ |
-| 4. Goals, projects, tasks with identifiers, status/priority/assignee/parent/relations | _fill in_ |
-| 5. Comment thread and activity history | _fill in_ |
-| 5a. Documents with revision history and authors on company, agent, goal, task | _fill in_ |
-| 6. Inbox | _fill in_ |
-| 7. Light and dark mode | _fill in_ |
-| Outage and recovery without restart | _fill in_ |
+| 1. Local stack with the documented commands | 2026-10-18, pass. `pnpm install --frozen-lockfile`; `pnpm hindsight:dev` printed `Starting Hindsight from ../hindsight/hindsight-api-slim on port 8889 against postgresql://hos:hos@localhost:5440/hindsight` and answered `/health` 200 after ~9 s; `HOS_SERVER_PORT=4810 HOS_WEB_PORT=3210 HOS_API_URL=http://localhost:4810 pnpm dev` printed the Postgres, migration (`migrations applied`, operator seeded), `Hindsight is reachable at http://localhost:8889`, `Hindsight TypeScript client is built`, `Starting server on :4810 and web on :3210`, and the server's `Hindsight reachable at http://localhost:8889` log line; no `simulated` warning. |
+| 2. Create a company (bank provisioned) | 2026-10-18, pass. `/companies/new` with name `Acme Video`, mission `One great video a week` landed on `/c/acme-video/overview`; `GET :8889/v1/default/banks/hos-acme-video/config` returned `reflect_mission: One great video a week` and `disposition_skepticism/literalism/empathy: 3`. |
+| 3. Agents, reporting lines, org chart, memory scope, live stats | 2026-10-18, pass. Hired `Casey Morgan` (CMO) and `Wren Ito` (Staff writer, manager Casey); the agents table shows Wren's manager as Casey; `/org` renders Casey as the root `treeitem` with Wren in its `group`. Wren's page: Reads `agent:wren-ito`, `team:casey-morgan`, `company`; Default write tag `agent:wren-ito`; Documents `0`; Bank `hos-acme-video`. Settings Memory card: `hos-acme-video`, `Postgres · 1ms`, `Hindsight · 4ms`, four zero tiles, `Never` twice, `0 pending · 0 failed`. Mission edit → `Company saved`; Skepticism slider 3→4 → `Disposition saved`; the config URL then showed the new mission and `disposition_skepticism: 4`. |
+| 4. Goals, projects, tasks with identifiers, status/priority/assignee/parent/relations | 2026-10-18, pass. Goal `Launch video`, project `Launch` (`LAU`), task `Write the launch script` (project LAU, goal Launch video, priority High, assignee Wren) → toast `LAU-1 created`, list row `LAU-1 · Triage · High · Wren Ito`; second task → `LAU-2`. On LAU-2: parent `LAU-1` via the picker (`Task updated`, API `parentTaskId` set), relation `Blocks LAU-1` (`Relation added`), status → In progress (`Task updated`); the properties pane, the header badge, and the tasks list all read `In progress` (API `status: in_progress`). |
+| 5. Comment thread and activity history | 2026-10-18, pass. On LAU-1 after a status change (Triage → In progress) and a reassignment (Wren → Casey), one comment posted; the Thread list reads, in time order: `Operator created this task LAU-1`, `Operator added a relation Blocks`, `Operator changed the status Triage → In progress`, `Operator changed the assignee Wren Ito → Casey Morgan`, then the comment card by `Operator`. |
+| 5a. Documents with revision history and authors on company, agent, goal, task | 2026-10-18, pass. LAU-1 Documents tab: created `Script` (`Script created`), edited twice with summaries (`Revision 3 saved`); History lists `Revision 3 by Operator Final pass Current`, `Revision 2 by Operator Tightened the hook`, `Revision 1 by Operator No summary`. Company settings documents panel accepted `Brand voice` (`Revision 1 by Operator`); Wren's Documents tab accepted `Writing guide` (`Revision 1 by Operator`). The goal page's panel is the same component (phase 5 unit tests cover it; not re-driven here). |
+| 6. Inbox | 2026-10-18, pass. LAU-2 assigned to `Operator` and LAU-1 set to In review: `/inbox` shows `Awaiting review (1)` with LAU-1 and `Assigned to you (1)` with LAU-2, each with its reason chip; the sidebar reads `Inbox 2`. |
+| 7. Light and dark mode | 2026-10-18, pass. Settings page: toggle → `html.dark`, body `rgb(8, 12, 23)`, card `rgb(15, 23, 36)` (token backgrounds); reload keeps `dark`. Task page renders dark; toggle back → light `rgb(243, 245, 249)`; reload keeps light. Screenshots `w07-settings-dark.png`, `w07-task-dark.png`, `w07-task-light.png`. |
+| Outage and recovery without restart | 2026-10-18, pass. Hindsight (started by this walkthrough on 8889) stopped with SIGINT: the banner `Hindsight unreachable — Hindsight request failed: connect ECONNREFUSED ::1:8889; connect ECONNREFUSED 127.0.0.1:8889` appeared after 29 s; the Memory card showed `Hindsight · down`, `Hindsight unreachable`, `Stats return when Hindsight is back.`; creating `Outage Co` stayed on `/companies/new` with the toast `Hindsight ensureBank failed: connect ECONNREFUSED …` / `The company was not created.` and `by-slug/outage-co` → 404. `pnpm hindsight:dev` started again (up in 8 s): the banner cleared on the next poll and the card showed `Hindsight · 4ms` with the zero tiles; the server log has a single `listening on` line (no restart). Cleanup: `Acme Video` deleted from Settings with the bank box ticked → `.../banks/hos-acme-video/config` 404 and `by-slug/acme-video` 404. |
 
 ## Next plan
 

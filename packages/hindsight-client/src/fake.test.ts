@@ -26,6 +26,7 @@ describe("createFakeHindsight", () => {
     expect((err as Error).message).toContain("ECONNREFUSED");
     expect(hs.banks.size).toBe(0);
     hs.setUnreachable(null);
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
     await expect(hs.getBankStats("hos-acme")).resolves.toMatchObject({ totalDocuments: 0 });
   });
 
@@ -36,12 +37,13 @@ describe("createFakeHindsight", () => {
     expect(await hs.countDocuments("hos-acme", ["agent:writer-1"])).toBe(1);
     expect(await hs.countDocuments("hos-acme", ["team:content-lead"])).toBe(2);
     expect(await hs.countDocuments("hos-acme", ["agent:writer-1", "team:cmo"])).toBe(0);
-    expect(await hs.countDocuments("hos-nope", ["company"])).toBe(0);
+    await expect(hs.countDocuments("hos-nope", ["company"])).rejects.toMatchObject({ operation: "countDocuments", bankId: "hos-nope", status: 404 });
   });
 
-  it("reports zero stats for an unknown bank and live stats for a known one", async () => {
+  it("reports zero stats for a fresh bank and live stats once it has content", async () => {
     const hs = createFakeHindsight();
-    expect(await hs.getBankStats("hos-nope")).toEqual({
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    expect(await hs.getBankStats("hos-acme")).toEqual({
       totalNodes: 0,
       totalDocuments: 0,
       totalObservations: 0,
@@ -54,6 +56,16 @@ describe("createFakeHindsight", () => {
     hs.setMentalModels("hos-acme", 2);
     expect((await hs.getBankStats("hos-acme")).totalDocuments).toBe(1);
     expect(await hs.countMentalModels("hos-acme")).toBe(2);
+  });
+
+  it("stats and counts 404 for an unknown bank, like the real client", async () => {
+    const hs = createFakeHindsight();
+    for (const run of [() => hs.getBankStats("hos-nope"), () => hs.countMentalModels("hos-nope"), () => hs.countDocuments("hos-nope", ["company"])]) {
+      const err = await run().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(HindsightError);
+      expect(err).toMatchObject({ bankId: "hos-nope", status: 404 });
+    }
+    expect(hs.calls.map((c) => c.operation)).toEqual(["getBankStats", "countMentalModels", "countDocuments"]);
   });
 
   it("deleteBank is idempotent", async () => {
@@ -71,7 +83,17 @@ describe("createFakeHindsight", () => {
     hs.reset();
     expect(hs.banks.size).toBe(0);
     expect(hs.calls).toEqual([]);
-    await expect(hs.getBankStats("hos-acme")).resolves.toMatchObject({ totalDocuments: 0 });
+    await expect(hs.getBankStats("hos-acme")).rejects.toMatchObject({ status: 404 });
     expect(hs.calls).toEqual([{ operation: "getBankStats", bankId: "hos-acme" }]);
+  });
+
+  it("getBankConfig reads back what ensureBank wrote and 404s for an unknown bank", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
+    const err = await hs.getBankConfig("hos-nope").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "getBankConfig", bankId: "hos-nope", status: 404 });
+    expect(hs.calls.at(-1)).toEqual({ operation: "getBankConfig", bankId: "hos-nope" });
   });
 });

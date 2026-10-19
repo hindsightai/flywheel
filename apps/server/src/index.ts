@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { pathToFileURL } from "node:url";
 import { describeError } from "@hindsight-os/shared";
 import { createDatabase } from "@hindsight-os/db";
-import { createFakeHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
+import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createApp } from "./app";
 import { localOperatorResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
@@ -24,9 +24,20 @@ export function main() {
   const log = createLogger(config.logLevel);
   const db = createDb(config.databaseUrl);
   const database = createDatabase(db.sql);
-  // Phase 6 replaces this with the real client over the sibling Hindsight checkout.
-  const hindsight = createFakeHindsight();
-  log.warn("Hindsight bank provisioning is simulated in memory until phase 6 ships the real client; no banks are created in Hindsight");
+  // Spec §7: provisioning is real unless asked otherwise. While Hindsight is down the real client answers 502
+  // hindsight_unavailable and the shell shows the banner; nothing is simulated behind the operator's back.
+  const hindsight =
+    config.hindsightMode === "fake"
+      ? createFakeHindsight()
+      : createRealHindsight({ baseUrl: config.hindsightUrl, apiKey: config.hindsightApiKey });
+  if (config.hindsightMode === "fake") {
+    log.warn("HOS_HINDSIGHT_MODE=fake: bank provisioning and memory stats are simulated in memory; no banks are created in Hindsight");
+  } else {
+    void hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }).then((probe) => {
+      if (probe.ok) log.info(`Hindsight reachable at ${config.hindsightUrl}`, { latencyMs: probe.latencyMs });
+      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); company creation and memory stats answer 502 until it is up. Start it with: pnpm hindsight:dev`);
+    });
+  }
   const app = createApp({
     config,
     deps: {

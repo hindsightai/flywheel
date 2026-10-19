@@ -12,13 +12,45 @@ cp .env.example .env        # edit if your ports differ
 pnpm dev                    # starts Postgres (Docker, host port 5440), the API on :4800, the web app on :3200
 ```
 
-Hindsight runs separately from the sibling checkout:
+## Hindsight
+
+The server talks to Hindsight through `packages/hindsight-client`, a thin wrapper over the TypeScript client in the
+sibling checkout (`@vectorize-io/hindsight-client`, linked with pnpm `link:` from `../hindsight/hindsight-clients/typescript`
+relative to this repository's parent). The link is a symlink, so the client always matches the checkout. The checkout
+commits the client's `generated/` layer but not its `dist/`; `pnpm dev` (and `node scripts/hindsight-client.mjs`)
+builds `dist/` with tsup whenever it is missing or older than the client's sources. Regenerating the client after an
+OpenAPI change in Hindsight is `npm run generate` inside that directory (it needs `prettier` on `PATH`); that is a
+sub-project B step.
+
+Clone the checkout next to this repository if you have not:
 
 ```bash
-pnpm hindsight:dev          # uses HOS_HINDSIGHT_SOURCE_DIR, default ../hindsight/hindsight-api-slim
+git clone git@github.com:vectorize-io/hindsight.git ../hindsight
 ```
 
-The default `HOS_HINDSIGHT_SOURCE_DIR` is relative to the repo root. If you're running from a git worktree (e.g. `.worktrees/<branch>`), that relative path won't resolve — set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path to the sibling checkout instead.
+Run Hindsight from it against the compose Postgres:
+
+```bash
+pnpm hindsight:dev          # uv run --project $HOS_HINDSIGHT_SOURCE_DIR hindsight-api --port $HOS_HINDSIGHT_PORT
+```
+
+`HOS_HINDSIGHT_SOURCE_DIR` defaults to `../hindsight/hindsight-api-slim` relative to the repo root and must point into
+the same checkout the client is linked from. If something else already listens on `8888` (another Hindsight, for
+example), set `HOS_HINDSIGHT_PORT=8889` and `HOS_HINDSIGHT_URL=http://localhost:8889` in `.env`. The script runs from
+this repository's root on purpose: Hindsight's entry point loads the nearest `.env` above its working directory and
+lets it override the environment, so running inside the checkout would pick up the checkout's own `.env`.
+
+`HOS_HINDSIGHT_MODE` selects the client: `real` (default) provisions banks in Hindsight and answers
+`502 hindsight_unavailable` while it is unreachable; `fake` simulates provisioning in memory (used by the CI
+end-to-end job, handy for UI work with no Hindsight running).
+
+The default `HOS_HINDSIGHT_SOURCE_DIR` and the client's `link:` both resolve against this repository's parent. From a
+git worktree (e.g. `.worktrees/<branch>`) that parent is `.worktrees/`, so neither finds the checkout. Create
+`.worktrees/hindsight` as a symlink to the checkout (`ln -s /path/to/hindsight .worktrees/hindsight`; the directory is
+gitignored), which satisfies both; or set `HOS_HINDSIGHT_SOURCE_DIR` in `.env` to an absolute path into the same checkout
+the link resolves to. `scripts/hindsight-client.mjs` refuses to build when the two disagree or the link dangles. Note
+that `HOS_HINDSIGHT_MODE=fake` still needs the sibling checkout present and built: the server imports the client
+package unconditionally.
 
 ## Web app
 
@@ -43,5 +75,25 @@ Server and `packages/db` tests use a separate `hindsight_os_test` database deriv
 ```bash
 pnpm check                  # typecheck, lint, token lint, unit tests, script tests
 ```
+
+Two tests need a live Hindsight and are skipped otherwise: the client contract test and the server's live route test.
+Run them with the URL in the shell (the `.env` value is not read by vitest):
+
+```bash
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
+HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
+```
+
+## End to end
+
+```bash
+pnpm e2e:install            # once: downloads Chromium for Playwright
+pnpm e2e                    # the spec §11 flow against a private server on :4810 and web app on :3210
+HOS_HINDSIGHT_MODE=fake pnpm e2e   # the same flow with provisioning simulated (what CI runs)
+```
+
+`pnpm e2e` needs Postgres (compose) and, in the default `real` mode, a reachable Hindsight at `HOS_HINDSIGHT_URL`.
+It migrates the development database, creates a company named `E2E <stamp>`, and deletes it (bank included) at the
+end. A running `pnpm dev` is never touched. Traces and screenshots of a failed run land in `apps/web/test-results/`.
 
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.

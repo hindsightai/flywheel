@@ -1,5 +1,5 @@
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
-import { createFakeHindsight, type FakeHindsight } from "@hindsight-os/hindsight-client";
+import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { User } from "@hindsight-os/shared";
 import { createApp, type App } from "../app";
 import { localOperatorResolver } from "../auth/current-user";
@@ -22,7 +22,12 @@ export interface TestContext {
   request(method: string, path: string, body?: unknown): Promise<Response>;
 }
 
-export async function createTestContext(configOverrides: Partial<Config> = {}): Promise<TestContext> {
+export interface TestContextOptions {
+  /** Replaces the fake for the app under test (the gated live test passes the real client). `ctx.hindsight` stays the unused fake. */
+  hindsight?: HindsightBanks;
+}
+
+export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
   const t = await createTestDatabase();
   const config: Config = {
     serverPort: 0,
@@ -30,6 +35,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}): 
     hindsightUrl: "http://hs.test",
     hindsightApiKey: undefined,
     hindsightUiUrl: undefined,
+    hindsightMode: "fake",
     logLevel: "error",
     ...configOverrides,
   };
@@ -45,7 +51,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}): 
     deps: {
       log: silentLog,
       db: t.db,
-      hindsight,
+      hindsight: options.hindsight ?? hindsight,
       currentUser: localOperatorResolver(t.db),
       pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
       pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),

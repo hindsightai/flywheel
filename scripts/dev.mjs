@@ -44,6 +44,14 @@ try {
 console.log("▸ Checking Hindsight");
 sh("node scripts/check-hindsight.mjs");
 
+console.log("▸ Checking the Hindsight TypeScript client");
+try {
+  sh("node scripts/hindsight-client.mjs");
+} catch {
+  // The script already printed why (missing checkout, failed build); the server cannot start without the client.
+  process.exit(1);
+}
+
 console.log(`▸ Starting server on :${env.HOS_SERVER_PORT} and web on :${env.HOS_WEB_PORT}`);
 // Each child leads its own process group so a signal reaches tsx/next grandchildren too.
 function run(args, extraEnv = {}) {

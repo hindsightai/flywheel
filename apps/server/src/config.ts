@@ -6,6 +6,7 @@ const EnvSchema = z.object({
   HOS_HINDSIGHT_URL: z.url().default("http://localhost:8888"),
   HOS_HINDSIGHT_API_KEY: z.string().min(1).optional(),
   HOS_HINDSIGHT_UI_URL: z.url().optional(),
+  HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 
@@ -15,6 +16,7 @@ export interface Config {
   hindsightUrl: string;
   hindsightApiKey: string | undefined;
   hindsightUiUrl: string | undefined;
+  hindsightMode: "real" | "fake";
   logLevel: "debug" | "info" | "warn" | "error";
 }
 
@@ -40,6 +42,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hindsightUrl: e.HOS_HINDSIGHT_URL,
     hindsightApiKey: e.HOS_HINDSIGHT_API_KEY,
     hindsightUiUrl: e.HOS_HINDSIGHT_UI_URL,
+    hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,
   };
 }
