@@ -1,5 +1,4 @@
-import { eq } from "drizzle-orm";
-import { companies, newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import {
   deriveAgentScope,
@@ -16,7 +15,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/agents";
-import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
 import { bankIdFor, bankUrl } from "./companies";
 
 export interface AgentServiceDeps {
@@ -96,8 +95,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * committed state rather than racing each other. Doubles as the company existence check.
    */
   async function lockCompany(tx: Executor, companyId: string): Promise<void> {
-    const [row] = await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for("update");
-    if (!row) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompanyRow(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
 
   /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. Call under lockCompany. */

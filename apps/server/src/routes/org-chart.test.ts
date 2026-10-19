@@ -107,13 +107,13 @@ describe("GET .../agents/{id}/memory", () => {
 });
 
 describe("OpenAPI document", () => {
-  it("names every phase 2 response schema as a component and references OrgChartNode recursively", async () => {
+  it("names every phase 2 response schema as a component, references OrgChartNode recursively, and keeps every phase 2 path", async () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
     for (const name of ["MeResponse", "User", "Company", "CompanyList", "CompanyMemory", "Agent", "AgentList", "OrgChart", "OrgChartNode", "AgentMemory", "AgentScope"]) {
       expect(doc.components.schemas[name], name).toBeDefined();
     }
     expect(doc.components.schemas.OrgChartNode.properties.reports.items).toEqual({ $ref: "#/components/schemas/OrgChartNode" });
-    expect(Object.keys(doc.paths).sort()).toEqual([
+    expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining([
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
       "/api/v1/companies/{companyId}/agents",
@@ -125,6 +125,6 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{id}",
       "/api/v1/health",
       "/api/v1/me",
-    ]);
+    ]));
   });
 });

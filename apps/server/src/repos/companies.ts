@@ -72,3 +72,18 @@ export async function deleteCompany(db: Executor, id: string): Promise<boolean> 
   const rows = await db.delete(companies).where(eq(companies.id, id)).returning({ id: companies.id });
   return rows.length > 0;
 }
+
+/**
+ * `SELECT ... FOR UPDATE` on the company row. Serializes per-company writes that must see committed
+ * state (org-chart edits, task re-parenting) and guards `next_task_number` for project-less tasks.
+ * Null when there is no such company, so callers double it as the existence check.
+ */
+export async function lockCompany(tx: Executor, id: string): Promise<CompanyRow | null> {
+  const [row] = await tx.select().from(companies).where(eq(companies.id, id)).for("update");
+  return row ?? null;
+}
+
+/** Call under `lockCompany`: the counter is read and written in one transaction (spec §5). */
+export async function setCompanyNextTaskNumber(tx: Executor, id: string, next: number): Promise<void> {
+  await tx.update(companies).set({ nextTaskNumber: next }).where(eq(companies.id, id));
+}
