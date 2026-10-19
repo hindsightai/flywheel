@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, ids, writer } from "@/test/fixtures";
+import { agent, api, cmo, company, ids, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentsPage } from "./agents-page";
@@ -20,24 +20,47 @@ describe("AgentsPage", () => {
     mockFetch([{ path: agentsPath, body: { items: [] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
     expect(await screen.findByText("No agents yet")).toBeInTheDocument();
-    expect(screen.getByText("Hire your first agent to start building the org chart.")).toBeInTheDocument();
+    expect(screen.getByText("Hire your first agent. Pick a role; the rest is filled in.")).toBeInTheDocument();
   });
 
-  it("lists name, title, status, manager, and a dash for open tasks", async () => {
+  it("lists name, role, title, status, and manager", async () => {
     mockFetch([{ path: agentsPath, body: { items: [cmo(), writer()] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
     const row = (await screen.findByRole("link", { name: "Wren Ito" })).closest("tr");
     expect(row).not.toBeNull();
     const cells = within(row as HTMLTableRowElement);
+    expect(cells.getByText("Engineer")).toBeInTheDocument();
     expect(cells.getByText("Staff writer")).toBeInTheDocument();
     expect(cells.getByText("Active")).toBeInTheDocument();
     expect(cells.getByText("Casey Morgan")).toBeInTheDocument();
-    expect(cells.getByText("—")).toBeInTheDocument();
+    expect(cells.queryByText("—")).toBeNull();
     expect(screen.getByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     expect(within(screen.getByRole("link", { name: "Casey Morgan" }).closest("tr") as HTMLTableRowElement).getByText("No manager")).toBeInTheDocument();
   });
 
-  it("hires an agent from the dialog", async () => {
+  it("hires from the role alone: no title field, nothing but the role in the request", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      { path: agentsPath, body: { items: [cmo()] } },
+      { method: "POST", path: agentsPath, body: writer({ name: "Engineer", slug: "engineer", title: "Software Engineer", reportsToAgentId: null }) },
+    ]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    await screen.findByRole("link", { name: "Casey Morgan" });
+    await user.click(screen.getByRole("button", { name: "Hire agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
+    expect(within(dialog).queryByLabelText("Title")).toBeNull();
+    expect(within(dialog).queryByRole("combobox", { name: "Manager" })).toBeNull();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(12);
+    await user.click(within(dialog).getByRole("radio", { name: "Engineer" }));
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "Engineer");
+    expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription("Optional. Defaults to Engineer.");
+    await user.click(within(dialog).getByRole("button", { name: "Hire agent" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Engineer hired"));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ role: "engineer" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("names the agent when typed and sends the manager chosen behind More", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
@@ -47,33 +70,59 @@ describe("AgentsPage", () => {
     await screen.findByRole("link", { name: "Casey Morgan" });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
+    await user.click(within(dialog).getByRole("radio", { name: "Engineer" }));
     await user.type(within(dialog).getByLabelText("Name"), "Wren Ito");
-    await user.type(within(dialog).getByLabelText("Title"), "Staff writer");
+    await user.click(within(dialog).getByRole("button", { name: "More" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "Manager" }));
+    await user.click(await screen.findByRole("option", { name: /Casey Morgan/ }));
     await user.click(within(dialog).getByRole("button", { name: "Hire agent" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wren Ito hired"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: null });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ role: "engineer", name: "Wren Ito", reportsToAgentId: ids.cmo });
+  });
+
+  it("defaults the role to CEO until the company has one, then to Generalist reporting to the CEO", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ path: agentsPath, body: { items: [] } }]);
+    const first = renderWithProviders(<AgentsPage />, { company: company() });
+    await screen.findByText("No agents yet");
+    await user.click(screen.getByRole("button", { name: "Hire agent" }));
+    let dialog = await screen.findByRole("dialog", { name: "Hire agent" });
+    expect(within(dialog).getByRole("radio", { name: "CEO" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "CEO");
+    first.unmount();
+
+    mockFetch([{ path: agentsPath, body: { items: [agent({ role: "ceo", name: "CEO", slug: "ceo", title: "Chief Executive Officer" })] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    await screen.findByRole("link", { name: "CEO" });
+    await user.click(screen.getByRole("button", { name: "Hire agent" }));
+    dialog = await screen.findByRole("dialog", { name: "Hire agent" });
+    expect(within(dialog).getByRole("radio", { name: "Generalist" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "More" }));
+    expect(within(dialog).getByRole("combobox", { name: "Manager" })).toHaveTextContent("CEO");
   });
 
   it("shows the server's field errors inline in the Hire dialog and keeps it open", async () => {
     const user = userEvent.setup();
     mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
-      { method: "POST", path: agentsPath, status: 400, body: apiError("validation_failed", "Request validation failed", { fields: [{ path: "title", message: "Title must be at most 120 characters" }] }) },
+      {
+        method: "POST",
+        path: agentsPath,
+        status: 400,
+        body: apiError("validation_failed", "Request validation failed", { fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }] }),
+      },
     ]);
     renderWithProviders(<AgentsPage />, { company: company() });
     await screen.findByRole("link", { name: "Casey Morgan" });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
-    await user.type(within(dialog).getByLabelText("Name"), "Wren Ito");
-    await user.type(within(dialog).getByLabelText("Title"), "Staff writer");
+    await user.type(within(dialog).getByLabelText("Name"), "!");
     await user.click(within(dialog).getByRole("button", { name: "Hire agent" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Title must be at most 120 characters");
-    expect(alert).toHaveAttribute("id", "hire-title-message");
-    expect(within(dialog).getByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
-    expect(within(dialog).getByLabelText("Title")).toHaveAttribute("aria-describedby", "hire-title-message");
-    expect(within(dialog).getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+    expect(alert).toHaveTextContent("Provide a name with at least two letters or digits");
+    expect(alert).toHaveAttribute("id", "hire-name-message");
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("aria-describedby", "hire-name-message");
     expect(toast.error).toHaveBeenCalledWith("Request validation failed", undefined);
     expect(screen.getByRole("dialog", { name: "Hire agent" })).toBeInTheDocument();
   });

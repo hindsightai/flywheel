@@ -24,6 +24,8 @@ describe("AgentPage", () => {
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Wren Ito" })).toBeInTheDocument();
     expect(screen.getAllByText("Staff writer").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Engineer").length).toBeGreaterThan(0); // role badge in the header and the pane
+    expect(screen.queryByText(/once runs arrive/)).toBeNull();
     expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
     expect(await screen.findByRole("combobox", { name: "Manager" })).toHaveTextContent("Casey Morgan");
     expect(screen.getByText("No direct reports")).toBeInTheDocument();
