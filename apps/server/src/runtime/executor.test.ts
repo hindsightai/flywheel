@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys } from "@hindsight-os/db";
 import { isNeedsYou } from "@hindsight-os/shared";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -223,6 +223,26 @@ describe("result contract", () => {
     expect(call.systemPrompt).toContain(`You are ${a.name}`);
     expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
     expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
+  });
+  it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
+    const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
+    const t = await createTask(ctx, companyId, { title: "Pick a name", assignee: { kind: "agent", id: asker.id }, status: "todo" });
+    await run(); // drains the `assigned` wake, so the next call is the answer's
+    const asked = await (
+      await ctx.request(
+        "POST",
+        `/api/v1/agents/me/tasks/${t.id}/interactions`,
+        { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", allowOther: true, options: [{ id: "a", label: "Northstar" }] }] } },
+        asAgent(asker.apiKey.token),
+      )
+    ).json();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/respond`, { answers: [{ questionId: "q1", optionIds: ["a"], otherText: "Northstar, and drop the tagline." }] });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.HOS_WAKE_REASON).toBe("question_answered");
+    expect(call.prompt).toContain("## What the operator answered");
+    expect(call.prompt).toContain('They chose: "Northstar"');
+    expect(call.prompt).toContain("```\nNorthstar, and drop the tagline.\n```");
   });
 });
 

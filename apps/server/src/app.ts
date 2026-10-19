@@ -23,6 +23,7 @@ import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
+import { interactionRoutes } from "./routes/interactions";
 import { onboardingRoutes } from "./routes/onboarding";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
@@ -47,6 +48,7 @@ import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
+import { createInteractionService } from "./services/interactions";
 import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
 import { createOverviewService } from "./services/overview";
@@ -148,6 +150,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory });
+  // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   const inbox = createInboxService({ db: deps.db });
@@ -158,12 +162,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
+  runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -194,8 +200,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
-  app.route("/", agentGovernanceRoutes({ principal, approvals, agents, trust }));
+  app.route("/", agentGovernanceRoutes({ principal, approvals, interactions, agents, trust }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
+  app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));

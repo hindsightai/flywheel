@@ -11,6 +11,7 @@ import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { findGoal, type GoalRow } from "../repos/goals";
+import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -27,7 +28,7 @@ import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
-import { buildRunPrompt } from "./prompt";
+import { buildRunPrompt, type AnsweredInteraction } from "./prompt";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
 import type { Watchdog } from "./watchdog";
@@ -232,6 +233,24 @@ export function createExecutor(deps: ExecutorDeps) {
         if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
       }
     }
+    const answers: AnsweredInteraction[] = [];
+    if (task) {
+      // Every interaction a person has resolved on this task, oldest first. A `pending` row holds the task blocked
+      // (there is nothing to read yet) and a `withdrawn` one is the agent's own retraction, so neither is rendered.
+      for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
+        const i = toTaskInteraction(row);
+        if (i.status === "pending" || i.status === "withdrawn") continue;
+        answers.push({
+          kind: i.kind,
+          status: i.status,
+          title: i.title,
+          payload: i.payload,
+          result: i.result ?? {},
+          answeredBy: await label(i.resolvedBy?.kind ?? null, i.resolvedBy?.id ?? null),
+          answeredAt: i.resolvedAt ?? i.updatedAt,
+        });
+      }
+    }
     const goal = task?.goalId ? await findGoal(db, run.companyId, task.goalId) : null;
     const parent = task?.parentTaskId ? await findTask(db, run.companyId, task.parentTaskId) : null;
     const children = task ? await listChildren(db, run.companyId, task.id) : [];
@@ -260,6 +279,9 @@ export function createExecutor(deps: ExecutorDeps) {
       wakeReason: run.invocationSource as WakeReason,
       wakeComments,
       thread: thread.slice(-30),
+      // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
+      // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
+      answers: answers.slice(-10),
       documents,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,

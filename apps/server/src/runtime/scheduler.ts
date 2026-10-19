@@ -37,6 +37,13 @@ export interface SchedulerDeps {
   claimLockTimeoutMs?: number | undefined;
 }
 
+/** Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9). */
+export interface Phase {
+  /** No more often than this; the tick runs every `tickMs`, and a kick can run it sooner. */
+  everyMs: number;
+  run(now: Date): Promise<void>;
+}
+
 export interface TickResult {
   timers: number;
   claimed: number;
@@ -65,6 +72,7 @@ export function createScheduler(deps: SchedulerDeps) {
   let ticking: Promise<TickResult> | null = null;
   let pendingKick = false;
   const followUps = new Map<number, NodeJS.Timeout>();
+  const phases = new Map<string, { phase: Phase; lastAt: number }>();
 
   async function fireTimers(now: Date): Promise<number> {
     let n = 0;
@@ -230,6 +238,16 @@ export function createScheduler(deps: SchedulerDeps) {
         // is `running` (the adapter keeps going in the background), so a caller that ticked sees the runs it admitted.
         await Promise.all(launches.map((launch) => deps.executor.launch(launch.runId)));
         await deps.executor.sweep(now); // deadlines and watchdog (Tasks 9 and 10)
+        // Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9).
+        for (const [name, entry] of phases) {
+          if (now.getTime() - entry.lastAt < entry.phase.everyMs) continue;
+          entry.lastAt = now.getTime();
+          try {
+            await entry.phase.run(now);
+          } catch (err) {
+            log.error("runtime phase failed", { phase: name, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
       } catch (err) {
         log.error("scheduler tick failed", { error: err instanceof Error ? err.message : String(err) });
       }
@@ -248,6 +266,10 @@ export function createScheduler(deps: SchedulerDeps) {
 
   return {
     tick,
+    /** Registering the same name twice replaces it, so a re-created service never doubles its sweep. */
+    registerPhase(name: string, phase: Phase): void {
+      phases.set(name, { phase, lastAt: 0 });
+    },
     /** Enqueue and the run finalizer call this so an assignment starts now, not at the next interval. */
     kick(): void {
       void tick();

@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AgentHireByAgent, AgentHireRequested, Approval, ApprovalComment, ApprovalCommentCreate, ApprovalCreate, ApprovalList, ApprovalResubmit } from "@hindsight-os/shared";
+import { AgentHireByAgent, AgentHireRequested, Approval, ApprovalComment, ApprovalCommentCreate, ApprovalCreate, ApprovalList, ApprovalResubmit, InteractionCreate, TaskInteraction } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
 import type { ApprovalService } from "../services/approvals";
+import type { InteractionService } from "../services/interactions";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -75,9 +76,34 @@ const hireRoute = createRoute({
   },
 });
 
+const askQuestionRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/tasks/{id}/interactions",
+  tags,
+  summary: "Ask the operator a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionCreate } } } },
+  responses: { 201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } }, 401: errorResponse("No agent key"), 404: errorResponse("Task not found") },
+});
+
+const withdrawRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/interactions/{id}/withdraw",
+  tags,
+  summary: "Take back a question you asked; the task stops waiting",
+  request: { params: IdParam },
+  responses: {
+    200: { description: "Withdrawn", content: { "application/json": { schema: TaskInteraction } } },
+    401: errorResponse("No agent key"),
+    403: errorResponse("Not the agent that asked"),
+    404: errorResponse("Not found"),
+    409: errorResponse("Already answered"),
+  },
+});
+
 export interface AgentGovernanceRouteDeps {
   principal: PrincipalResolver;
   approvals: ApprovalService;
+  interactions: InteractionService;
   agents: AgentService;
   trust: TrustService;
 }
@@ -108,6 +134,17 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["governance:approvals:comment"]);
     return c.json(await deps.approvals.comment(p.companyId, c.req.valid("param").id, c.req.valid("json").body, { kind: "agent", id: p.agentId }), 201);
+  });
+  // Asking needs no claim: Paperclip's `request_human_input` is always on.
+  app.openapi(askQuestionRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const taskId = c.req.valid("param").id;
+    await deps.trust.assertInsideBoundary(p, { taskId });
+    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, c.req.valid("json")), 201);
+  });
+  app.openapi(withdrawRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.interactions.withdraw(p.companyId, c.req.valid("param").id, p.agentId), 200);
   });
   app.openapi(hireRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

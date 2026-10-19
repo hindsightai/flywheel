@@ -64,6 +64,8 @@ export const SuggestedTask = z.object({
   parentClientKey: Key.nullable().default(null),
 });
 export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create these tasks?"), tasks: z.array(SuggestedTask).min(1).max(50) });
+/** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
+export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
 /** One create body for every kind; the payload is validated against the kind. */
 export const InteractionCreate = z

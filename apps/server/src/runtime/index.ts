@@ -56,6 +56,8 @@ export function createRuntime(deps: RuntimeDeps) {
     recovery,
     harnessConfigured,
     tick: scheduler.tick,
+    /** `lastAt: 0` means every registered phase runs on the first tick, which is what both callers want. */
+    registerPhase: scheduler.registerPhase,
     kick: scheduler.kick,
     drain: scheduler.drain,
     start: scheduler.start,

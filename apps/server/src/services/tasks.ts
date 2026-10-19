@@ -32,6 +32,7 @@ import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
+import { listInteractionsForTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countRunsForTaskBySource } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
@@ -81,16 +82,19 @@ export interface AddCommentOptions {
 }
 
 /**
- * Spec §5 thread view: comments and activity merged by time, ascending; `commented` rows are
- * suppressed because the comment itself is rendered. Rows from one transaction share a timestamp,
- * so the time-ordered id breaks ties.
+ * Spec §5 thread view: comments, activity, and (P3) the interactions an agent asked about, merged by time,
+ * ascending; `commented` rows are suppressed because the comment itself is rendered. Rows from one transaction
+ * share a timestamp, so the time-ordered id breaks ties.
  */
-export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[]): ThreadItem[] {
+export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[], interactionRows: readonly InteractionRow[] = []): ThreadItem[] {
   const keyed: { at: number; id: string; item: ThreadItem }[] = [
     ...commentRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "comment" as const, comment: comments.toTaskComment(row) } })),
     ...activityRows
       .filter((row) => row.kind !== "commented")
+      // The card carries the question and its answer, so the two activity rows beside it would say it twice.
+      .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
       .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(row) } })),
+    ...interactionRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "interaction" as const, interaction: toTaskInteraction(row) } })),
   ];
   keyed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return keyed.map((entry) => entry.item);
@@ -553,8 +557,12 @@ export function createTaskService(deps: TaskServiceDeps) {
     async thread(companyId: string, taskId: string): Promise<TaskThread> {
       await requireCompany(companyId);
       await load(db, companyId, taskId);
-      const [commentRows, activityRows] = await Promise.all([comments.listCommentsForTask(db, companyId, taskId), listActivityForTask(db, companyId, taskId)]);
-      return { items: mergeThread(commentRows, activityRows) };
+      const [commentRows, activityRows, interactionRows] = await Promise.all([
+        comments.listCommentsForTask(db, companyId, taskId),
+        listActivityForTask(db, companyId, taskId),
+        listInteractionsForTask(db, companyId, taskId),
+      ]);
+      return { items: mergeThread(commentRows, activityRows, interactionRows) };
     },
 
     /**

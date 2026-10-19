@@ -47,7 +47,8 @@ describe("the stdio MCP server against a served app", () => {
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["hos_me", "hos_report_progress", "hos_block_task", "hos_api_request"]));
-      expect(tools.tools.map((t) => t.name)).not.toContain("hos_ask_user_questions");
+      // The asking tool is live too, and needs no claim: it is how an agent stops and waits for the operator.
+      expect(tools.tools.map((t) => t.name)).toContain("hos_ask_user_questions");
       const me = await client.callTool({ name: "hos_me", arguments: {} });
       expect(me.isError).toBeFalsy();
       expect(JSON.parse(text(me))).toMatchObject({ id: writer.id, companyId, runId, taskId: task.id });
@@ -62,6 +63,9 @@ describe("the stdio MCP server against a served app", () => {
         approval: { kind: "hire_agent", status: "pending" },
       });
       expect(text(hired)).not.toContain("hos_");
+      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] } });
+      expect(asked.isError).toBeFalsy();
+      expect(JSON.parse(text(asked))).toMatchObject({ kind: "questions", status: "pending", taskId: task.id, requestedByAgentId: writer.id, sourceRunId: runId });
     } finally {
       await client.close();
     }
@@ -71,6 +75,10 @@ describe("the stdio MCP server against a served app", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
+    // The question is a card in the thread, and the task shows the oldest cause the operator still owes — the hire it
+    // asked about first, not the question it asked second; one task, one sentence.
+    expect(thread.items.filter((i: { type: string }) => i.type === "interaction")).toMatchObject([{ interaction: { title: "Which name?", status: "pending" } }]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Hire Designer", agent: "Writer" } });
     // The hire is parked for the operator, and the one record of it is the approval the inbox shows.
     const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
     expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toMatchObject([{ name: "Designer", hiredByAgentId: writer.id }]);

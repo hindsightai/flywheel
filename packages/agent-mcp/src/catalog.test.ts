@@ -14,10 +14,9 @@ describe("tool catalog", () => {
       for (const c of t.claims) expect(CLAIMS, `${t.name}:${c}`).toContain(c);
     }
   });
-  it("hides the P3 stubs from the model and keeps the generic request last", () => {
-    expect(liveTools().map((t) => t.name)).not.toContain("ask_user_questions");
+  it("keeps the generic request last", () => {
+    expect(liveTools()).toHaveLength(CATALOG.length);
     expect(liveTools().at(-1)?.name).toBe("api_request");
-    expect(CATALOG.find((t) => t.name === "ask_user_questions")?.stub).toBe("P3");
   });
   it("hire_agent is live: it asks at the agent door, hires from a role, and says the hire waits for the operator", async () => {
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
@@ -37,6 +36,42 @@ describe("tool catalog", () => {
     // A role is all the model has to decide; every other field defaults on the server, as a hire by hand does.
     expect(z.object(hire.input).safeParse({ role: "engineer" }).success).toBe(true);
     expect(z.object(hire.input).safeParse({ role: "chief_vibes" }).success).toBe(false);
+  });
+
+  it("asking and suggesting both go to the interactions door on the bound task, and a suggestion needs no key to invent", async () => {
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "in1", status: "pending" };
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+
+    const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
+    expect(ask.claims).toEqual([]);
+    await ask.call(z.object(ask.input).parse({ title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] }), api, env);
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/agents/me/tasks/t1/interactions",
+        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: false, options: [{ id: "a", label: "Northstar" }] }] } },
+      },
+    ]);
+
+    calls.length = 0;
+    const suggest = CATALOG.find((t) => t.name === "suggest_tasks")!;
+    await suggest.call(z.object(suggest.input).parse({ suggestions: [{ title: "Write the changelog" }, { title: "Email the customer" }] }), api, env);
+    // The client keys are positional, so the model never has to invent one, and the title defaults.
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/agents/me/tasks/t1/interactions",
+        body: {
+          kind: "suggested_tasks",
+          title: "Suggested tasks",
+          payload: { tasks: [{ clientKey: "s1", title: "Write the changelog", description: "" }, { clientKey: "s2", title: "Email the customer", description: "" }] },
+        },
+      },
+    ]);
   });
 
   it("request_approval asks on the bound task and no tool decides an approval", async () => {

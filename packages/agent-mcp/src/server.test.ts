@@ -31,7 +31,8 @@ describe("agent MCP server", () => {
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name)).toContain("hos_report_progress");
     expect(tools.tools.map((t) => t.name)).toContain("hos_hire_agent");
-    expect(tools.tools.map((t) => t.name)).not.toContain("hos_ask_user_questions");
+    // Nothing is a stub any more: the asking tool is live, so the model sees every tool in the catalog.
+    expect(tools.tools.map((t) => t.name)).toContain("hos_ask_user_questions");
     expect(tools.tools.find((t) => t.name === "hos_me")?.description).toMatch(/who you are/i);
   });
   it("me calls GET /agents/me with the bearer key and the run id header", async () => {
@@ -68,18 +69,11 @@ describe("agent MCP server", () => {
     expect(calls[0]).toMatchObject({ method: "POST", url: "http://hos.test/api/v1/agents/me/hires", body: { role: "engineer", rationale: "Ship the thing.", taskId: "t1" }, headers: { authorization: "Bearer hos_ak_x" } });
     expect(JSON.parse((r.content as { text: string }[])[0]!.text)).toMatchObject({ agent: { status: "pending_approval" }, approval: { status: "pending" } });
   });
-  it("an API error comes back as a tool result with isError, not a protocol failure; a stub says not_available_yet", async () => {
+  it("an API error comes back as a tool result with isError, not a protocol failure", async () => {
     const client = await connect(recordingFetch({}).impl);
     const r = await client.callTool({ name: "hos_get_task", arguments: { taskId: "nope" } });
     expect(r.isError).toBe(true);
     expect((r.content as { text: string }[])[0]!.text).toMatch(/not_found/);
-    const server = createAgentMcpServer(env, recordingFetch({}).impl, { includeStubs: true });
-    const [c, s] = InMemoryTransport.createLinkedPair();
-    await server.connect(s);
-    const client2 = new Client({ name: "t", version: "0" });
-    await client2.connect(c);
-    const stub = await client2.callTool({ name: "hos_ask_user_questions", arguments: { questions: ["Which first?"] } });
-    expect(JSON.parse((stub.content as { text: string }[])[0]!.text)).toEqual({ ok: false, reason: "not_available_yet", availableIn: "P3" });
   });
   it("a non-JSON body (an HTML 502 from a proxy) is a bad_response tool error, not a SyntaxError", async () => {
     const proxy = (async () => new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", { status: 502, headers: { "content-type": "text/html" } })) as typeof fetch;
