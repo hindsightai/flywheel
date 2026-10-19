@@ -51,7 +51,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
 }
 
 export const cmo = (): Agent => agent();
-export const writer = (): Agent => agent({ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo });
+export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
 export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", name: "Old Hand", title: "Editor", status: "retired" });
 
 export function health(overrides: Partial<HealthResponse> = {}): HealthResponse {
