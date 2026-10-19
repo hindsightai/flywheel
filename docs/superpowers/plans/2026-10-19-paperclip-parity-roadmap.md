@@ -15,6 +15,16 @@
 5. **Each sub-project ships a usable product.** Review is a walkthrough of the user flows in the comparison document, not a test count.
 6. Technical conventions already on main stay: Hono + Zod OpenAPI server, Drizzle, Next.js shell, Hindsight design system, `pnpm check` green, plain conventional commits with no attribution trailers.
 
+## Allowed enhancements (the list is closed; add to it only from an observed Paperclip failure)
+
+Rule 2 forbids anything that adds work. These are the cases where removing work is the whole point. Each one is a Paperclip behaviour the operator has hit, written as what Hindsight OS must do instead.
+
+1. **The operator never reads raw run output to find out why work is stuck.** Every stall carries a one-sentence reason on the task, the board card, the agent, and the inbox, and the system either resolves it or asks exactly one question. (Flagship; P2 ships the sentences, P7 ships the automatic resolution.)
+
+2. **An approval shows the thing being approved.** Observed in Paperclip: a card asks "Approve publication of this exact rebuilt DevRel package at the proposed time?" with a collapsed Details disclosure and a version chip, sitting under a thread of document UUIDs, revision hashes, and cross-references to five other tasks. Nothing on screen says what would be published. To find out, the operator opens subtasks and documents and reassembles it. The actual subject was a LinkedIn post with an image.
+
+   Hindsight OS requirement: an approval request renders its subject inline, in the form the subject will take, so the decision can be made from the card without navigating anywhere. For a post that is the post body as it will appear, its image, the destination account, and the time it would go out; for a document, the document, with the diff when it revises something; for a task action, the action in one sentence with its target. The identifiers, revisions, and the chain of evidence stay available but collapsed, and are never the primary content. An approval that cannot render its subject says so plainly rather than asking the operator to approve an identifier.
+
 ## Scale
 
 Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62 agent protocol actions, 44 MCP tools, 8 sandbox providers, ~45 connectable apps. Hindsight OS today: 48 endpoints, 12 tables, 12 pages, 0 adapters. The roadmap below is sequenced by what a user notices first, and each sub-project is sized by the inventory rows it closes.
