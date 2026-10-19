@@ -15,6 +15,7 @@ import type { RunService } from "../runtime/runs";
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { TaskService } from "./tasks";
+import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -28,6 +29,8 @@ export interface AgentApiServiceDeps {
   wakes: WakeService;
   blockers: BlockerService;
   documents: DocumentService;
+  /** A reviewed agent's document is quarantined on the way in, like its comments. */
+  trust: TrustService;
 }
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
@@ -227,9 +230,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
+      const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
+      const options = stamp ? { sourceTrust: stamp } : {};
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
-      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
-      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
+      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
+      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
     },
     async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };

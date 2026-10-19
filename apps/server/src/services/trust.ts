@@ -1,0 +1,180 @@
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { documents, taskComments, tasks, type Database, type Executor } from "@hindsight-os/db";
+import {
+  capClaims,
+  DEFAULT_AGENT_PERMISSIONS,
+  effectiveClaims,
+  isClaim,
+  type Actor,
+  type AgentPermissions,
+  type AgentTrust,
+  type AgentTrustPatch,
+  type Claim,
+  type Promotion,
+  type SourceTrust,
+} from "@hindsight-os/shared";
+import type { Principal } from "../auth/current-actor";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import { findAgent, setAgentPermissions } from "../repos/agents";
+import { findCompanyById } from "../repos/companies";
+import { CLAIM_VERBS, sentences } from "./sentences";
+
+/** What an agent sees instead of a quarantined body. One sentence, fixed, never composed from data. */
+export const QUARANTINED_BODY = "This was written by an agent under review and is hidden until the operator publishes it.";
+
+/**
+ * The body an agent may read. Its own words always — an agent that could not read back what it wrote would be
+ * debugging a ghost; another reviewed agent's words only once the operator has published them.
+ */
+export function bodyForAgent(body: string, sourceTrust: SourceTrust | null, readerAgentId: string): string {
+  if (!sourceTrust || sourceTrust.state !== "quarantined" || sourceTrust.sourceAgentId === readerAgentId) return body;
+  return QUARANTINED_BODY;
+}
+
+export interface TrustServiceDeps {
+  db: Database;
+  log: Logger;
+}
+
+/** The column is `not null` with the standard preset as its default, so this only fills in a row written before the column existed. */
+const stored = (permissions: AgentPermissions | null): AgentPermissions => permissions ?? { ...DEFAULT_AGENT_PERMISSIONS, extraClaims: [], revokedClaims: [] };
+
+export function createTrustService(deps: TrustServiceDeps) {
+  const { db } = deps;
+
+  async function load(executor: Executor, companyId: string, agentId: string) {
+    const agent = await findAgent(executor, companyId, agentId);
+    if (!agent) throw new NotFoundError("Agent not found", { companyId, agentId });
+    return agent;
+  }
+
+  const view = (agentId: string, permissions: AgentPermissions): AgentTrust => ({
+    agentId,
+    extraClaims: permissions.extraClaims.filter((c): c is Claim => isClaim(c)),
+    revokedClaims: permissions.revokedClaims.filter((c): c is Claim => isClaim(c)),
+    preset: permissions.preset,
+    boundary: permissions.boundary,
+    assignment: permissions.assignment,
+    effectiveClaims: effectiveClaims(permissions),
+  });
+
+  return {
+    async get(companyId: string, agentId: string): Promise<AgentTrust> {
+      const agent = await load(db, companyId, agentId);
+      return view(agent.id, stored(agent.permissions));
+    },
+
+    /** Low trust without a boundary would be a free agent; the patch is refused rather than guessed at. */
+    async patch(companyId: string, agentId: string, patch: AgentTrustPatch): Promise<AgentTrust> {
+      const agent = await load(db, companyId, agentId);
+      const current = stored(agent.permissions);
+      const next: AgentPermissions = {
+        preset: patch.preset ?? current.preset,
+        extraClaims: patch.extraClaims ? [...patch.extraClaims] : current.extraClaims,
+        revokedClaims: patch.revokedClaims ? [...patch.revokedClaims] : current.revokedClaims,
+        boundary: patch.boundary !== undefined ? patch.boundary : current.boundary,
+        assignment: patch.assignment ?? current.assignment,
+      };
+      if (next.preset === "low_trust_review" && !next.boundary) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "boundary", message: sentences.boundaryRequired() }] });
+      }
+      // A standard agent has no boundary: leaving a stale one behind would quietly fence an agent nothing is reviewing.
+      if (next.preset === "standard") next.boundary = null;
+      await setAgentPermissions(db, companyId, agentId, next);
+      deps.log.info("agent trust changed", { companyId, agentId, preset: next.preset, boundary: next.boundary !== null });
+      return view(agentId, next);
+    },
+
+    /** The single enforcement point: the preset's claims capped by the key's (`["*"]` at hire caps nothing). */
+    async requireClaims(p: Extract<Principal, { kind: "agent" }>, required: readonly Claim[]): Promise<void> {
+      if (required.length === 0) return;
+      const agent = await load(db, p.companyId, p.agentId);
+      const granted = new Set<Claim>(capClaims(effectiveClaims(stored(agent.permissions)), p.claims));
+      const missing = required.find((claim) => !granted.has(claim));
+      if (missing) throw new ForbiddenError(sentences.notAllowed(agent.name, CLAIM_VERBS[missing] ?? missing), { code: "missing_claim", claim: missing });
+    },
+
+    /** Low trust only: the task must be in the boundary's `taskIds`, or in one of its `projectIds`. */
+    async assertInsideBoundary(p: Extract<Principal, { kind: "agent" }>, where: { taskId?: string | null | undefined; projectId?: string | null | undefined }): Promise<void> {
+      const agent = await load(db, p.companyId, p.agentId);
+      const boundary = stored(agent.permissions).boundary;
+      if (!boundary) return;
+      let projectId = where.projectId ?? null;
+      if (where.taskId) {
+        if (boundary.taskIds.includes(where.taskId)) return;
+        const [row] = await db
+          .select({ projectId: tasks.projectId })
+          .from(tasks)
+          .where(and(eq(tasks.companyId, p.companyId), eq(tasks.id, where.taskId)))
+          .limit(1);
+        projectId = row?.projectId ?? null;
+      }
+      if (projectId && boundary.projectIds.includes(projectId)) return;
+      throw new ForbiddenError(sentences.outsideBoundary(agent.name), { code: "outside_boundary", ...(where.taskId ? { taskId: where.taskId } : {}) });
+    },
+
+    /** The stamp a low-trust agent's comment or document carries, or null for a standard agent. */
+    async sourceTrustFor(executor: Executor, companyId: string, agentId: string, runId: string | null): Promise<SourceTrust | null> {
+      const agent = await findAgent(executor, companyId, agentId);
+      if (!agent || stored(agent.permissions).preset !== "low_trust_review") return null;
+      return { state: "quarantined", sourceAgentId: agentId, sourceRunId: runId, promotedBy: null, promotedAt: null };
+    },
+
+    /** Agent-facing reads of a quarantined body get the one fixed sentence; the operator's reads are untouched. */
+    redactForAgent<T extends { body: string; sourceTrust: SourceTrust | null }>(value: T, p: Principal): T {
+      if (p.kind !== "agent") return value;
+      const body = bodyForAgent(value.body, value.sourceTrust, p.agentId);
+      return body === value.body ? value : { ...value, body };
+    },
+
+    /** The same rule where there is no request and so no principal: the executor building a run's prompt. */
+    bodyForAgent,
+
+    /** Paperclip's ProtectedAgentAuthorizationPolicy.blockAssignment: a protected agent takes no outside work. */
+    async assertCanAssign(executor: Executor, companyId: string, assignee: Actor | null): Promise<void> {
+      if (!assignee || assignee.kind !== "agent") return;
+      const agent = await findAgent(executor, companyId, assignee.id);
+      if (!agent) return; // the actor validator answers an unknown agent with its own 404
+      const policy = stored(agent.permissions).assignment;
+      if (policy.blockAssignment) throw new ForbiddenError(sentences.assignmentBlocked(agent.name), { code: "assignment_blocked", agentId: agent.id });
+    },
+
+    /** The one question per quarantined artifact: Publish, or Keep hidden. Oldest first, so the inbox can order by age. */
+    async promotions(companyId: string): Promise<Promotion[]> {
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      const quarantined = (column: typeof taskComments.sourceTrust | typeof documents.sourceTrust) =>
+        and(isNotNull(column), sql`${column} ->> 'state' = 'quarantined'`, sql`${column} -> 'keptHidden' is null`);
+      const commentRows = await db
+        .select({ id: taskComments.id, taskId: taskComments.taskId, body: taskComments.body, sourceTrust: taskComments.sourceTrust, createdAt: taskComments.createdAt })
+        .from(taskComments)
+        .where(and(eq(taskComments.companyId, companyId), quarantined(taskComments.sourceTrust)));
+      const documentRows = await db
+        .select({ id: documents.id, ownerKind: documents.ownerKind, ownerId: documents.ownerId, title: documents.title, sourceTrust: documents.sourceTrust, createdAt: documents.createdAt })
+        .from(documents)
+        .where(and(eq(documents.companyId, companyId), quarantined(documents.sourceTrust)));
+      const items: Promotion[] = [
+        ...commentRows.map((row) => ({ kind: "comment" as const, id: row.id, title: row.body.slice(0, 80), taskId: row.taskId, sourceAgentId: row.sourceTrust!.sourceAgentId, since: row.createdAt.toISOString() })),
+        ...documentRows.map((row) => ({ kind: "document" as const, id: row.id, title: row.title, taskId: row.ownerKind === "task" ? row.ownerId : null, sourceAgentId: row.sourceTrust!.sourceAgentId, since: row.createdAt.toISOString() })),
+      ];
+      return items.sort((a, b) => Date.parse(a.since) - Date.parse(b.since) || (a.id < b.id ? -1 : 1));
+    },
+
+    /** Publish promotes it for everyone; Keep hidden records the decision so the question is asked once. */
+    async decide(companyId: string, kind: "comment" | "document", id: string, action: "publish" | "keep_hidden", actor: Actor): Promise<void> {
+      const table = kind === "comment" ? taskComments : documents;
+      const [row] = await db
+        .select({ id: table.id, sourceTrust: table.sourceTrust })
+        .from(table)
+        .where(and(eq(table.companyId, companyId), eq(table.id, id)))
+        .limit(1);
+      if (!row || !row.sourceTrust) throw new NotFoundError("No quarantined artifact with that id", { kind, id });
+      const next: SourceTrust =
+        action === "publish" ? { ...row.sourceTrust, state: "promoted", promotedBy: actor, promotedAt: new Date().toISOString() } : { ...row.sourceTrust, keptHidden: true };
+      await db.update(table).set({ sourceTrust: next }).where(and(eq(table.companyId, companyId), eq(table.id, id)));
+      deps.log.info("quarantined artifact decided", { companyId, kind, id, action });
+    },
+  };
+}
+
+export type TrustService = ReturnType<typeof createTrustService>;

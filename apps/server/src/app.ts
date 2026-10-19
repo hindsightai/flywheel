@@ -27,6 +27,7 @@ import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { secretRoutes } from "./routes/secrets";
 import { taskRoutes } from "./routes/tasks";
+import { trustRoutes } from "./routes/trust";
 import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
@@ -48,6 +49,7 @@ import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretsService } from "./services/secrets";
 import { createTaskService } from "./services/tasks";
+import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
 
 export interface RuntimeOptions {
@@ -81,6 +83,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
+  // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
+  const trust = createTrustService({ db: deps.db, log: deps.log });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
   // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
   // instead of storing a value in the clear.
@@ -125,21 +129,21 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, secrets, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, secrets, memory, trust }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -166,12 +170,13 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
-  app.route("/", agentMeRoutes({ principal, agentApi }));
+  app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
+  app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
-  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
+  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
-  app.route("/", documentRoutes({ documents, currentActor }));
+  app.route("/", documentRoutes({ documents, currentActor, principal, trust, db: deps.db }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));

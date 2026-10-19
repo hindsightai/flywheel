@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, max, sql } from "drizzle-orm";
 import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
-import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary } from "@hindsight-os/shared";
+import type { Document, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type DocumentRow = typeof documents.$inferSelect;
@@ -157,4 +157,12 @@ export async function countRevisionsForRun(db: Executor, companyId: string, owne
 export async function maxRevisionNumber(tx: Executor, documentId: string): Promise<number> {
   const [row] = await tx.select({ n: max(documentRevisions.revisionNumber) }).from(documentRevisions).where(eq(documentRevisions.documentId, documentId));
   return row?.n ?? 0;
+}
+
+/** P3 trust: the quarantine stamp lives on the document, not the revision, so one decision covers the current body. */
+export async function setDocumentSourceTrust(db: Executor, companyId: string, id: string, sourceTrust: SourceTrust | null): Promise<void> {
+  await db
+    .update(documents)
+    .set({ sourceTrust, updatedAt: new Date() })
+    .where(and(eq(documents.companyId, companyId), eq(documents.id, id)));
 }

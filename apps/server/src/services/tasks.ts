@@ -1,5 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
+  SourceTrust,
   Task,
   TaskActivity,
   TaskActivityKind,
@@ -68,6 +69,12 @@ interface ActivityEvent {
 export function normalizeRelation(taskId: string, relatedTaskId: string, kind: TaskRelationKind): { taskId: string; relatedTaskId: string } {
   if (kind === "blocks" || taskId < relatedTaskId) return { taskId, relatedTaskId };
   return { taskId: relatedTaskId, relatedTaskId: taskId };
+}
+
+/** What a comment write may carry besides its body: no wake, and the quarantine stamp a reviewed agent's words get. */
+export interface AddCommentOptions {
+  silent?: boolean | undefined;
+  sourceTrust?: SourceTrust | undefined;
 }
 
 /**
@@ -231,19 +238,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     );
   }
 
+  /** `sourceTrust` is the quarantine stamp a reviewed agent's comment carries; the route computes it from the principal. */
   /**
    * `addComment`'s body, callable inside another transaction. `silent: true` writes no wake: the run that delivers a
    * queued comment is already the wake (Task 7's deliverQueued).
    */
-  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
+    const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
-    if (!options.silent && !selfComment && !isClosed(task.status)) {
+    if (!silent && !selfComment && !isClosed(task.status)) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       }
@@ -492,7 +502,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
-    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
       void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);

@@ -1,6 +1,6 @@
 import { and, asc, count, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentHarness, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
+import type { Agent, AgentHarness, AgentPermissions, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
@@ -18,6 +18,7 @@ export interface AgentChanges {
   pausedAt?: Date | null;
   lastError?: string | null;
   heartbeat?: HeartbeatPolicy;
+  permissions?: AgentPermissions;
   harness?: AgentHarness | null;
   lastCheckInAt?: Date | null;
   lastRunAt?: Date | null;
@@ -136,4 +137,12 @@ export interface AgentBlockedColumns {
 }
 export async function setAgentBlocked(db: Executor, companyId: string, id: string, columns: AgentBlockedColumns): Promise<void> {
   await db.update(agents).set(columns).where(and(eq(agents.companyId, companyId), eq(agents.id, id)));
+}
+
+/** P3 trust: the whole `permissions` object is replaced, so the stored shape is always the one the service computed. */
+export async function setAgentPermissions(db: Executor, companyId: string, agentId: string, permissions: AgentPermissions): Promise<void> {
+  await db
+    .update(agents)
+    .set({ permissions, updatedAt: sql`now()` })
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
 }

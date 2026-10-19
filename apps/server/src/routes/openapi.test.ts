@@ -37,6 +37,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/agents/{id}/retire",
       "/api/v1/companies/{companyId}/agents/{id}/runs",
       "/api/v1/companies/{companyId}/agents/{id}/test-environment",
+      "/api/v1/companies/{companyId}/agents/{id}/trust",
       "/api/v1/companies/{companyId}/agents/{id}/wakes",
       "/api/v1/companies/{companyId}/agents/{id}/wakeup",
       "/api/v1/companies/{companyId}/comments/{id}",
@@ -55,6 +56,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/overview",
       "/api/v1/companies/{companyId}/projects",
       "/api/v1/companies/{companyId}/projects/{id}",
+      "/api/v1/companies/{companyId}/promotions",
+      "/api/v1/companies/{companyId}/promotions/{id}/decide",
       "/api/v1/companies/{companyId}/queued-comments/{id}",
       "/api/v1/companies/{companyId}/relations/{id}",
       "/api/v1/companies/{companyId}/runs",
@@ -151,6 +154,14 @@ describe("OpenAPI document", () => {
       "CompanySecretPut",
       "OnboardingRequest",
       "OnboardingResult",
+      // P3 trust: the preset and its boundary, the quarantine stamp, and the one question a quarantined artifact asks.
+      "AgentTrust",
+      "AgentTrustPatch",
+      "LowTrustBoundary",
+      "AssignmentPolicy",
+      "SourceTrust",
+      "Promotion",
+      "PromotionList",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

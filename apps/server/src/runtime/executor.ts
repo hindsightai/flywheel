@@ -23,6 +23,7 @@ import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
+import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import { buildRunPrompt } from "./prompt";
@@ -53,6 +54,8 @@ export interface ExecutorDeps {
   /** The company's own provider credentials, decrypted for the child that needs them (never logged, never in a run's record). */
   secrets: Pick<SecretsService, "readValue">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
+  /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
+  trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
 }
 
@@ -215,7 +218,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const wakeComments = [];
     const thread = [];
     for (const c of comments) {
-      const entry = { author: await label(c.authorKind, c.authorId), body: c.body, createdAt: c.createdAt.toISOString() };
+      const entry = { author: await label(c.authorKind, c.authorId), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, run.agentId), createdAt: c.createdAt.toISOString() };
       if (wakeIds.has(c.id)) wakeComments.push(entry);
       else thread.push(entry);
     }
@@ -223,7 +226,7 @@ export function createExecutor(deps: ExecutorDeps) {
     if (task) {
       for (const d of await listDocumentsByOwner(db, run.companyId, "task", task.id)) {
         const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
-        if (rev) documents.push({ key: d.key, title: d.title, body: rev.body });
+        if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
       }
     }
     const goal = task?.goalId ? await findGoal(db, run.companyId, task.goalId) : null;

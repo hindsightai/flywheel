@@ -10,15 +10,22 @@ import {
   DocumentRevision,
   DocumentRevisionList,
 } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import type { Database } from "@hindsight-os/db";
+import type { SourceTrust } from "@hindsight-os/shared";
+import type { CurrentActorResolver, PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { DocumentService } from "../services/documents";
+import type { TrustService } from "../services/trust";
 import { CompanyIdParam, CompanyScopedIdParam, RevisionParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface DocumentRouteDeps {
   documents: DocumentService;
   currentActor: CurrentActorResolver;
+  /** The quarantine stamp on a reviewed agent's write, and the redaction on another agent's read. */
+  principal: PrincipalResolver;
+  trust: TrustService;
+  db: Database;
 }
 
 const tags = ["Documents"];
@@ -116,22 +123,36 @@ const deleteRoute = createRoute({
 
 export function documentRoutes(deps: DocumentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  /** A reviewed agent's write is quarantined; everyone else's carries no stamp. */
+  const stampFor = async (c: Parameters<PrincipalResolver>[0], companyId: string): Promise<{ sourceTrust?: SourceTrust }> => {
+    const p = await deps.principal(c);
+    if (p.kind !== "agent") return {};
+    const sourceTrust = await deps.trust.sourceTrustFor(deps.db, companyId, p.agentId, p.runId);
+    return sourceTrust ? { sourceTrust } : {};
+  };
+  /** An agent reading another reviewed agent's unpublished body gets the one fixed sentence in its place. */
+  const readable = async (c: Parameters<PrincipalResolver>[0], detail: DocumentDetail): Promise<DocumentDetail> => {
+    const p = await deps.principal(c);
+    const body = deps.trust.redactForAgent({ body: detail.currentRevision.body, sourceTrust: detail.sourceTrust }, p).body;
+    return body === detail.currentRevision.body ? detail : { ...detail, currentRevision: { ...detail.currentRevision, body } };
+  };
   app.openapi(listRoute, async (c) => {
     const { ownerKind, ownerId } = c.req.valid("query");
     return c.json({ items: await deps.documents.list(c.req.valid("param").companyId, ownerKind, ownerId) }, 200);
   });
   app.openapi(createDocumentRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    return c.json(await deps.documents.create(c.req.valid("param").companyId, c.req.valid("json"), actor), 201);
+    return c.json(await deps.documents.create(companyId, c.req.valid("json"), actor, await stampFor(c, companyId)), 201);
   });
   app.openapi(getRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.documents.get(companyId, id), 200);
+    return c.json(await readable(c, await deps.documents.get(companyId, id)), 200);
   });
   app.openapi(reviseRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    return c.json(await deps.documents.revise(companyId, id, c.req.valid("json"), actor), 200);
+    return c.json(await deps.documents.revise(companyId, id, c.req.valid("json"), actor, await stampFor(c, companyId)), 200);
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -143,7 +164,12 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   });
   app.openapi(revisionRoute, async (c) => {
     const { companyId, id, n } = c.req.valid("param");
-    return c.json(await deps.documents.revision(companyId, id, n), 200);
+    const revision = await deps.documents.revision(companyId, id, n);
+    const p = await deps.principal(c);
+    if (p.kind !== "agent") return c.json(revision, 200);
+    // The stamp is on the document, so the body of any revision of a quarantined document is hidden with it.
+    const { sourceTrust } = await deps.documents.get(companyId, id);
+    return c.json({ ...revision, body: deps.trust.bodyForAgent(revision.body, sourceTrust, p.agentId) }, 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
