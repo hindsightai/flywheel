@@ -7,8 +7,10 @@ import type { Config } from "./config";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { companyRoutes } from "./routes/companies";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { meRoutes } from "./routes/me";
+import { createCompanyService } from "./services/companies";
 
 export type AppDeps = HealthDeps & {
   log: Logger;
@@ -39,6 +41,8 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
 
   app.route("/", healthRoutes(config, deps));
   app.route("/", meRoutes(deps));
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
+  app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

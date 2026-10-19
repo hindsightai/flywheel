@@ -1,0 +1,74 @@
+import { asc, eq } from "drizzle-orm";
+import { companies, companyMembers, type Executor } from "@hindsight-os/db";
+import type { Company, CompanySettings, MemberRole } from "@hindsight-os/shared";
+
+export type CompanyRow = typeof companies.$inferSelect;
+export type NewCompanyRow = typeof companies.$inferInsert;
+
+/** The mutable fields; built with conditional assignment so no key is ever explicitly undefined. */
+export interface CompanyChanges {
+  name?: string;
+  description?: string;
+  mission?: string;
+  settings?: CompanySettings;
+}
+
+export function toCompany(row: CompanyRow): Company {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    mission: row.mission,
+    settings: row.settings,
+    taskKey: row.taskKey,
+    nextTaskNumber: row.nextTaskNumber,
+    hindsightBankId: row.hindsightBankId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function findCompanyById(db: Executor, id: string): Promise<CompanyRow | null> {
+  const [row] = await db.select().from(companies).where(eq(companies.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function findCompanyBySlug(db: Executor, slug: string): Promise<CompanyRow | null> {
+  const [row] = await db.select().from(companies).where(eq(companies.slug, slug)).limit(1);
+  return row ?? null;
+}
+
+export async function listCompaniesForUser(db: Executor, userId: string): Promise<CompanyRow[]> {
+  const rows = await db
+    .select({ company: companies })
+    .from(companyMembers)
+    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
+    .where(eq(companyMembers.userId, userId))
+    .orderBy(asc(companies.name));
+  return rows.map((r) => r.company);
+}
+
+export async function insertCompany(db: Executor, row: NewCompanyRow): Promise<CompanyRow> {
+  const [inserted] = await db.insert(companies).values(row).returning();
+  if (!inserted) throw new Error("insert into companies returned no row");
+  return inserted;
+}
+
+export async function addMember(db: Executor, companyId: string, userId: string, role: MemberRole): Promise<void> {
+  await db.insert(companyMembers).values({ companyId, userId, role });
+}
+
+export async function updateCompany(db: Executor, id: string, changes: CompanyChanges): Promise<CompanyRow | null> {
+  const [row] = await db
+    .update(companies)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(eq(companies.id, id))
+    .returning();
+  return row ?? null;
+}
+
+export async function deleteCompany(db: Executor, id: string): Promise<boolean> {
+  const rows = await db.delete(companies).where(eq(companies.id, id)).returning({ id: companies.id });
+  return rows.length > 0;
+}
