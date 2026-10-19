@@ -1,9 +1,18 @@
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList } from "@hindsight-os/shared";
+import { createClaudeLocalAdapter } from "./claude-local";
+import { createCodexLocalAdapter } from "./codex-local";
 import type { AdapterModule } from "./contract";
 import { createFakeAdapter } from "./fake";
+import { createHttpAdapter } from "./http";
+import { createProcessAdapter } from "./process";
 
 export interface AdapterRegistry {
   get(kind: string): AdapterModule | null;
   list(): AdapterModule[];
+  /** Detected harnesses for the UI and P1's onboarding, with detection cached for 60 s. */
+  describe(): Promise<DetectedHarnessList>;
+  /** The recommended kind, else `process`. */
+  defaultKind(): Promise<DetectedHarnessKind>;
 }
 
 export interface RegistryOptions {
@@ -16,8 +25,38 @@ export interface RegistryOptions {
   detect?: boolean;
 }
 
-/** Task 6 ships the fake alone so a claimed wake has something to run; Task 8 adds process, http, claude_local, codex_local, and detection. */
+/** Static for P2; P4 adds install and reload. Order is the preference order for the recommendation. */
 export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry {
-  const modules: AdapterModule[] = options.includeFake ? [options.fake ?? createFakeAdapter()] : [];
-  return { get: (kind) => modules.find((m) => m.kind === kind) ?? null, list: () => [...modules] };
+  const modules: AdapterModule[] = [createClaudeLocalAdapter(), createCodexLocalAdapter(), createProcessAdapter(), createHttpAdapter()];
+  if (options.includeFake) modules.push(options.fake ?? createFakeAdapter());
+  const detect = options.detect ?? true;
+  let cache: { at: number; items: DetectedHarness[] } | null = null;
+  async function describeAll(): Promise<DetectedHarness[]> {
+    if (cache && Date.now() - cache.at < 60_000) return cache.items;
+    const items = await Promise.all(
+      modules.map(async (m): Promise<DetectedHarness> => {
+        const d = detect || m.binary === null ? await m.detect() : { status: "missing" as const, path: null, version: null, account: null };
+        const models = m.listModels && d.status !== "missing" ? await m.listModels({}).catch(() => []) : [];
+        return { kind: m.kind, label: m.label, binary: m.binary, status: d.status, path: d.path, version: d.version, account: d.account, adapter: true, install: m.install, apiKeyEnv: m.apiKeyEnv, models, defaultModel: models[0] ?? null, fields: m.getConfigSchema() };
+      }),
+    );
+    cache = { at: Date.now(), items };
+    return items;
+  }
+  async function recommended(items: DetectedHarness[]): Promise<DetectedHarnessKind | null> {
+    if (options.preferFake && modules.some((m) => m.kind === "fake")) return "fake";
+    const cli = items.find((h) => (h.kind === "claude_local" || h.kind === "codex_local") && h.status === "ready");
+    return cli?.kind ?? null;
+  }
+  return {
+    get: (kind) => modules.find((m) => m.kind === kind) ?? null,
+    list: () => [...modules],
+    async describe() {
+      const items = await describeAll();
+      return { items, recommended: await recommended(items) };
+    },
+    async defaultKind() {
+      return (await recommended(await describeAll())) ?? "process";
+    },
+  };
 }

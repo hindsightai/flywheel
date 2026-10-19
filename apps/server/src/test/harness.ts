@@ -72,7 +72,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     if (!appRef.app) throw new Error("the app is not built yet");
     return appRef.app.request(input, init);
   });
-  // No PATH probe, no CLI ever spawned: the registry holds the fake alone.
+  // No PATH probe, no CLI ever spawned: the CLIs report `missing`, nothing is recommended, and the fake is steerable.
   const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false });
   const deps = {
     log: silentLog,
@@ -85,8 +85,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",
-      // Hires land on the fake adapter, so a suite that drives the runtime never spawns a real CLI.
-      defaultHarness: () => ({ kind: "fake", config: {} }),
+      // With the fake adapter on (the default), hires land on it, so a suite that drives the runtime never spawns a real CLI;
+      // `fakeAdapter: false` leaves the hire default to the registry (`process` here, since nothing is detected).
+      defaultHarness: config.fakeAdapter ? () => ({ kind: "fake", config: {} }) : undefined,
     },
   };
   const services = createServices({ config, deps });

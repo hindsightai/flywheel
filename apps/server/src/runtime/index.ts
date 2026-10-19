@@ -16,7 +16,7 @@ import { createScheduler } from "./scheduler";
 export interface RuntimeDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "runtimeTickMs" | "publicUrl">;
+  config: Pick<Config, "runtimeTickMs" | "publicUrl" | "agentMcpBin">;
   registry: AdapterRegistry;
   services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */

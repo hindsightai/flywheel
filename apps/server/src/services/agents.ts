@@ -16,11 +16,13 @@ import {
   type AgentHired,
   type AgentMemory,
   type AgentPatch,
+  type EnvironmentTest,
   type OrgChart,
   type OrgChartNode,
   type WakeupCreate,
   type WakeupResult,
 } from "@hindsight-os/shared";
+import type { AdapterRegistry } from "../adapters/registry";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -45,8 +47,10 @@ export interface AgentServiceDeps {
   wakes: WakeService;
   /** The run service (Task 5); until then `{ cancelActiveForAgent: async () => 0 }`. */
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
-  /** What a hire without `harness` gets: the registry's recommendation from Task 8 on. */
-  defaultHarness: () => AgentHarness;
+  /** Validates a harness kind on hire and patch, and runs the setup checks behind test-environment. */
+  registry: Pick<AdapterRegistry, "get">;
+  /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
+  defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -125,6 +129,14 @@ export function createAgentService(deps: AgentServiceDeps) {
 
   const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
 
+  /** 400 on a kind the registry does not know, so an agent never lands on a harness nothing can run. */
+  function validateHarness(harness: AgentHarness): AgentHarness {
+    if (!deps.registry.get(harness.kind)) {
+      throw new ValidationError("Request validation failed", { fields: [{ path: "harness.kind", message: `Unknown harness "${harness.kind}"` }] });
+    }
+    return harness;
+  }
+
   /** The API shape with the live run count filled in. */
   async function present(executor: Executor, row: repo.AgentRow): Promise<Agent> {
     const agent = repo.toAgent(row);
@@ -183,7 +195,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
         status: input.status,
         reportsToAgentId: managerId,
-        harness: input.harness ?? deps.defaultHarness(),
+        harness: input.harness ? validateHarness(input.harness) : await deps.defaultHarness(),
         avatarSeed: id,
       });
     } catch (err) {
@@ -237,8 +249,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           }
           changes.heartbeat = parsed.data;
         }
-        // Validated against the registry in Task 8; until then any kind is accepted.
-        if (patch.harness !== undefined) changes.harness = patch.harness;
+        if (patch.harness !== undefined) changes.harness = validateHarness(patch.harness);
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
         return updated;
@@ -302,6 +313,15 @@ export function createAgentService(deps: AgentServiceDeps) {
         return updated!;
       });
       return present(db, row);
+    },
+
+    /** The adapter's own setup checks for this agent's harness and config, as sentences for the agent page's "Test setup" button. */
+    async testEnvironment(companyId: string, id: string): Promise<EnvironmentTest> {
+      const agent = await load(companyId, id);
+      if (!agent.harness) throw new NotFoundError("Agent has no harness", { companyId, agentId: id });
+      const adapter = deps.registry.get(agent.harness.kind);
+      if (!adapter) throw new NotFoundError(`No adapter for harness "${agent.harness.kind}"`, { companyId, agentId: id, kind: agent.harness.kind });
+      return adapter.testEnvironment({ config: agent.harness.config, timeoutMs: 45_000 });
     },
 
     async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {

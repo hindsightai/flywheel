@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, OrgChart, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
+import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
@@ -174,6 +174,15 @@ const clearErrorRoute = createRoute({
   responses: { 200: agentJson("Cleared"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
 
+const testEnvironmentRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/agents/{id}/test-environment",
+  tags,
+  summary: "Run the harness's setup checks for this agent and answer each as a sentence",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Checks", content: { "application/json": { schema: EnvironmentTest } } }, 400: errorResponse("Malformed id"), 404: errorResponse("Agent not found, or it has no harness") },
+});
+
 const wakesRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/agents/{id}/wakes",
@@ -222,6 +231,10 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(clearErrorRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.agents.clearError(companyId, id), 200);
+  });
+  app.openapi(testEnvironmentRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.agents.testEnvironment(companyId, id), 200);
   });
   app.openapi(wakesRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

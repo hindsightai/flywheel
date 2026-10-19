@@ -25,6 +25,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/agents/{id}/pause",
       "/api/v1/companies/{companyId}/agents/{id}/resume",
       "/api/v1/companies/{companyId}/agents/{id}/retire",
+      "/api/v1/companies/{companyId}/agents/{id}/test-environment",
       "/api/v1/companies/{companyId}/agents/{id}/wakes",
       "/api/v1/companies/{companyId}/agents/{id}/wakeup",
       "/api/v1/companies/{companyId}/comments/{id}",
@@ -67,6 +68,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks/{id}/thread",
       "/api/v1/companies/{id}",
       "/api/v1/health",
+      "/api/v1/instance/harnesses",
       "/api/v1/me",
     ]);
     const components = [

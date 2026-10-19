@@ -1,6 +1,7 @@
 import type { Database } from "@hindsight-os/db";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
+import { agentMcpSpec } from "../adapters/mcp-config";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -17,7 +18,7 @@ import type { RunService } from "./runs";
 export interface ExecutorDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "publicUrl">;
+  config: Pick<Config, "publicUrl" | "agentMcpBin">;
   registry: AdapterRegistry;
   /** scheduler.kick, late-bound by runtime/index.ts: a finished run frees a slot or promotes deferred wakes, so the next claim should not wait a whole tick. */
   kick: () => void;
@@ -88,7 +89,7 @@ export function createExecutor(deps: ExecutorDeps) {
         systemPrompt: agent.charter || null,
         config: agent.harness.config,
         env,
-        mcp: { name: "hindsight-os", command: process.execPath, args: [], env },
+        mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: null,
         forceFreshSession: run.forceFreshSession,
         signal: controller.signal,

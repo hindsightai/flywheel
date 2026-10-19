@@ -15,6 +15,7 @@ import { agentRoutes } from "./routes/agents";
 import { companyRoutes } from "./routes/companies";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
+import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { meRoutes } from "./routes/me";
@@ -41,8 +42,8 @@ import { createWakeService } from "./services/wakes";
 export interface RuntimeOptions {
   /** Whether an enqueued wake and a finished run kick the scheduler at once (the product). The manual test harness passes false, so nothing ticks unless a suite calls tick(). Defaults to true. */
   autoKick?: boolean | undefined;
-  /** The harness a hire gets when the request names none: the registry's recommendation from Task 8 on. Defaults to `process`. */
-  defaultHarness?: (() => AgentHarness) | undefined;
+  /** The harness a hire gets when the request names none; defaults to the registry's recommendation (`process` when no CLI is detected). The test harness pins the fake. */
+  defaultHarness?: (() => AgentHarness | Promise<AgentHarness>) | undefined;
 }
 
 export type AppDeps = HealthDeps & {
@@ -85,7 +86,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     blockers,
     wakes,
     runs,
-    defaultHarness: deps.runtime?.defaultHarness ?? (() => ({ kind: "process", config: {} })),
+    registry,
+    defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
   const goals = createGoalService({ db: deps.db, log: deps.log });
   const projects = createProjectService({ db: deps.db, log: deps.log });
@@ -102,7 +104,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, runtime } = services;
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, registry, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -126,6 +128,7 @@ export function createApp({ config, deps, services = createServices({ config, de
 
   app.route("/", healthRoutes(config, deps));
   app.route("/", meRoutes(deps));
+  app.route("/", harnessRoutes({ registry }));
   app.route("/", companyRoutes({ companies, currentUser: deps.currentUser }));
   app.route("/", agentRoutes({ agents, keys, currentActor }));
   app.route("/", agentMeRoutes({ principal, agentApi }));

@@ -1,0 +1,74 @@
+import { spawn } from "node:child_process";
+
+export interface SpawnOptions {
+  command: string;
+  args: string[];
+  stdin: string | null;
+  cwd: string;
+  env: Record<string, string>;
+  signal: AbortSignal;
+  /** Milliseconds between SIGTERM and SIGKILL on abort (Paperclip clamps to 100 ms .. 30 s; default 5 s). */
+  graceMs?: number;
+  onStdout(chunk: string): Promise<void>;
+  onStderr(chunk: string): Promise<void>;
+  onSpawn(pid: number): Promise<void>;
+}
+
+export interface SpawnResult {
+  exitCode: number | null;
+  signal: string | null;
+  aborted: boolean;
+  timedOut: boolean;
+  spawnError: string | null;
+}
+
+/**
+ * One child in its own process group (so a harness's grandchildren die with it), stdout and stderr delivered
+ * line by line in order, stdin written once and closed. Never throws: a spawn failure is a result.
+ */
+export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
+  return new Promise((resolve) => {
+    const grace = Math.min(30_000, Math.max(100, options.graceMs ?? 5_000));
+    let aborted = false;
+    let settled = false;
+    const finish = (r: SpawnResult) => {
+      if (settled) return;
+      settled = true;
+      options.signal.removeEventListener("abort", onAbort);
+      resolve(r);
+    };
+    const child = spawn(options.command, options.args, { cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+    const chain = { p: Promise.resolve() };
+    const feed = (handler: (c: string) => Promise<void>) => (data: Buffer) => {
+      const text = data.toString("utf8");
+      chain.p = chain.p.then(() => handler(text)).catch(() => undefined);
+    };
+    child.stdout.on("data", feed(options.onStdout));
+    child.stderr.on("data", feed(options.onStderr));
+    child.on("error", (err) => finish({ exitCode: null, signal: null, aborted, timedOut: false, spawnError: err.message }));
+    child.on("spawn", () => {
+      void options.onSpawn(child.pid ?? -1);
+      if (options.stdin !== null) child.stdin.end(options.stdin);
+      else child.stdin.end();
+    });
+    child.on("close", (code, signal) => {
+      void chain.p.then(() => finish({ exitCode: code, signal, aborted, timedOut: false, spawnError: null }));
+    });
+    const kill = (sig: NodeJS.Signals) => {
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, sig);
+        else child.kill(sig);
+      } catch {
+        // already gone
+      }
+    };
+    const onAbort = () => {
+      aborted = true;
+      kill("SIGTERM");
+      const t = setTimeout(() => kill("SIGKILL"), grace);
+      t.unref();
+    };
+    if (options.signal.aborted) onAbort();
+    else options.signal.addEventListener("abort", onAbort, { once: true });
+  });
+}

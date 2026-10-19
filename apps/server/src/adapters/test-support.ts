@@ -1,0 +1,57 @@
+import { randomUUID } from "node:crypto";
+import type { AdapterExecutionContext } from "./contract";
+
+export interface RecordingContext extends AdapterExecutionContext {
+  logs: { stdout: string[]; stderr: string[] };
+  events: { kind: string; data: Record<string, unknown> }[];
+  pids: (number | null)[];
+  sessions: { sessionId: string; model: string | null }[];
+}
+
+/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env, an inert MCP spec, and a never-aborting signal. */
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session">> = {}): RecordingContext {
+  const runId = randomUUID();
+  const companyId = randomUUID();
+  const agentId = randomUUID();
+  const task = overrides.task === undefined ? { id: randomUUID(), identifier: "ACME-1", title: "Test task" } : overrides.task;
+  const env: Record<string, string> = {
+    HOS_API_URL: "http://hos.test",
+    HOS_API_KEY: "hos_ak_test",
+    HOS_COMPANY_ID: companyId,
+    HOS_AGENT_ID: agentId,
+    HOS_RUN_ID: runId,
+    ...(task ? { HOS_TASK_ID: task.id } : {}),
+    HOS_WAKE_REASON: "manual",
+  };
+  const ctx: RecordingContext = {
+    runId,
+    companyId,
+    agent: { id: agentId, slug: "writer", name: "Writer", harness: "test" },
+    task,
+    prompt: overrides.prompt ?? "Do the task.",
+    systemPrompt: overrides.systemPrompt ?? null,
+    config: overrides.config ?? {},
+    env,
+    mcp: { name: "hindsight_os", command: process.execPath, args: ["-e", ""], env },
+    session: overrides.session ?? null,
+    forceFreshSession: false,
+    signal: overrides.signal ?? new AbortController().signal,
+    logs: { stdout: [], stderr: [] },
+    events: [],
+    pids: [],
+    sessions: [],
+    async onLog(stream, chunk) {
+      ctx.logs[stream].push(chunk);
+    },
+    async onEvent(kind, data) {
+      ctx.events.push({ kind, data });
+    },
+    async onProcessStarted(pid) {
+      ctx.pids.push(pid);
+    },
+    async onSession(sessionId, model) {
+      ctx.sessions.push({ sessionId, model });
+    },
+  };
+  return ctx;
+}

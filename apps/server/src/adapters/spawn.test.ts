@@ -1,0 +1,24 @@
+import { spawnWithStreams } from "./spawn";
+
+describe("spawnWithStreams", () => {
+  it("streams stdout and stderr by line, reports exit code, and feeds stdin", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const r = await spawnWithStreams({ command: process.execPath, args: ["-e", "process.stdin.on('data', d => { process.stdout.write('got ' + d); process.stderr.write('warn\\n'); process.exit(3) })"], stdin: "hi\n", cwd: process.cwd(), env: {}, signal: new AbortController().signal, onStdout: async (c) => { out.push(c); }, onStderr: async (c) => { err.push(c); }, onSpawn: async () => {} });
+    expect(out.join("")).toBe("got hi\n");
+    expect(err.join("")).toBe("warn\n");
+    expect(r).toMatchObject({ exitCode: 3, signal: null, timedOut: false });
+  });
+  it("kills the process group on abort with the grace period and reports the signal", async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 100);
+    const r = await spawnWithStreams({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], stdin: null, cwd: process.cwd(), env: {}, signal: controller.signal, graceMs: 200, onStdout: async () => {}, onStderr: async () => {}, onSpawn: async () => {} });
+    expect(r.exitCode).toBeNull();
+    expect(["SIGTERM", "SIGKILL"]).toContain(r.signal);
+    expect(r.aborted).toBe(true);
+  });
+  it("reports a missing binary as a spawn error, not a throw", async () => {
+    const r = await spawnWithStreams({ command: "/definitely/not/here", args: [], stdin: null, cwd: process.cwd(), env: {}, signal: new AbortController().signal, onStdout: async () => {}, onStderr: async () => {}, onSpawn: async () => {} });
+    expect(r.spawnError).toMatch(/ENOENT/);
+  });
+});
