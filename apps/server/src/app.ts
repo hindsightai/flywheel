@@ -12,9 +12,11 @@ import { companyRoutes } from "./routes/companies";
 import { goalRoutes } from "./routes/goals";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { meRoutes } from "./routes/me";
+import { projectRoutes } from "./routes/projects";
 import { createAgentService } from "./services/agents";
 import { createCompanyService } from "./services/companies";
 import { createGoalService } from "./services/goals";
+import { createProjectService } from "./services/projects";
 
 export type AppDeps = HealthDeps & {
   log: Logger;
@@ -51,6 +53,8 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   app.route("/", agentRoutes({ agents }));
   const goals = createGoalService({ db: deps.db, log: deps.log });
   app.route("/", goalRoutes({ goals }));
+  const projects = createProjectService({ db: deps.db, log: deps.log });
+  app.route("/", projectRoutes({ projects }));
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",
