@@ -2,6 +2,7 @@ import type { Database } from "@hindsight-os/db";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import type { Logger } from "../log";
+import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
@@ -17,7 +18,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "publicUrl">;
   registry: AdapterRegistry;
-  services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService };
+  services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -31,7 +32,7 @@ export function createRuntime(deps: RuntimeDeps) {
   const harnessConfigured = (harness: { kind: string; config: Record<string, unknown> } | null) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false);
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
-  const executor = createExecutor({ db, log, config, registry, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, kick: () => kicker.kick() });
+  const executor = createExecutor({ db, log, config, registry, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agentApi: services.agentApi, kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   return {

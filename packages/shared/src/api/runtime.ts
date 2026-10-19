@@ -263,8 +263,11 @@ export const QueuedComment = z
   .meta({ id: "QueuedComment" });
 export type QueuedComment = z.infer<typeof QueuedComment>;
 export const QueuedCommentCreate = z.object({ body: z.string().trim().min(1).max(50000), mode: QueuedCommentMode.default("steer") }).meta({ id: "QueuedCommentCreate" });
+export type QueuedCommentCreate = z.infer<typeof QueuedCommentCreate>;
 export const QueuedCommentOrder = z.object({ orderedIds: z.array(Id).min(1) }).meta({ id: "QueuedCommentOrder" });
+export type QueuedCommentOrder = z.infer<typeof QueuedCommentOrder>;
 export const QueuedCommentList = z.object({ items: z.array(QueuedComment) }).meta({ id: "QueuedCommentList" });
+export type QueuedCommentList = z.infer<typeof QueuedCommentList>;
 
 export const AgentMe = z
   .object({ id: Id, companyId: Id, slug: z.string(), name: z.string(), title: z.string(), charter: z.string(), status: z.string(), runId: Id.nullable(), taskId: Id.nullable(), claims: z.array(z.string()) })

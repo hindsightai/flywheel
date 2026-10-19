@@ -87,15 +87,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     runs,
     defaultHarness: deps.runtime?.defaultHarness ?? (() => ({ kind: "process", config: {} })),
   });
-  const agentApi = createAgentApiService({ db: deps.db });
   const goals = createGoalService({ db: deps.db, log: deps.log });
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks }, bus, runs, autoKick });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi }, bus, runs, autoKick });
   if (autoKick) kicker.kick = runtime.kick;
   return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, registry, runtime };
 }
@@ -131,7 +131,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
-  app.route("/", taskRoutes({ tasks, currentActor, runs, bus }));
+  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
   app.route("/", runRoutes({ runs, bus }));
   app.route("/", documentRoutes({ documents, currentActor }));
   app.route("/", inboxRoutes({ inbox, principal }));

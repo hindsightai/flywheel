@@ -25,6 +25,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgentBySlug } from "../repos/agents";
+import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
@@ -193,17 +194,42 @@ export function createTaskService(deps: TaskServiceDeps) {
         const parent = row.parentTaskId ? await repo.findTask(tx, companyId, row.parentTaskId) : null;
         const children = await repo.listChildren(tx, companyId, row.id);
         const relationRows = await relations.listRelationsForTask(tx, companyId, row.id);
+        const checkout = await findCheckout(tx, row.id);
         return {
           ...repo.toTask(row),
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map(repo.toTaskSummary),
           relations: relationRows.map(relations.toTaskRelation),
-          // Task checkouts arrive with the agent API (Task 7).
-          checkout: null,
+          checkout: checkout ? toTaskCheckout(checkout) : null,
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
+  }
+
+  /**
+   * `addComment`'s body, callable inside another transaction. `silent: true` writes no wake: the run that delivers a
+   * queued comment is already the wake (Task 7's deliverQueued).
+   */
+  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+    const task = await load(tx, companyId, taskId);
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
+    // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
+    await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
+    // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
+    const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
+    const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
+    if (!options.silent && !selfComment && !isClosed(task.status)) {
+      if (assigneeAgent) {
+        await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      }
+      for (const slug of extractMentions(input.body)) {
+        const mentioned = await findAgentBySlug(tx, companyId, slug);
+        if (!mentioned || mentioned.id === assigneeAgent || (actor.kind === "agent" && actor.id === mentioned.id)) continue;
+        await deps.wakes.enqueue(tx, { companyId, agentId: mentioned.id, taskId, reason: "mentioned", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      }
+    }
+    return comments.toTaskComment(inserted);
   }
 
   return {
@@ -419,28 +445,9 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment> {
       await requireCompany(companyId);
-      const row = await db.transaction(async (tx) => {
-        const task = await load(tx, companyId, taskId);
-        const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
-        // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
-        await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
-        // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
-        const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
-        const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
-        if (!selfComment && !isClosed(task.status)) {
-          if (assigneeAgent) {
-            await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
-          }
-          for (const slug of extractMentions(input.body)) {
-            const mentioned = await findAgentBySlug(tx, companyId, slug);
-            if (!mentioned || mentioned.id === assigneeAgent || (actor.kind === "agent" && actor.id === mentioned.id)) continue;
-            await deps.wakes.enqueue(tx, { companyId, agentId: mentioned.id, taskId, reason: "mentioned", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
-          }
-        }
-        return inserted;
-      });
-      return comments.toTaskComment(row);
+      return db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor));
     },
+    addCommentInTx,
 
     /**
      * Author-only enforcement for edit and delete is deferred to authenticated mode: today the

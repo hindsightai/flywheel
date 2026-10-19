@@ -8,6 +8,7 @@ import { findAgent } from "../repos/agents";
 import { findRunById } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import { listDeferredForTask } from "../repos/wakes";
+import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { BlockerService } from "../services/blockers";
 import type { WakeService } from "../services/wakes";
@@ -24,6 +25,7 @@ export interface ExecutorDeps {
   wakes: WakeService;
   blockers: BlockerService;
   keys: AgentKeyService;
+  agentApi: Pick<AgentApiService, "deliverQueued">;
 }
 
 const CANCEL_POLL_MS = 200;
@@ -63,6 +65,8 @@ export function createExecutor(deps: ExecutorDeps) {
     }, CANCEL_POLL_MS);
     cancelPoll.unref();
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
+    // Queued comments become real comments by their authors before the prompt is built, so the run sees them (Task 7).
+    const delivered = task ? await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, runId)) : [];
     const env: Record<string, string> = {
       HOS_API_URL: deps.config.publicUrl,
       HOS_API_KEY: key.token,
@@ -79,8 +83,8 @@ export function createExecutor(deps: ExecutorDeps) {
         companyId: run.companyId,
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: agent.harness.kind },
         task: task ? { id: task.id, identifier: task.identifier, title: task.title } : null,
-        // The prompt builder is Task 9's; until then the agent sees the task's title.
-        prompt: task ? `${task.identifier}: ${task.title}` : `Check in: ${agent.name}`,
+        // The prompt builder is Task 9's; until then the agent sees the task's title and the comments delivered to this run.
+        prompt: [task ? `${task.identifier}: ${task.title}` : `Check in: ${agent.name}`, ...delivered.map((comment) => comment.body)].join("\n\n"),
         systemPrompt: agent.charter || null,
         config: agent.harness.config,
         env,
