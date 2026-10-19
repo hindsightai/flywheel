@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
   Task,
+  TaskBlockerList,
   TaskComment,
   TaskCommentCreate,
   TaskCommentPatch,
@@ -132,6 +133,15 @@ const threadRoute = createRoute({
   },
 });
 
+const blockersRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/blockers",
+  tags,
+  summary: "Why the task stopped, newest first: every stall cause with when it started and how it was resolved",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Blocker history", content: { "application/json": { schema: TaskBlockerList } } }, 404: errorResponse("Not found") },
+});
+
 const addCommentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tasks/{id}/comments",
@@ -206,6 +216,10 @@ export function taskRoutes(deps: TaskRouteDeps) {
   app.openapi(threadRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.tasks.thread(companyId, id), 200);
+  });
+  app.openapi(blockersRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.tasks.blockers(companyId, id), 200);
   });
   app.openapi(addCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

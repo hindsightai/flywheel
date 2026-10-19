@@ -1,6 +1,6 @@
 import { and, asc, count, eq } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentStatus } from "@hindsight-os/shared";
+import type { Agent, AgentStatus, BlockedReasonParams } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 
 export type AgentRow = typeof agents.$inferSelect;
@@ -93,4 +93,15 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
 
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
   return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
+}
+
+// ---- P2 blocked reasons (written only by services/blockers.ts) ----
+
+export interface AgentBlockedColumns {
+  blockedReasonCode: string | null;
+  blockedReasonParams: BlockedReasonParams | null;
+  blockedSince: Date | null;
+}
+export async function setAgentBlocked(db: Executor, companyId: string, id: string, columns: AgentBlockedColumns): Promise<void> {
+  await db.update(agents).set(columns).where(and(eq(agents.companyId, companyId), eq(agents.id, id)));
 }

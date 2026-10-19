@@ -3,6 +3,7 @@ import type {
   Actor,
   Task,
   TaskActivityKind,
+  TaskBlockerList,
   TaskComment,
   TaskCommentCreate,
   TaskCommentPatch,
@@ -31,12 +32,14 @@ import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
+import type { BlockerService } from "./blockers";
 import { requireGoal } from "./goals";
 import { wouldCreateCycle } from "./tree";
 
 export interface TaskServiceDeps {
   db: Database;
   log: Logger;
+  blockers: BlockerService;
 }
 
 interface ActivityEvent {
@@ -162,6 +165,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.goalId) filter.goalId = query.goalId;
       if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
       if (query.q) filter.q = query.q;
+      if (query.blocked) filter.blocked = true;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
@@ -266,9 +270,21 @@ export function createTaskService(deps: TaskServiceDeps) {
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
         for (const event of events) await record(tx, companyId, id, actor, event);
+        // A status change clears the stall (an operator moving the task, or an agent moving it during a run); the runtime writes a new one if it still applies.
+        if (changes.status !== undefined && updated.blockedReasonCode) {
+          await deps.blockers.clear(tx, { companyId, taskId: id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+          return (await repo.findTask(tx, companyId, id)) ?? updated;
+        }
         return updated;
       });
       return repo.toTask(row);
+    },
+
+    /** Why the task stopped, newest first (P7 slice one). */
+    async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {
+      await requireCompany(companyId);
+      await load(db, companyId, taskId);
+      return deps.blockers.history(companyId, taskId);
     },
 
     async addRelation(companyId: string, taskId: string, input: TaskRelationCreate, actor: Actor): Promise<TaskRelation> {

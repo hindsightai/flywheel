@@ -18,6 +18,7 @@ import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { taskRoutes } from "./routes/tasks";
 import { createAgentService } from "./services/agents";
+import { createBlockerService } from "./services/blockers";
 import { createCompanyService } from "./services/companies";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
@@ -63,7 +64,8 @@ export function createApp({ config, deps }: { config: Config; deps: AppDeps }) {
   app.route("/", goalRoutes({ goals }));
   const projects = createProjectService({ db: deps.db, log: deps.log });
   app.route("/", projectRoutes({ projects }));
-  const tasks = createTaskService({ db: deps.db, log: deps.log });
+  const blockers = createBlockerService({ db: deps.db });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers });
   app.route("/", taskRoutes({ tasks, currentUser: deps.currentUser }));
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   app.route("/", documentRoutes({ documents, currentUser: deps.currentUser }));

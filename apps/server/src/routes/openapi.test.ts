@@ -35,6 +35,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks",
       "/api/v1/companies/{companyId}/tasks/by-identifier/{identifier}",
       "/api/v1/companies/{companyId}/tasks/{id}",
+      "/api/v1/companies/{companyId}/tasks/{id}/blockers",
       "/api/v1/companies/{companyId}/tasks/{id}/comments",
       "/api/v1/companies/{companyId}/tasks/{id}/dismiss",
       "/api/v1/companies/{companyId}/tasks/{id}/read",

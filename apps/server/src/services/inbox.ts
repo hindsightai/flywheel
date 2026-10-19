@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import type { Inbox, InboxItem, User } from "@hindsight-os/shared";
+import { isNeedsYou, type Inbox, type InboxItem, type InboxReason, type Task, type User } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
@@ -9,9 +9,20 @@ export interface InboxServiceDeps {
   db: Database;
 }
 
-/** Review first, then urgency (priority 0 means none and sorts last), then newest first. */
+const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, assigned_to_you: 2, waiting: 3 };
+
+/** `needs_you` wins over everything (a stall only the operator can clear), then review, then the user's own tasks, then stalls the runtime clears itself. */
+export function inboxReason(task: Task, userId: string): InboxReason | null {
+  if (task.blockedReason && isNeedsYou(task.blockedReason)) return "needs_you";
+  if (task.status === "in_review") return "awaiting_review";
+  if (task.assignee?.kind === "user" && task.assignee.id === userId && task.status !== "done" && task.status !== "cancelled") return "assigned_to_you";
+  if (task.blockedReason && task.status !== "done" && task.status !== "cancelled") return "waiting";
+  return null;
+}
+
+/** Group order, then urgency (priority 0 means none and sorts last), then newest first. */
 export function compareInboxItems(a: InboxItem, b: InboxItem): number {
-  if (a.reason !== b.reason) return a.reason === "awaiting_review" ? -1 : 1;
+  if (a.reason !== b.reason) return ORDER[a.reason] - ORDER[b.reason];
   const rank = (priority: number) => (priority === 0 ? 5 : priority);
   const byPriority = rank(a.task.priority) - rank(b.task.priority);
   if (byPriority !== 0) return byPriority;
@@ -32,18 +43,18 @@ export function createInboxService(deps: InboxServiceDeps) {
 
   /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
   async function listForCompany(companyId: string, user: User): Promise<Inbox> {
-    const rows = await listInboxRows(db, companyId, user.id);
-    const items: InboxItem[] = rows.map((row) => ({
-      task: toTask(row.task),
-      reason: row.task.status === "in_review" ? "awaiting_review" : "assigned_to_you",
-      unread: row.unread,
-    }));
+    const items: InboxItem[] = [];
+    for (const row of await listInboxRows(db, companyId, user.id)) {
+      const task = toTask(row.task);
+      const reason = inboxReason(task, user.id);
+      if (reason) items.push({ task, reason, unread: row.unread });
+    }
     items.sort(compareInboxItems);
     return { items, unreadCount: items.filter((item) => item.unread).length };
   }
 
   return {
-    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, each with a reason and (P0) an unread flag. */
+    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag. */
     async list(companyId: string, user: User): Promise<Inbox> {
       await requireCompany(companyId);
       return listForCompany(companyId, user);

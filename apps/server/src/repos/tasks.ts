@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, ilike, inArray, lt, or, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, lt, notInArray, or, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, ActorKind, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
+import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
 
@@ -59,6 +59,9 @@ export interface TaskChanges {
   goalId?: string | null;
   dueDate?: string | null;
   completedAt?: Date | null;
+  blockedReasonCode?: string | null;
+  blockedReasonParams?: BlockedReasonParams | null;
+  blockedSince?: Date | null;
 }
 
 /** Spec §6 list filters; every member is optional and they combine with AND. */
@@ -69,6 +72,8 @@ export interface TaskFilter {
   goalId?: string;
   parentTaskId?: string;
   q?: string;
+  /** Only tasks that carry a blocked reason. */
+  blocked?: boolean;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -122,6 +127,7 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
   if (filter.goalId) conditions.push(eq(tasks.goalId, filter.goalId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
+  if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   if (filter.q) {
     const pattern = likePattern(filter.q);
     const search = or(ilike(tasks.title, pattern), ilike(tasks.identifier, pattern));
@@ -142,4 +148,36 @@ export async function deleteTask(db: Executor, companyId: string, id: string): P
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
     .returning({ id: tasks.id });
   return rows.length > 0;
+}
+
+// ---- P2 blocked reasons (written only by services/blockers.ts) ----
+
+export interface BlockedColumns {
+  blockedReasonCode: string | null;
+  blockedReasonParams: BlockedReasonParams | null;
+  blockedSince: Date | null;
+}
+
+/** Does not touch `updated_at`: a stall is not an edit. */
+export async function setTaskBlocked(db: Executor, companyId: string, id: string, columns: BlockedColumns): Promise<TaskRow | null> {
+  const [row] = await db.update(tasks).set(columns).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning();
+  return row ?? null;
+}
+
+/** Open tasks assigned to the agent, for mirroring an agent-level reason and for the actionable-work check. */
+export async function listOpenTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<TaskRow[]> {
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])))
+    .orderBy(asc(tasks.id));
+}
+
+export async function clearTaskBlockedByCode(db: Executor, companyId: string, agentId: string, code: string): Promise<string[]> {
+  const rows = await db
+    .update(tasks)
+    .set({ blockedReasonCode: null, blockedReasonParams: null, blockedSince: null })
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), eq(tasks.blockedReasonCode, code)))
+    .returning({ id: tasks.id });
+  return rows.map((r) => r.id);
 }

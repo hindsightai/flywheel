@@ -1,0 +1,126 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
+import { findAgent, setAgentBlocked } from "../repos/agents";
+import { insertActivity } from "../repos/task-activity";
+import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
+import { clearTaskBlockedByCode, findTask, listOpenTasksForAgent, setTaskBlocked } from "../repos/tasks";
+
+export interface BlockerServiceDeps {
+  db: Database;
+}
+
+export interface BlockInput {
+  companyId: string;
+  taskId: string;
+  cause: BlockedReasonCode;
+  params: BlockedReasonParams;
+  runId?: string | undefined;
+  wakeId?: string | undefined;
+}
+export interface ClearInput {
+  companyId: string;
+  taskId: string;
+  resolvedBy: NonNullable<BlockerRow["resolvedBy"]>;
+  runId?: string | undefined;
+}
+export interface BlockAgentInput {
+  companyId: string;
+  agentId: string;
+  cause: BlockedReasonCode;
+  params: BlockedReasonParams;
+  /** Also stamp every open task assigned to the agent, so the task card agrees with the agent card. */
+  mirrorToTasks: boolean;
+}
+
+/**
+ * P7 slice one. The single writer of `blocked_reason_*` on tasks and agents. Every set opens a task_blockers
+ * row (or refreshes the open one when the cause is unchanged), every clear resolves it; both write activity
+ * so the thread shows when and why the task stopped and when it moved again. Runs inside the caller's
+ * transaction when one is passed, so a refusal and its reason commit together.
+ */
+export function createBlockerService(deps: BlockerServiceDeps) {
+  const { db } = deps;
+
+  async function block(executor: Executor | null, input: BlockInput): Promise<void> {
+    const tx = executor ?? db;
+    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!task) return; // the task went away between the decision and the write; nothing to explain
+    const open = await findOpenBlocker(tx, input.companyId, input.taskId);
+    if (open && open.cause === input.cause) {
+      // Same cause: keep `since` (the operator wants to know how long), refresh the words.
+      await updateBlockerParams(tx, open.id, input.params);
+      await setTaskBlocked(tx, input.companyId, input.taskId, { blockedReasonCode: input.cause, blockedReasonParams: input.params, blockedSince: task.blockedSince ?? open.since });
+      return;
+    }
+    if (open) await resolveBlocker(tx, open.id, "superseded");
+    const since = new Date();
+    await insertBlocker(tx, { id: newId(), companyId: input.companyId, taskId: input.taskId, cause: input.cause, params: input.params, runId: input.runId ?? null, wakeId: input.wakeId ?? null, since });
+    await setTaskBlocked(tx, input.companyId, input.taskId, { blockedReasonCode: input.cause, blockedReasonParams: input.params, blockedSince: since });
+    await insertActivity(tx, {
+      id: newId(),
+      companyId: input.companyId,
+      taskId: input.taskId,
+      actorKind: null,
+      actorId: null,
+      kind: "blocked",
+      data: { code: input.cause, params: input.params, ...(input.runId ? { runId: input.runId } : {}) },
+    });
+  }
+
+  async function clear(executor: Executor | null, input: ClearInput): Promise<boolean> {
+    const tx = executor ?? db;
+    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!task || !task.blockedReasonCode) return false;
+    const open = await findOpenBlocker(tx, input.companyId, input.taskId);
+    if (open) await resolveBlocker(tx, open.id, input.resolvedBy);
+    await setTaskBlocked(tx, input.companyId, input.taskId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });
+    await insertActivity(tx, {
+      id: newId(),
+      companyId: input.companyId,
+      taskId: input.taskId,
+      actorKind: null,
+      actorId: null,
+      kind: "unblocked",
+      data: { code: task.blockedReasonCode, resolvedBy: input.resolvedBy, ...(input.runId ? { runId: input.runId } : {}) },
+    });
+    return true;
+  }
+
+  async function blockAgent(executor: Executor | null, input: BlockAgentInput): Promise<void> {
+    const tx = executor ?? db;
+    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!agent) return;
+    const since = agent.blockedReasonCode === input.cause && agent.blockedSince ? agent.blockedSince : new Date();
+    await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: input.cause, blockedReasonParams: input.params, blockedSince: since });
+    if (input.mirrorToTasks) {
+      for (const task of await listOpenTasksForAgent(tx, input.companyId, input.agentId)) {
+        await block(tx, { companyId: input.companyId, taskId: task.id, cause: input.cause, params: input.params });
+      }
+    }
+  }
+
+  /** Clears the agent's reason and every task that carries the same code (tasks blocked for their own reasons keep theirs). */
+  async function clearAgent(executor: Executor | null, input: { companyId: string; agentId: string; resolvedBy: NonNullable<BlockerRow["resolvedBy"]> }): Promise<void> {
+    const tx = executor ?? db;
+    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!agent || !agent.blockedReasonCode) return;
+    const code = agent.blockedReasonCode;
+    await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });
+    for (const task of await listOpenTasksForAgent(tx, input.companyId, input.agentId)) {
+      if (task.blockedReasonCode === code) await clear(tx, { companyId: input.companyId, taskId: task.id, resolvedBy: input.resolvedBy });
+    }
+    await clearTaskBlockedByCode(tx, input.companyId, input.agentId, code); // belt and braces for tasks whose blocker row was already resolved
+  }
+
+  return {
+    block,
+    clear,
+    blockAgent,
+    clearAgent,
+    async history(companyId: string, taskId: string) {
+      return { items: (await listBlockersForTask(db, companyId, taskId)).map(toTaskBlocker) };
+    },
+  };
+}
+
+export type BlockerService = ReturnType<typeof createBlockerService>;
