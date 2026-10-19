@@ -301,8 +301,10 @@ export function createExecutor(deps: ExecutorDeps) {
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
       } else {
         await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
-        // `setup_invalid` keeps its own sentence through an exhausted chain too: no number of retries will fix the setup.
-        const cause: BlockedReasonCode = failureCode === "setup_invalid" ? "setup_invalid" : plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "adapter_failed";
+        // No retry was scheduled, so no sentence here may promise one. `setup_invalid` keeps its own through an exhausted chain
+        // too (no number of retries will fix the setup); everything else that stops once — a crash after the run had begun
+        // working, a run out of turns — lands on `run_incomplete`, which says the work stopped and what the operator can do.
+        const cause: BlockedReasonCode = failureCode === "setup_invalid" ? "setup_invalid" : plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });

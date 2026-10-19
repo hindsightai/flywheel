@@ -12,6 +12,14 @@ describe("blocked reason sentences", () => {
     const internals = Object.entries(sentences).filter(([, sentence]) => /heartbeat|bank|hindsight|wake|adapter|watchdog|idempot/i.test(sentence)).map(([code]) => code);
     expect(internals).toEqual([]);
   });
+  it("the time of a scheduled retry reads as a clock time, never as a machine instant", () => {
+    const at = "2026-10-19T00:00:00.000Z";
+    for (const code of ["adapter_failed", "provider_quota", "throttled", "upstream_error"] as const) {
+      const sentence = renderBlockedSentence({ code, params: { agent: "Wren", detail: "502", retryAt: "2026-10-19T16:04:56.361Z" }, since: at });
+      expect(sentence).toContain("Oct 19, 2026, 4:04 PM");
+      expect(sentence).not.toContain("T16:04");
+    }
+  });
   it("fills placeholders and falls back to the agent's generic name", () => {
     expect(renderBlockedSentence({ code: "dependency", params: { blocker: "ACME-9" }, since: "2026-10-19T00:00:00.000Z" })).toBe("Blocked by ACME-9 until it is done.");
     expect(renderBlockedSentence({ code: "slot_full", params: {}, since: "2026-10-19T00:00:00.000Z" })).toBe("The agent is busy with another task; this one is queued behind it.");
@@ -23,10 +31,24 @@ describe("blocked reason sentences", () => {
     );
     expect(renderBlockedSentence({ code: "setup_invalid", params: { agent: "Engineer" }, since: at })).toBe("Engineer's coding tool refused its setup: no reason was given. Change its setup on the agent page, then start it again.");
   });
+  it("a failed run promises a retry only when it carries the time of one, and says what to do when it does not", () => {
+    const at = "2026-10-19T00:00:00.000Z";
+    const sentences = (messages as { blocked: Record<string, string> }).blocked;
+    // The executor writes `adapter_failed` only in the branch that scheduled a retry (it always has `retryAt`), and
+    // `run_incomplete` only in the branch that scheduled nothing, where no wording may suggest the system will act.
+    expect(sentences.adapter_failed).toContain("{retryAt}");
+    expect(sentences.run_incomplete).not.toMatch(/retr|automatic/i);
+    expect(renderBlockedSentence({ code: "adapter_failed", params: { agent: "Writer", detail: "spawn codex ENOENT", retryAt: "2026-10-19T16:04:56.361Z", attempt: 1, max: 3 }, since: at })).toBe(
+      "The last run could not start: spawn codex ENOENT. It retries at Oct 19, 2026, 4:04 PM.",
+    );
+    expect(renderBlockedSentence({ code: "run_incomplete", params: { agent: "Writer", detail: "Reached max turns (1)", attempts: 1 }, since: at })).toBe(
+      "Writer's last run stopped partway through and will not start again on its own: Reached max turns (1). Start it again, change its setup, or reassign the task.",
+    );
+  });
   it("every sentence that shows `{detail}` still reads as one sentence when the server could not extract a message", () => {
     const sentences = (messages as { blocked: Record<string, string> }).blocked;
     const withDetail = BLOCKED_REASON_CODES.filter((code) => sentences[code]?.includes("{detail}"));
-    expect(withDetail).toEqual(["agent_error", "adapter_failed", "retry_exhausted", "agent_blocked", "setup_invalid"]);
+    expect(withDetail).toEqual(["agent_error", "adapter_failed", "run_incomplete", "retry_exhausted", "agent_blocked", "setup_invalid"]);
     // The server drops machine output rather than passing it as a param (apps/server/src/runtime/detail.ts), so every one of these renders without it.
     for (const code of withDetail) {
       const sentence = renderBlockedSentence({ code, params: { agent: "Engineer", attempts: 3 }, since: "2026-10-19T00:00:00.000Z" });

@@ -17,6 +17,7 @@ describe("BlockedReasonCode", () => {
       "waiting_on_children",
       "dependency",
       "adapter_failed",
+      "run_incomplete",
       "auth_required",
       "provider_quota",
       "inactivity",
@@ -39,6 +40,9 @@ describe("BlockedReasonCode", () => {
     const at = "2026-10-19T10:00:00.000Z";
     expect(isNeedsYou({ code: "agent_paused", params: {}, since: at })).toBe(true);
     expect(isNeedsYou({ code: "deferred", params: {}, since: at })).toBe(false);
+    // The two halves of a failed run: one waits for its own retry, the other waits for the operator.
+    expect(isNeedsYou({ code: "adapter_failed", params: {}, since: at })).toBe(false);
+    expect(isNeedsYou({ code: "run_incomplete", params: {}, since: at })).toBe(true);
     expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
   });

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys } from "@hindsight-os/db";
+import { isNeedsYou } from "@hindsight-os/shared";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -105,6 +106,41 @@ describe("result contract", () => {
     // Nothing more is queued: another tick must not start a second attempt.
     await run();
     expect((await latestRun(t.id)).id).toBe(failed.id);
+  });
+  it("a run that failed before it produced anything is parked for a retry, and the sentence carries the time of it", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    // Nothing on stdout and no events: the harness never got going, which is the only adapter failure planRetry retries.
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed", silent: true, failMessage: "spawn codex ENOENT" });
+    await run();
+    const parked = await latestRun(t.id);
+    expect(parked).toMatchObject({ status: "scheduled_retry", failureCode: "adapter_failed", attempt: 1 });
+    expect(parked.retryAt).not.toBeNull();
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "adapter_failed", params: { agent: "Writer", detail: "spawn codex ENOENT", retryAt: parked.retryAt, attempt: 1, max: 3 } });
+  });
+  it("a run that failed after it had started working is not retried: the task says run_incomplete and asks the operator", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    // The fake logs a line before it fails, so `producedOutput` is set and planRetry refuses to retry it.
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed", failMessage: "Claude Code process exited with code 1" });
+    await run();
+    const stopped = await latestRun(t.id);
+    expect(stopped).toMatchObject({ status: "failed", failureCode: "adapter_failed", attempt: 1, retryAt: null });
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "run_incomplete", params: { agent: "Writer", detail: "Claude Code process exited with code 1" } });
+    expect(reason.params.retryAt).toBeUndefined(); // nothing is scheduled, so the sentence has no time to promise
+    expect(isNeedsYou(reason)).toBe(true);
+    // The agent is not blocked over one crashed run, and nothing else is queued: another tick must not start an attempt.
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}`)).json();
+    expect(a.runtime.blockedReason).toBeNull();
+    await run();
+    expect((await latestRun(t.id)).id).toBe(stopped.id);
+  });
+  it("a run that ran out of turns gets the same no-retry sentence, never a promise of one", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "max_turns", failMessage: "Reached max turns (1)" });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "failed", failureCode: "max_turns", attempt: 1, retryAt: null });
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "run_incomplete", params: { detail: "Reached max turns (1)" } });
   });
   it("a provider record with no readable message leaves `detail` unset rather than quoting the record", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
