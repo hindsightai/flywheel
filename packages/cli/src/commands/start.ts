@@ -65,7 +65,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     if (!options.foreground) console.log(pc.dim(`▸ ${line}`));
   };
   const env = childEnv(paths, config);
-  const sup = new Supervisor({ log: say });
+  // The screen is product copy; command lines and the memory service's resolution chain stay in the log files.
+  const note = (line: string) => logs.write("supervisor", line);
+  const sup = new Supervisor({ log: say, detail: note });
   let cluster: EmbeddedCluster | null = null;
 
   const shutdown = async (signal: string) => {
@@ -89,7 +91,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     const migrated = await migrateAndSeed(databaseUrl(config));
     say(migrated.operatorCreated ? "database migrated; operator user seeded" : "database migrated");
 
-    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("hindsight", l), say });
+    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 

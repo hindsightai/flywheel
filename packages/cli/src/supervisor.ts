@@ -27,7 +27,10 @@ export interface ChildStatus {
 }
 
 export interface SupervisorOptions {
+  /** User-facing progress: what started, what stopped, what keeps crashing. */
   log: (line: string) => void;
+  /** Diagnostics nobody reads on screen (command lines); defaults to `log`. */
+  detail?: ((line: string) => void) | undefined;
   restartBudget?: { count: number; windowMs: number } | undefined;
   restartDelayMs?: number | undefined;
 }
@@ -50,11 +53,13 @@ export class Supervisor extends EventEmitter {
   private stopping = false;
   private readonly budget: { count: number; windowMs: number };
   private readonly restartDelayMs: number;
+  private readonly detail: (line: string) => void;
 
   constructor(private readonly options: SupervisorOptions) {
     super();
     this.budget = options.restartBudget ?? { count: 5, windowMs: 60_000 };
     this.restartDelayMs = options.restartDelayMs ?? 1_000;
+    this.detail = options.detail ?? options.log;
   }
 
   status(): ChildStatus[] {
@@ -76,7 +81,8 @@ export class Supervisor extends EventEmitter {
 
   private spawn(managed: Managed): void {
     const { spec } = managed;
-    this.options.log(`starting ${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
+    this.options.log(`starting ${spec.name}`);
+    this.detail(`${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
     const child = spawn(spec.command, [...spec.args], { env: spec.env ?? process.env, cwd: spec.cwd, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
     managed.child = child;
     const forward = (chunk: Buffer) => {

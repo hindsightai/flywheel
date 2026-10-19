@@ -94,6 +94,20 @@ test("the sibling source checkout is the developer fallback and a missing one is
 
 test("hindsightSpec readiness probes /health on the chosen port", () => {
   const spec = hindsightSpec({ command: "uvx", args: [], env: {}, port: 8891, log: () => {} });
-  assert.equal(spec.name, "hindsight");
+  assert.equal(spec.name, "memory");
   assert.equal(spec.readyTimeoutMs, 20 * 60 * 1000);
+});
+
+test("the screen says what is starting and nothing about the engine; the diagnostics go to the log", async () => {
+  const said: string[] = [];
+  const logged: string[] = [];
+  const result = await ensureHindsight(
+    { paths, config: defaultConfig("default"), env: { PATH: "/usr/bin" }, log: (l) => logged.push(l), say: (l) => said.push(l) },
+    { healthy: async () => false, exec: fakeExec({ "uv --version": { stdout: "uv 0.9.3\n" }, "uvx --version": { stdout: "uvx 0.9.3\n" } }) },
+  );
+  assert.equal(result.source, "uvx");
+  assert.ok(said.some((l) => l.startsWith("starting the memory service")), said.join(" | "));
+  // No engine name, no package spec, no command line on the screen.
+  for (const line of said) assert.doesNotMatch(line, /hindsight|uvx?\b|docker|--from/i, line);
+  assert.ok(logged.some((l) => l.includes("hindsight-api==1.0.0")), logged.join(" | "));
 });

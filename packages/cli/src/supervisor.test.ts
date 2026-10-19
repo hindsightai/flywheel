@@ -33,3 +33,13 @@ test("a child whose readiness check never passes fails start()", async () => {
   await assert.rejects(sup.start([never]), /never.*not ready within/);
   await sup.stop();
 });
+
+test("the command line goes to the detail sink, never to the user-facing log", async () => {
+  const log: string[] = [];
+  const detail: string[] = [];
+  const sup = new Supervisor({ log: (l) => log.push(l), detail: (l) => detail.push(l) });
+  await sup.start([sleeper("memory")]);
+  assert.deepEqual(log, ["starting memory", "memory ready"]);
+  assert.ok(detail.some((l) => l.startsWith("memory: ") && l.includes(node)), detail.join(" | "));
+  await sup.stop();
+});

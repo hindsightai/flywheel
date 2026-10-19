@@ -1114,7 +1114,10 @@ export interface ChildStatus {
 }
 
 export interface SupervisorOptions {
+  /** User-facing progress: what started, what stopped, what keeps crashing. */
   log: (line: string) => void;
+  /** Diagnostics nobody reads on screen (command lines); defaults to `log`. */
+  detail?: ((line: string) => void) | undefined;
   restartBudget?: { count: number; windowMs: number } | undefined;
   restartDelayMs?: number | undefined;
 }
@@ -1160,7 +1163,8 @@ export class Supervisor extends EventEmitter {
 
   private spawn(managed: Managed): void {
     const { spec } = managed;
-    this.options.log(`starting ${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
+    this.options.log(`starting ${spec.name}`);
+    this.detail(`${spec.name}: ${spec.command} ${spec.args.join(" ")}`);
     const child = spawn(spec.command, spec.args, { env: spec.env ?? process.env, cwd: spec.cwd, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
     managed.child = child;
     const forward = (chunk: Buffer) => {
@@ -1343,7 +1347,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     if (!options.foreground) console.log(pc.dim(`▸ ${line}`));
   };
   const env = childEnv(paths, config);
-  const sup = new Supervisor({ log: say });
+  // The screen is product copy; command lines and the memory service's resolution chain stay in the log files.
+  const note = (line: string) => logs.write("supervisor", line);
+  const sup = new Supervisor({ log: say, detail: note });
   let cluster: EmbeddedCluster | null = null;
 
   const shutdown = async (signal: string) => {
@@ -1367,7 +1373,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     const migrated = await migrateAndSeed(databaseUrl(config));
     say(migrated.operatorCreated ? "database migrated; operator user seeded" : "database migrated");
 
-    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("hindsight", l), say });
+    const hindsight = await ensureHindsight({ paths, config, env, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 
@@ -1688,7 +1694,7 @@ test("the sibling source checkout is the developer fallback and a missing one is
 
 test("hindsightSpec readiness probes /health on the chosen port", () => {
   const spec = hindsightSpec({ command: "uvx", args: [], env: {}, port: 8891, log: () => {} });
-  assert.equal(spec.name, "hindsight");
+  assert.equal(spec.name, "memory");
   assert.equal(spec.readyTimeoutMs, 20 * 60 * 1000);
 });
 ```
@@ -1830,7 +1836,7 @@ export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv
 
 export function hindsightSpec(input: { command: string; args: readonly string[]; env: NodeJS.ProcessEnv; port: number; log: (line: string) => void; cwd?: string | undefined }): ChildSpec {
   return {
-    name: "hindsight",
+    name: "memory",
     command: input.command,
     args: input.args,
     env: input.env,
@@ -1874,7 +1880,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const uvx = uv.uv === "uv" ? "uvx" : join(paths.bin, "uvx");
     const command = (await exec(uvx, ["--version"])).code === 0 ? uvx : uv.uv;
     const prefix = command === uv.uv ? ["tool", "run"] : [];
-    say(`starting the memory service (${config.hindsight.package} via ${command}; the first start downloads several GB)`);
+    // What is starting is all the screen needs; the package spec, the runner and the resolution chain are
+    // diagnostics and go to the log file that `doctor` reads.
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: ${config.hindsight.package} via ${command} (uv ${uv.version}, ${uv.source})`);
     return {
       url: managedUrl,
       source: "uvx",
@@ -1887,7 +1896,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   if ((await exec("docker", ["--version"])).code === 0) {
     const name = `${config.hindsight.pg0Instance}-memory`;
     const dockerEnv = Object.entries(childEnv).filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST").flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    say(`starting the memory service with Docker (${name})`);
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
     return {
       url: managedUrl,
@@ -1898,7 +1908,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   // 5. A source checkout (developers).
   const source = env.HOS_HINDSIGHT_SOURCE_DIR;
   if (source && existsSync(join(source, "pyproject.toml")) && (await exec("uv", ["--version"])).code === 0) {
-    say(`starting the memory service from ${source}`);
+    say("starting the memory service");
+    log(`memory service: source checkout at ${source}`);
     return { url: managedUrl, source: "source", child: hindsightSpec({ command: "uv", args: ["run", "--project", source, "--no-sync", "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)], env: childEnv, port: config.hindsight.port, log: input.log, cwd: paths.root }) };
   }
   throw new Error(
@@ -1911,7 +1922,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
 ```bash
 pnpm --filter hindsight-os test
 ```
-Expected: `# pass 25` (15 + uv 3 + hindsight 7).
+Expected: `# pass 28` (15 + uv 3 + hindsight 8 + the supervisor's detail-sink test; the per-step totals in this plan predate P0 and P2, so treat them as deltas).
 
 - [ ] **Step 4: Retire the old scripts and verify a real managed start on a throwaway instance**
 
@@ -1925,9 +1936,9 @@ import { instancePaths } from "./packages/cli/src/home.ts";
 import { defaultConfig, writeConfig } from "./packages/cli/src/config.ts";
 const p = instancePaths(process.env.HOS_HOME, "default");
 writeConfig(p, { ...defaultConfig("default"), server: { port: 4821 }, web: { port: 3221 }, database: { mode: "embedded", port: 54422 }, hindsight: { ...defaultConfig("default").hindsight, port: 8890, pg0Instance: "hindsight-os-p1-verify", pg0Port: 54423, llmProvider: "claude-code" } });'
-(pnpm --filter hindsight-os dev -- start --dev &); sleep 420; curl -s http://127.0.0.1:8890/health; echo; curl -s http://127.0.0.1:4821/api/v1/health; echo; tail -3 "$HOS_HOME/default/logs/hindsight.log"; pnpm --filter hindsight-os dev -- stop
+(pnpm --filter hindsight-os dev -- start --dev &); sleep 420; curl -s http://127.0.0.1:8890/health; echo; curl -s http://127.0.0.1:4821/api/v1/health; echo; tail -3 "$HOS_HOME/default/logs/memory.log"; pnpm --filter hindsight-os dev -- stop
 ```
-Expected: `▸ starting the memory service (hindsight-api==1.0.0 via uvx; the first start downloads several GB)`, later `▸ hindsight ready`; `/health` on 8890 answers 200; the API health shows `"hindsight":{"ok":true…}` and `"status":"ok"`; the Hindsight log's last lines include `Database: pg0://hindsight-os-p1-verify:54423` and `Uvicorn running on http://127.0.0.1:8890`. After `stop`, `curl http://127.0.0.1:8890/health` fails. Clean up: `rm -rf "$HOS_HOME"` and `uvx --from pg0-embedded pg0 drop --name hindsight-os-p1-verify`.
+Expected: `▸ starting the memory service (the first start downloads several GB and can take several minutes)`, later `▸ memory ready`; `/health` on 8890 answers 200; the API health shows `"hindsight":{"ok":true…}` and `"status":"ok"`; the memory log's last lines include `Database: pg0://hindsight-os-p1-verify:54423` and `Uvicorn running on http://127.0.0.1:8890`. After `stop`, `curl http://127.0.0.1:8890/health` fails. Clean up: `rm -rf "$HOS_HOME"` and `uvx --from pg0-embedded pg0 drop --name hindsight-os-p1-verify`.
 
 ```bash
 pnpm typecheck && pnpm lint && git add -A && git commit -m "feat(cli): ensure-hindsight starts the memory service from PyPI with uvx, with Docker and source fallbacks"
@@ -5079,7 +5090,7 @@ Expected: `# pass 10` (7 + 3); the verification prints the four `▸` lines and 
 ```bash
 pnpm check
 ```
-Expected: typecheck, lint, token lint clean; totals relative to main `44c9847` (add P0's and P2's deltas when they landed first): shared 57, db 9, hindsight-client 27 + 1 skipped, server 168 + 1 skipped, ui 16, web 119, scripts 10, cli 46; the web build and the CLI bundle succeed.
+Expected: typecheck, lint, token lint clean; totals relative to main `44c9847` (add P0's and P2's deltas when they landed first): shared 57, db 9, hindsight-client 27 + 1 skipped, server 168 + 1 skipped, ui 16, web 119, scripts 10, cli 48; the web build and the CLI bundle succeed.
 
 Stopwatch walkthrough — **gated on the P2 minimum (Tasks 1–9 plus 13) being on main**; without it no run starts and T4 cannot be measured, so skip the walkthrough, commit, and rerun this step for the times once P2 has landed. Record the times in the commit message body and in "Done when": on this machine with `HOS_HOME=$(mktemp -d)` and `HOS_HINDSIGHT_PORT=8890` (so the cold download is measured instead of the operator's Hindsight on 8888 being adopted), from `pnpm build`'s `packages/cli/dist`, time `node packages/cli/dist/index.js --instance p1-stopwatch onboard --yes --no-service` with the browser allowed to open:
 1. T0: the command starts. Expected first lines within 2 s.

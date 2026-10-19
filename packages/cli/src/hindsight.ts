@@ -59,7 +59,7 @@ export function hindsightSpec(input: {
   cwd?: string | undefined;
 }): ChildSpec {
   return {
-    name: "hindsight",
+    name: "memory",
     command: input.command,
     args: input.args,
     env: input.env,
@@ -81,7 +81,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   const isHealthy = deps.healthy ?? healthy;
   const exec = deps.exec ?? realExec;
   const ensureUv = deps.ensureUv ?? realEnsureUv;
-  const { config, env, paths, say } = input;
+  const { config, env, log, paths, say } = input;
   const managedUrl = `http://127.0.0.1:${config.hindsight.port}`;
 
   if (config.hindsight.mode === "fake") return { url: env.HOS_HINDSIGHT_URL ?? managedUrl, child: null, source: "fake" };
@@ -108,7 +108,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const uvx = uv.uv === "uv" ? "uvx" : join(paths.bin, "uvx");
     const command = (await exec(uvx, ["--version"])).code === 0 ? uvx : uv.uv;
     const prefix = command === uv.uv ? ["tool", "run"] : [];
-    say(`starting the memory service (${config.hindsight.package} via ${command}; the first start downloads several GB)`);
+    // What is starting is all the screen needs; the package spec, the runner and the resolution chain are
+    // diagnostics and go to the log file that `doctor` reads.
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: ${config.hindsight.package} via ${command} (uv ${uv.version}, ${uv.source})`);
     return {
       url: managedUrl,
       source: "uvx",
@@ -121,7 +124,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
       }),
     };
   } catch (err) {
-    say(`uv is unavailable (${err instanceof Error ? err.message : String(err)}); trying the next option`);
+    log(`uv is unavailable (${err instanceof Error ? err.message : String(err)}); trying the next option`);
   }
   // 4. The official image.
   if ((await exec("docker", ["--version"])).code === 0) {
@@ -129,7 +132,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const dockerEnv = Object.entries(childEnv)
       .filter(([k]) => k.startsWith("HINDSIGHT_API_") && k !== "HINDSIGHT_API_DATABASE_URL" && k !== "HINDSIGHT_API_HOST")
       .flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    say(`starting the memory service with Docker (${name})`);
+    say("starting the memory service (the first start downloads several GB and can take several minutes)");
+    log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
     await exec("docker", ["rm", "-f", name]);
     return {
       url: managedUrl,
@@ -146,7 +150,8 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   // 5. A source checkout (developers).
   const source = env.HOS_HINDSIGHT_SOURCE_DIR;
   if (source && existsSync(join(source, "pyproject.toml")) && (await exec("uv", ["--version"])).code === 0) {
-    say(`starting the memory service from ${source}`);
+    say("starting the memory service");
+    log(`memory service: source checkout at ${source}`);
     return {
       url: managedUrl,
       source: "source",
