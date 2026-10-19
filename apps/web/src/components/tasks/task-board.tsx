@@ -28,9 +28,11 @@ export function TaskBoard({ tasks, slug, companyId }: { tasks: Task[]; slug: str
                   <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex flex-col gap-1.5 rounded-[10px] border border-border bg-card p-3 transition-colors hover:bg-accent">
                     <span className="font-mono text-[11px] text-muted-foreground">{task.identifier}</span>
                     <span className="text-[13px] font-medium leading-[19px] text-foreground">{task.title}</span>
-                    <span className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
                       <PriorityBadge priority={task.priority} />
-                      <ActorChip actor={task.assignee} companyId={companyId} />
+                      <span className="ml-auto min-w-0">
+                        <ActorChip actor={task.assignee} companyId={companyId} />
+                      </span>
                     </span>
                   </Link>
                 </li>

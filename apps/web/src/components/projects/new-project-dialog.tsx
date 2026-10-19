@@ -11,7 +11,7 @@ import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useCreateProject } from "@/lib/api/projects";
 import { ActorSelect } from "@/components/actor-select";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 
 const NONE = "none";
 
@@ -34,8 +34,9 @@ export function NewProjectDialog({ open, onOpenChange, company }: { open: boolea
   const keyClash = key === company.taskKey;
   const canSubmit = name.trim().length > 0 && keyValid && !keyClash && !create.isPending;
   const serverFields = fieldErrors(create.error);
-  const conflict = isApiError(create.error, "conflict") ? create.error.message : undefined;
+  const conflict = isApiError(create.error, "conflict") && create.error.details?.field === "key" ? create.error.message : undefined;
   const keyError = serverFields.key ?? conflict ?? (keyClash ? t("keyEqualsCompany", { companyKey: company.taskKey }) : key && !keyValid ? t("keyInvalid") : undefined);
+  const keyHint = t("keyHint", { companyKey: company.taskKey });
 
   const close = (next: boolean) => {
     if (!next) {
@@ -72,18 +73,28 @@ export function NewProjectDialog({ open, onOpenChange, company }: { open: boolea
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="project-name" label={t("name")} error={serverFields.name}>
-            <Input id="project-name" value={name} onChange={(event) => setName(event.target.value)} autoFocus maxLength={120} />
+            <Input id="project-name" value={name} onChange={(event) => setName(event.target.value)} autoFocus maxLength={120} {...fieldControlProps("project-name", { error: serverFields.name })} />
           </Field>
-          <Field id="project-key" label={t("key")} hint={t("keyHint", { companyKey: company.taskKey })} error={keyError}>
-            <Input id="project-key" value={key} onChange={(event) => setKeyDraft(event.target.value.toUpperCase())} className="font-mono uppercase" maxLength={6} />
+          <Field id="project-key" label={t("key")} hint={keyHint} error={keyError}>
+            <Input
+              id="project-key"
+              value={key}
+              onChange={(event) => {
+                if (create.isError) create.reset();
+                setKeyDraft(event.target.value.toUpperCase());
+              }}
+              className="font-mono uppercase"
+              maxLength={6}
+              {...fieldControlProps("project-key", { error: keyError, hint: keyHint })}
+            />
           </Field>
           <Field id="project-summary" label={t("summary")} error={serverFields.summary}>
-            <Textarea id="project-summary" value={summary} onChange={(event) => setSummary(event.target.value)} rows={3} />
+            <Textarea id="project-summary" value={summary} onChange={(event) => setSummary(event.target.value)} rows={3} {...fieldControlProps("project-summary", { error: serverFields.summary })} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="project-goal" label={t("goal")} error={serverFields.goalId}>
               <Select value={goalId ?? NONE} onValueChange={(value) => setGoalId(value === NONE ? null : value)}>
-                <SelectTrigger id="project-goal">
+                <SelectTrigger id="project-goal" {...fieldControlProps("project-goal", { error: serverFields.goalId })}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -97,7 +108,7 @@ export function NewProjectDialog({ open, onOpenChange, company }: { open: boolea
               </Select>
             </Field>
             <Field id="project-lead" label={t("lead")} error={serverFields.lead}>
-              <ActorSelect id="project-lead" value={lead} onChange={setLead} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tp("noLead")} />
+              <ActorSelect id="project-lead" value={lead} onChange={setLead} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tp("noLead")} {...fieldControlProps("project-lead", { error: serverFields.lead })} />
             </Field>
           </div>
           <DialogFooter>

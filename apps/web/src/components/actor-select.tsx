@@ -28,6 +28,7 @@ export function ActorSelect({
   ariaLabel,
   disabled,
   className,
+  ...aria
 }: {
   id?: string | undefined;
   value: Actor | null;
@@ -38,12 +39,14 @@ export function ActorSelect({
   ariaLabel?: string | undefined;
   disabled?: boolean | undefined;
   className?: string | undefined;
+  "aria-describedby"?: string | undefined;
+  "aria-invalid"?: boolean | undefined;
 }) {
   const t = useTranslations("tasks");
   const options = agents.filter((agent) => agent.status !== "retired");
   return (
     <Select value={encodeActor(value)} onValueChange={(next) => onChange(decodeActor(next))} {...(disabled ? { disabled: true } : {})}>
-      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
+      <SelectTrigger id={id} aria-label={ariaLabel} className={className} {...aria}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

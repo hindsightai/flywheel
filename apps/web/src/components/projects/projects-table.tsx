@@ -8,7 +8,7 @@ import { formatDate } from "@/lib/format";
 import { ActorChip } from "@/components/actor-chip";
 import { ProjectStatusBadge } from "@/components/project-status-badge";
 
-export function ProjectsTable({ projects, goals, slug, companyId }: { projects: Project[]; goals: Goal[]; slug: string; companyId: string }) {
+export function ProjectsTable({ projects, goals, goalsPending = false, slug, companyId }: { projects: Project[]; goals: Goal[]; goalsPending?: boolean | undefined; slug: string; companyId: string }) {
   const t = useTranslations("projects");
   const goalById = new Map(goals.map((goal) => [goal.id, goal]));
   return (
@@ -47,6 +47,8 @@ export function ProjectsTable({ projects, goals, slug, companyId }: { projects: 
                   <Link href={`/c/${slug}/goals/${goal.slug}`} className="text-primary hover:underline">
                     {goal.title}
                   </Link>
+                ) : goalsPending ? (
+                  <span className="text-muted-foreground">—</span>
                 ) : (
                   <span className="text-muted-foreground">{t("noGoal")}</span>
                 )}

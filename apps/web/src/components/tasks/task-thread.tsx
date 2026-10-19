@@ -24,7 +24,7 @@ import {
 import { useMe } from "@/lib/api/me";
 import { useDeleteComment, usePatchComment, useThread } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
-import { ActivityLine } from "@/components/activity-line";
+import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { useActorLabel } from "@/components/actor-chip";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -37,6 +37,7 @@ export function TaskThread({ companyId, taskId }: { companyId: string; taskId: s
   const t = useTranslations("task");
   const thread = useThread(companyId, taskId);
   const me = useMe();
+  const projectKeys = useProjectKeys(companyId);
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
@@ -56,7 +57,7 @@ export function TaskThread({ companyId, taskId }: { companyId: string; taskId: s
               </li>
             ) : (
               <li key={`activity-${item.activity.id}`} className="px-[21px]">
-                <ActivityLine activity={item.activity} companyId={companyId} />
+                <ActivityLine activity={item.activity} companyId={companyId} projectKeys={projectKeys} />
               </li>
             ),
           )}

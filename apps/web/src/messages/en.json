@@ -173,7 +173,8 @@
       "placeholder": "Identifier, e.g. ACME-3",
       "set": "Set",
       "clear": "Clear",
-      "add": "Add"
+      "add": "Add",
+      "self": "A task can't reference itself"
     }
   },
   "task": {

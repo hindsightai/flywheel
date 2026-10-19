@@ -139,6 +139,36 @@ describe("DocumentsPanel", () => {
     expect(await screen.findByText("Revision 1")).toBeInTheDocument();
   });
 
+  it("deletes the selected document and moves to the next one without requesting the deleted one again", async () => {
+    const user = userEvent.setup();
+    const second = documentRow({ id: ids.document2, key: "fact-sheet", title: "Fact sheet", currentRevisionId: ids.revision2 });
+    let docs = [documentRow(), second]; // stateful: the invalidation after the DELETE refetches the list
+    const calls = mockFetch([
+      ...shared(),
+      { path: listPath, body: () => ({ items: docs }) },
+      { path: `${docsPath}/${ids.document}`, body: documentDetail() },
+      { path: `${docsPath}/${ids.document2}`, body: documentDetail({ ...second, currentRevision: revision({ id: ids.revision2, documentId: ids.document2, body: "# Facts" }) }) },
+      {
+        method: "DELETE",
+        path: `${docsPath}/${ids.document}`,
+        body: () => {
+          docs = docs.filter((doc) => doc.id !== ids.document);
+          return undefined;
+        },
+      },
+    ]);
+    panel();
+    await screen.findByRole("heading", { name: "Script" });
+    await user.click(screen.getByRole("button", { name: "Delete document" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete Script?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete document" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Script deleted"));
+    expect(await screen.findByRole("heading", { name: "Fact sheet" })).toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.url === listPath)).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "GET" && c.url === `${docsPath}/${ids.document}`)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Script" })).toBeNull();
+  });
+
   it("shows an older revision read-only and returns to the current one", async () => {
     const user = userEvent.setup();
     const current = documentDetail({ currentRevisionId: ids.revision2, currentRevision: revision({ id: ids.revision2, revisionNumber: 2, body: "# Script v2" }) });

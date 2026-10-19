@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Button, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { openTaskCount, useOverview } from "@/lib/api/overview";
-import { ActivityLine } from "@/components/activity-line";
+import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -17,6 +17,7 @@ export function OverviewPage() {
   const company = useCompany();
   const t = useTranslations("overview");
   const overview = useOverview(company.id);
+  const projectKeys = useProjectKeys(company.id);
 
   if (overview.isPending) {
     return (
@@ -73,7 +74,7 @@ export function OverviewPage() {
                   {task.identifier}
                 </Link>
                 <div className="min-w-0 flex-1">
-                  <ActivityLine activity={activity} companyId={company.id} />
+                  <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} />
                 </div>
               </li>
             ))}

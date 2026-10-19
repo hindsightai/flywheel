@@ -158,13 +158,15 @@ export function usePatchTask(companyId: string, taskId: string) {
   });
 }
 
-export function useDeleteTask(companyId: string, taskId: string) {
+/** Evicts both cached details (and the thread under the id key) before the invalidation so nothing refetches the deleted task. */
+export function useDeleteTask(companyId: string, taskId: string, identifier: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: () => deleteTask(companyId, taskId),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: queryKeys.task(companyId, taskId) });
+      queryClient.removeQueries({ queryKey: queryKeys.taskByIdentifier(companyId, identifier), exact: true });
       void invalidateCompany(queryClient, companyId);
     },
     onError: (err) => toastError(err),

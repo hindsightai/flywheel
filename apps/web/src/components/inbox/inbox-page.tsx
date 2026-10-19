@@ -63,11 +63,9 @@ function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; 
         {items.map(({ task }) => (
           <li key={task.id} className="flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
             <Badge variant={reason === "awaiting_review" ? "warning" : "info"}>{t(`reason.${reason}`)}</Badge>
-            <Link href={`/c/${slug}/tasks/${task.identifier}`} className="font-mono text-[12px] text-muted-foreground hover:underline">
-              {task.identifier}
-            </Link>
-            <Link href={`/c/${slug}/tasks/${task.identifier}`} className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground hover:underline">
-              {task.title}
+            <Link href={`/c/${slug}/tasks/${task.identifier}`} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
+              <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{task.title}</span>
             </Link>
             <PriorityBadge priority={task.priority} />
             <TaskStatusBadge status={task.status} />

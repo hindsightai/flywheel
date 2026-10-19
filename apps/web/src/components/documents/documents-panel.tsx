@@ -23,8 +23,10 @@ export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: Doc
   const t = useTranslations("documents");
   const documents = useDocuments(company.id, { ownerKind, ownerId });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [removedId, setRemovedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const list = documents.data ?? [];
+  // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
+  const list = (documents.data ?? []).filter((doc) => doc.id !== removedId);
   const selected = selectedId ?? list[0]?.id ?? null;
 
   const dialog = <NewDocumentDialog open={createOpen} onOpenChange={setCreateOpen} companyId={company.id} ownerKind={ownerKind} ownerId={ownerId} onCreated={(created) => setSelectedId(created.id)} />;
@@ -70,7 +72,19 @@ export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: Doc
             </button>
           ))}
         </nav>
-        {selected ? <DocumentView key={selected} companyId={company.id} documentId={selected} onDeleted={() => setSelectedId(null)} /> : <p className="text-[13px] text-muted-foreground">{t("select")}</p>}
+        {selected ? (
+          <DocumentView
+            key={selected}
+            companyId={company.id}
+            documentId={selected}
+            onDeleted={() => {
+              setRemovedId(selected);
+              setSelectedId(null);
+            }}
+          />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{t("select")}</p>
+        )}
       </div>
       {dialog}
     </section>

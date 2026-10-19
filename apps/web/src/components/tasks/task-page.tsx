@@ -61,7 +61,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   return (
     <PageContainer>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
+        <div data-testid="task-header" className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
           <Link href={`/c/${slug}/tasks`} className="hover:underline">
             {t("backToTasks")}
           </Link>

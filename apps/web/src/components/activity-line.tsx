@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { TaskStatus, type TaskActivity } from "@hindsight-os/shared";
@@ -20,18 +21,23 @@ function Transition({ before, after }: { before: React.ReactNode; after: React.R
   );
 }
 
+/** Project id → key from the cached project list, resolved once by the feed or thread and passed to every row. */
+export function useProjectKeys(companyId: string): ReadonlyMap<string, string> {
+  const projects = useProjects(companyId);
+  return useMemo(() => new Map((projects.data ?? []).map((project) => [project.id, project.key])), [projects.data]);
+}
+
 /**
  * One activity row, "<actor> <verb> <before → after>", per spec §5 kind. Shared by the task thread
- * and the overview feed. Project ids resolve to keys through the cached project list; parent task
- * ids are not resolved (one request per row would not be worth it for a feed line).
+ * and the overview feed. Project ids resolve to keys through `projectKeys` (see useProjectKeys); parent
+ * task ids are not resolved (one request per row would not be worth it for a feed line).
  */
-export function ActivityLine({ activity, companyId }: { activity: TaskActivity; companyId: string }) {
+export function ActivityLine({ activity, companyId, projectKeys }: { activity: TaskActivity; companyId: string; projectKeys: ReadonlyMap<string, string> }) {
   const t = useTranslations("tasks.activity");
   const tt = useTranslations("tasks");
   const tp = useTranslations("tasks.priority");
   const tr = useTranslations("tasks.relation");
   const label = useActorLabel(companyId);
-  const projects = useProjects(companyId);
   const actor = label(activity.actor) ?? tt("someone");
   const change = activityChange(activity);
 
@@ -52,7 +58,7 @@ export function ActivityLine({ activity, companyId }: { activity: TaskActivity; 
     case "project_changed": {
       const name = (value: unknown) => {
         const id = asString(value);
-        return id ? (projects.data?.find((project) => project.id === id)?.key ?? id) : t("none");
+        return id ? (projectKeys.get(id) ?? id) : t("none");
       };
       detail = <Transition before={<span className="font-mono">{name(change.before)}</span>} after={<span className="font-mono">{name(change.after)}</span>} />;
       break;

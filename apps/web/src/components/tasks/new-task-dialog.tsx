@@ -12,7 +12,7 @@ import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import { useCreateTask } from "@/lib/api/tasks";
 import { ActorSelect } from "@/components/actor-select";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
@@ -85,15 +85,15 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="task-title" label={t("title")} error={errors.title}>
-            <Input id="task-title" value={title} onChange={(event) => setTitle(event.target.value)} autoFocus maxLength={200} />
+            <Input id="task-title" value={title} onChange={(event) => setTitle(event.target.value)} autoFocus maxLength={200} {...fieldControlProps("task-title", { error: errors.title })} />
           </Field>
           <Field id="task-description" label={t("descriptionField")} hint={t("descriptionHint")} error={errors.description}>
-            <Textarea id="task-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={4} className="font-mono text-[12px]" />
+            <Textarea id="task-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={4} className="font-mono text-[12px]" {...fieldControlProps("task-description", { error: errors.description, hint: t("descriptionHint") })} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="task-project" label={t("project")} error={errors.projectId}>
               <Select value={projectId ?? NONE} onValueChange={(value) => setProjectId(value === NONE ? null : value)}>
-                <SelectTrigger id="task-project">
+                <SelectTrigger id="task-project" {...fieldControlProps("task-project", { error: errors.projectId })}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -108,7 +108,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
             </Field>
             <Field id="task-goal" label={t("goal")} error={errors.goalId}>
               <Select value={goalId ?? NONE} onValueChange={(value) => setGoalId(value === NONE ? null : value)}>
-                <SelectTrigger id="task-goal">
+                <SelectTrigger id="task-goal" {...fieldControlProps("task-goal", { error: errors.goalId })}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -123,7 +123,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
             </Field>
             <Field id="task-priority" label={t("priority")} error={errors.priority}>
               <Select value={String(priority)} onValueChange={(value) => setPriority(Number(value))}>
-                <SelectTrigger id="task-priority">
+                <SelectTrigger id="task-priority" {...fieldControlProps("task-priority", { error: errors.priority })}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -136,7 +136,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
               </Select>
             </Field>
             <Field id="task-assignee" label={t("assignee")} error={errors.assignee}>
-              <ActorSelect id="task-assignee" value={assignee} onChange={setAssignee} agents={agents.data ?? []} person={me.data?.user ?? null} />
+              <ActorSelect id="task-assignee" value={assignee} onChange={setAssignee} agents={agents.data ?? []} person={me.data?.user ?? null} {...fieldControlProps("task-assignee", { error: errors.assignee })} />
             </Field>
             <Field id="task-parent" label={t("parent")} error={errors.parentTaskId}>
               {parent ? (
@@ -151,7 +151,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
               )}
             </Field>
             <Field id="task-due" label={t("dueDate")} error={errors.dueDate}>
-              <Input id="task-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+              <Input id="task-due" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} {...fieldControlProps("task-due", { error: errors.dueDate })} />
             </Field>
           </div>
           <DialogFooter>

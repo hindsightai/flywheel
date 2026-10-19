@@ -24,7 +24,7 @@ import { useDeleteTask } from "@/lib/api/tasks";
 export function DeleteTaskButton({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("task");
   const router = useRouter();
-  const remove = useDeleteTask(companyId, task.id);
+  const remove = useDeleteTask(companyId, task.id, task.identifier);
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>

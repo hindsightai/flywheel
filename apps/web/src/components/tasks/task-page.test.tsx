@@ -113,7 +113,17 @@ describe("TaskPage", () => {
     await user.click(await screen.findByRole("option", { name: "In progress" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Task updated"));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "in_progress" });
-    await waitFor(() => expect(screen.getAllByText("In progress").length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(screen.getByTestId("task-header")).getByText("In progress")).toBeInTheDocument());
+  });
+
+  it("refuses to relate a task to itself", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([...shared(), ...liveTask()]);
+    open();
+    await user.type(await screen.findByRole("textbox", { name: "Add relation" }), "ACME-1");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("A task can't reference itself");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
   it("lists relations with the other task's identifier, adds one by identifier, and removes one", async () => {
@@ -151,5 +161,7 @@ describe("TaskPage", () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks"));
     expect(calls.some((c) => c.method === "DELETE" && c.url === `${base}/tasks/${ids.task1}`)).toBe(true);
     expect(toast.success).toHaveBeenCalledWith("ACME-1 deleted");
+    await waitFor(() => expect(calls.filter((c) => c.url === `${base}/agents`).length).toBeGreaterThanOrEqual(2)); // the invalidation refetched the rest
+    expect(calls.filter((c) => c.method === "GET" && c.url === `${base}/tasks/by-identifier/ACME-1`)).toHaveLength(1); // the deleted task was evicted, not refetched
   });
 });

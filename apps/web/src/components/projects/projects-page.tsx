@@ -40,7 +40,7 @@ export function ProjectsPage() {
       ) : projects.data.length === 0 ? (
         <EmptyState icon={FolderKanban} title={t("empty")} description={t("emptyHint")} />
       ) : (
-        <ProjectsTable projects={projects.data} goals={goals.data ?? []} slug={company.slug} companyId={company.id} />
+        <ProjectsTable projects={projects.data} goals={goals.data ?? []} goalsPending={goals.isPending} slug={company.slug} companyId={company.id} />
       )}
       <NewProjectDialog open={createOpen} onOpenChange={setCreateOpen} company={company} />
     </PageContainer>

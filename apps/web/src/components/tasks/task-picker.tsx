@@ -16,13 +16,17 @@ export function TaskPicker({ companyId, onPick, excludeId, actionLabel, inputLab
   const t = useTranslations("tasks.picker");
   const message = useApiErrorMessage();
   const [identifier, setIdentifier] = useState("");
+  const [self, setSelf] = useState(false);
   const lookup = useMutation({ mutationFn: (value: string) => fetchTaskByIdentifier(companyId, value.trim().toUpperCase()) });
 
   const resolve = () => {
     if (!identifier.trim() || lookup.isPending) return;
     lookup.mutate(identifier, {
       onSuccess: (found) => {
-        if (found.id === excludeId) return;
+        if (found.id === excludeId) {
+          setSelf(true);
+          return;
+        }
         onPick(found);
         setIdentifier("");
         lookup.reset();
@@ -39,14 +43,24 @@ export function TaskPicker({ companyId, onPick, excludeId, actionLabel, inputLab
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex gap-2">
-        <Input aria-label={inputLabel} value={identifier} onChange={(event) => setIdentifier(event.target.value)} onKeyDown={onKeyDown} placeholder={t("placeholder")} className="font-mono uppercase" />
+        <Input
+          aria-label={inputLabel}
+          value={identifier}
+          onChange={(event) => {
+            setSelf(false);
+            setIdentifier(event.target.value);
+          }}
+          onKeyDown={onKeyDown}
+          placeholder={t("placeholder")}
+          className="font-mono uppercase"
+        />
         <Button type="button" variant="outline" size="sm" onClick={resolve} disabled={!identifier.trim() || lookup.isPending}>
           {actionLabel}
         </Button>
       </div>
-      {lookup.error ? (
+      {self || lookup.error ? (
         <p role="alert" className="text-[12px] leading-[17px] text-danger">
-          {message(lookup.error)}
+          {self ? t("self") : message(lookup.error)}
         </p>
       ) : null}
     </div>

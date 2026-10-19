@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { api, cmo, company, goal, ids, me, project, writer } from "@/test/fixtures";
-import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
+import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ProjectsPage } from "./projects-page";
 
@@ -56,5 +56,20 @@ describe("ProjectsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Operations created"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ key: "OPERAT", name: "Operations", summary: "", goalId: null, lead: null });
+  });
+
+  it("shows the server's duplicate-key conflict on the key field and clears it when the key changes", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes([]), { method: "POST", path: `${base}/projects`, status: 409, body: apiError("conflict", 'Project key "OPS" is already in use in this company', { field: "key" }) }]);
+    renderWithProviders(<ProjectsPage />, { company: company() });
+    await user.click(await screen.findByRole("button", { name: "Create project" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create project" });
+    await user.type(within(dialog).getByLabelText("Name"), "Ops");
+    await user.click(within(dialog).getByRole("button", { name: "Create project" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent('Project key "OPS" is already in use in this company');
+    expect(within(dialog).getByLabelText("Key")).toHaveAttribute("aria-invalid", "true");
+    await user.type(within(dialog).getByLabelText("Key"), "X");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).getByLabelText("Key")).not.toHaveAttribute("aria-invalid");
   });
 });

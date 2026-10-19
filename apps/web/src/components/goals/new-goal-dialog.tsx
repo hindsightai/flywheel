@@ -3,14 +3,14 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Slug, slugify, type Actor } from "@hindsight-os/shared";
+import { SLUG_MAX_LENGTH, Slug, slugify, type Actor } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useCreateGoal, useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { ActorSelect } from "@/components/actor-select";
-import { Field } from "@/components/field";
+import { Field, fieldControlProps } from "@/components/field";
 
 const NONE = "none";
 
@@ -33,7 +33,8 @@ export function NewGoalDialog({ open, onOpenChange, companyId }: { open: boolean
   const slugValid = Slug.safeParse(slug).success;
   const canSubmit = title.trim().length > 0 && slugValid && !create.isPending;
   const serverFields = fieldErrors(create.error);
-  const conflict = isApiError(create.error, "conflict") ? create.error.message : undefined;
+  const conflict = isApiError(create.error, "conflict") && create.error.details?.field === "slug" ? create.error.message : undefined;
+  const slugError = serverFields.slug ?? conflict ?? (slug && !slugValid ? t("slugInvalid") : undefined);
 
   const close = (next: boolean) => {
     if (!next) {
@@ -71,18 +72,28 @@ export function NewGoalDialog({ open, onOpenChange, companyId }: { open: boolean
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="goal-title" label={t("title")} error={serverFields.title}>
-            <Input id="goal-title" value={title} onChange={(event) => setTitle(event.target.value)} autoFocus maxLength={200} />
+            <Input id="goal-title" value={title} onChange={(event) => setTitle(event.target.value)} autoFocus maxLength={200} {...fieldControlProps("goal-title", { error: serverFields.title })} />
           </Field>
-          <Field id="goal-slug" label={t("slug")} error={serverFields.slug ?? conflict ?? (slug && !slugValid ? t("slugInvalid") : undefined)}>
-            <Input id="goal-slug" value={slug} onChange={(event) => setSlugDraft(event.target.value)} className="font-mono" maxLength={64} />
+          <Field id="goal-slug" label={t("slug")} error={slugError}>
+            <Input
+              id="goal-slug"
+              value={slug}
+              onChange={(event) => {
+                if (create.isError) create.reset();
+                setSlugDraft(event.target.value);
+              }}
+              className="font-mono"
+              maxLength={SLUG_MAX_LENGTH}
+              {...fieldControlProps("goal-slug", { error: slugError })}
+            />
           </Field>
           <Field id="goal-description" label={t("descriptionField")} error={serverFields.description}>
-            <Textarea id="goal-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={3} />
+            <Textarea id="goal-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={3} {...fieldControlProps("goal-description", { error: serverFields.description })} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="goal-parent" label={t("parent")} error={serverFields.parentGoalId}>
               <Select value={parentGoalId ?? NONE} onValueChange={(value) => setParentGoalId(value === NONE ? null : value)}>
-                <SelectTrigger id="goal-parent">
+                <SelectTrigger id="goal-parent" {...fieldControlProps("goal-parent", { error: serverFields.parentGoalId })}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -96,10 +107,10 @@ export function NewGoalDialog({ open, onOpenChange, companyId }: { open: boolean
               </Select>
             </Field>
             <Field id="goal-owner" label={t("owner")} error={serverFields.owner}>
-              <ActorSelect id="goal-owner" value={owner} onChange={setOwner} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tg("noOwner")} />
+              <ActorSelect id="goal-owner" value={owner} onChange={setOwner} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tg("noOwner")} {...fieldControlProps("goal-owner", { error: serverFields.owner })} />
             </Field>
             <Field id="goal-target" label={t("targetDate")} error={serverFields.targetDate}>
-              <Input id="goal-target" type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} />
+              <Input id="goal-target" type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} {...fieldControlProps("goal-target", { error: serverFields.targetDate })} />
             </Field>
           </div>
           <DialogFooter>
