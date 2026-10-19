@@ -125,18 +125,28 @@ export function createTaskService(deps: TaskServiceDeps) {
     return insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data: event.data });
   }
 
-  async function detail(companyId: string, row: repo.TaskRow): Promise<TaskDetail> {
-    const [parent, children, relationRows] = await Promise.all([
-      row.parentTaskId ? repo.findTask(db, companyId, row.parentTaskId) : Promise.resolve(null),
-      repo.listChildren(db, companyId, row.id),
-      relations.listRelationsForTask(db, companyId, row.id),
-    ]);
-    return {
-      ...repo.toTask(row),
-      parent: parent ? repo.toTaskSummary(parent) : null,
-      children: children.map(repo.toTaskSummary),
-      relations: relationRows.map(relations.toTaskRelation),
-    };
+  /**
+   * The task, its parent, children, and relations are read in one read-only REPEATABLE READ
+   * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
+   * cannot show up in one part of the response and not another.
+   */
+  async function detail(companyId: string, find: (tx: Executor) => Promise<repo.TaskRow | null>, missing: Record<string, unknown>): Promise<TaskDetail> {
+    return db.transaction(
+      async (tx) => {
+        const row = await find(tx);
+        if (!row) throw new NotFoundError("Task not found", { companyId, ...missing });
+        const parent = row.parentTaskId ? await repo.findTask(tx, companyId, row.parentTaskId) : null;
+        const children = await repo.listChildren(tx, companyId, row.id);
+        const relationRows = await relations.listRelationsForTask(tx, companyId, row.id);
+        return {
+          ...repo.toTask(row),
+          parent: parent ? repo.toTaskSummary(parent) : null,
+          children: children.map(repo.toTaskSummary),
+          relations: relationRows.map(relations.toTaskRelation),
+        };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
   }
 
   return {
@@ -197,14 +207,12 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async get(companyId: string, id: string): Promise<TaskDetail> {
       await requireCompany(companyId);
-      return detail(companyId, await load(db, companyId, id));
+      return detail(companyId, (tx) => repo.findTask(tx, companyId, id), { taskId: id });
     },
 
     async getByIdentifier(companyId: string, identifier: string): Promise<TaskDetail> {
       await requireCompany(companyId);
-      const row = await repo.findTaskByIdentifier(db, companyId, identifier);
-      if (!row) throw new NotFoundError("Task not found", { companyId, identifier });
-      return detail(companyId, row);
+      return detail(companyId, (tx) => repo.findTaskByIdentifier(tx, companyId, identifier), { identifier });
     },
 
     async patch(companyId: string, id: string, patch: TaskPatch, actor: Actor): Promise<Task> {
@@ -214,9 +222,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         const current = await load(tx, companyId, id);
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
-        if (patch.title !== undefined) changes.title = patch.title;
-        if (patch.description !== undefined) changes.description = patch.description;
-        if (patch.dueDate !== undefined) changes.dueDate = patch.dueDate;
+        if (patch.title !== undefined && patch.title !== current.title) changes.title = patch.title;
+        if (patch.description !== undefined && patch.description !== current.description) changes.description = patch.description;
+        if (patch.dueDate !== undefined && patch.dueDate !== current.dueDate) changes.dueDate = patch.dueDate;
         if (patch.status !== undefined && patch.status !== current.status) {
           changes.status = patch.status;
           // Spec §5: completed_at is set when the status becomes done and cleared on any other status.
@@ -251,6 +259,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.parentTaskId = patch.parentTaskId;
           events.push({ kind: "parent_changed", data: { before: current.parentTaskId, after: patch.parentTaskId } });
         }
+        // Nothing changed: no write, so updated_at stays put and no activity is recorded.
+        if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
         for (const event of events) await record(tx, companyId, id, actor, event);
@@ -310,6 +320,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       return comments.toTaskComment(row);
     },
 
+    /**
+     * Author-only enforcement for edit and delete is deferred to authenticated mode: today the
+     * resolved user is the single local operator, so every comment is theirs (spec §5 resolver swap).
+     */
     async editComment(companyId: string, commentId: string, input: TaskCommentPatch): Promise<TaskComment> {
       await requireCompany(companyId);
       const row = await comments.updateCommentBody(db, companyId, commentId, input.body);

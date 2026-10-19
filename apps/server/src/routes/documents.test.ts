@@ -67,6 +67,9 @@ describe("POST .../documents", () => {
     const noKey = await post(forTask({ title: "!!!" }));
     expect(noKey.res.status).toBe(400);
     expect(noKey.body.error.details.fields[0].path).toBe("key");
+    const shortKey = await post(forTask({ title: "X" }));
+    expect(shortKey.res.status).toBe(400);
+    expect(shortKey.body.error.details.fields[0].message).toContain('"x" derived from the title is not valid');
     expect((await post({ ownerKind: "project", ownerId: task.id, title: "x" })).res.status).toBe(400);
   });
 });

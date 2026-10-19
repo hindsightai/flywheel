@@ -110,6 +110,8 @@ describe("POST .../tasks", () => {
     expect(assignee.body.error.details.field).toBe("assignee");
     const foreignParent = await createTask(ctx, other.id, { title: "Foreign parent" });
     expect((await post({ title: "x", parentTaskId: foreignParent.id })).res.status).toBe(404);
+    const foreignProject = await createProject(ctx, other.id, { key: "OPS", name: "Foreign ops" });
+    expect((await post({ title: "x", projectId: foreignProject.id })).res.status).toBe(404);
     expect((await post({ title: "", priority: 9 })).res.status).toBe(400);
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).nextTaskNumber).toBe(1);
   });
@@ -225,6 +227,9 @@ describe("PATCH .../tasks/{id}", () => {
     const unprojected = await patch(task.id, { projectId: null });
     expect(unprojected.body).toMatchObject({ identifier: "OPS-1", projectId: null });
     expect((await patch(task.id, { projectId: UNKNOWN_ID })).res.status).toBe(404);
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const foreignProject = await createProject(ctx, other.id, { key: "FOR", name: "Foreign" });
+    expect((await patch(task.id, { projectId: foreignProject.id })).res.status).toBe(404);
     expect((await activity(task.id)).slice(1)).toEqual([
       ["project_changed", { before: ops.id, after: vid.id }],
       ["project_changed", { before: vid.id, after: null }],
@@ -247,6 +252,24 @@ describe("PATCH .../tasks/{id}", () => {
     expect((await activity(c.id)).slice(1)).toEqual([["parent_changed", { before: b.id, after: a.id }]]);
     const detail = await (await ctx.request("GET", `${base()}/${a.id}`)).json();
     expect(detail.children.map((t: { identifier: string }) => t.identifier)).toEqual([b.identifier, c.identifier]);
+  });
+
+  it("skips the write when nothing changes: updated_at stays put and no activity is recorded", async () => {
+    const task = await createTask(ctx, companyId, { title: "t", description: "d", dueDate: "2026-11-05" });
+    const { res, body } = await patch(task.id, {
+      title: "t",
+      description: "d",
+      dueDate: "2026-11-05",
+      status: "triage",
+      priority: 0,
+      assignee: null,
+      projectId: null,
+      goalId: null,
+      parentTaskId: null,
+    });
+    expect(res.status).toBe(200);
+    expect(body).toEqual(task);
+    expect(await activity(task.id)).toHaveLength(1);
   });
 
   it("rejects an empty patch, the identifier, an unknown task, and a task of another company", async () => {

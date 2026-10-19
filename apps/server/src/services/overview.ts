@@ -29,7 +29,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
       const [agentRows, taskRows, inboxResult, recent] = await Promise.all([
         countAgentsByStatus(db, companyId),
         countTasksByStatus(db, companyId),
-        inbox.list(companyId, user),
+        inbox.listForCompany(companyId, user), // the company was verified just above
         listRecentActivity(db, companyId, OVERVIEW_ACTIVITY_LIMIT),
       ]);
       return {

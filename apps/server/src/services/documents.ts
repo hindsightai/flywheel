@@ -16,7 +16,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findCompanyById } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
 import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
@@ -58,6 +58,16 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
 
+  /**
+   * Lock order is company → project → document everywhere on this branch (see the task service), so
+   * a write that will hold the document row takes the company row first; otherwise the revision's
+   * company_id FK would take KEY SHARE on the company row after the document lock, opposite to
+   * every other per-company write.
+   */
+  async function requireLockedCompany(tx: Executor, companyId: string): Promise<void> {
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
   async function load(executor: Executor, companyId: string, id: string): Promise<repo.DocumentRow> {
     const row = await repo.findDocument(executor, companyId, id);
     if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
@@ -85,10 +95,16 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     async create(companyId: string, input: DocumentCreate, actor: Actor): Promise<DocumentDetail> {
       await requireCompany(companyId);
       const key = input.key ?? slugify(input.title);
-      if (!Slug.safeParse(key).success) {
-        throw new ValidationError("Request validation failed", { fields: [{ path: "key", message: "Provide a key; one could not be derived from the title" }] });
+      const parsedKey = Slug.safeParse(key);
+      if (!parsedKey.success) {
+        // Only a derived key can land here: an explicit one is validated by the request schema.
+        const why = parsedKey.error.issues.map((issue) => issue.message).join("; ");
+        throw new ValidationError("Request validation failed", {
+          fields: [{ path: "key", message: `Provide a key; "${key}" derived from the title is not valid: ${why}` }],
+        });
       }
       const row = await db.transaction(async (tx) => {
+        await requireLockedCompany(tx, companyId);
         await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
         const id = newId();
         try {
@@ -122,8 +138,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
     async revise(companyId: string, id: string, input: DocumentRevise, actor: Actor): Promise<DocumentDetail> {
-      await requireCompany(companyId);
       const row = await db.transaction(async (tx) => {
+        await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
         const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;

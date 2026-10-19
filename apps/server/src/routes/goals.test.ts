@@ -55,6 +55,9 @@ describe("POST .../goals", () => {
     const noSlug = await post({ title: "!!!" });
     expect(noSlug.res.status).toBe(400);
     expect(noSlug.body.error.details.fields[0].path).toBe("slug");
+    const shortSlug = await post({ title: "X" });
+    expect(shortSlug.res.status).toBe(400);
+    expect(shortSlug.body.error.details.fields[0].message).toContain('"x" derived from the title is not valid');
     expect((await post({ title: "Goal X" }, UNKNOWN_ID)).res.status).toBe(404);
     const parent = await post({ title: "Goal Y", parentGoalId: UNKNOWN_ID });
     expect(parent.res.status).toBe(404);

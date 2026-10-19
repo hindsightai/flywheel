@@ -19,15 +19,22 @@ export function compareInboxItems(a: InboxItem, b: InboxItem): number {
 
 export function createInboxService(deps: InboxServiceDeps) {
   const { db } = deps;
+
+  /** The inbox without the company check, for callers (the overview) that have already verified it. */
+  async function listForCompany(companyId: string, user: User): Promise<Inbox> {
+    const rows = await listInboxTasks(db, companyId, user.id);
+    const items: InboxItem[] = rows.map((row) => ({ task: toTask(row), reason: row.status === "in_review" ? "awaiting_review" : "assigned_to_you" }));
+    items.sort(compareInboxItems);
+    return { items };
+  }
+
   return {
     /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, each with a reason. */
     async list(companyId: string, user: User): Promise<Inbox> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
-      const rows = await listInboxTasks(db, companyId, user.id);
-      const items: InboxItem[] = rows.map((row) => ({ task: toTask(row), reason: row.status === "in_review" ? "awaiting_review" : "assigned_to_you" }));
-      items.sort(compareInboxItems);
-      return { items };
+      return listForCompany(companyId, user);
     },
+    listForCompany,
   };
 }
 

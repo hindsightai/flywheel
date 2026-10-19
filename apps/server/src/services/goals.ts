@@ -71,9 +71,12 @@ export function createGoalService(deps: GoalServiceDeps) {
     async create(companyId: string, input: GoalCreate): Promise<Goal> {
       await requireCompany(companyId);
       const slug = input.slug ?? slugify(input.title);
-      if (!Slug.safeParse(slug).success) {
+      const parsedSlug = Slug.safeParse(slug);
+      if (!parsedSlug.success) {
+        // Only a derived slug can land here: an explicit one is validated by the request schema.
+        const why = parsedSlug.error.issues.map((issue) => issue.message).join("; ");
         throw new ValidationError("Request validation failed", {
-          fields: [{ path: "slug", message: "Provide a slug; one could not be derived from the title" }],
+          fields: [{ path: "slug", message: `Provide a slug; "${slug}" derived from the title is not valid: ${why}` }],
         });
       }
       if (await repo.findGoalBySlug(db, companyId, slug)) throw slugTaken(slug);
