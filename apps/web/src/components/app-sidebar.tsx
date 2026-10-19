@@ -12,6 +12,10 @@ const STORAGE_KEY = "hos-sidebar";
 /**
  * Navigation rail, matching the shipped Hindsight Cloud sidebar: card surface with a hairline
  * border, 64px collapsed / 256px expanded (remembered per viewer), the active item on the brand gradient.
+ *
+ * Below `md` the rail is always the 64px icon rail: 256px of a 390px screen would leave the page 134px of content.
+ * Every section is still a link and names itself through its `title`; the expanded labels, the group headings and the
+ * collapse control appear at the widths where the preference can change anything.
  */
 export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: number | undefined }) {
   const t = useTranslations("nav");
@@ -42,16 +46,16 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
         <Link
           href={href}
           aria-current={active ? "page" : undefined}
-          title={collapsed ? t(item.id) : undefined}
+          title={t(item.id)}
           className={cn(
-            "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition-all",
+            "flex w-full items-center gap-3 rounded-lg py-3 text-sm font-medium transition-all",
             active ? "bg-primary-gradient text-white shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-            collapsed && "justify-center px-0",
+            collapsed ? "justify-center px-0" : "justify-center px-0 md:justify-start md:px-4",
           )}
         >
           <Icon className="size-5 shrink-0" />
-          {collapsed ? null : <span className="flex-1">{t(item.id)}</span>}
-          {!collapsed && item.id === "inbox" && inboxCount !== undefined && inboxCount > 0 ? <span className="text-[11px] tabular-nums opacity-80">{inboxCount}</span> : null}
+          {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t(item.id)}</span>}
+          {!collapsed && item.id === "inbox" && inboxCount !== undefined && inboxCount > 0 ? <span className="hidden text-[11px] tabular-nums opacity-80 md:block">{inboxCount}</span> : null}
         </Link>
       </li>
     );
@@ -59,20 +63,21 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
 
   const group = (name: NavGroup, label?: string) => (
     <div className="flex flex-col gap-1">
-      {label && !collapsed ? <div className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{label}</div> : null}
+      {label && !collapsed ? <div className="hidden px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground md:block">{label}</div> : null}
       <ul className="space-y-1">{NAV_ITEMS.filter((item) => item.group === name).map(renderItem)}</ul>
     </div>
   );
 
   return (
-    <aside aria-label={t("sidebar")} className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-16" : "w-64")}>
+    <aside aria-label={t("sidebar")} className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-16" : "w-16 md:w-64")}>
       <nav className="flex flex-1 flex-col gap-2 p-3 pt-4">
         {group("work")}
         {group("company", t("companySection"))}
         <div className="flex-1" />
         {group("system")}
       </nav>
-      <div className="border-t border-border p-3">
+      {/* The preference only changes anything from `md` up, so the control that sets it lives there. */}
+      <div className="hidden border-t border-border p-3 md:block">
         <button
           type="button"
           onClick={toggle}

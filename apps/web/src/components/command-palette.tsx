@@ -47,14 +47,17 @@ export function CommandPalette({ slug }: { slug?: string | undefined }) {
 
   return (
     <>
+      {/* Below `sm` the label and the shortcut hint are off — a phone has no ⌘K and the header has no room — so the
+          button carries its own name and stays the same control. */}
       <button
         type="button"
+        aria-label={t("open")}
         onClick={() => setOpen(true)}
-        className="inline-flex h-7 items-center gap-2 rounded-xl border border-border bg-transparent px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+        className="inline-flex h-7 shrink-0 items-center gap-2 rounded-xl border border-border bg-transparent px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
       >
-        <Search className="size-3.5" />
-        <span>{t("open")}</span>
-        <kbd className="rounded-[6px] border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground">⌘K</kbd>
+        <Search className="size-3.5 shrink-0" />
+        <span className="hidden sm:inline">{t("open")}</span>
+        <kbd className="hidden rounded-[6px] border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground sm:inline-block">⌘K</kbd>
       </button>
       <CommandDialog
         open={open}

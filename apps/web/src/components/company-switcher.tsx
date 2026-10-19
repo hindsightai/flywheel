@@ -42,7 +42,9 @@ export function CompanySwitcher({ slug }: { slug?: string | undefined }) {
         <button
           type="button"
           aria-label={t("switchCompany")}
-          className="inline-flex max-w-[280px] items-center gap-1.5 rounded-[10px] border border-border bg-transparent px-2 py-0.5 transition-colors hover:bg-accent"
+          // min-w-0: the pill is the one thing in the header that may lose width, and without it the button's own
+          // min-content size (the untruncated name) is a floor that pushes the whole header past a 390px screen.
+          className="inline-flex min-w-0 max-w-[280px] items-center gap-1.5 rounded-[10px] border border-border bg-transparent px-2 py-0.5 transition-colors hover:bg-accent"
         >
           <span className={cn("size-1.5 shrink-0 rounded-full", current ? "bg-success" : "bg-muted-foreground/40")} />
           {label ? <span className="truncate text-[13px] font-medium leading-[19px] text-foreground">{label}</span> : <Skeleton data-testid="company-switcher-skeleton" className="h-4 w-24" />}
