@@ -41,7 +41,7 @@
 12. **Inbox.** `Inbox` keeps `items` and `unreadCount` and gains `decisions`; P1's `hires` is removed (a hire is an approval row); badge = `unreadCount + decisions.length`; `Overview.awaitingYou = items.length + decisions.length` (Tasks 1, 8, 11).
 13. **Thread.** `ThreadItem` gains an `interaction` member; `TaskPriority` moves to `domain/priority.ts` to avoid the import cycle (Task 5).
 14. **Migration.** `0005_governance_money.sql` after P1's `0004_p1_onboarding.sql` (Task 2).
-15. **One new wake reason.** `WakeReason` and the `wake_reason` Postgres enum gain `question_answered` — the only value P3 adds to a P2 enum, and what the answer-delivery wake carries. P2 reserved `approval_approved` and nothing else, so this one is a real `ALTER TYPE` in `0005` (Task 1, Task 2).
+15. **One new wake reason.** `WakeReason` and the `wake_reason` Postgres enum gain `question_answered` — the only value P3 adds to a P2 enum, and what the answer-delivery wake carries. P2 reserved `approval_approved` and nothing else, so this one is a real `ALTER TYPE` in `0005` (Task 1, Task 2). Two maps keyed by the enum move with it, both in Task 2 Step 4 because that is the step that has to make `pnpm check` green again: `WAKE_WORDS` in `apps/server/src/runtime/prompt.ts` (a `Record<WakeReason, string>`, so a missing entry fails the server typecheck) and `runs.trigger` in `en.json` (untyped, so a missing entry is a bare key in the Runs table).
 16. **Runtime handle.** `createRuntime`'s `RuntimeDeps` gains `budgets` and `costs` (the scheduler needs both), its return exposes them, and it gains a late-bound `supervisor` slot filled by `attachSupervisor` after the service is built (Tasks 7, 9).
 17. **Approval subjects.** `Approval.subject` is a typed `ApprovalSubject` union (post, document, task action, hire, budget override, unrenderable) and the web renders it through one `ApprovalSubject` component on the inbox row, the card, and the detail page, so the operator decides from the thing itself; identifiers and evidence stay collapsed. Roadmap allowed enhancement 2: **Task 10**, which runs before Task 11 renders it. Migration `0006_approval_subject.sql`.
 
@@ -109,6 +109,7 @@ apps/server/src/
   repos/approvals.ts, interactions.ts, cost-events.ts, usage-receipts.ts, budget-policies.ts, budget-reservations.ts, budget-incidents.ts, supervisor-actions.ts
   routes/trust.ts, approvals.ts, interactions.ts, costs.ts, budgets.ts, supervisor.ts, agent-governance.ts
   runtime/admission.ts, scheduler.ts, index.ts, runs.ts, recovery.ts, executor.ts  (seams above)
+  runtime/prompt.ts            + the new wake reason's wake word (Task 2)
   test/fixtures.ts             + asAgent, wakesFor, startRun, finishRun, boundAgent
 apps/web/src/
   lib/decisions.ts             renderDecisionSentence
@@ -1096,7 +1097,7 @@ with `import { Approval } from "./approvals";` (`approvals.ts` imports `TaskSumm
   "question_answered",
 ```
   P2 reserved `approval_approved` but not this one, and `wake_reason` is a Postgres enum, so an insert with an unknown label throws `22P02`. Task 2 Step 2 adds the same label to `packages/db/src/schema.ts`'s `wakeReason`, and Task 2 Step 3's generated migration therefore carries one `ALTER TYPE "hindsight_os"."wake_reason" ADD VALUE 'question_answered';`. Nothing in that migration file uses the value, so the single-transaction migrator still applies it.
-- `RunUsage` gains `cacheWriteTokens: z.number().int().nonnegative().default(0)` after `cachedInputTokens` (the `claude_local` parser fills it from `cache_creation_input_tokens` in Task 6; `codex_local` and the fake leave the default).
+- `RunUsage` gains `cacheWriteTokens: z.number().int().nonnegative().default(0)` after `cachedInputTokens` (the `claude_local` parser fills it from `cache_creation_input_tokens` in Task 6; `codex_local`, the fake, and the HTTP adapter report no cache writes). The default is a default on *parse input* only: `RunUsage` the type is `z.infer`, the output type, where the property is required — so every literal annotated or contextually typed as `RunUsage` writes `cacheWriteTokens: 0` out by hand. There are six of them, all outside `packages/shared`; Task 2 Step 4 lists them, because that is the step whose gate is `pnpm typecheck`.
 - `Run` gains `billedCents: z.number().min(0).nullable()` after `costCents`: what the ledger booked (reported or estimated), or null when no event exists yet.
 
 `packages/shared/src/api/projects.ts`: `Project` gains `pauseReason: z.enum(["manual", "budget"]).nullable()`. `packages/shared/src/api/companies.ts`: `Company` gains the same field.
@@ -1124,7 +1125,7 @@ export * from "./pricing/price";
 
 `packages/shared/src/api/runtime.test.ts`: the `expect(WakeReason.options).toEqual([…])` list in "has the wake reasons the runtime emits and the run lifecycle from the roadmap" gains `"question_answered"` as its seventeenth and last entry.
 
-`packages/shared/src/api/runtime.test.ts`, `agents.test.ts`, `tasks.test.ts`, `documents.test.ts`, `projects.test.ts`, `companies.test.ts`: any literal object parsed against `Run`, `Agent`, `TaskComment`, `Document`, `Project`, or `Company` gains the new nullable field (`billedCents: null`, `pauseReason: null`, `sourceTrust: null`); `RunUsage` literals need nothing (`cacheWriteTokens` defaults).
+`packages/shared/src/api/runtime.test.ts`, `agents.test.ts`, `tasks.test.ts`, `documents.test.ts`, `projects.test.ts`, `companies.test.ts`: any literal object parsed against `Run`, `Agent`, `TaskComment`, `Document`, `Project`, or `Company` gains the new nullable field (`billedCents: null`, `pauseReason: null`, `sourceTrust: null`). No file in `packages/shared` holds a `RunUsage` literal, so nothing here answers `cacheWriteTokens`; the six typed literals that it does break are in `apps/server` and `apps/web`, and they are fixed in Task 2 Step 4 (Step 8 below typechecks `packages/shared` alone, so this task cannot see them).
 
 - [ ] **Step 8: Run tests, typecheck**
 
@@ -1143,7 +1144,7 @@ git commit -m "feat(shared): governance and money contracts, claim namespace, bl
 ### Task 2: Schema, migration `0005_governance_money`, and the compile shims
 
 **Files:**
-- Modify: `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts`, `packages/agent-mcp/src/catalog.ts` (claims rename), `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/services/agent-keys.ts`, `apps/server/src/repos/{agents,runs,tasks,projects,companies,task-comments,documents}.ts` (mappings), `apps/server/src/services/inbox.ts` (shim), `apps/server/src/services/overview.ts`, `apps/server/src/routes/inbox.test.ts` (P1's `hires` tests removed), `apps/server/src/db/blocked.ts` (no change), `apps/web/src/test/fixtures.ts`, `apps/web/src/components/inbox/inbox-page.tsx` (P1's HiresGroup removed), `apps/web/src/components/sidebar-with-inbox.tsx`
+- Modify: `packages/db/src/schema.ts`, `packages/db/src/migrate.test.ts`, `packages/agent-mcp/src/catalog.ts` (claims rename), `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/services/agent-keys.ts`, `apps/server/src/repos/{agents,runs,tasks,projects,companies,task-comments,documents}.ts` (mappings), `apps/server/src/services/inbox.ts` (shim), `apps/server/src/services/overview.ts`, `apps/server/src/routes/inbox.test.ts` (P1's `hires` tests removed), `apps/server/src/db/blocked.ts` (no change), `apps/web/src/test/fixtures.ts`, `apps/web/src/components/inbox/inbox-page.tsx` (P1's HiresGroup removed), `apps/web/src/components/sidebar-with-inbox.tsx`, `apps/server/src/runtime/prompt.ts` (the new wake reason's wake word), `apps/server/src/adapters/claude-local/parse.ts` and `parse.test.ts`, `apps/server/src/adapters/codex-local/parse.ts` and `parse.test.ts`, `apps/server/src/adapters/fake.ts`, `apps/server/src/adapters/http.ts`, `apps/server/src/runtime/runs.test.ts`, `apps/web/src/messages/en.json` (the new wake reason's Runs-table label)
 - Create: `packages/db/migrations/0005_governance_money.sql` (generated)
 - Test: `packages/db/src/migrate.test.ts`
 
@@ -1445,6 +1446,25 @@ Repository mappings (each a one-line addition to the `to*` function; the service
 `apps/server/src/services/inbox.ts`: `listForCompany` returns `{ items, unreadCount, decisions: [] }`; P1's `hires` query is deleted. `apps/server/src/services/overview.ts`: `awaitingYou: inboxResult.items.length + inboxResult.decisions.length`. `apps/server/src/routes/inbox.test.ts`: P1's two `hires` tests are deleted (the behaviour returns as approvals in Task 4; the P1 catalog test that posts `hire_agent` to `/companies/{id}/agents` is deleted in Task 4 when the tool is repointed).
 
 `apps/web/src/test/fixtures.ts`: `inbox()` returns `decisions: []` (drop `hires`); `agent()` gains `pauseReason: null`; `run()` gains `billedCents: null`; `comment()` and `documentRow()` gain `sourceTrust: null`; `project()` and `company()` gain `pauseReason: null`. `apps/web/src/components/inbox/inbox-page.tsx`: P1's `HiresGroup` and its two tests are deleted; `apps/web/src/components/sidebar-with-inbox.tsx`: badge is `inbox.data ? inbox.data.unreadCount + inbox.data.decisions.length : undefined`.
+
+`apps/server/src/runtime/prompt.ts`: `WAKE_WORDS` is a `Record<WakeReason, string>` with no index signature, so Task 1 Step 6's seventeenth label makes the whole map a TS2741 ("Property 'question_answered' is missing") until it has an entry. Add it last, after `recovery`. This map is what the agent reads under "Why you were woken", so the entry is one sentence in the voice of the sixteen above it, and it covers every interaction kind the operator can answer (questions, a confirmation, verdicts, suggested tasks), not questions alone:
+```ts
+  question_answered: "The operator answered what you asked.",
+```
+
+Every `RunUsage` literal that is **annotated or contextually typed** rather than fed through `RunUsage.parse` now has to write `cacheWriteTokens` out: `.default(0)` makes the property optional on the schema's *input* and **required** on `z.infer`'s *output*, and `RunUsage` the type is the output type. Six such literals on `main`, each a one-line addition of `cacheWriteTokens: 0` after `cachedInputTokens`:
+- `apps/server/src/adapters/codex-local/parse.ts`, in `usageFrom` (declared `RunUsage | null`) — codex reports no cache writes.
+- `apps/server/src/adapters/claude-local/parse.ts`, the `state.usage = { … }` assignment (`ClaudeParseResult.usage: RunUsage | null`) — a literal `0` here is a shim; Task 6 Step 3 splits the fold and fills it for real.
+- `apps/server/src/adapters/fake.ts` and `apps/server/src/adapters/http.ts`, both contextually typed by `AdapterExecutionResult.usage` (`adapters/contract.ts`). The HTTP `Reply` schema keeps exactly the token fields it accepts today, so the adapter writes `0` and does not start reading a fourth field off the wire.
+- `apps/server/src/runtime/runs.test.ts`, the `runs.finish(…)` call (`FinishInput.usage`, `runtime/runs.ts`).
+- `apps/web/src/test/fixtures.ts`, `run()` (returns `Run`).
+
+Two assertions sit on exact equality behind those literals and move with them: the `expect(r.usage).toEqual({ … })` in `apps/server/src/adapters/codex-local/parse.test.ts` and the one in `apps/server/src/adapters/claude-local/parse.test.ts`. Both gain `cacheWriteTokens: 0` (Task 6 Step 3 changes the claude one once more, when the fold is actually split). `adapters/http.test.ts` and `adapters/codex-local/execute.test.ts` match their usage with `toMatchObject` and need nothing. No test is added or removed by any of this, so the counts below are unchanged.
+
+`apps/web/src/messages/en.json`: `runs.trigger` is a parallel map of the same sixteen wake reasons, read as ``t(`trigger.${run.invocationSource}`)`` by `apps/web/src/components/runs/run-list.tsx`. next-intl is untyped here, so a missing label is not a compile error — it is a bare key in the Runs table's Trigger column for every run the answer delivery wakes, from Task 5 on. Add the seventeenth after `"recovery"`, in the voice of the short labels around it:
+```json
+      "question_answered": "Answered"
+```
 
 Run: `pnpm typecheck && pnpm lint && pnpm test`
 Expected: every package typechecks; **server baseline − 2** (P1's two inbox `hires` tests), **web baseline − 2** (P1's HiresGroup tests), **shared baseline + 18**, **db baseline + 1**, **agent-mcp baseline + 0** (the claims rename and the dropped `t.claims.length > 0` assertion change no count). From here on "baseline" for server and web means these adjusted numbers.
@@ -3837,8 +3857,14 @@ Every reader that returns `Run`s passes them through one helper:
 ```
 used by `get`, `list`, `live`, and `finish`'s return. `repos/runs.ts`'s `toRun` keeps `billedCents: null` (Task 2's shim) and stays the single mapper.
 
-`RunUsage.cacheWriteTokens` is parsed in `apps/server/src/adapters/claude-local/parse.ts` (the adapter is a directory; there is no `claude-local.ts`). P2's parser **folds** the cache-write tokens into the input count in two places — the per-message accumulator and the result record both compute `input_tokens + cache_creation_input_tokens` — so the field cannot simply be added: priced through the rate card that would bill every cache write twice, once at 1.0× input and once at 1.25×. Split the two instead, in both places:
+`RunUsage.cacheWriteTokens` is parsed in `apps/server/src/adapters/claude-local/parse.ts` (the adapter is a directory; there is no `claude-local.ts`). P2's parser **folds** the cache-write tokens into the input count in **three** expressions, not two — the per-message accumulator, and *both* halves of the `result` record's ternary: the `modelUsage` `reduce` (camelCase keys, and the branch the committed fixture actually takes) and the snake_case fallback. So the field cannot simply be added: priced through the rate card that would bill every cache write twice, once at 1.0× input and once at 1.25×. Split all three, and widen the map the first one writes into — Task 2 Step 4 put a shim `cacheWriteTokens: 0` on the `state.usage` literal; this step is where the number becomes real.
+
 ```ts
+      // parse.ts:55 and :73 — the per-message map gains the dimension in both its type and its zero value, or
+      // `prev.cacheWrite` below does not exist (TS2339).
+      const perMessage = new Map<string, { input: number; output: number; cached: number; cacheWrite: number }>();
+      …
+        const prev = perMessage.get(message.id) ?? { input: 0, output: 0, cached: 0, cacheWrite: 0 };
       // per-message accumulator (the `assistant` record): one more max-accumulated dimension, and `input` is now
       // `input_tokens` alone, because the creation tokens have their own.
       perMessage.set(message.id, {
@@ -3848,12 +3874,17 @@ used by `get`, `list`, `live`, and `finish`'s return. `repos/runs.ts`'s `toRun` 
         cacheWrite: Math.max(prev.cacheWrite, message.usage.cache_creation_input_tokens ?? 0),
       });
 ```
+`perMessage` is written here and read nowhere else on `main` — every reported number comes from the `result` record below — so this half changes no behaviour; it is split so the two accumulators cannot drift apart later.
+
 ```ts
-      // the `result` record's own totals, when there were no per-message records
-      : { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
+      // the `result` record's totals. BOTH halves of the ternary fold, and the seed carries the fourth dimension, or
+      // `totals.cacheWrite` does not exist on the `modelUsage` half of the union (TS2339).
+      const totals = models.length > 0
+        ? models.reduce((acc, m) => ({ input: acc.input + (modelUsage[m]!.inputTokens ?? 0), output: acc.output + (modelUsage[m]!.outputTokens ?? 0), cached: acc.cached + (modelUsage[m]!.cacheReadInputTokens ?? 0), cacheWrite: acc.cacheWrite + (modelUsage[m]!.cacheCreationInputTokens ?? 0) }), { input: 0, output: 0, cached: 0, cacheWrite: 0 })
+        : { input: usage.input_tokens ?? 0, output: usage.output_tokens ?? 0, cached: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
       state.usage = { inputTokens: totals.input, outputTokens: totals.output, cachedInputTokens: totals.cached, cacheWriteTokens: totals.cacheWrite, model: models.length > 1 ? "mixed" : (models[0] ?? state.model), provider: "anthropic" };
 ```
-`apps/server/src/adapters/claude-local/parse.test.ts`: the `expect(r.usage).toEqual({ … })` in the streamed-usage case gains `cacheWriteTokens`, and its `inputTokens` drops the creation tokens it used to absorb — read the two numbers out of `__fixtures__/stream.jsonl`; `inputTokens + cacheWriteTokens` is the old `inputTokens`, so the case still covers the same bytes. `codex_local`'s parser and the fake adapter leave the Task 1 default of 0.
+`apps/server/src/adapters/claude-local/parse.test.ts`: the `expect(r.usage).toEqual({ … })` in the streamed-usage case had `cacheWriteTokens: 0` from Task 2 Step 4's shim; now it carries the real numbers. `__fixtures__/stream.jsonl`'s `result` record has a `modelUsage` entry (so the `reduce` half is the one under test) with `inputTokens` 900, `outputTokens` 80, `cacheReadInputTokens` 300 and `cacheCreationInputTokens` 300: the case becomes `inputTokens: 900, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 300` — 900 + 300 is the 1200 it asserted before the split, so it still covers the same bytes. The fixture needs no edit, and the test count does not move. `codex_local`'s parser, the fake adapter and the HTTP adapter keep the explicit `cacheWriteTokens: 0` Task 2 Step 4 gave them — those providers report no cache writes, and the field is required on the inferred type, so there is no default to leave.
 
 - [ ] **Step 4: The cost service**
 
@@ -4732,7 +4763,18 @@ One note for the implementer: `costs.spentCentsInWindowForScope(tx, companyId, s
       return present(db, await db.transaction((tx) => resumeWithin(tx, companyId, id, options)));
     },
 ```
-with the two transaction bodies lifted out of the P2 methods unchanged, except that `pauseWithin` also writes `pauseReason: reason`, `resumeWithin` returns the row untouched when `options.onlyPauseReason && current.pauseReason !== options.onlyPauseReason`, and the resume clears `pauseReason: null`. The blocker cause stays `agent_paused` for a manual pause and becomes `budget_hard_stop` for a budget one, so the task's sentence matches the admission decision.
+with the two transaction bodies lifted out of the P2 methods unchanged, except that `pauseWithin` writes `pauseReason: reason`, `resumeWithin` returns the row untouched when `options.onlyPauseReason && current.pauseReason !== options.onlyPauseReason`, and the resume clears `pauseReason: null`.
+
+`pauseWithin` has to write `pauseReason` on P2's early-return branch too — `apps/server/src/services/agents.ts`'s `pause` opens with `if (current.status === "paused") return current;`, so an agent the operator already paused by hand would keep `pauseReason: "manual"` when a hard stop pauses it. Then Step 4's `pausedForBudget(row)` is false forever, the guard it feeds (`state === "hard_stop" && row.hardStopEnabled && !(await pausedForBudget(row))`) never fires, and the cascade it bounds is bounded only by the active-run set shrinking: `pauseScope` on every finish, a cancel per attempt, and each cancel is itself a finish. So on that branch update `pause_reason` and return — the column only, no second `refusePendingWakesForAgent` and no second `blockers.blockAgent`, since the agent is already paused and already blocked:
+```ts
+      // Already paused: the status does not change, but the reason does, and `pausedForBudget` is what stops the
+      // cascade of finishes from re-pausing forever.
+      if (current.status === "paused") {
+        if (current.pauseReason === reason) return current;
+        return (await repo.updateAgent(tx, companyId, id, { pauseReason: reason }))!;
+      }
+```
+The outer `pause` still calls `runs.cancelActiveForAgent` after the transaction either way, which is what the first budget pause of a manually paused agent wants (its runs were already cancelled, and a cancel of nothing is a no-op). The blocker cause stays `agent_paused` for a manual pause and becomes `budget_hard_stop` for a budget one, so the task's sentence matches the admission decision.
 
 `apps/server/src/routes/agents.ts`: the pause route body becomes `z.object({ reason: z.enum(["manual"]).default("manual") })` — the operator can only pause by hand; `budget` is the service's own. `PATCH … { status: "paused" }` keeps failing with 400 (`SettableAgentStatus` is `["active"]`), which is what the budget test asserts.
 
