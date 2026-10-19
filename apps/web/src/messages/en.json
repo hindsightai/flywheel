@@ -1,30 +1,24 @@
 {
-  "app": {
-    "name": "Hindsight OS"
-  },
+  "app": { "name": "Hindsight OS" },
   "home": {
     "title": "Hindsight OS",
     "subtitle": "A company of agents with Hindsight as its memory.",
     "designLink": "Open the design showcase",
     "status": "Status"
   },
-  "theme": {
-    "toggle": "Toggle theme"
-  },
+  "theme": { "toggle": "Toggle theme" },
   "design": {
     "title": "Design showcase",
     "subtitle": "Every primitive, in the current theme. Toggle the theme to check both."
   },
-  "health": {
-    "hindsightDown": "Hindsight unreachable",
-    "apiDown": "API unreachable",
-    "apiDownHint": "Start it with pnpm dev and reload."
-  },
   "shell": {
     "home": "Home",
-    "companyHint": "Company switching arrives with the org model",
+    "operator": "Local operator",
     "noCompany": "No company yet",
-    "operator": "Local operator"
+    "chooseCompany": "Choose a company",
+    "switchCompany": "Switch company",
+    "companies": "Companies",
+    "createCompany": "Create company"
   },
   "nav": {
     "sidebar": "Navigation",
@@ -39,5 +33,208 @@
     "settings": "Settings",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
+  },
+  "palette": {
+    "open": "Search",
+    "title": "Command palette",
+    "description": "Jump to a page, an agent, or a company",
+    "placeholder": "Jump to…",
+    "empty": "Nothing matches",
+    "navigate": "Go to",
+    "agents": "Agents",
+    "companies": "Companies",
+    "createCompany": "Create company"
+  },
+  "health": {
+    "hindsightDown": "Hindsight unreachable",
+    "hindsightDownHint": "Memory stats and bank provisioning are paused until it is back.",
+    "apiDown": "API unreachable",
+    "apiDownHint": "Start it with pnpm dev and reload.",
+    "postgres": "Postgres",
+    "hindsight": "Hindsight",
+    "down": "down"
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "network": "The API is unreachable. Start it with pnpm dev.",
+    "unexpectedResponse": "The API returned something unexpected.",
+    "unknown": "Unknown error",
+    "retry": "Try again",
+    "home": "Go to start"
+  },
+  "loading": "Loading",
+  "company": {
+    "notFound": "Company not found",
+    "notFoundHint": "There is no company at /c/{slug}. It may have been deleted.",
+    "create": "Create company"
+  },
+  "companies": {
+    "notCreated": "The company was not created.",
+    "create": {
+      "title": "Create company",
+      "subtitle": "A company is one Hindsight bank and the agents that share it.",
+      "name": "Name",
+      "slug": "Slug",
+      "slugHint": "Used in links and as the bank id hos-{slug}. Cannot change later.",
+      "slugInvalid": "Use lowercase letters, digits, and single hyphens.",
+      "taskKey": "Task key",
+      "taskKeyHint": "Tasks without a project are numbered {key}-1, {key}-2, and so on. Cannot change later.",
+      "taskKeyInvalid": "Use 2 to 6 uppercase letters.",
+      "description": "Description",
+      "mission": "Mission",
+      "missionHint": "Becomes the bank's reflect mission; agents read it on every reflect.",
+      "submit": "Create company",
+      "submitting": "Creating…",
+      "created": "{name} created"
+    }
+  },
+  "overview": {
+    "title": "Overview",
+    "subtitle": "What the company is doing right now.",
+    "activeAgents": "Active agents",
+    "openTasks": "Open tasks",
+    "awaitingYou": "Awaiting you",
+    "comingNext": "Arrives with tasks",
+    "activity": "Recent activity",
+    "noActivity": "No activity yet",
+    "noActivityHint": "Activity appears here once tasks and comments arrive in the next phase. Hire agents and set up the org chart in the meantime."
+  },
+  "agents": {
+    "title": "Agents",
+    "subtitle": "Everyone hired into this company.",
+    "hire": "Hire agent",
+    "empty": "No agents yet",
+    "emptyHint": "Hire your first agent to start building the org chart.",
+    "columns": {
+      "name": "Name",
+      "title": "Title",
+      "status": "Status",
+      "manager": "Manager",
+      "openTasks": "Open tasks"
+    },
+    "noManager": "No manager",
+    "status": { "draft": "Draft", "active": "Active", "paused": "Paused", "retired": "Retired" },
+    "hireDialog": {
+      "heading": "Hire agent",
+      "description": "Give the agent a name, a title, and a charter. The manager can change later.",
+      "name": "Name",
+      "title": "Title",
+      "charter": "Charter",
+      "charterHint": "Persona and standing instructions, in markdown.",
+      "manager": "Manager",
+      "submit": "Hire agent",
+      "submitting": "Hiring…",
+      "cancel": "Cancel",
+      "hired": "{name} hired"
+    },
+    "page": {
+      "charter": "Charter",
+      "charterHint": "Persona and standing instructions. Injected into the agent's prompt once runs arrive.",
+      "charterEmpty": "No charter yet. Write who this agent is and how it should work.",
+      "save": "Save charter",
+      "saving": "Saving…",
+      "saved": "Charter saved",
+      "unsaved": "Unsaved changes",
+      "tasks": "Tasks",
+      "tasksSoon": "Tasks arrive in the next phase",
+      "tasksSoonHint": "This tab will list the tasks assigned to the agent.",
+      "properties": "Properties",
+      "title": "Title",
+      "status": "Status",
+      "manager": "Manager",
+      "reports": "Direct reports",
+      "noReports": "No direct reports",
+      "managerUpdated": "Manager updated",
+      "retire": "Retire agent",
+      "retireHeading": "Retire {name}?",
+      "retireDescription": "Retired agents keep their history but cannot be edited or assigned. Direct reports move to {manager}.",
+      "retireNoManager": "no manager",
+      "confirmRetire": "Retire agent",
+      "cancel": "Cancel",
+      "retired": "{name} retired"
+    },
+    "memory": {
+      "title": "Memory scope",
+      "readTags": "Reads",
+      "writeTargets": "Writes to",
+      "defaultWrite": "Default write tag",
+      "documents": "Documents",
+      "bank": "Bank",
+      "open": "Open in Hindsight",
+      "unavailable": "Hindsight unreachable",
+      "unavailableHint": "The scope and document count return when Hindsight is back."
+    }
+  },
+  "org": {
+    "title": "Org chart",
+    "subtitle": "Who reports to whom. Open an agent to change its manager.",
+    "empty": "No agents yet",
+    "emptyHint": "Hire your first agent to start the org chart.",
+    "goToAgents": "Go to agents"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Company identity, bank disposition, memory, and deletion.",
+    "company": {
+      "heading": "Company",
+      "name": "Name",
+      "slug": "Slug",
+      "taskKey": "Task key",
+      "description": "Description",
+      "mission": "Mission",
+      "missionHint": "Saving resyncs the bank's reflect mission.",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "Company saved"
+    },
+    "disposition": {
+      "heading": "Disposition",
+      "description": "How the company bank reasons when it reflects. Saved to Hindsight.",
+      "skepticism": "Skepticism",
+      "literalism": "Literalism",
+      "empathy": "Empathy",
+      "level": "{value} / 5",
+      "save": "Save disposition",
+      "saving": "Saving…",
+      "saved": "Disposition saved"
+    },
+    "memory": {
+      "heading": "Memory",
+      "description": "Live stats for the company bank.",
+      "bank": "Bank",
+      "connection": "Connection",
+      "memories": "Memories",
+      "documents": "Documents",
+      "observations": "Observations",
+      "mentalModels": "Mental models",
+      "lastWrite": "Last memory write",
+      "lastConsolidated": "Last consolidated",
+      "never": "Never",
+      "operations": "Operations",
+      "operationCounts": "{pending} pending · {failed} failed",
+      "open": "Open in Hindsight",
+      "unavailable": "Hindsight unreachable",
+      "unavailableHint": "Stats return when Hindsight is back."
+    },
+    "danger": {
+      "heading": "Delete company",
+      "description": "Deletes every agent, task, and document in {name}. This cannot be undone.",
+      "delete": "Delete company",
+      "confirmHeading": "Delete {name}?",
+      "confirmDescription": "Everything in the company is removed. The Hindsight bank {bankId} is kept unless you tick the box.",
+      "deleteBank": "Also delete the Hindsight bank {bankId}",
+      "confirm": "Delete company",
+      "cancel": "Cancel",
+      "deleted": "{name} deleted"
+    }
+  },
+  "placeholder": {
+    "title": "Arrives in the next phase",
+    "hint": "Agents and the org chart are ready now.",
+    "goToAgents": "Go to agents",
+    "inbox": "Work that needs you lands here.",
+    "tasks": "Tasks, with list and board views, arrive next.",
+    "projects": "Projects arrive next.",
+    "goals": "Goals arrive next."
   }
 }

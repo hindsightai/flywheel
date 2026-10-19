@@ -1,6 +1,66 @@
 "use client";
 
-import { createContext } from "react";
+import { createContext, useContext, useEffect } from "react";
+import { Building2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { Company } from "@hindsight-os/shared";
+import { Button } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { isApiError } from "@/lib/api/client";
+import { useCompanyBySlug } from "@/lib/api/companies";
+import { forgetLastCompany, rememberLastCompany } from "@/lib/last-company";
+import { PageContainer } from "@/components/app-shell";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { PageSkeleton } from "@/components/page-skeleton";
 
 export const CompanyContext = createContext<Company | null>(null);
+
+/** The resolved company of the current /c/[slug] route. Pages read `.id` for API paths and `.slug` for links. */
+export function useCompany(): Company {
+  const company = useContext(CompanyContext);
+  if (!company) throw new Error("useCompany must be used inside a /c/[slug] route");
+  return company;
+}
+
+/**
+ * Resolves the route's slug through GET /companies/by-slug, remembers it as the last company
+ * (the cookie the root redirect reads), and renders the shared loading, not-found, and error
+ * states so pages only ever see a resolved company.
+ */
+export function CompanyProvider({ slug, children }: { slug: string; children: React.ReactNode }) {
+  const t = useTranslations("company");
+  const query = useCompanyBySlug(slug);
+  const notFound = isApiError(query.error, "not_found");
+
+  useEffect(() => {
+    if (query.data) rememberLastCompany(query.data.slug);
+    else if (notFound) forgetLastCompany();
+  }, [query.data, notFound]);
+
+  if (notFound) {
+    return (
+      <PageContainer>
+        <EmptyState
+          icon={Building2}
+          title={t("notFound")}
+          description={t("notFoundHint", { slug })}
+          action={
+            <Button variant="gradient" asChild>
+              <Link href="/companies/new">{t("create")}</Link>
+            </Button>
+          }
+        />
+      </PageContainer>
+    );
+  }
+  if (query.error) {
+    return (
+      <PageContainer>
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      </PageContainer>
+    );
+  }
+  if (!query.data) return <PageSkeleton />;
+  return <CompanyContext.Provider value={query.data}>{children}</CompanyContext.Provider>;
+}

@@ -1,0 +1,27 @@
+import { Bot, FolderKanban, Inbox, LayoutDashboard, ListChecks, Network, Settings, Target, type LucideIcon } from "lucide-react";
+
+export type NavId = "inbox" | "overview" | "agents" | "org" | "tasks" | "projects" | "goals" | "settings";
+export type NavGroup = "work" | "company" | "system";
+
+export interface NavItem {
+  /** Also the `nav.<id>` message key. */
+  id: NavId;
+  icon: LucideIcon;
+  group: NavGroup;
+  /** URL segment under /c/[slug]/. */
+  segment: string;
+}
+
+/** Spec §8 sidebar order: Inbox, Overview, then the COMPANY section, then Settings at the bottom. One list for the sidebar and the palette. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  { id: "inbox", icon: Inbox, group: "work", segment: "inbox" },
+  { id: "overview", icon: LayoutDashboard, group: "work", segment: "overview" },
+  { id: "agents", icon: Bot, group: "company", segment: "agents" },
+  { id: "org", icon: Network, group: "company", segment: "org" },
+  { id: "tasks", icon: ListChecks, group: "company", segment: "tasks" },
+  { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
+  { id: "goals", icon: Target, group: "company", segment: "goals" },
+  { id: "settings", icon: Settings, group: "system", segment: "settings" },
+];
+
+export const companyHref = (slug: string, segment: string): string => `/c/${slug}/${segment}`;

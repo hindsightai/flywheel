@@ -2,47 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Bot,
-  ChevronLeft,
-  ChevronRight,
-  FolderKanban,
-  Inbox,
-  LayoutDashboard,
-  ListChecks,
-  Network,
-  Settings,
-  Target,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
-
-export const NAV_SECTIONS = ["inbox", "agents", "org", "tasks", "projects", "goals", "settings"] as const;
-export type NavSection = (typeof NAV_SECTIONS)[number];
-
-const ICONS: Record<"overview" | NavSection, LucideIcon> = {
-  inbox: Inbox,
-  overview: LayoutDashboard,
-  agents: Bot,
-  org: Network,
-  tasks: ListChecks,
-  projects: FolderKanban,
-  goals: Target,
-  settings: Settings,
-};
+import { companyHref, NAV_ITEMS, type NavGroup, type NavItem } from "@/components/nav-items";
 
 const STORAGE_KEY = "hos-sidebar";
 
 /**
  * Navigation rail, matching the shipped Hindsight Cloud sidebar: card surface with a hairline
- * border, 64px collapsed / 256px expanded, the active item on the brand gradient.
+ * border, 64px collapsed / 256px expanded (remembered per viewer), the active item on the brand gradient.
  */
-export function AppSidebar() {
+export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: number | undefined }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
+  // Read after mount: the server cannot know the viewer's preference, and reading during render would mismatch.
   useEffect(() => {
     try {
       setCollapsed(localStorage.getItem(STORAGE_KEY) === "collapsed");
@@ -52,27 +28,19 @@ export function AppSidebar() {
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
-    try { localStorage.setItem(STORAGE_KEY, next ? "collapsed" : "expanded"); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEY, next ? "collapsed" : "expanded");
+    } catch {}
   };
 
-  const items: { id: "overview" | NavSection; href: string; group: "work" | "company" | "system" }[] = [
-    { id: "inbox", href: "/inbox", group: "work" },
-    { id: "overview", href: "/", group: "work" },
-    { id: "agents", href: "/agents", group: "company" },
-    { id: "org", href: "/org", group: "company" },
-    { id: "tasks", href: "/tasks", group: "company" },
-    { id: "projects", href: "/projects", group: "company" },
-    { id: "goals", href: "/goals", group: "company" },
-    { id: "settings", href: "/settings", group: "system" },
-  ];
-
-  const renderItem = (item: (typeof items)[number]) => {
-    const Icon = ICONS[item.id];
-    const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+  const renderItem = (item: NavItem) => {
+    const href = companyHref(slug, item.segment);
+    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const Icon = item.icon;
     return (
       <li key={item.id}>
         <Link
-          href={item.href}
+          href={href}
           aria-current={active ? "page" : undefined}
           title={collapsed ? t(item.id) : undefined}
           className={cn(
@@ -82,26 +50,22 @@ export function AppSidebar() {
           )}
         >
           <Icon className="size-5 shrink-0" />
-          {collapsed ? null : <span>{t(item.id)}</span>}
+          {collapsed ? null : <span className="flex-1">{t(item.id)}</span>}
+          {!collapsed && item.id === "inbox" && inboxCount !== undefined ? <span className="text-[11px] tabular-nums opacity-80">{inboxCount}</span> : null}
         </Link>
       </li>
     );
   };
 
-  const group = (name: "work" | "company" | "system", label?: string) => (
+  const group = (name: NavGroup, label?: string) => (
     <div className="flex flex-col gap-1">
-      {label && !collapsed ? (
-        <div className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{label}</div>
-      ) : null}
-      <ul className="space-y-1">{items.filter((i) => i.group === name).map(renderItem)}</ul>
+      {label && !collapsed ? <div className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{label}</div> : null}
+      <ul className="space-y-1">{NAV_ITEMS.filter((item) => item.group === name).map(renderItem)}</ul>
     </div>
   );
 
   return (
-    <aside
-      aria-label={t("sidebar")}
-      className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-16" : "w-64")}
-    >
+    <aside aria-label={t("sidebar")} className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-16" : "w-64")}>
       <nav className="flex flex-1 flex-col gap-2 p-3 pt-4">
         {group("work")}
         {group("company", t("companySection"))}
