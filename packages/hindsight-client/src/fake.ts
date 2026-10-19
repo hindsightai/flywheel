@@ -1,0 +1,107 @@
+import type { Disposition } from "@hindsight-os/shared";
+import type { BankStats, EnsureBankInput, HindsightBanks } from "./banks";
+import { HindsightError } from "./errors";
+
+export interface FakeBank {
+  reflectMission: string;
+  disposition: Disposition;
+  /** One entry per document: its tags. */
+  documents: string[][];
+  mentalModels: number;
+  stats: BankStats;
+}
+
+export interface FakeCall {
+  operation: keyof HindsightBanks;
+  bankId: string;
+}
+
+export interface FakeHindsight extends HindsightBanks {
+  readonly banks: Map<string, FakeBank>;
+  readonly calls: FakeCall[];
+  /** While set, every operation throws HindsightError as if Hindsight were down; `null` restores it. */
+  setUnreachable(reason: string | null): void;
+  /** Test helper: a document with these tags exists in the bank (creating the bank if needed). */
+  addDocument(bankId: string, tags: readonly string[]): void;
+  setMentalModels(bankId: string, count: number): void;
+}
+
+const emptyStats = (): BankStats => ({
+  totalNodes: 0,
+  totalDocuments: 0,
+  totalObservations: 0,
+  lastMemoryWriteAt: null,
+  lastConsolidatedAt: null,
+  pendingOperations: 0,
+  failedOperations: 0,
+});
+
+/**
+ * In-memory stand-in for Hindsight bank provisioning and counts. Unknown banks answer with
+ * zeros rather than 404 so that, while the server boots with this fake (until phase 6),
+ * a restart does not turn every memory card into a 502.
+ */
+export function createFakeHindsight(): FakeHindsight {
+  const banks = new Map<string, FakeBank>();
+  const calls: FakeCall[] = [];
+  let unreachable: string | null = null;
+
+  const touch = (operation: keyof HindsightBanks, bankId: string) => {
+    calls.push({ operation, bankId });
+    if (unreachable !== null) {
+      throw new HindsightError({ operation, bankId, message: `Hindsight unreachable: ${unreachable}` });
+    }
+  };
+  const bankOrNew = (bankId: string): FakeBank =>
+    banks.get(bankId) ?? {
+      reflectMission: "",
+      disposition: { skepticism: 3, literalism: 3, empathy: 3 },
+      documents: [],
+      mentalModels: 0,
+      stats: emptyStats(),
+    };
+
+  return {
+    banks,
+    calls,
+    setUnreachable(reason) {
+      unreachable = reason;
+    },
+    addDocument(bankId, tags) {
+      const bank = bankOrNew(bankId);
+      bank.documents.push([...tags]);
+      bank.stats.totalDocuments = bank.documents.length;
+      banks.set(bankId, bank);
+    },
+    setMentalModels(bankId, count) {
+      const bank = bankOrNew(bankId);
+      bank.mentalModels = count;
+      banks.set(bankId, bank);
+    },
+    async ensureBank(input: EnsureBankInput) {
+      touch("ensureBank", input.bankId);
+      const bank = bankOrNew(input.bankId);
+      bank.reflectMission = input.reflectMission;
+      bank.disposition = { ...input.disposition };
+      banks.set(input.bankId, bank);
+    },
+    async deleteBank(bankId) {
+      touch("deleteBank", bankId);
+      banks.delete(bankId);
+    },
+    async getBankStats(bankId) {
+      touch("getBankStats", bankId);
+      return { ...(banks.get(bankId)?.stats ?? emptyStats()) };
+    },
+    async countMentalModels(bankId) {
+      touch("countMentalModels", bankId);
+      return banks.get(bankId)?.mentalModels ?? 0;
+    },
+    async countDocuments(bankId, tags) {
+      touch("countDocuments", bankId);
+      const bank = banks.get(bankId);
+      if (!bank) return 0;
+      return bank.documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
+    },
+  };
+}
