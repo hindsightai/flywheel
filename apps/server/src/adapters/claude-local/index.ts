@@ -1,14 +1,20 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { AdapterModule } from "../contract";
+import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, summarizeChecks } from "../contract";
-import { resolveOnPath } from "../process";
-import { spawnWithStreams } from "../spawn";
-import { buildClaudeArgs, buildClaudeEnv, type ClaudeConfig } from "./args";
-import { createClaudeStreamParser } from "./parse";
+import { writeClaudeMcpConfig } from "../mcp-config";
+import { spawnWithStreams, type SpawnResult } from "../spawn";
+import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude, type ClaudeBinaryOptions, type ClaudeConfig } from "./args";
+import { createClaudeStreamParser, type ClaudeParseResult } from "./parse";
 
 const run = promisify(execFile);
 export const CLAUDE_MODELS = ["fable", "opus", "sonnet", "haiku"];
+const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
+
+export interface ClaudeLocalOptions extends ClaudeBinaryOptions {
+  /** detect()'s hello probe deadline (default 15 s); tests shorten it. */
+  probeTimeoutMs?: number | undefined;
+}
 
 /**
  * One short print-mode turn with no tools; shared by detect() (login state) and testEnvironment(). --strict-mcp-config
@@ -28,8 +34,40 @@ async function helloProbe(path: string, config: ClaudeConfig, timeoutMs: number)
 /** "none" is the CLI's word for the user's own login; anything else names where an API key came from. */
 const describeAuth = (apiKeySource: string | null) => (apiKeySource && apiKeySource !== "none" ? apiKeySource : "login");
 
-export function createClaudeLocalAdapter(): AdapterModule {
-  const binary = (config: ClaudeConfig) => resolveOnPath(config.command ?? "claude");
+export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): AdapterModule {
+  const binary = (config: ClaudeConfig) => resolveClaudeBinary(config, options);
+  const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+
+  /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. */
+  async function runOnce(ctx: AdapterExecutionContext, config: ClaudeConfig, path: string, cwd: string, mcpConfigPath: string, forceFreshSession: boolean): Promise<{ r: SpawnResult; s: ClaudeParseResult }> {
+    const parser = createClaudeStreamParser((kind, data) => void ctx.onEvent(kind, data));
+    let sessionAnnounced = false;
+    const r = await spawnWithStreams({
+      command: path,
+      args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession }),
+      stdin: ctx.prompt,
+      cwd,
+      env: buildClaudeEnv(process.env, ctx.env, config),
+      signal: ctx.signal,
+      graceMs: 5_000,
+      onStdout: async (chunk) => {
+        await ctx.onLog("stdout", chunk);
+        parser.feed(chunk);
+        const s = parser.result();
+        // Hook records (system/hook_started) carry the session id before init names the model; announce once both are known.
+        if (s.sessionId && s.model && !sessionAnnounced) {
+          sessionAnnounced = true;
+          await ctx.onSession(s.sessionId, s.model);
+        }
+      },
+      onStderr: (chunk) => ctx.onLog("stderr", chunk),
+      onSpawn: (pid) => ctx.onProcessStarted(pid),
+    });
+    const s = parser.result();
+    if (s.sessionId && !sessionAnnounced) await ctx.onSession(s.sessionId, s.model);
+    return { r, s };
+  }
+
   return {
     kind: "claude_local",
     label: "Claude Code",
@@ -37,19 +75,25 @@ export function createClaudeLocalAdapter(): AdapterModule {
     binary: "claude",
     install: "npm install -g @anthropic-ai/claude-code",
     apiKeyEnv: "ANTHROPIC_API_KEY",
-    /** missing: not on PATH; needs_login: installed but the hello probe answers "Not logged in"; ready otherwise. The probe is short (15 s) and the registry caches it. */
+    /**
+     * missing: not installed (config, ~/.claude/local, PATH); needs_login: the hello probe answers "Not logged in"; unknown:
+     * the probe did not answer in time, which says nothing about sign-in, so it is neither `ready` (the registry would
+     * recommend it) nor `needs_login` (the page would say run `claude login`); ready otherwise. The path and version
+     * are reported so the UI shows which install answered. The registry caches the answer for 60 s.
+     */
     async detect() {
-      const path = resolveOnPath("claude");
-      if (!path) return { status: "missing", path: null, version: null, account: null };
+      const path = binary({});
+      if (!path) return { status: "missing", path: null, version: null, account: null, detail: null };
       let version: string | null = null;
       try {
         version = (await run(path, ["--version"], { timeout: 10_000 })).stdout.trim();
       } catch {
         version = null;
       }
-      const probe = await helloProbe(path, {}, 15_000);
-      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null };
-      return { status: "ready", path, version, account: probe.apiKeySource && probe.apiKeySource !== "none" ? probe.apiKeySource : null };
+      const probe = await helloProbe(path, {}, probeTimeoutMs);
+      if (probe.timedOut) return { status: "unknown", path, version, account: null, detail: `Installed, but the sign-in check did not answer within ${Math.round(probeTimeoutMs / 1000)} s; test the setup from an agent's page.` };
+      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
+      return { status: "ready", path, version, account: probe.apiKeySource && probe.apiKeySource !== "none" ? probe.apiKeySource : null, detail: null };
     },
     isConfigured(config) {
       return binary(config as ClaudeConfig) !== null;
@@ -74,40 +118,35 @@ export function createClaudeLocalAdapter(): AdapterModule {
     async execute(ctx) {
       const config = ctx.config as ClaudeConfig;
       const path = binary(config);
-      if (!path) return failed("configuration", "The claude CLI is not on PATH");
-      const parser = createClaudeStreamParser((kind, data) => void ctx.onEvent(kind, data));
-      let sessionAnnounced = false;
-      const r = await spawnWithStreams({
-        command: path,
-        args: buildClaudeArgs({ config, mcp: ctx.mcp, systemPrompt: ctx.systemPrompt, session: ctx.session, forceFreshSession: ctx.forceFreshSession }),
-        stdin: ctx.prompt,
-        cwd: typeof config.cwd === "string" && config.cwd ? config.cwd : process.cwd(),
-        env: buildClaudeEnv(process.env, ctx.env, config),
-        signal: ctx.signal,
-        graceMs: 5_000,
-        onStdout: async (chunk) => {
-          await ctx.onLog("stdout", chunk);
-          parser.feed(chunk);
-          const s = parser.result();
-          // Hook records (system/hook_started) carry the session id before init names the model; announce once both are known.
-          if (s.sessionId && s.model && !sessionAnnounced) {
-            sessionAnnounced = true;
-            await ctx.onSession(s.sessionId, s.model);
-          }
-        },
-        onStderr: (chunk) => ctx.onLog("stderr", chunk),
-        onSpawn: (pid) => ctx.onProcessStarted(pid),
-      });
-      const s = parser.result();
-      if (s.sessionId && !sessionAnnounced) await ctx.onSession(s.sessionId, s.model);
-      if (r.spawnError) return failed("adapter_failed", r.spawnError);
-      if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage, costCents: s.costCents });
-      const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource } };
-      if (s.isError || (r.exitCode !== 0 && !s.terminal)) {
-        const code = s.failureCode ?? "adapter_failed";
-        return { ...base, failureCode: code, failureMessage: s.failureMessage ?? `claude exited with code ${r.exitCode}`, retryNotBefore: s.retryNotBefore };
+      if (!path) return failed("configuration", "The claude CLI is not installed (not in the harness config, not at ~/.claude/local/claude, not on PATH)");
+      const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : process.cwd();
+      const mcpConfig = await writeClaudeMcpConfig(ctx.mcp);
+      try {
+        const resumed = shouldResumeClaude(ctx.session, cwd, ctx.forceFreshSession);
+        let attempt = await runOnce(ctx, config, path, cwd, mcpConfig.path, ctx.forceFreshSession);
+        let resumeFallback = false;
+        // A session the CLI no longer has: `--resume` exits non-zero with stderr only and no record. Once more, fresh; the
+        // executor replaces the stored session with the new one (or drops it when this fails too).
+        if (resumed && !ctx.signal.aborted && !attempt.r.spawnError && attempt.r.exitCode !== 0 && attempt.s.records === 0) {
+          resumeFallback = true;
+          await ctx.onEvent("adapter", { phase: "resume_fallback", sessionId: ctx.session!.id, exitCode: attempt.r.exitCode });
+          attempt = await runOnce(ctx, config, path, cwd, mcpConfig.path, true);
+        }
+        const { r, s } = attempt;
+        if (r.spawnError) return failed("adapter_failed", r.spawnError);
+        if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage, costCents: s.costCents });
+        const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource, resumeAttempted: resumed, resumeFallback } };
+        // A result record with is_error:false does not make a non-zero exit a success: the CLI said something went wrong after it.
+        const abnormalExit = (r.exitCode !== null && r.exitCode !== 0) || (r.exitCode === null && !s.terminal);
+        if (s.isError || abnormalExit) {
+          const code = s.failureCode ?? "adapter_failed";
+          const message = s.failureMessage ?? (s.terminal ? `claude exited with code ${r.exitCode ?? r.signal} after reporting its result` : `claude exited with code ${r.exitCode ?? r.signal}`);
+          return { ...base, failureCode: code, failureMessage: message, retryNotBefore: s.retryNotBefore };
+        }
+        return { ...base, failureCode: null, failureMessage: null, retryNotBefore: null };
+      } finally {
+        await mcpConfig.cleanup();
       }
-      return { ...base, failureCode: null, failureMessage: null, retryNotBefore: null };
     },
     async testEnvironment({ config, timeoutMs }) {
       const checks = [];

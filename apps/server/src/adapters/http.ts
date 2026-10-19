@@ -35,7 +35,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     install: null,
     apiKeyEnv: null,
     async detect() {
-      return { status: "ready", path: null, version: null, account: null };
+      return { status: "ready", path: null, version: null, account: null, detail: null };
     },
     isConfigured(config) {
       return typeof config.url === "string" && /^https?:\/\//.test(config.url);

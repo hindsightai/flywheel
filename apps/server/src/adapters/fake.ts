@@ -48,7 +48,7 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       for (const r of releases.splice(0)) r();
     },
     async detect() {
-      return { status: "ready", path: null, version: null, account: null };
+      return { status: "ready", path: null, version: null, account: null, detail: null };
     },
     isConfigured() {
       return true;
@@ -62,6 +62,8 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     async execute(ctx) {
       calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, session: ctx.session });
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
+      // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
+      const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
       await ctx.onProcessStarted(null);
       if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);
       if (b.sleepMs) {
@@ -78,7 +80,7 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         });
         if (aborted) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
       }
-      if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1 });
+      if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
       if (ctx.task && !b.noComment) {
         const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received:\n\n${ctx.prompt.slice(0, 500)}` }) });
@@ -91,7 +93,7 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
       await ctx.onEvent("assistant", { text: "Done." });
       await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
-      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true } };
+      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted } };
     },
     async testEnvironment() {
       return summarizeChecks("fake", [{ code: "fake_ready", level: "info", message: "The fake harness is always ready." }]);

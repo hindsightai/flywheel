@@ -12,7 +12,7 @@ export function resolveOnPath(command: string, env: NodeJS.ProcessEnv = process.
   }
   return null;
 }
-const exists = (p: string) => {
+export const isExecutableFile = (p: string): boolean => {
   try {
     accessSync(p, constants.X_OK);
     return statSync(p).isFile();
@@ -20,6 +20,7 @@ const exists = (p: string) => {
     return false;
   }
 };
+const exists = isExecutableFile;
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** Prompt on stdin, output on stdout; the last 2000 characters of stdout are the summary. Paperclip's process adapter passes no prompt at all; this one does, so a shell script can be an agent. */
@@ -32,7 +33,7 @@ export function createProcessAdapter(): AdapterModule {
     install: null,
     apiKeyEnv: null,
     async detect() {
-      return { status: "ready", path: null, version: null, account: null };
+      return { status: "ready", path: null, version: null, account: null, detail: null };
     },
     isConfigured(config) {
       return typeof config.command === "string" && config.command.trim().length > 0;

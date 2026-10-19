@@ -53,6 +53,8 @@ export interface AdapterDetection {
   version: string | null;
   /** The signed-in account when the CLI reports one. */
   account: string | null;
+  /** One sentence for the UI when the status needs one (why it is `unknown`, what the login probe said). */
+  detail?: string | null;
 }
 
 export interface AdapterModule {

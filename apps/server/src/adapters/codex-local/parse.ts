@@ -13,6 +13,8 @@ export interface CodexParseResult {
   failureCode: AdapterFailureCode | null;
   failureMessage: string | null;
   retryNotBefore: Date | null;
+  /** JSON records parsed so far; zero after a non-zero exit means codex never started the stream (a gone `resume` id says so on stderr only). */
+  records: number;
 }
 
 type Emit = (kind: "assistant" | "tool_use" | "tool_result" | "system" | "usage", data: Record<string, unknown>) => void;
@@ -52,7 +54,7 @@ interface CodexItem {
 
 export function createCodexStreamParser(emit: Emit) {
   let buffer = "";
-  const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null };
+  const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 
   function usageFrom(raw: unknown): RunUsage | null {
     if (!raw || typeof raw !== "object") return null;
@@ -73,6 +75,7 @@ export function createCodexStreamParser(emit: Emit) {
   }
 
   function handle(record: Record<string, unknown>): void {
+    state.records += 1;
     const type = record.type;
     if (type === "thread.started") {
       state.started = true;

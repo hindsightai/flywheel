@@ -27,9 +27,9 @@ describe("claude stream-json parser", () => {
     expect(p.result().sessionId).toBe("s1");
   });
   it("classifies failures: not logged in → auth_required, rate limit → provider_quota with the reset time, overloaded → transient, max turns", () => {
-    const err = (text: string, extra = "") => {
+    const err = (text: string, extra = "", subtype = "success") => {
       const p = createClaudeStreamParser(() => {});
-      p.feed(`{"type":"result","subtype":"success","is_error":true,"result":${JSON.stringify(text)},"terminal_reason":"api_error","session_id":"s"${extra}}\n`);
+      p.feed(`{"type":"result","subtype":${JSON.stringify(subtype)},"is_error":true,"result":${JSON.stringify(text)},"terminal_reason":"api_error","session_id":"s"${extra}}\n`);
       return p.result();
     };
     expect(err("Not logged in · Please run /login").failureCode).toBe("auth_required");
@@ -39,5 +39,14 @@ describe("claude stream-json parser", () => {
     expect(err("API Error: 529 Overloaded").failureCode).toBe("transient_upstream");
     expect(err("Reached max turns (1)", ',"num_turns":1').failureCode).toBe("max_turns");
     expect(err("something else").failureCode).toBe("adapter_failed");
+    // The subtype carries the reason when the text does not; api_error_status decides first when present.
+    expect(err("", ',"num_turns":1', "error_max_turns").failureCode).toBe("max_turns");
+    expect(err("something else", ',"api_error_status":401').failureCode).toBe("auth_required");
+    expect(err("something else", ',"api_error_status":403').failureCode).toBe("auth_required");
+    expect(err("something else", ',"api_error_status":429').failureCode).toBe("provider_quota");
+    expect(err("something else", ',"api_error_status":529').failureCode).toBe("transient_upstream");
+    expect(err("something else", ',"api_error_status":503').failureCode).toBe("transient_upstream");
+    expect(err("Not logged in", ',"api_error_status":500').failureCode).toBe("transient_upstream"); // the status wins over the words
+    expect(err("x").records).toBe(1);
   });
 });

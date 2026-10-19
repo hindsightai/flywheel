@@ -257,7 +257,10 @@ export function createExecutor(deps: ExecutorDeps) {
     if (result.sessionId && run.taskId && harness) {
       await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd: typeof harness.config.cwd === "string" ? harness.config.cwd : null });
     }
-    if (run.forceFreshSession && run.taskId && !result.sessionId) await deleteSession(db, agent.id, run.taskId);
+    // The stored session goes when a fresh run was asked for and produced none, and when a failed run tried to resume one and
+    // got nothing back (a session the CLI no longer has; the adapter already retried fresh once and still has no id to keep).
+    const resumeAttempted = result.result.resumeAttempted === true;
+    if (run.taskId && !result.sessionId && (run.forceFreshSession || (failureCode !== null && resumeAttempted))) await deleteSession(db, agent.id, run.taskId);
 
     const base = { exitCode: result.exitCode, signal: result.signal, usage: result.usage, costCents: result.costCents, summary: result.summary, effects, failureMessage: result.failureMessage, result: result.result, sessionId: result.sessionId };
 

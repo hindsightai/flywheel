@@ -115,6 +115,20 @@ describe("result contract", () => {
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
   });
+  it("a failed run that was offered a session to resume and came back without one drops the stored session", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    ctx.fakeAdapter.behave({ failWith: "adapter_failed", failMessage: "No conversation found with session ID: sess-1" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null }); // the resume was attempted
+    expect((await latestRun(t.id)).status).toBe("failed");
+    ctx.fakeAdapter.behave({});
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull(); // gone: the next run starts fresh
+  });
   it("the sweep fails a run past its finalization deadline with `deadline`, parked for a retry, and the task says so", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     const created = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: t.id, wakeId: null, invocationSource: "manual", harness: "fake" });

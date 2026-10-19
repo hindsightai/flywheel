@@ -15,17 +15,25 @@ export interface ClaudeParseResult {
   failureMessage: string | null;
   retryNotBefore: Date | null;
   terminal: Record<string, unknown> | null;
+  /** JSON records parsed so far; zero after a non-zero exit means the CLI never started the stream (a stale --resume says so on stderr only). */
+  records: number;
 }
 
 type Emit = (kind: "system" | "assistant" | "tool_use" | "tool_result" | "usage", data: Record<string, unknown>) => void;
 
-/** Paperclip claude-local parse.ts:242-596, reduced to the four families P2 acts on. */
-export function classifyClaudeFailure(text: string): { code: AdapterFailureCode; retryNotBefore: Date | null } {
+/**
+ * Paperclip claude-local parse.ts:242-596, reduced to the four families P2 acts on. `apiErrorStatus` (the result record's
+ * `api_error_status`) decides first when present; the text (subtype, terminal_reason, and result joined by the caller) decides otherwise.
+ */
+export function classifyClaudeFailure(text: string, apiErrorStatus: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
+  if (apiErrorStatus === 401 || apiErrorStatus === 403) return { code: "auth_required", retryNotBefore: null };
+  if (apiErrorStatus === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
+  if (apiErrorStatus !== null && apiErrorStatus >= 500) return { code: "transient_upstream", retryNotBefore: null };
   const t = text.toLowerCase();
   if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token (has )?expired/.test(t)) return { code: "auth_required", retryNotBefore: null };
   if (/usage limit|rate limit|rate_limit|429|quota/.test(t)) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
   if (/overloaded|529|502|503|504|internal server error|temporarily unavailable|econnreset|etimedout/.test(t)) return { code: "transient_upstream", retryNotBefore: null };
-  if (/max turns|maximum number of turns/.test(t)) return { code: "max_turns", retryNotBefore: null };
+  if (/max turns|maximum number of turns|max_turns/.test(t)) return { code: "max_turns", retryNotBefore: null };
   return { code: "adapter_failed", retryNotBefore: null };
 }
 
@@ -43,10 +51,11 @@ export function parseResetTime(text: string, now = new Date()): Date {
 
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
-  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null };
+  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0 };
   const perMessage = new Map<string, { input: number; output: number; cached: number }>();
 
   function handle(record: Record<string, unknown>): void {
+    state.records += 1;
     const type = record.type;
     if (typeof record.session_id === "string") state.sessionId = record.session_id;
     // Other system records (hook_started, hook_response, …) carry nothing the run needs; the raw log keeps them.
@@ -92,7 +101,8 @@ export function createClaudeStreamParser(emit: Emit) {
       state.costCents = typeof record.total_cost_usd === "number" ? Math.round(record.total_cost_usd * 100) : null;
       emit("usage", { ...state.usage, costUsd: record.total_cost_usd, durationMs: record.duration_ms, numTurns: state.numTurns });
       if (state.isError) {
-        const c = classifyClaudeFailure(`${String(record.result ?? "")} ${String(record.terminal_reason ?? "")}`);
+        // subtype (error_max_turns, error_during_execution…), terminal_reason, and the text all carry signal; api_error_status wins when present.
+        const c = classifyClaudeFailure(`${String(record.subtype ?? "")} ${String(record.terminal_reason ?? "")} ${String(record.result ?? "")}`, typeof record.api_error_status === "number" ? record.api_error_status : null);
         state.failureCode = c.code;
         state.retryNotBefore = c.retryNotBefore;
         state.failureMessage = typeof record.result === "string" ? record.result : "Claude Code reported an error";

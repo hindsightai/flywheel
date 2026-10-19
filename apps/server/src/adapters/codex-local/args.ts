@@ -1,4 +1,5 @@
 import type { AdapterExecutionContext } from "../contract";
+import { CODEX_DENIED_ARGS, CODEX_DENIED_CONFIG_KEYS, filterExtraArgs } from "../extra-args";
 import { codexMcpOverrides } from "../mcp-config";
 
 export interface CodexConfig {
@@ -9,6 +10,11 @@ export interface CodexConfig {
   reasoningEffort?: "low" | "medium" | "high";
   cwd?: string;
   extraArgs?: string[];
+}
+
+/** Resume only in the same cwd (Paperclip codex execute.ts:1098-1101); the thread's files live there. Decides the argv and whether the charter leads the prompt. */
+export function shouldResumeCodex(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
+  return !forceFreshSession && session !== null && (session.cwd === null || session.cwd === cwd);
 }
 
 /**
@@ -23,9 +29,8 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
   if (config.model) args.push("-m", config.model);
   if (config.reasoningEffort) args.push("-c", `model_reasoning_effort="${config.reasoningEffort}"`);
   args.push(...codexMcpOverrides(input.mcp));
-  if (Array.isArray(config.extraArgs)) args.push(...config.extraArgs.filter((a): a is string => typeof a === "string"));
-  // Resume only in the same cwd (Paperclip codex execute.ts:1098-1101); the thread's files live there.
-  if (!input.forceFreshSession && input.session && (input.session.cwd === null || input.session.cwd === input.cwd)) args.push("resume", input.session.id);
+  args.push(...filterExtraArgs(config.extraArgs, CODEX_DENIED_ARGS, { configFlags: ["-c", "--config"], deniedConfigKeys: CODEX_DENIED_CONFIG_KEYS }));
+  if (shouldResumeCodex(input.session, input.cwd, input.forceFreshSession)) args.push("resume", input.session!.id);
   args.push("-");
   return args;
 }

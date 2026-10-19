@@ -1,5 +1,8 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { AdapterExecutionContext } from "../contract";
-import { claudeMcpConfigJson } from "../mcp-config";
+import { CLAUDE_DENIED_ARGS, filterExtraArgs } from "../extra-args";
+import { isExecutableFile, resolveOnPath } from "../process";
 import { childEnvironment } from "../spawn";
 
 export interface ClaudeConfig {
@@ -14,17 +17,43 @@ export interface ClaudeConfig {
   extraArgs?: string[];
 }
 
+export interface ClaudeBinaryOptions {
+  /** The user's home (default: HOME, then os.homedir()); tests point it at a temp dir. */
+  home?: string | undefined;
+  /** The environment PATH is read from (default: process.env). */
+  env?: NodeJS.ProcessEnv | undefined;
+}
+
+/**
+ * `config.command` when set; else the user's local install at ~/.claude/local/claude (the `claude` the user actually
+ * runs: on the machine the adapter was built on it is 2.1.269 while the npm-global one on PATH is 2.1.218 and rejects
+ * the current models); else PATH.
+ */
+export function resolveClaudeBinary(config: ClaudeConfig, options: ClaudeBinaryOptions = {}): string | null {
+  const env = options.env ?? process.env;
+  if (config.command) return resolveOnPath(config.command, env);
+  const local = join(options.home ?? env.HOME ?? homedir(), ".claude", "local", "claude");
+  if (isExecutableFile(local)) return local;
+  return resolveOnPath("claude", env);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Resume only a UUID session recorded in this cwd (or before cwds were recorded); the conversation's files live there (Paperclip codex execute.ts:1098-1101, applied to both CLIs). */
+export function shouldResumeClaude(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
+  return !forceFreshSession && session !== null && UUID.test(session.id) && (session.cwd === null || session.cwd === cwd);
+}
 
 /**
  * Verified against `claude --help` 2.1.269 (Library facts). Print mode reads the prompt from stdin; stream-json needs
  * --verbose; in print mode anything that would prompt is denied (there is no --permission-prompts option in 2.1.269);
- * --strict-mcp-config keeps the user's own MCP servers out of the agent's run. Never --bare (it disables the user's login).
+ * --strict-mcp-config on every run keeps the user's own MCP servers out of the agent's run (the trial spent 20 s loading
+ * them). Never --bare (it disables the user's login). The MCP config is a file path (writeClaudeMcpConfig), never the key on argv.
  */
-export function buildClaudeArgs(input: { config: ClaudeConfig; mcp: AdapterExecutionContext["mcp"]; systemPrompt: string | null; session: AdapterExecutionContext["session"]; forceFreshSession: boolean }): string[] {
+export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: string; systemPrompt: string | null; session: AdapterExecutionContext["session"]; cwd: string; forceFreshSession: boolean }): string[] {
   const { config } = input;
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
-  const resume = !input.forceFreshSession && input.session && UUID.test(input.session.id);
+  const resume = shouldResumeClaude(input.session, input.cwd, input.forceFreshSession);
   if (resume) args.push("--resume", input.session!.id);
   const mode = config.permissionMode ?? "acceptEdits";
   args.push("--permission-mode", mode);
@@ -35,8 +64,8 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcp: AdapterExecu
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
   // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
-  args.push("--mcp-config", claudeMcpConfigJson(input.mcp), "--strict-mcp-config");
-  if (Array.isArray(config.extraArgs)) args.push(...config.extraArgs.filter((a): a is string => typeof a === "string"));
+  args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
+  args.push(...filterExtraArgs(config.extraArgs, CLAUDE_DENIED_ARGS));
   return args;
 }
 

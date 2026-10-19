@@ -1,13 +1,17 @@
-import { buildClaudeArgs, buildClaudeEnv } from "./args";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "./args";
 
-const mcp = { name: "hindsight_os", command: "/usr/bin/node", args: ["/x/hos-agent-mcp.mjs"], env: { HOS_API_KEY: "k" } };
+const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
+const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
 
 describe("buildClaudeArgs", () => {
-  it("is print mode, stream-json with --verbose, strict MCP from a JSON string, acceptEdits, and the charter appended", () => {
-    const args = buildClaudeArgs({ config: {}, mcp, systemPrompt: "You are Wren.", session: null, forceFreshSession: false });
+  it("is print mode, stream-json with --verbose, strict MCP from a config file path, acceptEdits, and the charter appended", () => {
+    const args = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false });
     expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
     expect(args).toContain("--strict-mcp-config");
-    expect(args[args.indexOf("--mcp-config") + 1]).toBe(JSON.stringify({ mcpServers: { hindsight_os: { command: "/usr/bin/node", args: ["/x/hos-agent-mcp.mjs"], env: { HOS_API_KEY: "k" } } } }));
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe(mcpConfigPath); // the key lives in the file, never on argv
     expect(args).toContain("--permission-mode");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
@@ -16,8 +20,8 @@ describe("buildClaudeArgs", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
-    const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcp, systemPrompt: "x", session: { id: "11111111-1111-4111-8111-111111111111", cwd: null }, forceFreshSession: false });
-    expect(args[args.indexOf("--resume") + 1]).toBe("11111111-1111-4111-8111-111111111111");
+    const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false });
+    expect(args[args.indexOf("--resume") + 1]).toBe(session.id);
     expect(args).not.toContain("--append-system-prompt");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
@@ -26,9 +30,45 @@ describe("buildClaudeArgs", () => {
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
     expect(args).toContain("--dangerously-skip-permissions");
   });
-  it("ignores a non-UUID session id and a forced fresh session", () => {
-    expect(buildClaudeArgs({ config: {}, mcp, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, forceFreshSession: false })).not.toContain("--resume");
-    expect(buildClaudeArgs({ config: {}, mcp, systemPrompt: null, session: { id: "11111111-1111-4111-8111-111111111111", cwd: null }, forceFreshSession: true })).not.toContain("--resume");
+  it("ignores a non-UUID session id, a forced fresh session, and a session recorded in another cwd (the charter comes back then)", () => {
+    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: { id: "not-a-uuid", cwd: null }, cwd: "/work", forceFreshSession: false })).not.toContain("--resume");
+    expect(buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session, cwd: "/work", forceFreshSession: true })).not.toContain("--resume");
+    const elsewhere = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "x", session: { ...session, cwd: "/other" }, cwd: "/work", forceFreshSession: false });
+    expect(elsewhere).not.toContain("--resume");
+    expect(elsewhere).toContain("--append-system-prompt");
+    expect(shouldResumeClaude({ ...session, cwd: "/work" }, "/work", false)).toBe(true);
+    expect(shouldResumeClaude({ ...session, cwd: "/other" }, "/work", false)).toBe(false);
+  });
+  it("drops extraArgs that would undo the login, the session, the MCP server, or the permission posture", () => {
+    const args = buildClaudeArgs({ config: { extraArgs: ["--bare", "--resume", "abc", "--mcp-config", "/evil.json", "--dangerously-skip-permissions", "--verbose-tools"] }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    expect(args.filter((a) => a === "--mcp-config")).toHaveLength(1);
+    expect(args).not.toContain("--bare");
+    expect(args).not.toContain("--resume");
+    expect(args).not.toContain("abc");
+    expect(args).not.toContain("/evil.json");
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(args.at(-1)).toBe("--verbose-tools");
+  });
+});
+
+describe("resolveClaudeBinary", () => {
+  it("takes config.command first, then ~/.claude/local/claude, then PATH; missing everywhere is null", () => {
+    const home = mkdtempSync(join(tmpdir(), "claude-home-"));
+    const bin = mkdtempSync(join(tmpdir(), "claude-path-"));
+    const onPath = join(bin, "claude");
+    writeFileSync(onPath, "#!/bin/sh\n");
+    chmodSync(onPath, 0o755);
+    const env = { PATH: bin, HOME: home };
+    expect(resolveClaudeBinary({}, { home, env })).toBe(onPath);
+    mkdirSync(join(home, ".claude", "local"), { recursive: true });
+    const local = join(home, ".claude", "local", "claude");
+    writeFileSync(local, "#!/bin/sh\n");
+    expect(resolveClaudeBinary({}, { home, env })).toBe(onPath); // present but not executable: not it
+    chmodSync(local, 0o755);
+    expect(resolveClaudeBinary({}, { home, env })).toBe(local);
+    expect(resolveClaudeBinary({ command: onPath }, { home, env })).toBe(onPath);
+    expect(resolveClaudeBinary({ command: "nope-not-here" }, { home, env })).toBeNull();
+    expect(resolveClaudeBinary({}, { home: mkdtempSync(join(tmpdir(), "empty-")), env: { PATH: "/nonexistent" } })).toBeNull();
   });
 });
 

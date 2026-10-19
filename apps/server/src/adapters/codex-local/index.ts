@@ -1,14 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { EnvironmentCheck } from "@hindsight-os/shared";
-import type { AdapterModule } from "../contract";
+import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
-import { childEnvironment, spawnWithStreams } from "../spawn";
-import { buildCodexArgs, type CodexConfig } from "./args";
-import { createCodexStreamParser } from "./parse";
+import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
+import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
+import { createCodexStreamParser, type CodexParseResult } from "./parse";
 
 const run = promisify(execFile);
+const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
 /** The allowlisted part of the user's shell environment (so ~/.codex and its login are used untouched; never the server's own HOS_*), plus the run's identity. */
 export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>): Record<string, string> {
@@ -28,8 +29,40 @@ async function helloProbe(path: string, timeoutMs: number) {
   return { ...s, timedOut: r.aborted, exitCode: r.exitCode, raw: out };
 }
 
-export function createCodexLocalAdapter(): AdapterModule {
+export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | undefined } = {}): AdapterModule {
   const binary = (config: CodexConfig) => resolveOnPath(config.command ?? "codex");
+  const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+
+  /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. The charter leads the prompt only on a fresh thread (no flag for it in codex exec). */
+  async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean): Promise<{ r: SpawnResult; s: CodexParseResult }> {
+    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data));
+    let sessionAnnounced = false;
+    const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
+    const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
+    const r = await spawnWithStreams({
+      command: path,
+      args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, session: ctx.session, forceFreshSession }),
+      stdin: prompt,
+      cwd,
+      env: buildCodexEnv(process.env, ctx.env),
+      signal: ctx.signal,
+      graceMs: 5_000,
+      abortSignalName: "SIGINT", // Codex treats Ctrl-C as a clean session cancel (Paperclip run-control.ts:1042-1054)
+      onStdout: async (chunk) => {
+        await ctx.onLog("stdout", chunk);
+        parser.feed(chunk);
+        const s = parser.result();
+        if (s.sessionId && !sessionAnnounced) {
+          sessionAnnounced = true;
+          await ctx.onSession(s.sessionId, typeof config.model === "string" ? config.model : null);
+        }
+      },
+      onStderr: (chunk) => ctx.onLog("stderr", chunk),
+      onSpawn: (pid) => ctx.onProcessStarted(pid),
+    });
+    return { r, s: parser.result() };
+  }
+
   return {
     kind: "codex_local",
     label: "Codex",
@@ -37,18 +70,20 @@ export function createCodexLocalAdapter(): AdapterModule {
     binary: "codex",
     install: "npm install -g @openai/codex",
     apiKeyEnv: "OPENAI_API_KEY",
+    /** As claude_local's: a probe that did not answer is `unknown`, never `ready`. */
     async detect() {
       const path = resolveOnPath("codex");
-      if (!path) return { status: "missing", path: null, version: null, account: null };
+      if (!path) return { status: "missing", path: null, version: null, account: null, detail: null };
       let version: string | null = null;
       try {
         version = (await run(path, ["--version"], { timeout: 10_000 })).stdout.trim();
       } catch {
         version = null;
       }
-      const probe = await helloProbe(path, 15_000);
-      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null };
-      return { status: "ready", path, version, account: null };
+      const probe = await helloProbe(path, probeTimeoutMs);
+      if (probe.timedOut) return { status: "unknown", path, version, account: null, detail: `Installed, but the sign-in check did not answer within ${Math.round(probeTimeoutMs / 1000)} s; test the setup from an agent's page.` };
+      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
+      return { status: "ready", path, version, account: null, detail: null };
     },
     isConfigured(config) {
       return binary(config as CodexConfig) !== null;
@@ -70,35 +105,19 @@ export function createCodexLocalAdapter(): AdapterModule {
       const path = binary(config);
       if (!path) return failed("configuration", "The codex CLI is not on PATH");
       const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : process.cwd();
-      const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data));
-      let sessionAnnounced = false;
-      // The system prompt has no flag in codex exec; it leads the prompt instead.
-      const prompt = ctx.systemPrompt && !ctx.session ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
-      const r = await spawnWithStreams({
-        command: path,
-        args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, session: ctx.session, forceFreshSession: ctx.forceFreshSession }),
-        stdin: prompt,
-        cwd,
-        env: buildCodexEnv(process.env, ctx.env),
-        signal: ctx.signal,
-        graceMs: 5_000,
-        abortSignalName: "SIGINT", // Codex treats Ctrl-C as a clean session cancel (Paperclip run-control.ts:1042-1054)
-        onStdout: async (chunk) => {
-          await ctx.onLog("stdout", chunk);
-          parser.feed(chunk);
-          const s = parser.result();
-          if (s.sessionId && !sessionAnnounced) {
-            sessionAnnounced = true;
-            await ctx.onSession(s.sessionId, typeof config.model === "string" ? config.model : null);
-          }
-        },
-        onStderr: (chunk) => ctx.onLog("stderr", chunk),
-        onSpawn: (pid) => ctx.onProcessStarted(pid),
-      });
-      const s = parser.result();
+      const resumed = shouldResumeCodex(ctx.session, cwd, ctx.forceFreshSession);
+      let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession);
+      let resumeFallback = false;
+      // A thread codex no longer has: `resume <id>` exits non-zero with stderr only and no record. Once more, fresh (with the charter).
+      if (resumed && !ctx.signal.aborted && !attempt.r.spawnError && attempt.r.exitCode !== 0 && attempt.s.records === 0) {
+        resumeFallback = true;
+        await ctx.onEvent("adapter", { phase: "resume_fallback", sessionId: ctx.session!.id, exitCode: attempt.r.exitCode });
+        attempt = await runOnce(ctx, config, path, cwd, true);
+      }
+      const { r, s } = attempt;
       if (r.spawnError) return failed("adapter_failed", r.spawnError);
       if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage });
-      const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: null, summary: s.summary, sessionId: s.sessionId, result: { started: s.started, terminal: s.terminal } };
+      const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: null, summary: s.summary, sessionId: s.sessionId, result: { started: s.started, terminal: s.terminal, resumeAttempted: resumed, resumeFallback } };
       if (s.failureCode) return { ...base, failureCode: s.failureCode, failureMessage: s.failureMessage, retryNotBefore: s.retryNotBefore };
       // Paperclip's structural harness-crash rule (parse.ts:125-132): the protocol started, no terminal event, non-zero exit.
       if (r.exitCode !== 0) return { ...base, failureCode: "adapter_failed", failureMessage: s.started && !s.terminal ? "codex exited before completing the turn" : `codex exited with code ${r.exitCode}`, retryNotBefore: null };

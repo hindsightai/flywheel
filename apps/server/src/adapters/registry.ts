@@ -35,9 +35,9 @@ export function createAdapterRegistry(options: RegistryOptions): AdapterRegistry
     if (cache && Date.now() - cache.at < 60_000) return cache.items;
     const items = await Promise.all(
       modules.map(async (m): Promise<DetectedHarness> => {
-        const d = detect || m.binary === null ? await m.detect() : { status: "missing" as const, path: null, version: null, account: null };
+        const d = detect || m.binary === null ? await m.detect() : { status: "missing" as const, path: null, version: null, account: null, detail: null };
         const models = m.listModels && d.status !== "missing" ? await m.listModels({}).catch(() => []) : [];
-        return { kind: m.kind, label: m.label, binary: m.binary, status: d.status, path: d.path, version: d.version, account: d.account, adapter: true, install: m.install, apiKeyEnv: m.apiKeyEnv, models, defaultModel: models[0] ?? null, fields: m.getConfigSchema() };
+        return { kind: m.kind, label: m.label, binary: m.binary, status: d.status, path: d.path, version: d.version, account: d.account, detail: d.detail ?? null, adapter: true, install: m.install, apiKeyEnv: m.apiKeyEnv, models, defaultModel: models[0] ?? null, fields: m.getConfigSchema() };
       }),
     );
     cache = { at: Date.now(), items };
