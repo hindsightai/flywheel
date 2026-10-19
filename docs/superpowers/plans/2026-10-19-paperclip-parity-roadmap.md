@@ -1,0 +1,131 @@
+# Paperclip parity roadmap
+
+**Status:** Proposed. Awaiting approval before any sub-project plan is written.
+
+**Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
+
+**Definition of done:** the inventory in `docs/superpowers/research/2026-10-19-paperclip-inventory.md`. Every row marked `missing` or `partial` becomes `exists`. The flow comparison in `docs/superpowers/research/2026-10-19-paperclip-ux-comparison.md` is the user-experience bar: for every flow, Hindsight OS takes no more steps than Paperclip.
+
+## Standing rules
+
+1. **Paperclip is the spec.** A feature is done when it does what the Paperclip feature does, under Hindsight branding and vocabulary (Company, Agent, Task, Project, Goal, Comment, Document, Inbox). Paperclip's code, copy, assets, and names are never copied.
+2. **Only enhancements that remove steps or make something easier are allowed.** Any field, name to invent, manual trigger, or decision that Paperclip does not require is a regression and is removed. Reviews check this before anything else.
+3. **The memory system is invisible.** No bank ids, scope tags, bank stats, disposition, reflect missions, or the word "Hindsight" in product copy (the product name excepted). Memory is proven by tests. Where memory changes what the user sees, it does so in the user's terms ("this agent has learned", "what unblocked this last time"), never in the engine's.
+4. **One enhancement is the flagship:** the operator never reads raw run output to find out why work is stuck. Every stall has a one-sentence reason on the task, and the system resolves it or asks exactly one question.
+5. **Each sub-project ships a usable product.** Review is a walkthrough of the user flows in the comparison document, not a test count.
+6. Technical conventions already on main stay: Hono + Zod OpenAPI server, Drizzle, Next.js shell, Hindsight design system, `pnpm check` green, plain conventional commits with no attribution trailers.
+
+## Scale
+
+Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62 agent protocol actions, 44 MCP tools, 8 sandbox providers, ~45 connectable apps. Hindsight OS today: 48 endpoints, 12 tables, 12 pages, 0 adapters. The roadmap below is sequenced by what a user notices first, and each sub-project is sized by the inventory rows it closes.
+
+## Sequence
+
+| # | Sub-project | What a user gets | Closes (inventory) | Depends on |
+|---|---|---|---|---|
+| P0 | Remove the burden this build added | Hiring and creating work takes no more steps than Paperclip | Flows 1–3 extra-burden column | none |
+| P1 | One-command install and onboarding | `npx hindsight-os onboard` to a CEO working on a first task, with the coding agents on the machine detected | Flow 0, A7 onboarding rows, A2 onboarding-seed, CLI `install/onboard/doctor/service/test-drive` | P0, the minimum of P2 needed to run one agent |
+| P2 | Runtime core | Agents wake, run, comment, hand work back; the task page shows what is happening; every stall has a plain-sentence reason | A3 (all rows), A2 runs/heartbeats, agent-facing API (C2–C5), first adapters (`claude_local`, `codex_local`, `process`, `http`), delegation, run surfaces (A1 dashboard/live, agent runs tab, activity hub) | P0 |
+| P3 | Governance and money | Approvals, questions and confirmations in the thread, budgets with hard stops, costs, trust and permissions | A2 approvals/costs, A3 approvals/budgets/trust, A1 approvals/costs/decisions pages | P2 |
+| P4 | Every harness and execution environment | All 15 adapters, adapter registry and config UI, Docker agent-runtime images, environments local/ssh/sandbox, sandbox providers, workspaces and worktrees | A4, A5, A2 adapters/environments/workspaces, A1 workspaces/instance adapters | P2 |
+| P5 | Integrations and tools | Secrets vault, app catalog, Composio and Arcade and Zapier and Executor, tool policies and profiles, MCP gateway in and out, GitHub, Slack, email, Discord, Telegram, Teams, iMessage, voice, browser-use | A6, A2 secrets/webhooks/tool-access, A1 apps/connections/secrets pages | P3 |
+| P6 | Skills, plugins, routines, pipelines, auth, remaining surfaces | Skill catalog and studio, plugin system, routines, cases and pipelines, decisions and status cards, board chat and artifacts, agent chat, timeline, inbox mechanics, company export/import, real auth with invites and roles, instance settings and backups | A7 skills/plugins/auth/instance, A2 plugins/skills/auth/instance/other resources, A1 remaining pages | P3, P5 |
+| P7 | The supervisor | Stuck work is detected, explained in one sentence, and resolved automatically where safe; the operator is asked one question when needed and the answer is remembered | the stuck-work table in the comparison document, every row | P2 (sentence), P3 (safe actions), P4–P5 (coverage) |
+
+P7 is not last in time. Its first slice (the reason sentence) ships inside P2, its second (automatic resolution for runtime-only causes) right after P3, and it grows with every later sub-project. The row sits at the end only because it is complete when everything else is.
+
+## P0: remove the burden this build added
+
+Everything here is small and ships before anything new.
+
+| Today (Hindsight OS) | Paperclip | Change |
+|---|---|---|
+| Hire agent requires Name and Title, offers Charter and Manager | Pick a role from 12 presets; name optional and defaults to the role label; avatar generated; instructions seeded per role | Hire dialog becomes a role picker (ceo, cto, cmo, cfo, security, engineer, designer, pm, qa, devops, researcher, general). Name optional, defaults to the role label. Title derived from the role. Charter seeded from a role template and editable later, never a blank required textarea. Manager defaults to the CEO (or none for the CEO). Avatar generated from the name. |
+| Agents are created as Draft | Agents start active (or pending approval when an agent hired them) | Default status `active`. Remove `draft` from the UI. |
+| Create task starts in Triage and shows seven optional fields | Title only; status defaults to todo; assignment is the trigger | Create task shows Title and Description; everything else behind "More". New tasks start in Todo. |
+| Create company asks for Description | Name only | Description collapses behind "More"; Name is the only visible field. |
+| Settings shows Slug and Task key read-only, and Mission | Paperclip's company settings shows none of these on the first screen | Slug and task key move behind "Advanced"; Mission stays optional and plain. |
+| Overview opens on "No activity yet" after onboarding | Paperclip lands on the first task | Covered by P1. Until then, Overview links straight to "Hire agent" and "Create task". |
+| Inbox has two reasons and no read state | Five views, read/unread, archive, dismiss, badges | Read state, dismiss, and the sidebar badge count (the rest in P6). |
+| The agent page says the charter is "injected once runs arrive" | — | Copy that admits a feature is missing is removed. |
+| `/dev/design` route exists | — | Hidden outside development builds. |
+
+Review for P0 is a re-run of Flows 1–3 with the extra-burden column empty.
+
+## P1: one-command install and onboarding
+
+Target: `npx hindsight-os onboard` and nothing else before an agent is working.
+
+- **Installer and CLI** (`hindsight-os` package): `onboard`, `doctor`, `service` (login-start background service), `update`, `uninstall`, `test-drive` (company plus CEO plus first task, browser opened). Embedded Postgres by default (as Paperclip's `embedded-postgres` mode), per-instance data dir, generated secrets, no `.env` to write, no Docker required.
+- **Hindsight bundled.** The installer starts a Hindsight instance for the user (packaged API, started and supervised by the service; configurable to point at an existing instance). `check-hindsight` becomes `ensure-hindsight`. No sibling source checkout, no `uv` step.
+- **Coding-agent detection.** Probe PATH and credential stores for `claude`, `codex`, `opencode`, `gemini`, `cursor-agent` and stored logins; present the detected ones as tiles with the best one pre-selected; OAuth or setup-token login in-app; API key paste as the fallback, stored as a company secret.
+- **Wizard:** one screen for the organization name, one for "Connect a model" (pre-selected), one review. No mission step. Finishing hires the CEO automatically (name defaults to "CEO", seeded instructions), creates the onboarding goal, project, and first task with a brief and greeting, and lands the user on that task. The assignment wakes the CEO.
+- **CEO hires the team.** The CEO's `hire_agent` action is approval-gated; the approval appears in the inbox as one question.
+- Review: Flow 0 and Flow 1 with the extra-burden column empty and a stopwatch from the install command to the first visible agent output.
+
+Needs from P2 before it can ship: the wake queue, run lifecycle, `claude_local` adapter, and the agent API key + `/agents/me` endpoints. P1 and P2 are planned together and P1 ships as soon as that minimum exists.
+
+## P2: runtime core
+
+The sub-project that turns the tracker into Paperclip.
+
+- **Scheduling:** per-agent heartbeat policy (`enabled`, `intervalSec`, `wakeOnDemand`, `maxConcurrentRuns`, `skipTimerWhenNoActionableWork`, `maxDailyRuns`, `maxDailyCostCents`), timer heartbeats, the wake queue with every wake reason in the inventory, coalescing and deferral, admission gates (issue lock, concurrency slot, daily caps, pause, dependency gate, tree holds, suppression).
+- **Runs:** run records with the Paperclip lifecycle (`queued → running → completed | failed | cancelled | scheduled_retry`), run events and byte-ranged logs, provider traces, watchdog (silence clock, `ok | snoozed | suspicious | critical`, decisions), recovery and bounded retries, orphan reconciliation on boot, cancel, release, force-release.
+- **Agents call back:** per-agent API keys, run-bound authentication, `/agents/me/*`, the MCP server (44 tools) and the protocol action catalog (62 operations with claims), delegation (`create_task`, `reassign_task`, `set_dependencies`, `block_task`, `report_progress`, `request_review`, `schedule_wake`, `hire_agent`), checkout and release, queued comments with steer and interrupt.
+- **Adapters, first four:** `claude_local`, `codex_local`, `process`, `http`, behind the adapter module contract, with config schemas and model detection; registry and install/reload plumbing arrives with P4.
+- **Surfaces:** task thread streams the run; live runs on the dashboard; agent runs tab with transcript view; company activity and runs hub; run controls (cancel, retry now, wake, pause, resume, clear error).
+- **Memory underneath, invisible:** run start recalls what the agent and its team know; review verdicts and operator comments are retained synchronously; goal close extracts the goal's documents. Nothing of this is on screen.
+- **P7 slice one, the reason sentence:** every stall cause in the comparison table maps to a `blockedReason` on the task, rendered as one plain sentence on the task card, the board, the inbox ("What needs you"), and the agent card. No reason code or transcript is ever the only way to learn why something stopped.
+- Review: Flows 3 and 4, plus an induced stall of each runtime-only cause showing its sentence.
+
+## P3: governance and money
+
+- Approvals: queue, detail, request and decide and resubmit, comments, linked tasks, wake on approve.
+- Human-in-the-loop in the thread: questions, confirmations, checkbox confirmations, item verdicts, suggested tasks, with delivery tracking.
+- Budgets: policies per company, project, and agent (window, amount, reservation, warn percent, hard stop, unpriced usage policy), reservations, incidents with `keep_paused` / `raise_budget_and_resume`, cost events and usage receipts from adapters, subscriptions and quota windows, costs page by agent, model, provider, project, user.
+- Trust: presets `standard` and `low_trust_review`, low-trust boundary with output quarantine and promotion, assignment authorization policies, per-agent permissions, principal grants, claims on every agent action.
+- P7 slice two: automatic resolution for runtime-only stalls (retry, re-wake, release stranded work, reconcile orphans) with the sentence updated to say what was done; budget and approval stalls become one inbox question each.
+- Review: Flow 4 complete; the stuck-work table rows for approvals, questions, budgets, and trust each show their sentence and their one-question path.
+
+## P4: every harness and execution environment
+
+- Remaining adapters: `opencode_local`, `gemini_local`, `grok_local`, `kimi_local`, `pi_local`, `cursor`, `cursor_cloud`, `hermes_local`, `hermes_gateway`, `openclaw_gateway`, and a native runner equivalent to `paperclip_runner`. Adapter registry with install, reinstall, reload, per-instance overrides, config schema endpoint, server-served UI parser, agent configuration docs, auth sessions, skill listing and sync hooks, quota windows.
+- Environments: drivers `local`, `ssh`, `sandbox`; environment records, leases, custom image templates and setup sessions, probes; sandbox providers (`cloudflare`, `createos`, `daytona`, `e2b`, `exe-dev`, `kubernetes`, `modal`, `novita`) behind the provider capability model.
+- Docker: agent-runtime image family (`base`, `claude`, `codex`, `gemini`, `opencode`, `pi`, `hermes`) with the agent shim, untrusted-review sandbox image, compose stacks (main, quickstart, untrusted-review), quadlet units.
+- Workspaces: execution, project, and task workspaces; git worktrees and repositories; runtime leases and services with logs; workspace operations and recovery actions.
+- Review: hire an agent on each adapter and have it complete a task; run one task in a Docker sandbox and one over ssh.
+
+## P5: integrations and tools
+
+- Secrets: company vault with versions, bindings, rotation, usage and access events, provider configs, agent-raised proposals with approve/reject, user secret definitions.
+- Apps: the connectable app catalog, connect flows (OAuth, API key, generated URL, MCP), aggregators Composio, Arcade, Zapier, Executor with discovery, sync, freshness, per-toolkit setup and accounts.
+- Tool access: connections, applications, catalog entries, profiles and bindings, policies with ordering and tests, grants and delegations, invocations and call events, audit, approval-gated signed action requests, rate limits, runtime slots, stdio command templates.
+- MCP: outbound gateway for agents with tokens and sessions; inbound public MCP server with OAuth device flow, consent, event subscriptions, mutation receipts, file tickets.
+- Channels: GitHub app and PR review ingestion, Slack, email (AgentMail), Discord, Telegram, Microsoft Teams, iMessage, voice, browser-use.
+- Review: connect one aggregator and one channel and have an agent use each from a task.
+
+## P6: skills, plugins, routines, pipelines, auth, remaining surfaces
+
+- Skills: catalog with frontmatter contract, git-backed sources, studio with test inputs and runs, versions, stars, comments, company policy, team catalog installs, shipped first-party skills under Hindsight names.
+- Plugins: SDK, scaffolder, install and lifecycle, config, jobs and runs, logs, webhooks, pages, bridge streams, managed resources, database namespaces.
+- Routines (revisions, runs, triggers, public fire endpoints), cases and pipelines (stages, transitions, blockers, automation), decisions and decision queues, status cards and summary slots, board chat and artifacts, per-agent chat, timeline and activity hub, inbox views and announcements, company export and import, labels, attachments, folders.
+- Auth: sessions, profiles, invites (`company_join`, `bootstrap_ceo`), join requests, roles `owner/admin/operator/viewer/member`, instance admins, board API keys, CLI device login, board claim, user directory.
+- Instance: settings general and experimental, lifecycle and drain, database backups, cloud stacks.
+- Review: the whole inventory table reads `exists`.
+
+## P7: the supervisor
+
+The enhancement, grown across P2–P6 and completed here.
+
+- **Detect:** every stall cause in the comparison table, plus the ones only visible across runs (an agent that keeps producing empty turns, a task bouncing between two agents, a question nobody answered).
+- **Explain:** one sentence per stall, in the user's words, on the task, the board, the agent, and the inbox. Never a code, never a transcript.
+- **Resolve:** a policy per cause: do it automatically when it is safe and reversible (retry, re-wake, release, reconcile, re-run with the same inputs), do it within a limit the operator set (raise a budget by up to N, extend a deadline once), ask one question when a human decision is needed (approve, answer, pick). The sentence says what was done.
+- **Remember:** what unblocked a situation and what the operator answered is retained so the same stall is resolved the same way next time and the question is not asked twice. This is where Hindsight earns its place, and it is still invisible: the user sees "resolved the same way as last time", not a memory.
+- Review: a scripted set of induced stalls across adapters, approvals, budgets, workspaces, and integrations; the operator reads the inbox only, never a log, and every stall is either resolved or reduced to one question.
+
+## What happens next
+
+1. You approve or amend this roadmap.
+2. P0 gets a short implementation plan and ships first.
+3. P1 and P2 are planned together, starting from the install command and the first adapter, with the reason sentence designed in from the first run record.
+4. Each later sub-project gets its own plan when the previous one is reviewed against the flows.
