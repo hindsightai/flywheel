@@ -45,7 +45,7 @@ export interface TickResult {
   lockContention: number;
 }
 
-/** Paperclip gives up on lock contention at once (queue.ts:231); this plan keeps the wake pending for three ticks, then refuses it with admission_lock. */
+/** Paperclip gives up on lock contention at once (queue.ts:231); this plan keeps the wake pending (and silent) for three ticks, then refuses it with admission_lock. */
 export const MAX_CLAIM_ATTEMPTS = 3;
 export const DEFAULT_CLAIM_LOCK_TIMEOUT_MS = 2000;
 const LOCK_ERRORS = new Set(["55P03", "40P01"]);
@@ -205,11 +205,17 @@ export function createScheduler(deps: SchedulerDeps) {
               result.lockContention += 1;
               const attempts = wake.claimAttempts + 1;
               const exhausted = attempts >= MAX_CLAIM_ATTEMPTS;
-              if (exhausted) await refuseWake(tx, wake.id, "admission_lock", now, { claimAttempts: attempts });
-              else await updateWake(tx, wake.id, { claimAttempts: attempts, notBefore: null });
-              if (wake.taskId) {
-                const agent = await findAgent(tx, wake.companyId, wake.agentId);
-                await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempt: attempts, max: MAX_CLAIM_ATTEMPTS }, wakeId: wake.id });
+              if (exhausted) {
+                // Only now is the work parked: the wake is refused and nothing re-wakes it, so the sentence asks the operator to start it.
+                await refuseWake(tx, wake.id, "admission_lock", now, { claimAttempts: attempts });
+                if (wake.taskId) {
+                  const agent = await findAgent(tx, wake.companyId, wake.agentId);
+                  await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempts }, wakeId: wake.id });
+                }
+              } else {
+                // The wake stays pending and the next tick claims it again: nothing for the operator to see or do, so no sentence
+                // is written (the same silence a `deferred` wake keeps while it waits for the run ahead of it).
+                await updateWake(tx, wake.id, { claimAttempts: attempts, notBefore: null });
               }
               log.warn("wake claim hit a lock", { wakeId: wake.id, code, attempts, exhausted });
             }

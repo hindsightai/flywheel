@@ -98,7 +98,7 @@ describe("scheduler tick", () => {
     expect(new Set(live.items.map((i: { agent: { id: string } }) => i.agent.id)).size).toBe(8);
   });
 
-  it("a locked agent row makes the claim fail fast: the wake stays pending with admission_lock, and the third try refuses it", async () => {
+  it("a locked agent row makes the claim fail fast: the wake stays pending and silent, and only the third try refuses it with admission_lock", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
     const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
     // Hold a row lock on the agent from a second connection; the tick's `SET LOCAL lock_timeout` (200 ms here) turns the wait into 55P03.
@@ -115,15 +115,46 @@ describe("scheduler tick", () => {
         const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
         expect(wake?.claimAttempts).toBe(attempt);
         expect(wake?.status).toBe(attempt < 3 ? "pending" : "refused");
+        // Below the limit the next tick retries on its own, so the operator is shown nothing: a sentence here would ask for help the system does not need.
+        const reason = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason;
+        if (attempt < 3) expect(reason).toBeNull();
+        else expect(reason).toMatchObject({ code: "admission_lock", params: { agent: "Writer", attempts: 3 } });
       }
-      const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
-      expect(detail.blockedReason.code).toBe("admission_lock");
       const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
       expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === task.id).reason).toBe("needs_you");
     } finally {
       release();
       await holder;
     }
+  });
+
+  it("a contended claim below the limit gets its run on a later tick, with no sentence and nothing in the inbox in between", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const holder = ctx.sql.begin(async (tx) => {
+      await tx`select id from hindsight_os.agents where id = ${agent.id} for update`;
+      await gate;
+    });
+    try {
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        expect((await ctx.runtime.tick()).lockContention).toBe(1);
+      }
+      const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
+      expect(inbox.items.filter((i: { task: { id: string } }) => i.task.id === task.id)).toEqual([]);
+    } finally {
+      release();
+      await holder;
+    }
+    // The contention is over; the same pending wake is claimed and the work runs, without the operator having touched anything.
+    expect(await ctx.runtime.tick()).toMatchObject({ claimed: 1, admitted: 1, lockContention: 0 });
+    await ctx.runtime.drain();
+    const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    expect(wake).toMatchObject({ status: "claimed", claimAttempts: 2 });
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${task.id}`)).json();
+    expect(runs.items.map((r: { status: string }) => r.status)).toEqual(["completed"]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
   });
 
   it("a timed wake that comes due while a run is still on its task waits for that run (no sentence, no second run) and is admitted once it ends", async () => {

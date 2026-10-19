@@ -43,6 +43,9 @@ describe("BlockedReasonCode", () => {
     // The two halves of a failed run: one waits for its own retry, the other waits for the operator.
     expect(isNeedsYou({ code: "adapter_failed", params: {}, since: at })).toBe(false);
     expect(isNeedsYou({ code: "run_incomplete", params: {}, since: at })).toBe(true);
+    // `admission_lock` is written only once the scheduler's claim attempts are spent, so it is always the operator's move; a
+    // contended claim below that limit writes no reason at all rather than a waiting one.
+    expect(isNeedsYou({ code: "admission_lock", params: { agent: "Writer", attempts: 3 }, since: at })).toBe(true);
     expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
   });

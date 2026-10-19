@@ -126,7 +126,7 @@
     "completed_without_progress": "{agent} finished a run without changing this task; it will be nudged once more.",
     "stranded": "{agent} could not make progress here. Comment with guidance, reassign, or close the task.",
     "agent_blocked": "{agent} is blocked: {detail}.",
-    "admission_lock": "The last attempt to start {agent} hit a busy database; start it again from its page.",
+    "admission_lock": "{agent} could not be started after {attempts} tries and will not be tried again on its own. Start it from its page.",
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",

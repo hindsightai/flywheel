@@ -45,6 +45,15 @@ describe("blocked reason sentences", () => {
       "Writer's last run stopped partway through and will not start again on its own: Reached max turns (1). Start it again, change its setup, or reassign the task.",
     );
   });
+  it("a claim the scheduler gave up on says so, and asks for the one thing that restarts it", () => {
+    const sentences = (messages as { blocked: Record<string, string> }).blocked;
+    // The scheduler writes `admission_lock` only once its claim attempts are spent (apps/server/src/runtime/scheduler.ts); while the
+    // wake is still pending it writes nothing, so this sentence may neither promise a retry nor appear before the system is done trying.
+    expect(sentences.admission_lock).not.toMatch(/retr|automatic|shortly/i);
+    expect(renderBlockedSentence({ code: "admission_lock", params: { agent: "Writer", attempts: 3 }, since: "2026-10-19T00:00:00.000Z" })).toBe(
+      "Writer could not be started after 3 tries and will not be tried again on its own. Start it from its page.",
+    );
+  });
   it("every sentence that shows `{detail}` still reads as one sentence when the server could not extract a message", () => {
     const sentences = (messages as { blocked: Record<string, string> }).blocked;
     const withDetail = BLOCKED_REASON_CODES.filter((code) => sentences[code]?.includes("{detail}"));
