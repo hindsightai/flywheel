@@ -84,4 +84,16 @@ HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-cl
 HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
 ```
 
+## End to end
+
+```bash
+pnpm e2e:install            # once: downloads Chromium for Playwright
+pnpm e2e                    # the spec §11 flow against a private server on :4810 and web app on :3210
+HOS_HINDSIGHT_MODE=fake pnpm e2e   # the same flow with provisioning simulated (what CI runs)
+```
+
+`pnpm e2e` needs Postgres (compose) and, in the default `real` mode, a reachable Hindsight at `HOS_HINDSIGHT_URL`.
+It migrates the development database, creates a company named `E2E <stamp>`, and deletes it (bank included) at the
+end. A running `pnpm dev` is never touched. Traces and screenshots of a failed run land in `apps/web/test-results/`.
+
 Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.
