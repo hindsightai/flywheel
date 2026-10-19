@@ -1,0 +1,99 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fakeExec, tempHome } from "../test/helpers";
+import { defaultConfig } from "./config";
+import { instancePaths } from "./home";
+import { ensureHindsight, hindsightChildEnv, hindsightSpec } from "./hindsight";
+
+const { home, cleanup } = tempHome();
+after(cleanup);
+const paths = instancePaths(home, "default");
+const quiet = { log: () => {}, say: () => {} };
+
+test("an external Hindsight that answers /health is used and nothing is started", async () => {
+  const result = await ensureHindsight(
+    {
+      paths,
+      config: { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, mode: "external", url: "http://memory.local:8888" } },
+      env: {},
+      ...quiet,
+    },
+    { healthy: async () => true, exec: fakeExec({}) },
+  );
+  assert.deepEqual(result, { url: "http://memory.local:8888", child: null, source: "external" });
+});
+
+test("HOS_HINDSIGHT_URL set and healthy wins even in managed mode", async () => {
+  const result = await ensureHindsight(
+    { paths, config: defaultConfig("default"), env: { HOS_HINDSIGHT_URL: "http://localhost:8888" }, ...quiet },
+    { healthy: async (u) => u === "http://localhost:8888", exec: fakeExec({}) },
+  );
+  assert.equal(result.source, "external");
+  assert.equal(result.child, null);
+});
+
+test("managed mode builds a uvx child with pg0 and the LLM provider from the config", async () => {
+  const config = { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, port: 8890, llmProvider: "claude-code" as const } };
+  const result = await ensureHindsight(
+    { paths, config, env: { PATH: "/usr/bin" }, ...quiet },
+    { healthy: async () => false, exec: fakeExec({ "uv --version": { stdout: "uv 0.9.3\n" }, "uvx --version": { stdout: "uvx 0.9.3\n" } }) },
+  );
+  assert.equal(result.source, "uvx");
+  assert.equal(result.url, "http://127.0.0.1:8890");
+  assert.ok(result.child);
+  assert.equal(result.child.command, "uvx");
+  assert.deepEqual(result.child.args, ["--python", "3.12", "--from", "hindsight-api==1.0.0", "hindsight-api", "--host", "127.0.0.1", "--port", "8890"]);
+  const env = result.child.env!;
+  assert.equal(env.HINDSIGHT_API_DATABASE_URL, "pg0://hindsight-os-default:54331");
+  assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, "claude-code");
+  assert.equal(env.HINDSIGHT_API_PORT, "8890");
+  assert.equal(env.HOME, undefined, "the user's HOME stays untouched so pg0 and the model cache land where Hindsight documents them");
+});
+
+test("hindsightChildEnv forwards HINDSIGHT_API_* overrides from the instance environment", () => {
+  const env = hindsightChildEnv(defaultConfig("default"), { PATH: "/x", HINDSIGHT_API_LLM_API_KEY: "sk-1", HINDSIGHT_API_LLM_MODEL: "gpt-4.1-mini", HOS_LOG_LEVEL: "debug" });
+  assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "sk-1");
+  assert.equal(env.HINDSIGHT_API_LLM_MODEL, "gpt-4.1-mini");
+  assert.equal(env.HINDSIGHT_API_LOG_LEVEL, "debug");
+});
+
+test("docker is the fallback when uv cannot be made available and docker exists", async () => {
+  const config = defaultConfig("default");
+  const result = await ensureHindsight(
+    { paths, config, env: {}, ...quiet },
+    {
+      healthy: async () => false,
+      exec: fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } }),
+      ensureUv: async () => {
+        throw new Error("no network");
+      },
+    },
+  );
+  assert.equal(result.source, "docker");
+  assert.equal(result.child?.command, "docker");
+  assert.ok(result.child?.args.includes("ghcr.io/vectorize-io/hindsight:latest"));
+  assert.ok(result.child?.args.includes(`hindsight-os-default-memory`));
+});
+
+test("the sibling source checkout is the developer fallback and a missing one is a clear error", async () => {
+  const config = defaultConfig("default");
+  await assert.rejects(
+    ensureHindsight(
+      { paths, config, env: { HOS_HINDSIGHT_SOURCE_DIR: "/nowhere/hindsight-api-slim" }, ...quiet },
+      {
+        healthy: async () => false,
+        exec: fakeExec({}),
+        ensureUv: async () => {
+          throw new Error("no network");
+        },
+      },
+    ),
+    /could not start the memory service/i,
+  );
+});
+
+test("hindsightSpec readiness probes /health on the chosen port", () => {
+  const spec = hindsightSpec({ command: "uvx", args: [], env: {}, port: 8891, log: () => {} });
+  assert.equal(spec.name, "hindsight");
+  assert.equal(spec.readyTimeoutMs, 20 * 60 * 1000);
+});

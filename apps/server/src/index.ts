@@ -36,7 +36,7 @@ export function main() {
   } else {
     void hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }).then((probe) => {
       if (probe.ok) log.info(`Hindsight reachable at ${config.hindsightUrl}`, { latencyMs: probe.latencyMs });
-      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); company creation and memory stats answer 502 until it is up. Start it with: pnpm hindsight:dev`);
+      else log.warn(`Hindsight unreachable at ${config.hindsightUrl} (${probe.error}); company creation and memory stats answer 502 until it is up; run \`hindsight-os doctor\``);
     });
   }
   // Built once: the fake harness exists outside production (and whenever HOS_FAKE_ADAPTER=1 asks for it).

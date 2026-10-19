@@ -41,9 +41,8 @@ try {
   process.exit(1);
 }
 
-console.log("▸ Checking Hindsight");
-sh("node scripts/check-hindsight.mjs");
-
+// The memory service is no longer checked here: `hindsight-os start` starts and supervises one itself
+// (packages/cli/src/hindsight.ts), and the server logs one line with a fix when the URL it has does not answer.
 console.log(`▸ Starting server on :${env.HOS_SERVER_PORT} and web on :${env.HOS_WEB_PORT}`);
 // Each child leads its own process group so a signal reaches tsx/next grandchildren too.
 function run(args, extraEnv = {}) {

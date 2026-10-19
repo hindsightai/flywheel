@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Exec, ExecResult } from "../src/exec";
 
 /** A throwaway HOS_HOME for one test. Call `cleanup()` in `after`. */
 export function tempHome(): { home: string; cleanup(): void } {
@@ -8,8 +9,7 @@ export function tempHome(): { home: string; cleanup(): void } {
   return { home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
 
-export type ExecResult = { code: number; stdout: string; stderr: string };
-export type Exec = (file: string, args: readonly string[], options?: { timeoutMs?: number; env?: NodeJS.ProcessEnv }) => Promise<ExecResult>;
+export type { Exec, ExecResult } from "../src/exec";
 
 /** A scripted `exec`: the key is `${file} ${args.join(" ")}`; a missing key resolves `{ code: 127 }` like a missing binary. */
 export function fakeExec(table: Record<string, Partial<ExecResult> | Error>): Exec & { calls: string[] } {

@@ -28,16 +28,16 @@ Clone the checkout next to this repository if you have not:
 git clone git@github.com:vectorize-io/hindsight.git ../hindsight
 ```
 
-If you already have a Hindsight running on `http://localhost:8888`, that is all `pnpm dev` needs: it checks the URL in `.env` and uses it. Only if you have none, run one from the checkout against the compose Postgres:
+If you already have a Hindsight running on `http://localhost:8888`, that is all `pnpm dev` needs: it reads the URL in
+`.env` and uses it. If you have none, nothing is left for you to start: `hindsight-os start` runs `hindsight-api` from
+PyPI with `uvx` on the port in the instance's `config.json`, downloading `uv` itself when the machine has none, and
+supervises it with the rest of the stack.
 
-```bash
-pnpm hindsight:dev          # uv run --project $HOS_HINDSIGHT_SOURCE_DIR hindsight-api --port $HOS_HINDSIGHT_PORT
-```
-
-`HOS_HINDSIGHT_SOURCE_DIR` defaults to `../hindsight/hindsight-api-slim` relative to the repo root and must point into
-the same checkout the client is linked from. The script runs from
-this repository's root on purpose: Hindsight's entry point loads the nearest `.env` above its working directory and
-lets it override the environment, so running inside the checkout would pick up the checkout's own `.env`.
+Two fallbacks exist for machines where `uvx` cannot run: Docker (`ghcr.io/vectorize-io/hindsight:latest`), and a source
+checkout for developers — set `HOS_HINDSIGHT_SOURCE_DIR` to it and the CLI runs
+`uv run --project <dir> --no-sync hindsight-api`. Hindsight's entry point loads the nearest `.env` above its working
+directory and lets it override the environment, so the CLI runs it from the instance directory rather than from inside
+the checkout, where the checkout's own `.env` could name another database.
 
 `HOS_HINDSIGHT_MODE` selects the client: `real` (default) provisions banks in Hindsight and answers
 `502 hindsight_unavailable` while it is unreachable; `fake` simulates provisioning in memory (used by the CI
