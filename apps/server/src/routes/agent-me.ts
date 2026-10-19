@@ -97,7 +97,15 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
-    return c.json(await deps.agentApi.createTask(p, c.req.valid("json")), 201);
+    // The body says where the new task hangs, so every place it names is checked too: a subtask of a task the operator
+    // never listed, or in another project, is outside the boundary however it was reached. A goal is nothing a boundary
+    // can name (it holds projects and tasks), so a fenced agent may not hang work off one at all.
+    const body = c.req.valid("json");
+    if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
+    if (body.projectId) await deps.trust.assertInsideBoundary(p, { projectId: body.projectId });
+    if (body.goalId) await deps.trust.assertInsideBoundary(p, {});
+    for (const blockerId of body.blockedByTaskIds) await deps.trust.assertInsideBoundary(p, { taskId: blockerId });
+    return c.json(await deps.agentApi.createTask(p, body), 201);
   });
   app.openapi(upsertDocumentRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

@@ -1,4 +1,4 @@
-import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createGoal, createProject, createTask, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -7,6 +7,19 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
+
+/**
+ * An agent under review whose boundary names one task: `mine` is inside it, `theirs` is the rest of the company.
+ * The review preset grants nothing, so a test that needs a claim asks for it here and reads a boundary refusal, not a claim one.
+ */
+async function reviewed(extraClaims: string[] = []) {
+  const company = (await createCompany(ctx)) as { id: string };
+  const intern = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
+  const mine = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "agent", id: intern.id } })) as { id: string };
+  const theirs = (await createTask(ctx, company.id, { title: "Theirs" })) as { id: string };
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, { preset: "low_trust_review", extraClaims, boundary: { allowedToolClasses: [], projectIds: [], taskIds: [mine.id] } });
+  return { company, intern, mine, theirs };
+}
 
 describe("claims at the route", () => {
   it("answers a missing claim with 403 missing_claim and one sentence, and lets the claim through", async () => {
@@ -78,5 +91,51 @@ describe("claims at the route", () => {
     expect((await inside.json()).sourceTrust).toMatchObject({ state: "quarantined" });
     // Its own notes are its own: the boundary fences where work lands, not the agent's own page.
     expect((await ctx.request("POST", "/api/v1/agents/me/documents", { ...body, ownerKind: "agent", ownerId: intern.id }, boundAgent(intern.apiKey.token, run.id))).status).toBe(200);
+  });
+
+  /** The comment route is the agent's commenting, progress reporting and task suggestions; all three land here. */
+  it("refuses a reviewed agent a comment on a task outside its boundary and takes one inside it", async () => {
+    const { company, intern, mine, theirs } = await reviewed();
+    const comment = (taskId: string) => ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${taskId}/comments`, { body: "Findings" }, asAgent(intern.apiKey.token));
+    const outside = await comment(theirs.id);
+    expect(outside.status).toBe(403);
+    expect(await outside.json()).toMatchObject({ error: { code: "outside_boundary", message: "Intern is only allowed to work on the tasks you listed for it." } });
+    const inside = await comment(mine.id);
+    expect(inside.status).toBe(201);
+    expect((await inside.json()).sourceTrust).toMatchObject({ state: "quarantined" });
+  });
+
+  it("refuses a reviewed agent a task change outside its boundary and takes one inside it", async () => {
+    const { company, intern, mine, theirs } = await reviewed();
+    const patch = (taskId: string) => ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${taskId}`, { title: "Renamed by the intern", status: "done" }, asAgent(intern.apiKey.token));
+    const outside = await patch(theirs.id);
+    expect(outside.status).toBe(403);
+    expect(await outside.json()).toMatchObject({ error: { code: "outside_boundary" } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${theirs.id}`)).json())).toMatchObject({ title: "Theirs", status: "todo" });
+    expect((await patch(mine.id)).status).toBe(200);
+  });
+
+  it("refuses a reviewed agent a subtask hung outside its boundary and takes one inside it", async () => {
+    const { company, intern, mine, theirs } = await reviewed(["delegation:tasks:create"]);
+    const run = await startRun(ctx, company.id, intern.id, mine.id);
+    const project = (await createProject(ctx, company.id, { key: "THR", name: "Theirs" })) as { id: string };
+    const goal = (await createGoal(ctx, company.id, { title: "Theirs" })) as { id: string };
+    const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Child", ...body }, boundAgent(intern.apiKey.token, run.id));
+    // Every field that says where the new task hangs: a parent, a project, a goal, and a task it waits on.
+    const refused = async (body: Record<string, unknown>) => {
+      const res = await create(body);
+      expect(res.status).toBe(403);
+      return (await res.json()).error.code as string;
+    };
+    expect(await refused({ parentTaskId: theirs.id })).toBe("outside_boundary");
+    expect(await refused({ projectId: project.id })).toBe("outside_boundary");
+    expect(await refused({ goalId: goal.id })).toBe("outside_boundary");
+    expect(await refused({ blockedByTaskIds: [theirs.id] })).toBe("outside_boundary");
+    const inside = await create({ parentTaskId: mine.id });
+    expect(inside.status).toBe(201);
+    expect((await inside.json()).parentTaskId).toBe(mine.id);
+    // Nothing escaped: the only task the refusals could have created is the one that was allowed.
+    const children = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks?parentTaskId=${mine.id}`)).json()).items as unknown[];
+    expect(children).toHaveLength(1);
   });
 });

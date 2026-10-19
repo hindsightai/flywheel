@@ -256,6 +256,9 @@ export function taskRoutes(deps: TaskRouteDeps) {
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const body = c.req.valid("json");
+    // The agent's `update_task`: a reviewed agent retitles, moves and closes the tasks the operator listed for it, no others.
+    const p = await deps.principal(c);
+    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
     if (body.assignee !== undefined) await deps.trust.assertCanAssign(deps.db, companyId, body.assignee);
     return c.json(await deps.tasks.patch(companyId, id, body, await deps.currentActor(c)), 200);
   });
@@ -309,6 +312,9 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     const p = await deps.principal(c);
     const actor = await deps.currentActor(c);
+    // The agent's commenting, progress reporting and task suggestions all arrive here, so the boundary is checked here
+    // too: the quarantine holds a reviewed agent's words, the boundary says which task it may speak on.
+    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
     const sourceTrust = p.kind === "agent" ? await deps.trust.sourceTrustFor(deps.db, companyId, p.agentId, p.runId) : null;
     return c.json(await deps.tasks.addComment(companyId, id, c.req.valid("json"), actor, sourceTrust ? { sourceTrust } : {}), 201);
   });

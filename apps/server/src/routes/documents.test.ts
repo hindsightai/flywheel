@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { documentRevisions, documents } from "@hindsight-os/db";
-import { createCompany, createGoal, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createCompany, createGoal, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -162,5 +162,27 @@ describe("PATCH and DELETE .../documents/{id}", () => {
     expect(await ctx.db.select().from(documents)).toHaveLength(0);
     expect(await ctx.db.select().from(documentRevisions)).toHaveLength(0);
     expect((await ctx.request("DELETE", `${base()}/${created.id}`)).status).toBe(404);
+  });
+});
+
+describe("the operator's document routes and an agent key", () => {
+  /**
+   * These routes have no run binding, no claim and no boundary, and the agent's own door
+   * (`POST /agents/me/documents`) has all three. So an agent key writes nothing here: it reads, because another
+   * reviewed agent's unpublished body is hidden on exactly these reads, and writes through its own door.
+   */
+  it("refuses every write and still answers the reads an agent is meant to make", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const key = asAgent(agent.apiKey.token);
+    const created = (await post(forTask())).body;
+    expect((await ctx.request("POST", base(), forTask({ key: "other" }), key)).status).toBe(401);
+    expect((await ctx.request("PUT", `${base()}/${created.id}`, { body: "# v2" }, key)).status).toBe(401);
+    expect((await ctx.request("PATCH", `${base()}/${created.id}`, { title: "Renamed" }, key)).status).toBe(401);
+    expect((await ctx.request("DELETE", `${base()}/${created.id}`, undefined, key)).status).toBe(401);
+    // Nothing was written: one document, one revision, the operator's title.
+    expect((await (await ctx.request("GET", `${base()}/${created.id}`, undefined, key)).json())).toMatchObject({ title: "Script", currentRevision: { revisionNumber: 1, body: "# v1" } });
+    expect((await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${task.id}`, undefined, key)).status).toBe(200);
+    expect((await ctx.request("GET", `${base()}/${created.id}/revisions`, undefined, key)).status).toBe(200);
+    expect((await ctx.request("GET", `${base()}/${created.id}/revisions/1`, undefined, key)).status).toBe(200);
   });
 });

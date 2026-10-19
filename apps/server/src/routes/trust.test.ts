@@ -30,11 +30,26 @@ describe("trust routes", () => {
     expect((await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${UNKNOWN_ID}/trust`)).status).toBe(404);
   });
 
+  it("takes no agent key on the trust patch, so a fenced agent cannot unfence itself", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const intern = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
+    const task = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "agent", id: intern.id } })) as { id: string };
+    const path = `/api/v1/companies/${company.id}/agents/${intern.id}/trust`;
+    await ctx.request("PATCH", path, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
+    // Standard would drop the boundary and the quarantine with it, so the agent's own key may not ask for it.
+    expect((await ctx.request("PATCH", path, { preset: "standard" }, asAgent(intern.apiKey.token))).status).toBe(401);
+    expect((await ctx.request("PATCH", path, { boundary: null }, asAgent(intern.apiKey.token))).status).toBe(401);
+    expect((await (await ctx.request("GET", path)).json())).toMatchObject({ preset: "low_trust_review", boundary: { taskIds: [task.id] } });
+    // The operator still sets it.
+    expect((await ctx.request("PATCH", path, { preset: "standard" })).status).toBe(200);
+  });
+
   it("lists the quarantined artifacts awaiting one decision and publishes one", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
     const task = (await createTask(ctx, company.id, { title: "Review me", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    // The boundary names the task under review, because the comment route is inside the boundary too.
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
     const comment = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/comments`, { body: "Findings" }, asAgent(agent.apiKey.token));
     expect(comment.status).toBe(201);
     expect((await comment.json()).sourceTrust).toMatchObject({ state: "quarantined" });
@@ -56,8 +71,9 @@ describe("trust routes", () => {
   it("keeps a decision of keep hidden, so the inbox asks once", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
     const task = (await createTask(ctx, company.id, { title: "Review me", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    // The boundary names the task under review, because the comment route is inside the boundary too.
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
     const comment = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/comments`, { body: "Findings" }, asAgent(agent.apiKey.token))).json()) as { id: string };
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/promotions/${comment.id}/decide`, { kind: "comment", action: "keep_hidden" })).status).toBe(204);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/promotions`)).json()).items as unknown[]).toHaveLength(0);
@@ -67,8 +83,8 @@ describe("trust routes", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const intern = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string; apiKey: { token: string } };
     const writer = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
     const task = (await createTask(ctx, company.id, { title: "Review me", assignee: { kind: "agent", id: intern.id } })) as { id: string };
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${intern.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [task.id] } });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/comments`, { body: "Findings" }, asAgent(intern.apiKey.token));
 
     const bodyFor = async (token: string) => {

@@ -24,7 +24,7 @@ const patchRoute = createRoute({
   tags,
   summary: "Change the preset, the extra or revoked claims, the boundary, or who may assign to the agent",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: AgentTrustPatch } } } },
-  responses: { 200: trustJson("Trust"), 400: errorResponse("Validation failed; a reviewed agent needs a boundary"), 404: errorResponse("Agent not found") },
+  responses: { 200: trustJson("Trust"), 400: errorResponse("Validation failed; a reviewed agent needs a boundary"), 401: errorResponse("Operator only: trust is the operator's to set"), 404: errorResponse("Agent not found") },
 });
 
 const promotionsRoute = createRoute({
@@ -56,8 +56,11 @@ export function trustRoutes(deps: { trust: TrustService; principal: PrincipalRes
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.trust.get(companyId, id), 200);
   });
+  // Who an agent is trusted to be is the operator's to decide: with a key an agent could otherwise set its own preset
+  // back to standard, which drops the boundary and the quarantine, and every check that reads them with it.
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
     return c.json(await deps.trust.patch(companyId, id, c.req.valid("json")), 200);
   });
   // The row's own title is the first line of the quarantined text, so this list is the operator's alone.

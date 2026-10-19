@@ -10,9 +10,7 @@ import {
   DocumentRevision,
   DocumentRevisionList,
 } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
-import type { SourceTrust } from "@hindsight-os/shared";
-import type { CurrentActorResolver, PrincipalResolver } from "../auth/current-actor";
+import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { DocumentService } from "../services/documents";
 import type { TrustService } from "../services/trust";
@@ -22,10 +20,9 @@ import { errorResponse } from "./responses";
 export interface DocumentRouteDeps {
   documents: DocumentService;
   currentActor: CurrentActorResolver;
-  /** The quarantine stamp on a reviewed agent's write, and the redaction on another agent's read. */
+  /** The operator guard on every write, and the redaction on an agent's read. */
   principal: PrincipalResolver;
   trust: TrustService;
-  db: Database;
 }
 
 const tags = ["Documents"];
@@ -49,11 +46,12 @@ const createDocumentRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/documents",
   tags,
-  summary: "Create a document with revision 1, authored by the caller",
+  summary: "Create a document with revision 1, authored by the operator (an agent writes through POST /agents/me/documents)",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: DocumentCreate } } } },
   responses: {
     201: detailJson("Created"),
     400: errorResponse("Validation failed"),
+    401: errorResponse("Operator only"),
     404: errorResponse("Company or owner not found"),
     409: errorResponse("Key already used by this owner"),
   },
@@ -74,7 +72,7 @@ const reviseRoute = createRoute({
   tags,
   summary: "Write a new revision (body plus optional summary)",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: DocumentRevise } } } },
-  responses: { 200: detailJson("Revised"), 400: errorResponse("Validation failed"), 404: errorResponse("Not found") },
+  responses: { 200: detailJson("Revised"), 400: errorResponse("Validation failed"), 401: errorResponse("Operator only"), 404: errorResponse("Not found") },
 });
 
 const patchRoute = createRoute({
@@ -83,7 +81,7 @@ const patchRoute = createRoute({
   tags,
   summary: "Rename a document; creates no revision",
   request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: DocumentPatch } } } },
-  responses: { 200: documentJson("Renamed"), 400: errorResponse("Validation failed"), 404: errorResponse("Not found") },
+  responses: { 200: documentJson("Renamed"), 400: errorResponse("Validation failed"), 401: errorResponse("Operator only"), 404: errorResponse("Not found") },
 });
 
 const revisionsRoute = createRoute({
@@ -118,18 +116,11 @@ const deleteRoute = createRoute({
   tags,
   summary: "Delete a document and its revisions",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Deleted" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+  responses: { 204: { description: "Deleted" }, 400: errorResponse("Malformed id"), 401: errorResponse("Operator only"), 404: errorResponse("Not found") },
 });
 
 export function documentRoutes(deps: DocumentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  /** A reviewed agent's write is quarantined; everyone else's carries no stamp. */
-  const stampFor = async (c: Parameters<PrincipalResolver>[0], companyId: string): Promise<{ sourceTrust?: SourceTrust }> => {
-    const p = await deps.principal(c);
-    if (p.kind !== "agent") return {};
-    const sourceTrust = await deps.trust.sourceTrustFor(deps.db, companyId, p.agentId, p.runId);
-    return sourceTrust ? { sourceTrust } : {};
-  };
   /** An agent reading another reviewed agent's unpublished body gets the one fixed sentence in its place. */
   const readable = async (c: Parameters<PrincipalResolver>[0], detail: DocumentDetail): Promise<DocumentDetail> => {
     const p = await deps.principal(c);
@@ -142,8 +133,8 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   });
   app.openapi(createDocumentRoute, async (c) => {
     const { companyId } = c.req.valid("param");
-    const actor = await deps.currentActor(c);
-    return c.json(await deps.documents.create(companyId, c.req.valid("json"), actor, await stampFor(c, companyId)), 201);
+    await requireUser(deps.principal, c);
+    return c.json(await deps.documents.create(companyId, c.req.valid("json"), await deps.currentActor(c)), 201);
   });
   app.openapi(getRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -151,11 +142,12 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   });
   app.openapi(reviseRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = await deps.currentActor(c);
-    return c.json(await deps.documents.revise(companyId, id, c.req.valid("json"), actor, await stampFor(c, companyId)), 200);
+    await requireUser(deps.principal, c);
+    return c.json(await deps.documents.revise(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
     return c.json(await deps.documents.patch(companyId, id, c.req.valid("json")), 200);
   });
   app.openapi(revisionsRoute, async (c) => {
@@ -173,6 +165,7 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
     await deps.documents.remove(companyId, id);
     return c.body(null, 204);
   });
