@@ -19,7 +19,10 @@ import { inboxRoutes } from "./routes/inbox";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
+import { runRoutes } from "./routes/runs";
 import { taskRoutes } from "./routes/tasks";
+import { RunEventBus } from "./runtime/event-bus";
+import { createRunService } from "./runtime/runs";
 import { createAgentApiService } from "./services/agent-api";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
@@ -56,6 +59,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
+  // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
+  const bus = new RunEventBus();
+  const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes });
   const wakes = createWakeService({
     db: deps.db,
     log: deps.log,
@@ -72,8 +78,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     keys,
     blockers,
     wakes,
-    // The run service arrives in Task 5.
-    runs: { cancelActiveForAgent: async () => 0 },
+    runs,
     defaultHarness: deps.runtime?.defaultHarness ?? (() => ({ kind: "process", config: {} })),
   });
   const agentApi = createAgentApiService({ db: deps.db });
@@ -83,12 +88,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const documents = createDocumentService({ db: deps.db, log: deps.log });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
-  return { principal, currentActor, companies, keys, blockers, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview };
+  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, agents, agentApi, goals, projects, tasks, documents, inbox, overview } = services;
+  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -117,7 +122,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentMeRoutes({ principal, agentApi }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
-  app.route("/", taskRoutes({ tasks, currentActor }));
+  app.route("/", taskRoutes({ tasks, currentActor, runs, bus }));
+  app.route("/", runRoutes({ runs, bus }));
   app.route("/", documentRoutes({ documents, currentActor }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
@@ -130,7 +136,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.notFound((c) => c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404));
   app.onError((err, c) => toErrorResponse(err, c));
 
-  return app;
+  // The runtime handle the harness drives without a request (the Task 6 scheduler joins it).
+  return Object.assign(app, { runtime: { bus, runs } });
 }
 
 export type App = ReturnType<typeof createApp>;

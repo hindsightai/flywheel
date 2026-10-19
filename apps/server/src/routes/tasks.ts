@@ -1,5 +1,6 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  RunList,
   Task,
   TaskBlockerList,
   TaskComment,
@@ -16,13 +17,18 @@ import {
 } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { RunEventBus } from "../runtime/event-bus";
+import type { RunService } from "../runtime/runs";
 import type { TaskService } from "../services/tasks";
 import { CompanyIdParam, CompanyScopedIdentifierParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
+import { streamRunEvents } from "./runs";
 
 export interface TaskRouteDeps {
   tasks: TaskService;
   currentActor: CurrentActorResolver;
+  runs: RunService;
+  bus: RunEventBus;
 }
 
 const tags = ["Tasks"];
@@ -176,6 +182,24 @@ const removeCommentRoute = createRoute({
   responses: { 204: { description: "Deleted" }, 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
 
+const runsForTaskRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/runs",
+  tags,
+  summary: "The task's runs, newest first",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Runs", content: { "application/json": { schema: RunList } } }, 404: errorResponse("Not found") },
+});
+
+const runsStreamRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/runs/stream",
+  tags,
+  summary: "Server-sent events for every run of the task, so the thread opens one connection",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "text/event-stream of RunEvent frames; `event` is the kind, `id` the seq", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Not found") },
+});
+
 export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
@@ -219,6 +243,25 @@ export function taskRoutes(deps: TaskRouteDeps) {
   app.openapi(blockersRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.tasks.blockers(companyId, id), 200);
+  });
+  app.openapi(runsForTaskRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.get(companyId, id);
+    return c.json(await deps.runs.list(companyId, { taskId: id, limit: 200 }), 200);
+  });
+  app.openapi(runsStreamRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.get(companyId, id); // 404 before the stream opens
+    // Live frames only: a status frame names its task in `data.taskId`; every other frame belongs to a run seen on this channel.
+    const runIds = new Set((await deps.runs.list(companyId, { taskId: id, limit: 200 })).items.map((run) => run.id));
+    return streamRunEvents(c, deps.bus, {
+      channel: `company:${companyId}`,
+      replay: async () => [],
+      accept: (event) => {
+        if (event.data.taskId === id) runIds.add(event.runId);
+        return runIds.has(event.runId);
+      },
+    });
   });
   app.openapi(addCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

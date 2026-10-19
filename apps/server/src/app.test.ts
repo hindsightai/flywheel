@@ -18,6 +18,7 @@ const config: Config = {
   hindsightUiUrl: undefined,
   hindsightMode: "fake",
   logLevel: "error",
+  runLogMaxBytes: 8_388_608,
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };

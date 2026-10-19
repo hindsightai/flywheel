@@ -1,0 +1,84 @@
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+let agentId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({ runLogMaxBytes: 1000 }, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  agentId = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })).id;
+});
+afterAll(() => ctx.close());
+
+describe("run records", () => {
+  it("creates a queued run, moves it through running to completed, and writes task activity on both ends", async () => {
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const runs = ctx.runtime.runs;
+    const run = await runs.create(null, { companyId, agentId, taskId: task.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    expect(run.status).toBe("queued");
+    await runs.start(run.id);
+    expect((await runs.get(companyId, run.id)).status).toBe("running");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).status).toBe("in_progress");
+    await runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake", provider: "fake" }, costCents: 1, summary: "done", outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
+    const finished = await runs.get(companyId, run.id);
+    expect(finished).toMatchObject({ status: "completed", costCents: 1, outcome: "advanced", exitCode: 0 });
+    expect(finished.finishedAt).not.toBeNull();
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
+    expect(thread.items.filter((i: { type: string }) => i.type === "activity").map((i: { activity: { kind: string } }) => i.activity.kind)).toEqual(["created", "run_started", "status_changed", "run_finished"]);
+  });
+
+  it("refuses illegal transitions", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.finish(run.id, { status: "cancelled", exitCode: null, signal: "SIGTERM", usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: "Cancelled", result: {} });
+    await expect(ctx.runtime.runs.start(run.id)).rejects.toThrow(/cannot move from cancelled to running/);
+  });
+
+  it("appends numbered events and publishes them on the bus", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    const seen: number[] = [];
+    const off = ctx.runtime.bus.subscribe(run.id, (event) => seen.push(event.seq));
+    await ctx.runtime.runs.appendEvent(run.id, "system", { message: "a" });
+    await ctx.runtime.runs.appendEvent(run.id, "assistant", { text: "b" });
+    off();
+    await ctx.runtime.runs.appendEvent(run.id, "assistant", { text: "c" });
+    expect(seen).toEqual([1, 2]);
+    const page = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/events?after=1&limit=1`)).json();
+    expect(page.items.map((e: { seq: number; kind: string }) => [e.seq, e.kind])).toEqual([[2, "assistant"]]);
+    expect(page.nextAfter).toBe(2);
+  });
+
+  it("stores log chunks with byte offsets, serves byte ranges across chunk boundaries, and truncates at the cap", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "héllo "); // 7 bytes
+    await ctx.runtime.runs.appendLog(run.id, "stderr", "world\n"); // 6 bytes
+    const whole = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/log`)).json();
+    expect(whole).toMatchObject({ content: "héllo world\n", offset: 0, nextOffset: null, totalBytes: 13 });
+    const middle = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/log?offset=3&limitBytes=5`)).json();
+    expect(middle).toMatchObject({ content: "llo w", nextOffset: 8 });
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "x".repeat(2000));
+    const capped = await ctx.runtime.runs.get(companyId, run.id);
+    expect(capped.logBytes).toBeLessThanOrEqual(1000 + 200);
+    const tail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/log?offset=${capped.logBytes - 60}`)).json();
+    expect(tail.content).toContain("run output truncated");
+  });
+
+  it("splits a chunk larger than 64 KiB", async () => {
+    const big = await createTestContext({ runLogMaxBytes: 10 * 1024 * 1024 }, { runtime: "manual" });
+    try {
+      await big.reset();
+      const cid = (await createCompany(big)).id;
+      const aid = (await hireAgent(big, cid, { name: "Writer", title: "Writer" })).id;
+      const run = await big.runtime.runs.create(null, { companyId: cid, agentId: aid, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+      await big.runtime.runs.appendLog(run.id, "stdout", "y".repeat(70 * 1024));
+      const chunks = await big.runtime.runs.listLogChunks(run.id);
+      expect(chunks.map((c) => c.byteLength)).toEqual([65536, 70 * 1024 - 65536]);
+    } finally {
+      await big.close();
+    }
+  });
+});

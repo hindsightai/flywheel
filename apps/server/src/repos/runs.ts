@@ -1,24 +1,155 @@
-import { and, count, eq } from "drizzle-orm";
-import { runs, type Executor } from "@hindsight-os/db";
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
+import { agents, runs, tasks, type Executor } from "@hindsight-os/db";
+import type { Run, RunStatus } from "@hindsight-os/shared";
+import type { AgentRow } from "./agents";
+import type { TaskRow } from "./tasks";
 
 export type RunRow = typeof runs.$inferSelect;
+export type NewRunRow = typeof runs.$inferInsert;
 
-// Task 4 ships only the two queries the wake queue and the agent card need; Task 5 completes this module.
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-/** The run currently executing on the task, if any (the wake queue defers behind it). */
+export function toRun(row: RunRow): Run {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    agentId: row.agentId,
+    taskId: row.taskId,
+    wakeId: row.wakeId,
+    scope: row.scope,
+    invocationSource: row.invocationSource,
+    status: row.status,
+    harness: row.harness,
+    model: row.model,
+    sessionId: row.sessionId,
+    attempt: row.attempt,
+    retryOfRunId: row.retryOfRunId,
+    retryAt: iso(row.retryAt),
+    startedAt: iso(row.startedAt),
+    processStartedAt: iso(row.processStartedAt),
+    lastOutputAt: iso(row.lastOutputAt),
+    finishedAt: iso(row.finishedAt),
+    executionControlDeadlineAt: iso(row.executionControlDeadlineAt),
+    exitCode: row.exitCode,
+    signal: row.signal,
+    usage: row.usage,
+    costCents: row.costCents,
+    outcome: row.outcome as Run["outcome"],
+    effects: row.effects,
+    failureCode: row.failureCode as Run["failureCode"],
+    failureMessage: row.failureMessage,
+    summary: row.summary,
+    logBytes: row.logBytes,
+    watchdog: row.watchdog as Run["watchdog"],
+    marks: row.marks,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function insertRun(db: Executor, row: NewRunRow): Promise<RunRow> {
+  const [inserted] = await db.insert(runs).values(row).returning();
+  if (!inserted) throw new Error("insert into runs returned no row");
+  return inserted;
+}
+
+export async function findRun(db: Executor, companyId: string, id: string): Promise<RunRow | null> {
+  const [row] = await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.id, id))).limit(1);
+  return row ?? null;
+}
+
+export async function findRunById(db: Executor, id: string): Promise<RunRow | null> {
+  const [row] = await db.select().from(runs).where(eq(runs.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function lockRun(tx: Executor, id: string): Promise<RunRow | null> {
+  const [row] = await tx.select().from(runs).where(eq(runs.id, id)).for("update");
+  return row ?? null;
+}
+
+export type RunChanges = Partial<Omit<RunRow, "id" | "companyId" | "agentId" | "createdAt">>;
+
+export async function updateRun(db: Executor, id: string, changes: RunChanges): Promise<RunRow | null> {
+  const [row] = await db.update(runs).set({ ...changes, updatedAt: new Date() }).where(eq(runs.id, id)).returning();
+  return row ?? null;
+}
+
 export async function findRunningRunForTask(db: Executor, companyId: string, taskId: string): Promise<RunRow | null> {
   const [row] = await db
     .select()
     .from(runs)
-    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.status, "running")))
+    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), inArray(runs.status, ["queued", "running"])))
+    .orderBy(asc(runs.createdAt))
     .limit(1);
   return row ?? null;
 }
 
-export async function countRunningForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
+export async function countRunningForAgent(db: Executor, agentId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.agentId, agentId), eq(runs.status, "running")));
+  return row?.n ?? 0;
+}
+
+/** Paperclip's daily run cap counts runs that started today and are past queued/scheduled_retry (queue.ts:472-494). */
+export async function countRunsStartedInWindow(db: Executor, agentId: string, start: Date, end: Date): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(runs)
-    .where(and(eq(runs.companyId, companyId), eq(runs.agentId, agentId), eq(runs.status, "running")));
+    .where(and(eq(runs.agentId, agentId), gte(runs.startedAt, start), lt(runs.startedAt, end), inArray(runs.status, ["running", "completed", "failed", "cancelled"])));
   return row?.n ?? 0;
+}
+
+export async function sumCostCentsInWindow(db: Executor, agentId: string, start: Date, end: Date): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<number>`coalesce(sum(${runs.costCents}), 0)::int` })
+    .from(runs)
+    .where(and(eq(runs.agentId, agentId), gte(runs.finishedAt, start), lt(runs.finishedAt, end)));
+  return row?.total ?? 0;
+}
+
+export interface RunFilter {
+  agentId?: string;
+  taskId?: string;
+  status?: readonly RunStatus[];
+}
+
+export async function listRuns(db: Executor, companyId: string, filter: RunFilter, limit: number, beforeId?: string): Promise<RunRow[]> {
+  const conditions: SQL[] = [eq(runs.companyId, companyId)];
+  if (filter.agentId) conditions.push(eq(runs.agentId, filter.agentId));
+  if (filter.taskId) conditions.push(eq(runs.taskId, filter.taskId));
+  if (filter.status && filter.status.length > 0) conditions.push(inArray(runs.status, [...filter.status]));
+  if (beforeId) conditions.push(lt(runs.id, beforeId));
+  return db.select().from(runs).where(and(...conditions)).orderBy(desc(runs.id)).limit(limit);
+}
+
+export async function listLiveRuns(db: Executor, companyId: string, limit: number): Promise<{ run: RunRow; agent: AgentRow; task: TaskRow | null }[]> {
+  return db
+    .select({ run: runs, agent: agents, task: tasks })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(tasks, eq(tasks.id, runs.taskId))
+    .where(and(eq(runs.companyId, companyId), inArray(runs.status, ["queued", "running"])))
+    .orderBy(desc(runs.createdAt))
+    .limit(limit);
+}
+
+export async function listRunsByStatus(db: Executor, statuses: readonly RunStatus[], limit = 500): Promise<RunRow[]> {
+  return db.select().from(runs).where(inArray(runs.status, [...statuses])).orderBy(asc(runs.createdAt)).limit(limit);
+}
+
+export async function listDueRetries(db: Executor, now: Date): Promise<RunRow[]> {
+  return db.select().from(runs).where(and(eq(runs.status, "scheduled_retry"), lte(runs.retryAt, now))).orderBy(asc(runs.retryAt));
+}
+
+export async function listPastDeadline(db: Executor, now: Date): Promise<RunRow[]> {
+  return db.select().from(runs).where(and(eq(runs.status, "running"), lte(runs.executionControlDeadlineAt, now)));
+}
+
+export async function listActiveForAgent(db: Executor, companyId: string, agentId: string): Promise<RunRow[]> {
+  return db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.agentId, agentId), inArray(runs.status, ["queued", "running", "scheduled_retry"])));
+}
+
+/** The task's most recent runs, newest first, for the no-progress streak (Paperclip samples 8). */
+export async function listRecentRunsForTask(db: Executor, taskId: string, limit = 8): Promise<RunRow[]> {
+  return db.select().from(runs).where(eq(runs.taskId, taskId)).orderBy(desc(runs.createdAt)).limit(limit);
 }

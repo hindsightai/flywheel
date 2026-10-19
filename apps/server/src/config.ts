@@ -8,6 +8,8 @@ const EnvSchema = z.object({
   HOS_HINDSIGHT_UI_URL: z.url().optional(),
   HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  /** Cap on a run's stored output; past it the log keeps a truncation marker (Decisions: run logs). */
+  HOS_RUN_LOG_MAX_BYTES: z.coerce.number().int().min(1024).default(8_388_608),
 });
 
 export interface Config {
@@ -18,6 +20,7 @@ export interface Config {
   hindsightUiUrl: string | undefined;
   hindsightMode: "real" | "fake";
   logLevel: "debug" | "info" | "warn" | "error";
+  runLogMaxBytes: number;
 }
 
 export class ConfigError extends Error {
@@ -44,5 +47,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hindsightUiUrl: e.HOS_HINDSIGHT_UI_URL,
     hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,
+    runLogMaxBytes: e.HOS_RUN_LOG_MAX_BYTES,
   };
 }

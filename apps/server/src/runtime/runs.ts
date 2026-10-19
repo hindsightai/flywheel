@@ -1,0 +1,311 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { FailureCode, LiveRuns, Run, RunEffects, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, WakeReason } from "@hindsight-os/shared";
+import { decodeCursor, encodeCursor } from "../db/cursor";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { insertRunEvent, listRunEvents, toRunEvent } from "../repos/run-events";
+import { insertLogChunk, listAllChunks, listChunksFrom, MAX_LOG_CHUNK_BYTES, nextLogPosition } from "../repos/run-logs";
+import * as repo from "../repos/runs";
+import { insertActivity } from "../repos/task-activity";
+import { findTask, toTaskSummary, updateTask } from "../repos/tasks";
+import type { RunEventBus } from "./event-bus";
+
+export interface RunServiceDeps {
+  db: Database;
+  log: Logger;
+  bus: RunEventBus;
+  /** HOS_RUN_LOG_MAX_BYTES; beyond it the log keeps a truncation marker and drops the rest. */
+  logMaxBytes: number;
+}
+
+export interface CreateRunInput {
+  companyId: string;
+  agentId: string;
+  taskId: string | null;
+  wakeId: string | null;
+  invocationSource: WakeReason;
+  harness: string;
+  model?: string | null | undefined;
+  attempt?: number | undefined;
+  retryOfRunId?: string | null | undefined;
+  forceFreshSession?: boolean | undefined;
+}
+
+export interface FinishInput {
+  status: Extract<RunStatus, "completed" | "failed" | "cancelled" | "scheduled_retry">;
+  exitCode: number | null;
+  signal: string | null;
+  usage: RunUsage | null;
+  costCents: number | null;
+  summary: string | null;
+  outcome: RunOutcome | null;
+  effects: RunEffects | null;
+  failureCode: FailureCode | null;
+  failureMessage: string | null;
+  result: Record<string, unknown>;
+  retryAt?: Date | null | undefined;
+  sessionId?: string | null | undefined;
+}
+
+const TRANSITIONS: Record<RunStatus, readonly RunStatus[]> = {
+  queued: ["running", "cancelled", "failed"],
+  running: ["completed", "failed", "cancelled", "scheduled_retry"],
+  scheduled_retry: ["cancelled", "failed"],
+  completed: [],
+  failed: [],
+  cancelled: [],
+};
+
+const TRUNCATION_MARK = "\n[run output truncated: the log reached its size limit]\n";
+const encoder = new TextEncoder();
+
+/** Everything that writes a run row goes through here, so status transitions, activity, and the bus stay consistent. */
+export function createRunService(deps: RunServiceDeps) {
+  const { db, log, bus } = deps;
+
+  async function load(id: string): Promise<repo.RunRow> {
+    const row = await repo.findRunById(db, id);
+    if (!row) throw new NotFoundError("Run not found", { runId: id });
+    return row;
+  }
+
+  function assertTransition(from: RunStatus, to: RunStatus): void {
+    if (!TRANSITIONS[from].includes(to)) throw new ConflictError(`Run cannot move from ${from} to ${to}`, { from, to });
+  }
+
+  async function record(tx: Executor, run: repo.RunRow, kind: "run_started" | "run_finished", data: Record<string, unknown>): Promise<void> {
+    if (!run.taskId) return;
+    await insertActivity(tx, { id: newId(), companyId: run.companyId, taskId: run.taskId, actorKind: "agent", actorId: run.agentId, kind, data: { runId: run.id, ...data } });
+  }
+
+  async function appendEvent(runId: string, kind: RunEventKind, data: Record<string, unknown>, executor?: Executor): Promise<void> {
+    const run = await load(runId);
+    const row = await insertRunEvent(executor ?? db, newId(), run.companyId, runId, kind, boundPayload(data));
+    bus.publish(runId, run.companyId, toRunEvent(row));
+  }
+
+  /** Status frames carry the task id so the task stream (`company:<id>` channel) can filter without a lookup. */
+  const statusData = (run: repo.RunRow, data: Record<string, unknown>) => ({ ...data, taskId: run.taskId });
+
+  return {
+    async create(executor: Executor | null, input: CreateRunInput): Promise<Run> {
+      const row = await repo.insertRun(executor ?? db, {
+        id: newId(),
+        companyId: input.companyId,
+        agentId: input.agentId,
+        taskId: input.taskId,
+        wakeId: input.wakeId,
+        scope: input.taskId ? "task" : "company",
+        invocationSource: input.invocationSource,
+        harness: input.harness,
+        model: input.model ?? null,
+        attempt: input.attempt ?? 1,
+        retryOfRunId: input.retryOfRunId ?? null,
+        forceFreshSession: input.forceFreshSession ?? false,
+      });
+      bus.publish(row.id, row.companyId, { id: newId(), runId: row.id, seq: 0, kind: "status", data: statusData(row, { status: "queued" }), createdAt: row.createdAt.toISOString() });
+      return repo.toRun(row);
+    },
+
+    /** queued → running; the task moves to in_progress (Paperclip's assignment → in-progress at checkout). */
+    async start(id: string): Promise<Run> {
+      const row = await db.transaction(async (tx) => {
+        const run = await repo.lockRun(tx, id);
+        if (!run) throw new NotFoundError("Run not found", { runId: id });
+        assertTransition(run.status, "running");
+        const now = new Date();
+        const updated = (await repo.updateRun(tx, id, { status: "running", startedAt: now }))!;
+        await record(tx, updated, "run_started", { invocationSource: run.invocationSource });
+        if (run.taskId) {
+          const task = await findTask(tx, run.companyId, run.taskId);
+          if (task && (task.status === "todo" || task.status === "backlog" || task.status === "triage" || task.status === "blocked")) {
+            await updateTask(tx, run.companyId, task.id, { status: "in_progress" });
+            await insertActivity(tx, { id: newId(), companyId: run.companyId, taskId: task.id, actorKind: "agent", actorId: run.agentId, kind: "status_changed", data: { before: task.status, after: "in_progress", runId: run.id } });
+          }
+        }
+        return updated;
+      });
+      await appendEvent(id, "status", statusData(row, { status: "running" }));
+      return repo.toRun(row);
+    },
+
+    async markProcessStarted(id: string, pid: number | null): Promise<void> {
+      await repo.updateRun(db, id, { processStartedAt: new Date(), lastOutputAt: new Date() });
+      await appendEvent(id, "adapter", { phase: "process_started", pid });
+    },
+
+    async setDeadline(id: string, at: Date | null): Promise<void> {
+      await repo.updateRun(db, id, { executionControlDeadlineAt: at });
+    },
+
+    async setSession(id: string, sessionId: string | null, model: string | null): Promise<void> {
+      await repo.updateRun(db, id, { sessionId, ...(model ? { model } : {}) });
+    },
+
+    /** Terminal transitions and scheduled_retry; the finalizer (Task 9) decides what to pass. */
+    async finish(id: string, input: FinishInput, executor?: Executor): Promise<Run> {
+      const apply = async (tx: Executor) => {
+        const run = await repo.lockRun(tx, id);
+        if (!run) throw new NotFoundError("Run not found", { runId: id });
+        assertTransition(run.status, input.status);
+        const updated = (await repo.updateRun(tx, id, {
+          status: input.status,
+          finishedAt: new Date(),
+          exitCode: input.exitCode,
+          signal: input.signal,
+          usage: input.usage,
+          costCents: input.costCents,
+          summary: input.summary,
+          outcome: input.outcome,
+          effects: input.effects,
+          failureCode: input.failureCode,
+          failureMessage: input.failureMessage,
+          result: input.result,
+          retryAt: input.retryAt ?? null,
+          executionControlDeadlineAt: null,
+          ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
+        }))!;
+        await record(tx, updated, "run_finished", { status: input.status, outcome: input.outcome, failureCode: input.failureCode, costCents: input.costCents });
+        return updated;
+      };
+      const row = executor ? await apply(executor) : await db.transaction(apply);
+      await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode }));
+      log.info("run finished", { runId: id, status: input.status, outcome: input.outcome, failureCode: input.failureCode });
+      return repo.toRun(row);
+    },
+
+    /** Operator cancel (Paperclip: board-only, "Cancelled by a board operator"); the executor (Task 9) sees cancelRequestedAt and kills the process. */
+    async requestCancel(companyId: string, id: string, reason: string): Promise<Run> {
+      const run = await repo.findRun(db, companyId, id);
+      if (!run) throw new NotFoundError("Run not found", { runId: id });
+      if (run.status === "queued" || run.status === "scheduled_retry") {
+        return this.finish(id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: reason, result: { cancelledBy: "operator" } });
+      }
+      if (run.status !== "running") throw new ConflictError(`Run is already ${run.status}`, { status: run.status });
+      const updated = (await repo.updateRun(db, id, { cancelRequestedAt: new Date() }))!;
+      await appendEvent(id, "system", { message: "Cancel requested", reason });
+      return repo.toRun(updated);
+    },
+
+    async cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> {
+      let n = 0;
+      for (const run of await repo.listActiveForAgent(db, companyId, agentId)) {
+        await this.requestCancel(companyId, run.id, reason);
+        n += 1;
+      }
+      return n;
+    },
+
+    appendEvent,
+
+    /** Chunks are split at 64 KiB on byte boundaries (never inside a UTF-8 sequence); past the cap only the marker is written once. */
+    async appendLog(runId: string, stream: "stdout" | "stderr" | "system", text: string): Promise<void> {
+      if (!text) return;
+      const run = await load(runId);
+      if (run.logBytes >= deps.logMaxBytes) return;
+      let remaining = text;
+      let total = run.logBytes;
+      while (remaining.length > 0) {
+        let piece = remaining;
+        let bytes = encoder.encode(piece);
+        while (bytes.length > MAX_LOG_CHUNK_BYTES) {
+          piece = piece.slice(0, Math.floor(piece.length * (MAX_LOG_CHUNK_BYTES / bytes.length)));
+          bytes = encoder.encode(piece);
+        }
+        if (total + bytes.length > deps.logMaxBytes) {
+          const marker = encoder.encode(TRUNCATION_MARK);
+          const pos = await nextLogPosition(db, runId);
+          await insertLogChunk(db, { id: newId(), companyId: run.companyId, runId, seq: pos.seq, stream: "system", byteOffset: pos.offset, byteLength: marker.length, chunk: TRUNCATION_MARK });
+          return;
+        }
+        const pos = await nextLogPosition(db, runId);
+        await insertLogChunk(db, { id: newId(), companyId: run.companyId, runId, seq: pos.seq, stream, byteOffset: pos.offset, byteLength: bytes.length, chunk: piece });
+        total += bytes.length;
+        remaining = remaining.slice(piece.length);
+      }
+      bus.publish(runId, run.companyId, { id: newId(), runId, seq: 0, kind: "log", data: { stream, bytes: encoder.encode(text).length }, createdAt: new Date().toISOString() });
+    },
+
+    async readLog(companyId: string, id: string, offset: number, limitBytes: number): Promise<RunLogChunk> {
+      const run = await repo.findRun(db, companyId, id);
+      if (!run) throw new NotFoundError("Run not found", { runId: id });
+      const chunks = await listChunksFrom(db, id, offset, limitBytes);
+      const parts: Uint8Array[] = [];
+      let collected = 0;
+      for (const chunk of chunks) {
+        const bytes = encoder.encode(chunk.chunk);
+        const start = Math.max(0, offset - chunk.byteOffset);
+        const slice = bytes.subarray(start, Math.min(bytes.length, start + (limitBytes - collected)));
+        parts.push(slice);
+        collected += slice.length;
+        if (collected >= limitBytes) break;
+      }
+      const content = new TextDecoder("utf-8", { fatal: false }).decode(concat(parts));
+      const nextOffset = offset + collected;
+      return { runId: id, offset, content, nextOffset: nextOffset < run.logBytes ? nextOffset : null, totalBytes: run.logBytes };
+    },
+
+    async listLogChunks(id: string) {
+      return listAllChunks(db, id);
+    },
+
+    async get(companyId: string, id: string): Promise<Run> {
+      const row = await repo.findRun(db, companyId, id);
+      if (!row) throw new NotFoundError("Run not found", { runId: id });
+      return repo.toRun(row);
+    },
+
+    async list(companyId: string, query: RunListQuery): Promise<RunList> {
+      const beforeId = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+      const filter: repo.RunFilter = {};
+      if (query.agentId) filter.agentId = query.agentId;
+      if (query.taskId) filter.taskId = query.taskId;
+      if (query.status) filter.status = query.status;
+      const rows = await repo.listRuns(db, companyId, filter, query.limit + 1, beforeId);
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
+      return { items: page.map(repo.toRun), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+    },
+
+    async live(companyId: string, limit = 50): Promise<LiveRuns> {
+      const rows = await repo.listLiveRuns(db, companyId, limit);
+      return { items: rows.map((r) => ({ run: repo.toRun(r.run), agent: { id: r.agent.id, name: r.agent.name, slug: r.agent.slug }, task: r.task ? toTaskSummary(r.task) : null })) };
+    },
+
+    async events(companyId: string, id: string, after: number, limit: number) {
+      if (!(await repo.findRun(db, companyId, id))) throw new NotFoundError("Run not found", { runId: id });
+      const rows = await listRunEvents(db, id, after, limit);
+      const last = rows[rows.length - 1];
+      return { items: rows.map(toRunEvent), nextAfter: last ? last.seq : null };
+    },
+  };
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** Paperclip's event-payload bounds (run-log.ts:16-90): strings 16 KiB, arrays 50, objects 100 keys, depth 6. */
+export function boundPayload(value: unknown, depth = 0): Record<string, unknown> {
+  const bound = (v: unknown, d: number): unknown => {
+    if (typeof v === "string") return v.length > 16 * 1024 ? `${v.slice(0, 16 * 1024)}\n[truncated ${v.length - 16 * 1024} chars]` : v;
+    if (Array.isArray(v)) return d >= 6 ? { _truncated: true, type: "array", originalLength: v.length } : [...v.slice(0, 50).map((x) => bound(x, d + 1)), ...(v.length > 50 ? [{ _truncated: true, omittedItems: v.length - 50 }] : [])];
+    if (v && typeof v === "object") {
+      if (d >= 6) return { _truncated: true, type: "object", keys: Object.keys(v).slice(0, 20) };
+      const entries = Object.entries(v as Record<string, unknown>);
+      const out: Record<string, unknown> = Object.fromEntries(entries.slice(0, 100).map(([k, x]) => [k, bound(x, d + 1)]));
+      if (entries.length > 100) out._truncated = true;
+      return out;
+    }
+    return v;
+  };
+  return bound(value, depth) as Record<string, unknown>;
+}
+
+export type RunService = ReturnType<typeof createRunService>;

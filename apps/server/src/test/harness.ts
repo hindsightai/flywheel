@@ -6,6 +6,8 @@ import { localOperatorResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
+import type { RunEventBus } from "../runtime/event-bus";
+import type { RunService } from "../runtime/runs";
 import type { AgentService } from "../services/agents";
 import type { WakeService } from "../services/wakes";
 
@@ -17,8 +19,8 @@ export interface TestContext {
   hindsight: FakeHindsight;
   /** The seeded operator as the API returns it; refreshed by reset(). */
   operator: User;
-  /** Service handles for what a request cannot reach: the runtime's own writes. `tick()` and the run service arrive in Task 6. */
-  runtime: { agents: AgentService; wakes: WakeService; tick(): Promise<void> };
+  /** Service handles for what a request cannot reach: the runtime's own writes. `tick()` arrives with the scheduler in Task 6. */
+  runtime: { agents: AgentService; wakes: WakeService; runs: RunService; bus: RunEventBus; tick(): Promise<void> };
   /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -46,6 +48,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsightUiUrl: undefined,
     hindsightMode: "fake",
     logLevel: "error",
+    runLogMaxBytes: 8_388_608,
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();
@@ -80,6 +83,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     runtime: {
       agents: services.agents,
       wakes: services.wakes,
+      runs: services.runs,
+      bus: services.bus,
       async tick() {
         throw new Error("ctx.runtime.tick() arrives with the scheduler in Task 6");
       },

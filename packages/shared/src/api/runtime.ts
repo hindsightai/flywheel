@@ -172,6 +172,7 @@ export const Run = z
     summary: z.string().nullable(),
     logBytes: z.number().int().nonnegative(),
     watchdog: z.enum(["not_applicable", "ok", "snoozed", "suspicious", "critical"]),
+    marks: RunMarks.default({}),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

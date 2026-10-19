@@ -1,0 +1,118 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, type RunEvent } from "@hindsight-os/shared";
+import type { AppEnv } from "../env";
+import type { RunEventBus } from "../runtime/event-bus";
+import type { RunService } from "../runtime/runs";
+import { CompanyIdParam, CompanyScopedIdParam } from "./params";
+import { errorResponse } from "./responses";
+
+const tags = ["Runs"];
+const runJson = (description: string) => ({ description, content: { "application/json": { schema: Run } } });
+
+const listRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs", tags, summary: "Runs, newest first, with agent, task, and status filters", request: { params: CompanyIdParam, query: RunListQuery }, responses: { 200: { description: "Runs", content: { "application/json": { schema: RunList } } }, 404: errorResponse("Company not found") } });
+const liveRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/live", tags, summary: "Queued and running runs with their agent and task", request: { params: CompanyIdParam }, responses: { 200: { description: "Live runs", content: { "application/json": { schema: LiveRuns } } } } });
+const getRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}", tags, summary: "One run", request: { params: CompanyScopedIdParam }, responses: { 200: runJson("Run"), 404: errorResponse("Not found") } });
+const eventsRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}/events", tags, summary: "Run events after a sequence number", request: { params: CompanyScopedIdParam, query: RunEventsQuery }, responses: { 200: { description: "Events", content: { "application/json": { schema: RunEventList } } }, 404: errorResponse("Not found") } });
+const logRoute = createRoute({ method: "get", path: "/api/v1/companies/{companyId}/runs/{id}/log", tags, summary: "A byte range of the raw run output", request: { params: CompanyScopedIdParam, query: RunLogRange }, responses: { 200: { description: "Log bytes", content: { "application/json": { schema: RunLogChunk } } }, 404: errorResponse("Not found") } });
+const cancelRoute = createRoute({ method: "post", path: "/api/v1/companies/{companyId}/runs/{id}/cancel", tags, summary: "Cancel a queued, scheduled, or running run", request: { params: CompanyScopedIdParam }, responses: { 200: runJson("Cancelled or cancel requested"), 404: errorResponse("Not found"), 409: errorResponse("Already finished") } });
+const streamRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/runs/{id}/events/stream",
+  tags,
+  summary: "Server-sent events: replays events after `after`, then streams new ones until the client disconnects",
+  request: { params: CompanyScopedIdParam, query: z.object({ after: z.coerce.number().int().min(0).default(0) }) },
+  responses: { 200: { description: "text/event-stream of RunEvent frames; `event` is the kind, `id` the seq", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Not found") },
+});
+
+export interface StreamOptions {
+  /** The bus channel to subscribe to: a run id, or `company:<id>` for a task's runs. */
+  channel: string;
+  /** Persisted events to replay before the live frames (empty for a task-wide stream). */
+  replay: () => Promise<RunEvent[]>;
+  /** Keeps only the frames this stream is about; the run stream takes everything on its channel. */
+  accept?: ((event: RunEvent) => boolean) | undefined;
+}
+
+/**
+ * One SSE loop for the run stream and the task stream: replay, then drain the bus queue, pinging every 15 s and
+ * waking at most every 250 ms so an aborted client is noticed and its listener dropped promptly.
+ */
+export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: StreamOptions): Response {
+  return streamSSE(c, async (stream) => {
+    let cursor = 0;
+    const queue: RunEvent[] = [];
+    let notify: (() => void) | null = null;
+    const off = bus.subscribe(options.channel, (event) => {
+      if (options.accept && !options.accept(event)) return;
+      queue.push(event);
+      notify?.();
+    });
+    stream.onAbort(() => {
+      off();
+      notify?.();
+    });
+    try {
+      // Replay first, so nothing between the GET and the subscribe is lost; the bus queue catches up after.
+      for (const event of await options.replay()) {
+        await stream.writeSSE({ event: event.kind, id: String(event.seq), data: JSON.stringify(event) });
+        cursor = event.seq;
+      }
+      let lastPing = Date.now();
+      while (!stream.aborted) {
+        const event = queue.shift();
+        if (event) {
+          if (event.seq === 0 || event.seq > cursor) {
+            await stream.writeSSE({ event: event.kind, id: String(event.seq), data: JSON.stringify(event) });
+            if (event.seq > 0) cursor = event.seq;
+          }
+          continue;
+        }
+        if (Date.now() - lastPing > 15_000) {
+          await stream.writeSSE({ data: "", event: "ping" });
+          lastPing = Date.now();
+        }
+        await new Promise<void>((resolve) => {
+          notify = resolve;
+          setTimeout(resolve, 250); // short, so an aborted client is noticed and its listener dropped promptly
+        });
+        notify = null;
+      }
+    } finally {
+      off();
+    }
+  });
+}
+
+export function runRoutes(deps: { runs: RunService; bus: RunEventBus }) {
+  const app = new OpenAPIHono<AppEnv>();
+  app.openapi(listRoute, async (c) => c.json(await deps.runs.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
+  app.openapi(liveRoute, async (c) => c.json(await deps.runs.live(c.req.valid("param").companyId), 200));
+  app.openapi(getRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.runs.get(companyId, id), 200);
+  });
+  app.openapi(eventsRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { after, limit } = c.req.valid("query");
+    return c.json(await deps.runs.events(companyId, id, after, limit), 200);
+  });
+  app.openapi(logRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { offset, limitBytes } = c.req.valid("query");
+    c.header("cache-control", "no-cache, no-store");
+    return c.json(await deps.runs.readLog(companyId, id, offset, limitBytes), 200);
+  });
+  app.openapi(cancelRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.runs.requestCancel(companyId, id, "Cancelled by the operator"), 200);
+  });
+  app.openapi(streamRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { after } = c.req.valid("query");
+    await deps.runs.get(companyId, id); // 404 before the stream opens
+    return streamRunEvents(c, deps.bus, { channel: id, replay: async () => (await deps.runs.events(companyId, id, after, 1000)).items });
+  });
+  return app;
+}

@@ -128,7 +128,7 @@ export function createAgentService(deps: AgentServiceDeps) {
   /** The API shape with the live run count filled in. */
   async function present(executor: Executor, row: repo.AgentRow): Promise<Agent> {
     const agent = repo.toAgent(row);
-    return { ...agent, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.companyId, row.id) } };
+    return { ...agent, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.id) } };
   }
 
   /**
