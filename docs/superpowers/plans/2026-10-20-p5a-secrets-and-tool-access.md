@@ -2228,7 +2228,7 @@ Roadmap Sequencing-note item 3. A binding says which vault key a connection (or 
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/services/secret-bindings.test.ts` (new), `apps/server/src/routes/trust.test.ts` (extend)
 
-- [ ] **Step 0: The two fixtures this task introduces, written in full**
+- [x] **Step 0: The two fixtures this task introduces, written in full**
 
 `aConnection` is used by Tasks 4, 6 and 9, and `bind` by Tasks 4 and 9, so both are written here, once, in `apps/server/src/test/fixtures.ts`.
 
@@ -2299,7 +2299,7 @@ export async function bind(ctx: TestContext, companyId: string, input: Record<st
 
 One-letter names fail `Slug` min 2, hence "CTO" and "Writer" (the Conventions note). `aConnection`'s agent is deliberately called **CTO**, because Task 6's low-trust refusal test asserts a sentence that names the *connection*, and Task 14's web fixtures use "CTO" for the same agent.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/secret-bindings.test.ts`:
 
@@ -2403,13 +2403,13 @@ it("moving an agent back to standard clears the boundary, and with it the key al
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/services/secret-bindings.test.ts src/routes/trust.test.ts
 ```
 
-- [ ] **Step 3: The repository and the resolver**
+- [x] **Step 3: The repository and the resolver**
 
 `repos/company-secret-bindings.ts`: `insertBinding`, `listBindingsFor(db, companyId, targetType, targetId)`, `listBindingsByKey(db, companyId, key)`, `deleteBinding`, `deleteBindingsFor`.
 
@@ -2461,7 +2461,7 @@ async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly s
   secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
 ```
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path | Body | Answers |
 |---|---|---|---|
@@ -2471,7 +2471,7 @@ async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly s
 
 Operator-only, all three. **`doc.paths` grows by 2** (`GET` and `POST` share `/secret-bindings`; `DELETE` adds `/secret-bindings/{id}`) and the components by 3 (`CompanySecretBinding`, `CompanySecretBindingCreate`, `CompanySecretBindingList`). Update both lists in `apps/server/src/routes/openapi.test.ts` in this step and let the `toEqual` diff confirm.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2479,7 +2479,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **baseline + 22** (Task 3's 13, plus 7 binding tests and 2 trust tests) and `openapi.test.ts` green. Count what the runner reports, not this number.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): secret bindings, and the reviewed agent's allowed secret keys
