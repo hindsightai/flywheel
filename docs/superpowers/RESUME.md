@@ -14,6 +14,46 @@ A fresh session reads this file plus the named plan and continues without recons
 - **Test databases on the compose Postgres (host port 5440):** `hindsight_os` is the operator's development database; `hindsight_os_p4a` and `hindsight_os_p5a` are phase test databases; `hindsight_os_p4a_e2e` and `hindsight_os_p5a_e2e` are end-to-end databases. Drop an e2e one with `psql "postgresql://hos:hos@localhost:5440/postgres" -c 'DROP DATABASE <name>'`; `pnpm e2e` recreates nothing, so pass the URL again next time.
 - **End-to-end:** `HOS_DATABASE_URL=…/hindsight_os_p4a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — **7** tests, all passing (5 pre-existing plus P4a's 2). Fake Hindsight on purpose, so a run never writes to the memory service on :8888. Note `scripts/e2e.mjs` hardcodes `HOS_NEXT_DIST_DIR=.next-e2e`, so the e2e build cannot be moved.
 
+### Four defects found by walking the product, 2026-10-20, all fixed on `walkthrough-fixes`
+
+The operator walked the merged product by hand for the first time and hit four things in a row. None was found by a
+test, and three of the four were invisible to the test suite by construction. Their shape is worth keeping: in every
+one, something refused the work, wrote the refusal somewhere only a developer would look, and left a dead control on
+screen with no sentence.
+
+1. **An agent inherited the operator's own `~/.codex/config.toml`.** The first run of a new company died on "The
+   'gpt-5.5' model is not supported when using Codex with a ChatGPT account". Nothing in Hindsight OS had chosen that
+   model; line 1 of the operator's personal config had. The Claude adapter had passed `--strict-mcp-config` since a
+   trial run caught it loading personal MCP servers; Codex had no equivalent, so the same leak was open and wider —
+   that file also carried personal MCP servers and hook trust state. `codex exec` 0.145 answers this exactly:
+   `--ignore-user-config` skips `$CODEX_HOME/config.toml` while auth still uses `CODEX_HOME`, so the sign-in survives.
+   The probe takes the flag too, because a probe that read the config while a run ignored it would answer a different
+   question than the one being asked. Verified against the real CLI and the operator's own account.
+2. **The CLI printed an address the web app refuses to work on.** `next dev` serves its own development resources only
+   to the origin it was started with, and the CLI starts it on `localhost` while printing `127.0.0.1`. The document
+   answered 200 and every script on it answered 403, so nothing hydrated: the onboarding form took the name the
+   operator typed and the Continue button never enabled, with no message anywhere on screen. Fixed at both ends —
+   `allowedDevOrigins` in `apps/web/next.config.ts` names both spellings, and one `webUrl` helper beside
+   `WEB_HOSTNAME` is now the only place an operator-facing address is built (onboard, start, test-drive). The test
+   asserts against the constant, not a literal, so the two cannot drift again.
+3. **`pnpm dev` on a running instance printed its whole setup narrative, promised it was starting, then threw.** The
+   already-running check lived at the end, inside `runStart`, so the package manager wrapped the throw in two more
+   lines about recursive exec and lifecycle exit codes, none of which said the thing was simply already running.
+   `onboard` now answers it first, with one sentence naming where the instance is, and starts nothing. `start` keeps
+   its error, because it was asked to start something and refused, but now names the address too.
+4. **A setup refusal told the operator to change a setting on a page where every field was empty.** Their CEO had been
+   hired minutes earlier and had chosen nothing. A refusal against an agent with no harness settings now gets its own
+   code, `setup_invalid_default`, and its own sentence saying the value came from the coding tool's own defaults. A
+   second code rather than a parameter, because the sentence renderer substitutes placeholders and does not choose
+   between clauses. It stays in `NEEDS_YOU_CODES` and promises no retry.
+
+**The lesson for P4b and anything after it.** Three of these four were in the first ninety seconds of a new user's
+path, and the one subsystem built to catch exactly this — the stall sentence — worked correctly on the one of them it
+covered. It classified the provider's 400 as a setup refusal, kept the human sentence, dropped the JSON envelope, and
+stopped instead of retrying something no retry fixes. The other three were outside anything that writes a sentence:
+a CLI error, a package-manager wrapper, and a page that could not hydrate. **The sentence machinery only covers
+stalls the runtime knows about. Nothing yet covers a refusal that happens before a run exists.**
+
 ### Found at the P4a merge: two dev-stack server watchers were fighting over port 4800
 
 Worth knowing because it will happen again and it looks like a product bug when it is not. Two `pnpm --filter @hindsight-os/server dev` watcher trees were alive at once: the supervisor's own, and an orphan from the previous day whose parent had become `init`. Each `tsx watch` reacts to the same file change, so when the merge rewrote `apps/server/src/services/trust.ts` both spawned a child, both raced for `127.0.0.1:4800`, and both children died — one on `EADDRINUSE`, the other with it. The API was then down with two idle watchers and nothing listening, which reads exactly like a crash in the merged code and is not one.
@@ -74,7 +114,7 @@ These were learned while building P4a and still bear on the next phase. The prov
 2. ~~Merge P5a to `main`, run the gate, restart the dev stack.~~ Done.
 3. ~~Write and review the P4a plan, then execute it task by task.~~ Done; thirteen tasks.
 4. ~~Merge P4a to `main`, run the gate, bring the dev stack up on it.~~ Done at `376d135`.
-5. **Walk the P5a and P4a flows by hand. This is the next thing a person should do, and the only work that has no substitute.** Nobody has had eyes on either. P5a's Task 15 Step 4 and P4a's "What a reviewer should check first" are deliberately unticked and name exactly which flows no person has seen; P4a's list has seven items and none has had a human on it.
+5. **Keep walking the flows by hand.** Started 2026-10-20 and it paid for itself immediately: four defects in the first ninety seconds of a new user's path, none of which a test had caught (see above). What has now been walked is onboarding, hiring a CEO on Codex, and a first run. Still unwalked: everything on P5a's Task 15 Step 4, and all seven items of P4a's "What a reviewer should check first" — in particular the by-hand check that `environments.config` holds only a secret key, the Kubernetes create dialog having no reuse control, and each of the eight declared capability booleans against the code that would deliver it.
 6. Run the live Modal check with the operator's own account (the command is above). Until it runs, the `modal` provider is verified only against a faked transport.
 7. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6, P7 and P8.
 
