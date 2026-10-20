@@ -17,7 +17,7 @@ import { ActivityLine } from "./activity-line";
  * code has ever gone missing; the activity kinds simply never got one.
  */
 const line = (kind: string, data: Record<string, unknown> = {}): TaskActivity =>
-  ({ id: ids.task, taskId: ids.task, companyId: ids.company, kind, data, actor: { kind: "user", id: ids.operator }, createdAt: "2026-10-20T12:00:00.000Z" }) as unknown as TaskActivity;
+  ({ id: ids.task1, taskId: ids.task1, companyId: ids.company, kind, data, actor: { kind: "user", id: ids.operator }, createdAt: "2026-10-20T12:00:00.000Z" }) as unknown as TaskActivity;
 
 const phrases = (messages as { tasks: { activity: Record<string, unknown> } }).tasks.activity;
 

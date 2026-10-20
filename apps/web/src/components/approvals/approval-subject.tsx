@@ -97,11 +97,18 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
         </Card>
       ) : null}
 
+      {/*
+        A charter is written in markdown and is the whole of what the operator is approving, so it is rendered as
+        markdown — the same treatment, and the same compact scroll cap, the post subject above already gets. It used
+        to be dropped into a paragraph, which ran every heading and bullet together into one wall: `# Chief Marketing
+        Officer You are the ... ## What you own - Positioning and messaging: ...`. The rule for this card is that the
+        subject appears in the form it will take, and a charter's form is the document the agent is hired with.
+      */}
       {subject.kind === "hire" ? (
         <Card className="flex flex-col gap-1 p-[17px]">
           <p className="text-[13px] font-semibold text-foreground">{subject.name}</p>
           <p className="text-[12px] text-muted-foreground">{subject.title}</p>
-          <p className="text-[13px] text-foreground">{subject.charter}</p>
+          <Markdown className={compact ? "max-h-48 overflow-y-auto" : undefined}>{subject.charter}</Markdown>
         </Card>
       ) : null}
 
