@@ -1,8 +1,9 @@
 /**
- * The six 403 messages and the one 400 message the API answers with. Everything else the operator reads is
- * an `en.json` key rendered from a code and params by the web (standing rule: the server never composes copy).
- * These seven are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
- * renderer on the other side, and the reader of a 403 here is an agent, which needs the sentence itself.
+ * The 403 messages and the one 400 message the API answers with — the count is left out of this comment on
+ * purpose, because it went stale twice. Everything else the operator reads is an `en.json` key rendered from a
+ * code and params by the web (standing rule: the server never composes copy). These are the documented
+ * exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}` renderer on the other side, and
+ * the reader of a 403 here is an agent, which needs the sentence itself.
  */
 export const sentences = {
   /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
@@ -13,8 +14,16 @@ export const sentences = {
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
   notRequester: () => "Only whoever asked for this can send it back for a decision.",
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
+  /** A reviewed agent reached for a credential its boundary does not list. The reader is an agent, so name the key. */
+  secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
+  /** One plain sentence, no sandbox mentioned: the operator is told what is refused, not what does not exist yet. */
+  lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this company.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
+  /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
+  toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
+  toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
+  argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
 };
 
 /** One verb per claim, used by `notAllowed`. A claim with no verb reads as its own name, which is a bug worth seeing. */
@@ -41,6 +50,9 @@ export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "routines:write": "change the routines",
   "secrets:metadata:read": "see which secrets exist",
   "secrets:values:read": "read secret values",
+  "tools:read": "see the tools it has",
+  "tools:request": "ask for a credential",
+  "tools:use": "use a tool",
   "workspace:control": "control the workspace",
   "workspace:read": "read the workspace",
 });

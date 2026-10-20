@@ -195,6 +195,11 @@ export const TaskActivityKind = z.enum([
   "budget_incident",
   "supervisor_action",
   "promoted",
+  // ---- P5a secrets and tool access ----
+  // The Drizzle `task_activity_kind` enum gains both in migration 0008; the contract has to list them or
+  // `toTaskActivity` cannot map a row it will be asked to read. First written by Task 9 and Task 5.
+  "tool_call",
+  "secret_proposal",
 ]);
 export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
 

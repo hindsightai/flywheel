@@ -1,3 +1,4 @@
+import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { Run, RunOutcome, RunUsage, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
@@ -58,4 +59,308 @@ export async function finishRun(
 /** Every wake row for the agent, newest first, so a test can assert the reason and detail of a wake the server enqueued. */
 export async function wakesFor(ctx: TestContext, companyId: string, agentId: string): Promise<WakeupRequest[]> {
   return (await ctx.runtime.wakes.list(companyId, agentId)).items;
+}
+
+// ---- P5a: a connection to bind a credential to, and the binding itself ----
+
+export interface AConnectionOptions {
+  applicationKey?: string;
+  applicationType?: "mcp_stdio" | "mcp_http" | "rest_api";
+  connectionName?: string;
+  transport?: "mcp_http" | "local_stdio" | "rest_api";
+  credentialKeys?: string[];
+  stdioTemplateKey?: string | null;
+  /** Write a grant as well, so a later task's agent-door test can call through it. */
+  grantTo?: "organization" | "agent" | null;
+  /** Also create a project and a task assigned to the agent (Task 9's executor-env test needs a run to start). */
+  withTask?: boolean;
+  /**
+   * Use this company instead of making one. The only way a fixture that needs rows in place *before* the
+   * connection exists — a stdio command template, say — can share a company with one that makes its own.
+   */
+  companyId?: string;
+}
+
+/**
+ * A company, one application, one enabled connection, two agents, and optionally a grant and an assigned task.
+ * Rows are inserted straight into the database, and they stay that way now that Task 6 has shipped the create
+ * routes: `POST /tool-connections` deliberately answers a **draft, disabled** connection, which is exactly what
+ * Task 6's own route tests assert and the opposite of what every caller of this fixture wants. Going through the
+ * route would mean a create plus a patch to undo the draft, on every test, to exercise validation that the route
+ * tests already cover. The two inserts say what the fixture means.
+ */
+export async function aConnection(ctx: TestContext, over: AConnectionOptions = {}) {
+  const company = over.companyId
+    ? ((await (await ctx.request("GET", `/api/v1/companies/${over.companyId}`)).json()) as { id: string; slug: string })
+    : ((await createCompany(ctx)) as { id: string; slug: string });
+  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "CTO" })) as { id: string; name: string; apiKey: { token: string } };
+  const otherAgent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; name: string; apiKey: { token: string } };
+  const applicationKey = over.applicationKey ?? "notion";
+  const application = {
+    id: newId(),
+    companyId: company.id,
+    key: applicationKey,
+    name: applicationKey === "notion" ? "Notion" : applicationKey,
+    description: "",
+    type: over.applicationType ?? "mcp_http",
+    status: "active" as const,
+  };
+  await ctx.db.insert(toolApplications).values(application);
+  const connection = {
+    id: newId(),
+    companyId: company.id,
+    applicationId: application.id,
+    name: over.connectionName ?? "Notion (team)",
+    description: "",
+    transport: over.transport ?? "mcp_http",
+    authKind: "api_key" as const,
+    credentialPolicy: "shared" as const,
+    status: "active" as const,
+    enabled: true,
+    config: { url: "https://mcp.example.com" },
+    credentialKeys: over.credentialKeys ?? [],
+    stdioTemplateKey: over.stdioTemplateKey ?? null,
+    health: "unchecked" as const,
+  };
+  await ctx.db.insert(toolConnections).values(connection);
+  if (over.grantTo) {
+    await ctx.db.insert(connectionGrants).values({
+      id: newId(),
+      companyId: company.id,
+      connectionId: connection.id,
+      kind: over.grantTo,
+      agentId: over.grantTo === "agent" ? agent.id : null,
+      status: "active",
+    });
+  }
+  let project: { id: string } | undefined;
+  let task: { id: string } | undefined;
+  if (over.withTask) {
+    project = (await createProject(ctx, company.id, { key: "PLAT", name: "Platform" })) as { id: string };
+    task = (await createTask(ctx, company.id, { title: "Research the workspace", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  }
+  return { company, application, connection, agent, otherAgent, project, task };
+}
+
+/** One secret binding, through the route Task 4 adds, so the fixture exercises the validation too. */
+export async function bind(ctx: TestContext, companyId: string, input: Record<string, unknown>): Promise<{ id: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/secret-bindings`, input);
+  if (res.status !== 201) throw new Error(`bind: expected 201, got ${res.status}: ${await res.text()}`);
+  return (await res.json()) as { id: string };
+}
+
+// ---- P5a Task 7: a connection whose catalog is real, and a profile over it ----
+
+/** One catalog entry as every read of it answers, narrowed to what a profile or a policy test needs. */
+export interface ACatalogEntry {
+  id: string;
+  toolName: string;
+  name: string;
+  riskLevel: string;
+  versionHash: string;
+}
+
+/**
+ * A connection whose catalog has been refreshed from the fake, so `entries` is keyed by the upstream tool name and
+ * every row has a real `versionHash` the trust-rule tests can pin. Built on `aConnection` (Task 4) and the catalog
+ * refresh route (Task 6), so it exercises the same path production does rather than inserting catalog rows.
+ */
+export async function aCatalog(ctx: TestContext, toolNames: string[], over: AConnectionOptions = {}) {
+  const base = await aConnection(ctx, { applicationKey: "notion", withTask: true, ...over });
+  ctx.fakeMcp.serve(
+    base.connection.id,
+    toolNames.map((name) => ({ name, description: "", inputSchema: { type: "object" } })),
+  );
+  const refreshed = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tool-connections/${base.connection.id}/catalog/refresh`, {});
+  if (refreshed.status !== 200) throw new Error(`aCatalog: refresh answered ${refreshed.status}: ${await refreshed.text()}`);
+  const list = (await (await ctx.request("GET", `/api/v1/companies/${base.company.id}/tool-connections/${base.connection.id}/catalog`)).json()) as { items: ACatalogEntry[] };
+  const entries: Record<string, ACatalogEntry> = Object.fromEntries(list.items.map((e) => [e.toolName, e]));
+  for (const name of toolNames) if (!entries[name]) throw new Error(`aCatalog: the refresh did not produce ${name}`);
+  return { ...base, entries };
+}
+
+/** A profile, optionally bound. `bindTo` is "company" or an agent id; the default is unbound. */
+export async function aProfile(
+  ctx: TestContext,
+  companyId: string,
+  body: { key: string; name: string; description?: string; defaultAction?: "allow" | "deny" },
+  opts: { bindTo?: "company" | string } = {},
+): Promise<{ id: string; key: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-profiles`, body);
+  if (res.status !== 201) throw new Error(`aProfile: expected 201, got ${res.status}: ${await res.text()}`);
+  const profile = (await res.json()) as { id: string; key: string };
+  if (opts.bindTo) {
+    const binding = opts.bindTo === "company" ? { targetType: "company", targetId: null } : { targetType: "agent", targetId: opts.bindTo };
+    const bound = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, binding);
+    if (bound.status !== 201) throw new Error(`aProfile: binding answered ${bound.status}: ${await bound.text()}`);
+  }
+  return profile;
+}
+
+// ---- P5a Task 8: one rule in the ordered rulebook ----
+
+/**
+ * One policy, through its own route, so the create-time validation (a rate limit needs a config, a trust rule
+ * cannot be made by hand) is exercised by every test that uses this. Returns the created row, because the
+ * decision assertions name `policyIds`.
+ */
+export async function aPolicy(ctx: TestContext, companyId: string, body: Record<string, unknown>): Promise<{ id: string; name: string; priority: number; policyType: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-policies`, body);
+  if (res.status !== 201) throw new Error(`aPolicy: expected 201, got ${res.status}: ${await res.text()}`);
+  return (await res.json()) as { id: string; name: string; priority: number; policyType: string };
+}
+
+// ---- P5a Task 9: everything the agent door needs, in one call ----
+
+export interface AGrantedCatalogOptions extends AConnectionOptions {
+  /** The upstream tool name an unbound default-deny profile includes. Omit for no include at all. */
+  include?: string;
+  /** "allow" makes the bound profile permit everything it does not exclude; the default is "deny". */
+  defaultAction?: "allow" | "deny";
+  /** Start a run and return a run-bound key. `false` returns a standing key with no run header. */
+  withRun?: boolean;
+  /** Claims to take away, for the "needs tools:read" test. */
+  revokeClaims?: string[];
+}
+
+/**
+ * Everything the agent door needs in one call: a refreshed catalog, an organization grant, a profile bound to the
+ * agent, the two tool claims, and (by default) a running run with a bound key.
+ *
+ * The claims are the part that is easy to get wrong. `effectiveClaims` is preset ∪ extras ∖ revocations and
+ * `PRESET_CLAIMS.low_trust_review` is `[]`, so a reviewed agent has no `tools:use` unless something grants it — and
+ * then `trust.requireClaims` answers `403 missing_claim` before `decideToolAccess` is ever called, no invocation row
+ * is written, and a test that meant to exercise the `allowedToolClasses` fence fails for the wrong reason. So both
+ * claims are granted as extras on every agent this makes, reviewed or not, and `opts.revokeClaims` takes one away.
+ */
+export async function aGrantedCatalog(ctx: TestContext, toolNames: string[], opts: AGrantedCatalogOptions = {}) {
+  const base = await aCatalog(ctx, toolNames, { ...opts, grantTo: "organization", withTask: true });
+  const { company, agent, task } = base;
+
+  const trust = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:read", "tools:use"],
+    ...(opts.revokeClaims ? { revokedClaims: opts.revokeClaims } : {}),
+  });
+  if (trust.status !== 200) throw new Error(`aGrantedCatalog: trust patch answered ${trust.status}: ${await trust.text()}`);
+
+  const profile = await aProfile(ctx, company.id, { key: "bound", name: "Bound", defaultAction: opts.defaultAction ?? "deny" }, { bindTo: agent.id });
+  if (opts.include) {
+    const entry = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { toolName: opts.include } });
+    if (entry.status !== 201) throw new Error(`aGrantedCatalog: profile entry answered ${entry.status}: ${await entry.text()}`);
+  }
+
+  // withRun defaults to true: `POST …/tools/{name}/call` goes through `requireRun`.
+  const wantsRun = opts.withRun !== false;
+  const run = wantsRun ? await startRun(ctx, company.id, agent.id, task!.id) : null;
+  const key = run ? boundAgent(agent.apiKey.token, run.id) : asAgent(agent.apiKey.token);
+  return { ...base, profile, run, key };
+}
+
+// ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
+
+export interface AnAgentOnATaskOptions {
+  /** Applied first, in one `PATCH …/trust`: `{ revoked: ["tools:request"] }` is `revokedClaims: ["tools:request"]`. */
+  claims?: { extra?: string[]; revoked?: string[] } | undefined;
+}
+
+/**
+ * A company, an agent that may ask for a credential, a project, a task assigned to it, and a started run bound to
+ * the key. `tools:request` is granted per agent (Task 1 keeps it out of every preset), so it is an explicit extra
+ * claim here and `opts.claims.revoked` takes it away again.
+ */
+export async function anAgentOnATask(ctx: TestContext, opts: AnAgentOnATaskOptions = {}) {
+  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "designer", name: "Designer" })) as { id: string; name: string; apiKey: { token: string } };
+  // `secrets:metadata:read` rides along because an agent that may ask for a credential has to be able to see which
+  // ones already exist — otherwise asking is the probe. It is granted to nobody by default; this is one agent.
+  const extraClaims = ["tools:read", "tools:use", "tools:request", "secrets:metadata:read", ...(opts.claims?.extra ?? [])].filter((claim) => !(opts.claims?.revoked ?? []).includes(claim));
+  const patch = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims,
+    ...(opts.claims?.revoked ? { revokedClaims: opts.claims.revoked } : {}),
+  });
+  if (patch.status !== 200) throw new Error(`anAgentOnATask: trust patch failed with ${patch.status}: ${await patch.text()}`);
+  const project = (await createProject(ctx, company.id, { key: "BRAND", name: "Brand" })) as { id: string };
+  const task = (await createTask(ctx, company.id, { title: "Draw the mock-up", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  return { company, agent, project, task, run, key: boundAgent(agent.apiKey.token, run.id) };
+}
+
+/** `aConnection` with a task, plus the same started run and bound key, for a `binding` proposal that names a connection. */
+export async function aConnectionAndAgent(ctx: TestContext) {
+  const base = await aConnection(ctx, { withTask: true });
+  const extraClaims = ["tools:read", "tools:use", "tools:request", "secrets:metadata:read"];
+  const patch = await ctx.request("PATCH", `/api/v1/companies/${base.company.id}/agents/${base.agent.id}/trust`, { extraClaims });
+  if (patch.status !== 200) throw new Error(`aConnectionAndAgent: trust patch failed with ${patch.status}: ${await patch.text()}`);
+  const run = await startRun(ctx, base.company.id, base.agent.id, base.task!.id);
+  return { company: base.company, application: base.application, connection: base.connection, agent: base.agent, task: base.task!, run, key: boundAgent(base.agent.apiKey.token, run.id) };
+}
+
+// ---- P5a Task 10: the one open question, and the one call, read back through their own routes ----
+
+/** What a pending action request looks like to the operator; narrowed to the fields the tests below name. */
+export interface AnActionRequest {
+  id: string;
+  invocationId: string;
+  argumentsPreview: Array<{ key: string; value: string }>;
+  status: string;
+  approvalId: string | null;
+}
+
+/**
+ * The company's single open action request, read through its own route; throws if there is not exactly one. The
+ * loud failure is the point: a test that meant to approve "the" request and silently approved the first of two
+ * would pass for the wrong reason.
+ */
+export async function onlyActionRequest(ctx: TestContext, companyId: string): Promise<AnActionRequest> {
+  const body = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-action-requests?status=pending`)).json()) as { items: AnActionRequest[] };
+  if (body.items.length !== 1) throw new Error(`onlyActionRequest: expected 1 pending request, found ${body.items.length}`);
+  return body.items[0]!;
+}
+
+/** The company's single invocation, same contract. */
+export async function onlyInvocation(ctx: TestContext, companyId: string): Promise<Record<string, unknown>> {
+  const body = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-invocations`)).json()) as { items: Record<string, unknown>[] };
+  if (body.items.length !== 1) throw new Error(`onlyInvocation: expected 1 invocation, found ${body.items.length}`);
+  return body.items[0]!;
+}
+
+// ---- P5a Task 11: a connection that is a local child process ----
+
+/**
+ * A granted, refreshed `local_stdio` connection whose template is real, so a call reaches the runtime slot path.
+ * Order matters and is the whole reason this is a fixture: the check constraint
+ * `tool_connections_stdio_needs_template` refuses a local connection with no template, and the template route
+ * refuses `envKeys` naming a secret the company has not got. So: the company, then its secrets, then the
+ * template, then the catalog over that same company.
+ *
+ * The last two lines are the other reason. `aCatalog` refreshes the catalog, and a refresh of a local connection
+ * has to start the child to ask it what it can do — so by the time this returns, one child is already running and
+ * `ctx.fakeMcp.opened` already has an entry. Every test below counts the children *its own calls* start, so the
+ * fixture stops the slot it opened and forgets the record of it.
+ */
+export async function aStdioConnection(ctx: TestContext, toolNames: string[], over: { credentialKeys?: string[] } = {}) {
+  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  for (const key of over.credentialKeys ?? []) await ctx.services.secrets.put(company.id, key, `${key.toLowerCase()}-value`);
+  const template = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-stdio-templates`, {
+    key: "files",
+    name: "Local files",
+    command: "npx",
+    args: ["-y", "@example/files-mcp"],
+    envKeys: over.credentialKeys ?? [],
+  });
+  if (template.status !== 201) throw new Error(`aStdioConnection: template answered ${template.status}: ${await template.text()}`);
+  const built = await aGrantedCatalog(ctx, toolNames, {
+    companyId: company.id,
+    applicationKey: "files",
+    applicationType: "mcp_stdio",
+    connectionName: "Local files",
+    transport: "local_stdio",
+    stdioTemplateKey: "files",
+    credentialKeys: over.credentialKeys ?? [],
+    include: toolNames[0]!,
+    withRun: true,
+  });
+  await ctx.services.toolRuntime.stopAll(company.id);
+  ctx.fakeMcp.opened.length = 0;
+  return built;
 }

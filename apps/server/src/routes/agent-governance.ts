@@ -1,10 +1,27 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AgentHireByAgent, AgentHireRequested, Approval, ApprovalComment, ApprovalCommentCreate, ApprovalCreate, ApprovalList, ApprovalResubmit, InteractionCreate, TaskInteraction } from "@hindsight-os/shared";
+import {
+  AgentHireByAgent,
+  AgentHireRequested,
+  AgentSecretList,
+  Approval,
+  ApprovalComment,
+  ApprovalCommentCreate,
+  ApprovalCreate,
+  ApprovalList,
+  ApprovalResubmit,
+  CompanySecretProposal,
+  CompanySecretProposalCreate,
+  CompanySecretProposalList,
+  InteractionCreate,
+  TaskInteraction,
+} from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
 import type { ApprovalService } from "../services/approvals";
 import type { InteractionService } from "../services/interactions";
+import type { SecretProposalService } from "../services/secret-proposals";
+import type { SecretsService } from "../services/secrets";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -100,12 +117,47 @@ const withdrawRoute = createRoute({
   },
 });
 
+const raiseProposalRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/secret-proposals",
+  tags,
+  summary: "Ask the operator for a credential you need, or for permission to use one the company already has",
+  request: { body: { required: true, content: { "application/json": { schema: CompanySecretProposalCreate } } } },
+  responses: {
+    201: { description: "Asked", content: { "application/json": { schema: CompanySecretProposal } } },
+    400: errorResponse("Validation failed"),
+    401: errorResponse("No agent key"),
+    403: errorResponse("Missing claim"),
+    404: errorResponse("No such key, connection or task"),
+    409: errorResponse("The company already has that key, or you have already asked for it"),
+  },
+});
+
+const myProposalsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/agents/me/secret-proposals",
+  tags,
+  summary: "The credentials you have asked for and where each stands",
+  responses: { 200: { description: "Proposals", content: { "application/json": { schema: CompanySecretProposalList } } }, 401: errorResponse("No agent key"), 403: errorResponse("Missing claim") },
+});
+
+/** The one place `secrets:metadata:read` is used. There is no sibling that returns a value, and never will be. */
+const mySecretsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/agents/me/secrets",
+  tags,
+  summary: "Which credentials the company holds and what each is for — never a value",
+  responses: { 200: { description: "Keys and guidance", content: { "application/json": { schema: AgentSecretList } } }, 401: errorResponse("No agent key"), 403: errorResponse("Missing claim") },
+});
+
 export interface AgentGovernanceRouteDeps {
   principal: PrincipalResolver;
   approvals: ApprovalService;
   interactions: InteractionService;
   agents: AgentService;
   trust: TrustService;
+  secretProposals: SecretProposalService;
+  secrets: Pick<SecretsService, "detail">;
 }
 
 /** The governance door: an agent key, no run. A run is bound only when the header happens to be there. */
@@ -145,6 +197,23 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
   app.openapi(withdrawRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     return c.json(await deps.interactions.withdraw(p.companyId, c.req.valid("param").id, p.agentId), 200);
+  });
+  app.openapi(raiseProposalRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.secretProposals.raise(p, c.req.valid("json")), 201);
+  });
+  app.openapi(myProposalsRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:request"]);
+    return c.json({ items: await deps.secretProposals.mine(p.companyId, p.agentId) }, 200);
+  });
+  app.openapi(mySecretsRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["secrets:metadata:read"]);
+    // Key, name and what it is for. The fingerprint, the version and the rotation date stay on the operator's page:
+    // an agent decides nothing from them, and `AgentSecret` has no field one could be put in.
+    const items = (await deps.secrets.detail(p.companyId)).map((secret) => ({ key: secret.key, name: secret.name, usageGuidance: secret.description }));
+    return c.json({ items }, 200);
   });
   app.openapi(hireRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

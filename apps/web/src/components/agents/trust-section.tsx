@@ -4,15 +4,22 @@ import { useId, useState } from "react";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { AgentTrust, AgentTrustPatch, Claim, LowTrustBoundary, TrustPreset } from "@hindsight-os/shared";
+import { LOW_TRUST_TOOL_CLASSES, type AgentTrust, type AgentTrustPatch, type Claim, type LowTrustBoundary, type ToolClassName, type TrustPreset } from "@hindsight-os/shared";
 import { Badge, Button, IconButton, Label, RadioGroup, RadioGroupItem, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { useProjects } from "@/lib/api/projects";
+import { useSecrets } from "@/lib/api/secrets-vault";
 import { useAgentTrust, usePatchAgentTrust } from "@/lib/api/trust";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
-const EMPTY_BOUNDARY: LowTrustBoundary = { allowedToolClasses: [], projectIds: [], taskIds: [] };
+/**
+ * `en.json` cannot key these by their own name: next-intl reads a dot as a namespace separator, so a key of
+ * "git.read" would be looked up as classes › git › read and come back as the key itself.
+ */
+const CLASS_MESSAGE: Record<ToolClassName, string> = { "git.read": "gitRead", "github.pr.read": "githubPrRead", "tests.local": "testsLocal" };
+
+const EMPTY_BOUNDARY: LowTrustBoundary = { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] };
 
 /**
  * The agent page's Trust tab: how far the agent is trusted, where a reviewed one may work, what that leaves it
@@ -32,6 +39,8 @@ export function TrustSection({ companyId, agentId }: { companyId: string; agentI
 
 function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: string; trust: AgentTrust }) {
   const t = useTranslations("trust");
+  // The two P5a controls name tools and credentials, and their copy lives with the rest of the tool vocabulary.
+  const tt = useTranslations("tools");
   const base = useId();
   const patch = usePatchAgentTrust(companyId, agentId);
   const [preset, setPreset] = useState<TrustPreset>(trust.preset);
@@ -43,7 +52,14 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
   const projects = useProjects(companyId, { enabled: reviewed });
   const chosenProjects = (projects.data ?? []).filter((project) => boundary.projectIds.includes(project.id));
   const unchosenProjects = (projects.data ?? []).filter((project) => !boundary.projectIds.includes(project.id));
-  const hasBoundary = boundary.projectIds.length > 0 || boundary.taskIds.length > 0;
+  // The vault's key list, which returns keys and never values. Asked for only under review, because the two
+  // controls below are the only readers and a standard agent shows neither.
+  const secrets = useSecrets(companyId, { enabled: reviewed });
+  const unchosenClasses = LOW_TRUST_TOOL_CLASSES.filter((cls) => !boundary.allowedToolClasses.includes(cls));
+  const unchosenKeys = (secrets.data ?? []).map((secret) => secret.key).filter((key) => !boundary.allowedSecretBindings.includes(key));
+  // A reviewed agent needs *some* fence named, and any of the four counts as one: where it may work, which
+  // tools it may use, or which credentials it may resolve. The rule is "say something", not "say projects".
+  const hasBoundary = boundary.projectIds.length > 0 || boundary.taskIds.length > 0 || boundary.allowedToolClasses.length > 0 || boundary.allowedSecretBindings.length > 0;
 
   const save = () => {
     const next: AgentTrustPatch = { preset, boundary: reviewed ? boundary : null, assignment: { mode: trust.assignment.mode, blockAssignment } };
@@ -107,6 +123,63 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
           ) : (
             <p className="text-[12px] leading-[17px] text-muted-foreground">{t("nothingChosen")}</p>
           )}
+
+          {/*
+            P5a: the two fences that existed in the data and nowhere in the interface. `allowedToolClasses` was
+            stored, read by nothing and editable nowhere; `allowedSecretBindings` is new. Both are add-only
+            pickers keyed on what has been chosen, exactly like the project control above.
+          */}
+          <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{tt("allowedClasses")}</h3>
+          <p className="text-[12px] leading-[17px] text-muted-foreground">{tt("allowedClassesHint")}</p>
+          <Select
+            key={`classes-${boundary.allowedToolClasses.length}`}
+            onValueChange={(value) => setBoundary((current) => ({ ...current, allowedToolClasses: [...current.allowedToolClasses, value as ToolClassName] }))}
+            disabled={unchosenClasses.length === 0}
+          >
+            <SelectTrigger aria-label={tt("allowedClasses")}>
+              <SelectValue placeholder={tt("allowedClassesPlaceholder")} />
+            </SelectTrigger>
+            <SelectContent>
+              {unchosenClasses.map((cls) => (
+                <SelectItem key={cls} value={cls}>
+                  {tt(`classes.${CLASS_MESSAGE[cls]}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {boundary.allowedToolClasses.length > 0 ? (
+            <ul className="flex flex-wrap items-center gap-2">
+              {boundary.allowedToolClasses.map((cls) => (
+                <Chip key={cls} label={tt(`classes.${CLASS_MESSAGE[cls]}`)} onRemove={() => setBoundary({ ...boundary, allowedToolClasses: boundary.allowedToolClasses.filter((name) => name !== cls) })} />
+              ))}
+            </ul>
+          ) : null}
+
+          <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{tt("allowedSecrets")}</h3>
+          <p className="text-[12px] leading-[17px] text-muted-foreground">{tt("allowedSecretsHint")}</p>
+          <Select
+            key={`secrets-${boundary.allowedSecretBindings.length}`}
+            onValueChange={(value) => setBoundary((current) => ({ ...current, allowedSecretBindings: [...current.allowedSecretBindings, value] }))}
+            disabled={unchosenKeys.length === 0}
+          >
+            <SelectTrigger aria-label={tt("allowedSecrets")}>
+              <SelectValue placeholder={tt("allowedSecretsPlaceholder")} />
+            </SelectTrigger>
+            <SelectContent>
+              {unchosenKeys.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {key}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {boundary.allowedSecretBindings.length > 0 ? (
+            <ul className="flex flex-wrap items-center gap-2">
+              {boundary.allowedSecretBindings.map((key) => (
+                <Chip key={key} label={key} onRemove={() => setBoundary({ ...boundary, allowedSecretBindings: boundary.allowedSecretBindings.filter((name) => name !== key) })} />
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 

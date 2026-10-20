@@ -4,7 +4,11 @@ export interface MockRoute {
   path: string | RegExp;
   /** Defaults: 200, or 201 for POST and 204 for DELETE. */
   status?: number;
-  /** The JSON body, or a function of the parsed request body that returns it. */
+  /**
+   * The JSON body, or a function of the parsed request body that returns it. The request URL is passed as a
+   * second argument, because a route matched by RegExp has its identifying part in the path — a PUT to
+   * `/secrets/{key}` carries only `{ value }` in its body, and a stateful mock still has to know the key.
+   */
   body?: unknown;
 }
 
@@ -28,7 +32,7 @@ export function mockFetch(routes: MockRoute[]): RecordedCall[] {
     const route = routes.find((r) => (r.method ?? "GET") === method && (typeof r.path === "string" ? r.path === url : r.path.test(url)));
     if (!route) return jsonResponse(404, apiError("not_found", `No mock for ${method} ${url}`));
     const status = route.status ?? (method === "POST" ? 201 : method === "DELETE" ? 204 : 200);
-    const body = typeof route.body === "function" ? (route.body as (b: unknown) => unknown)(requestBody) : route.body;
+    const body = typeof route.body === "function" ? (route.body as (b: unknown, requestUrl: string) => unknown)(requestBody, url) : route.body;
     return jsonResponse(status, body);
   };
   global.fetch = jest.fn(impl) as unknown as typeof fetch;

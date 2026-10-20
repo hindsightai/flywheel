@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { companySecrets } from "@hindsight-os/db";
-import { createCompany, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createCompany, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -89,5 +89,58 @@ describe("a stored sign-in tells the supervisor there is something new to pick u
 
   it("is a no-op when nothing told the server where the instance lives", async () => {
     expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/OPENAI_API_KEY`, { value: "sk-1" })).status).toBe(204);
+  });
+});
+
+/**
+ * P5a: the vault's own API. `companyId` is the company the beforeEach already created — a second `createCompany(ctx)`
+ * with the default body would collide on the slug, so every test here reuses it.
+ */
+describe("the vault's API", () => {
+  it("lists a secret with its version and a short fingerprint, and never a value", async () => {
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/NOTION_TOKEN`, { value: "super-secret-value" });
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/secrets`);
+    const body = (await res.json()) as { items: Array<{ key: string; latestVersion: number; fingerprint: string }> };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({ key: "NOTION_TOKEN", latestVersion: 1, name: "NOTION_TOKEN", bindingCount: 0 });
+    expect(body.items[0]!.fingerprint).toHaveLength(8);
+    expect(JSON.stringify(body)).not.toContain("super-secret-value");
+  });
+
+  it("rotates through its own verb, and the history shows both versions without either value", async () => {
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/NOTION_TOKEN`, { value: "one" });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/secrets/NOTION_TOKEN/rotate`, { value: "two" })).status).toBe(204);
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/secrets/NOTION_TOKEN/versions`);
+    const body = (await res.json()) as { items: Array<{ version: number; status: string }> };
+    expect(body.items.map((v) => `${v.version}:${v.status}`)).toEqual(["2:current", "1:superseded"]);
+    expect(JSON.stringify(body)).not.toMatch(/\bone\b|\btwo\b/);
+  });
+
+  it("rotating a secret that does not exist is 404, not a silent create", async () => {
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/secrets/NOPE/rotate`, { value: "x" })).status).toBe(404);
+  });
+
+  it("reports the one built-in provider and its health", async () => {
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/secret-providers`);
+    const body = (await res.json()) as { items: Array<{ provider: string; health: string; isDefault: boolean }> };
+    expect(body.items).toEqual([expect.objectContaining({ provider: "local_encrypted", isDefault: true, health: "healthy" })]);
+  });
+
+  it("declares what each member must supply, and says whether this one has", async () => {
+    await ctx.request("POST", `/api/v1/companies/${companyId}/user-secrets`, { key: "FIGMA_TOKEN", name: "Figma token" });
+    const before = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/user-secrets`)).json()) as { items: Array<{ filledIn: boolean }> };
+    expect(before.items[0]!.filledIn).toBe(false);
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/user-secrets/FIGMA_TOKEN/value`, { value: "fig-x" });
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/user-secrets`)).json()) as { items: Array<{ filledIn: boolean }> };
+    expect(after.items[0]!.filledIn).toBe(true);
+    expect(JSON.stringify(after)).not.toContain("fig-x");
+  });
+
+  it("every secrets route stays the operator's: an agent key gets operator_only", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Probe" })) as { apiKey: { token: string } };
+    for (const [method, path] of [["GET", "/secrets"], ["GET", "/secret-providers"], ["GET", "/user-secrets"]] as const) {
+      const res = await ctx.request(method, `/api/v1/companies/${companyId}${path}`, undefined, asAgent(agent.apiKey.token));
+      expect(await res.json()).toMatchObject({ error: { code: "operator_only" } });
+    }
   });
 });

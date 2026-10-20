@@ -45,7 +45,23 @@ import type {
   TaskThread,
   TasksByStatus,
 } from "@hindsight-os/shared";
-import { DEFAULT_HEARTBEAT_POLICY, PRESET_CLAIMS } from "@hindsight-os/shared";
+import {
+  CompanySecretBinding,
+  CompanySecretDetail,
+  CompanySecretDetailList,
+  CompanySecretProposal,
+  CompanySecretVersion,
+  ConnectionGrant,
+  DEFAULT_HEARTBEAT_POLICY,
+  InboxDecision,
+  PRESET_CLAIMS,
+  SecretProviderConfig,
+  ToolCatalogEntry,
+  ToolConnection,
+  ToolInvocationSummary,
+  ToolPolicy,
+} from "@hindsight-os/shared";
+import type { MockRoute } from "./mock-fetch";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -82,6 +98,22 @@ export const ids = {
   interaction: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffe",
   policy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fff",
   incident: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f00",
+  // P5a: the vault and the tool connections.
+  provider: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f10",
+  application: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f11",
+  connection: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f12",
+  catalogEntry: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f13",
+  catalogEntry2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f14",
+  grant: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f15",
+  grant2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f16",
+  binding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f17",
+  toolPolicy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f18",
+  toolPolicy2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f19",
+  profile: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1a",
+  invocation: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1b",
+  invocation2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1c",
+  proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1d",
+  actionRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1e",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -693,3 +725,250 @@ export function agentTrust(overrides: Partial<AgentTrust> = {}): AgentTrust {
     ...overrides,
   };
 }
+
+// ---------------------------------------------------------------------------
+// P5a: the vault and the tool connections.
+//
+// Each of these parses itself through its shared schema before it is returned. The web client validates every
+// response it receives, so a fixture that is missing a required field would otherwise fail deep inside a
+// component with "unexpected_response"; parsed here, it fails on the line that wrote it.
+// ---------------------------------------------------------------------------
+
+export function secretDetail(overrides: Partial<CompanySecretDetail> = {}): CompanySecretDetail {
+  return CompanySecretDetail.parse({
+    key: "NOTION_TOKEN",
+    name: "Notion token",
+    description: "",
+    scope: "company",
+    provider: "local_encrypted",
+    latestVersion: 1,
+    fingerprint: "1f3a9c02",
+    lastRotatedAt: null,
+    lastUsedAt: null,
+    bindingCount: 0,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function secretList(items: CompanySecretDetail[] = [secretDetail()]): CompanySecretDetailList {
+  return CompanySecretDetailList.parse({ items });
+}
+
+export function secretVersion(overrides: Partial<CompanySecretVersion> = {}): CompanySecretVersion {
+  return CompanySecretVersion.parse({ version: 1, status: "current", fingerprint: "1f3a9c02", createdAt: at, revokedAt: null, ...overrides });
+}
+
+export function providerConfig(overrides: Partial<SecretProviderConfig> = {}): SecretProviderConfig {
+  return SecretProviderConfig.parse({
+    id: ids.provider,
+    companyId: ids.company,
+    provider: "local_encrypted",
+    displayName: "This instance",
+    status: "ready",
+    isDefault: true,
+    health: "healthy",
+    healthMessage: null,
+    healthCheckedAt: at,
+    ...overrides,
+  });
+}
+
+export function toolConnection(overrides: Partial<ToolConnection> = {}): ToolConnection {
+  return ToolConnection.parse({
+    id: ids.connection,
+    companyId: ids.company,
+    applicationId: ids.application,
+    applicationKey: "notion",
+    name: "Notion (team)",
+    description: "The team workspace.",
+    transport: "mcp_http",
+    authKind: "api_key",
+    credentialPolicy: "shared",
+    status: "active",
+    enabled: true,
+    config: { url: "https://mcp.notion.com" },
+    credentialKeys: ["NOTION_TOKEN"],
+    stdioTemplateKey: null,
+    health: "healthy",
+    healthMessage: null,
+    healthCheckedAt: at,
+    catalogRefreshedAt: at,
+    toolCount: 12,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function toolCatalogEntry(overrides: Partial<ToolCatalogEntry> = {}): ToolCatalogEntry {
+  return ToolCatalogEntry.parse({
+    id: ids.catalogEntry,
+    companyId: ids.company,
+    connectionId: ids.connection,
+    name: "notion__search_pages",
+    toolName: "search_pages",
+    title: "Search pages",
+    description: "Find pages in the workspace.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+    riskLevel: "read",
+    status: "active",
+    versionHash: "9f2c1b7e",
+    firstSeenAt: at,
+    lastSeenAt: at,
+    reviewedAt: null,
+    quarantineReason: null,
+    ...overrides,
+  });
+}
+
+export function secretBinding(overrides: Partial<CompanySecretBinding> = {}): CompanySecretBinding {
+  return CompanySecretBinding.parse({
+    id: ids.binding,
+    companyId: ids.company,
+    key: "NOTION_TOKEN",
+    scope: "company",
+    targetType: "tool_connection",
+    targetId: ids.connection,
+    configPath: "headers.Authorization",
+    versionSelector: "latest",
+    required: true,
+    label: "Notion (team)",
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+export function connectionGrant(overrides: Partial<ConnectionGrant> = {}): ConnectionGrant {
+  return ConnectionGrant.parse({ id: ids.grant, companyId: ids.company, connectionId: ids.connection, kind: "organization", agentId: null, status: "active", lastUsedAt: null, createdAt: at, ...overrides });
+}
+
+/**
+ * The Secrets page's routes, with a store behind them, as a `MockRoute[]`. `mockFetch` takes an **array**, and a
+ * route's `body` may be a function of the parsed request body and the request URL — which is how a PUT can change
+ * what the next GET answers. The key is read off the URL, not the body: `CompanySecretPut` is `{ value }` and
+ * nothing else, so a dialog that sent a key as well would be sending a field the API does not declare.
+ * Returns the array; the caller passes it straight to `mockFetch`.
+ */
+export function statefulSecrets(initial: CompanySecretDetail[] = []): MockRoute[] {
+  const store = [...initial];
+  return [
+    { path: api(`/companies/${ids.company}/secrets`), body: () => ({ items: store }) },
+    { path: api(`/companies/${ids.company}/secret-providers`), body: { items: [providerConfig()] } },
+    {
+      method: "PUT",
+      path: new RegExp(`/companies/${ids.company}/secrets/[A-Z0-9_]+$`),
+      status: 204,
+      body: (_requested: unknown, url: string) => {
+        const key = decodeURIComponent(url.split("/").at(-1) ?? "");
+        if (!store.some((s) => s.key === key)) store.push(secretDetail({ key, name: key, latestVersion: 1 }));
+        return undefined;
+      },
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// P5a Task 14: the rulebook, the audit trail, and the two new inbox decisions.
+// ---------------------------------------------------------------------------
+
+/** One rule in the rulebook. `policyType` and `selector` are what the page turns into a sentence. */
+export function toolPolicy(overrides: Partial<ToolPolicy> = {}): ToolPolicy {
+  return ToolPolicy.parse({
+    id: ids.toolPolicy,
+    companyId: ids.company,
+    name: "No deletes",
+    description: "",
+    policyType: "block",
+    priority: 0,
+    enabled: true,
+    selector: { riskLevel: "destructive" },
+    config: {},
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+/** One call that was attempted. `argumentsSummary` is keys and bytes — never a value, in a fixture either. */
+export function toolInvocation(overrides: Partial<ToolInvocationSummary> = {}): ToolInvocationSummary {
+  return ToolInvocationSummary.parse({
+    id: ids.invocation,
+    companyId: ids.company,
+    toolName: "notion__search_pages",
+    connectionId: ids.connection,
+    connectionName: "Notion (team)",
+    agentId: ids.writer,
+    runId: null,
+    taskId: null,
+    status: "succeeded",
+    decision: "allow",
+    reason: "profile",
+    policyIds: [],
+    argumentsSummary: { keys: ["q"], bytes: 18 },
+    resultBytes: 420,
+    errorCode: null,
+    latencyMs: 142,
+    startedAt: at,
+    completedAt: at,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/** An agent asking for a credential the company does not have yet. */
+export function secretProposal(overrides: Partial<CompanySecretProposal> = {}): CompanySecretProposal {
+  return CompanySecretProposal.parse({
+    id: ids.proposal,
+    companyId: ids.company,
+    kind: "secret",
+    status: "pending",
+    key: "FIGMA_TOKEN",
+    name: "Figma token",
+    description: "",
+    justification: "The mockups live in Figma and I cannot open them.",
+    targetConnectionId: null,
+    targetConnectionName: null,
+    proposedByAgentId: ids.writer,
+    taskId: null,
+    expiresAt: "2026-10-25T12:00:00.000Z",
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/**
+ * One inbox decision of any kind, parsed through the discriminated union so a row that is missing a member of its
+ * own variant fails here rather than inside the component. `kind` picks the defaults; everything else is yours.
+ */
+export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Record<string, unknown>): InboxDecision {
+  const shared = { params: {}, since: at, actions: [] };
+  const perKind: Record<InboxDecision["kind"], Record<string, unknown>> = {
+    approval: { sentence: "generic_approval", approval: approval(), tasks: [] },
+    question: { sentence: "question" },
+    budget_incident: { sentence: "budget_incident" },
+    promotion: { sentence: "promotion", task: null },
+    tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },
+    secret_proposal: { sentence: "secret_proposal", proposal: secretProposal() },
+  };
+  return InboxDecision.parse({ ...shared, ...perKind[overrides.kind], ...overrides });
+}
+
+/** The approval a waiting tool call raises: kind `tool_action`, subject `tool_call`, and the request id in the payload. */
+export function toolActionApproval(overrides: Partial<Approval> = {}): Approval {
+  return approval({
+    kind: "tool_action",
+    title: "notion__create_page",
+    rationale: "",
+    payload: { toolActionRequestId: ids.actionRequest, invocationId: ids.invocation },
+    subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] },
+    ...overrides,
+  });
+}
+
+/** The tool approval three tests below all want: the CTO asking to create a page on Notion. */
+export const toolApprovalDecision = (): InboxDecision =>
+  inboxDecision({ kind: "tool_approval", sentence: "tool_approval", params: { agent: "CTO", tool: "notion__create_page", connection: "Notion (team)" }, actions: ["approve", "decline"], approval: toolActionApproval(), tasks: [] });

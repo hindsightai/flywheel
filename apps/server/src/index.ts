@@ -81,6 +81,9 @@ export function main() {
     force.unref();
     try {
       app.runtime.stop();
+      // Every local tool server this process started is this process's responsibility: stop them before the
+      // socket closes, so a restart never leaves an orphaned child holding a credential on its environment.
+      await app.toolRuntime.stopAll().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await db.close();
     } catch (err) {

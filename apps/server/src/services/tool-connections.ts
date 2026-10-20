@@ -1,0 +1,592 @@
+import { newId, type Database } from "@hindsight-os/db";
+import { classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
+import { toolVersionHash } from "../crypto/tool-hashes";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import type { McpConnector, McpSession, McpToolDescriptor } from "../mcp/client";
+import { findAgent } from "../repos/agents";
+import { findCompanyById } from "../repos/companies";
+import { insertAuditEvent } from "../repos/tool-audit-events";
+import * as applications from "../repos/tool-applications";
+import * as catalog from "../repos/tool-catalog-entries";
+import * as connections from "../repos/tool-connections";
+import type { SecretsService } from "./secrets";
+import type { SlotCaller, ToolRuntimeService } from "./tool-runtime";
+import type { TrustService } from "./trust";
+
+export interface ToolConnectionsDeps {
+  db: Database;
+  log: Logger;
+  /** `resolveForTool` for the credential a session is opened with, `keys` to answer "is it even in the vault". */
+  secrets: Pick<SecretsService, "resolveForTool" | "keys" | "unbind">;
+  /** The one gate P4 will replace with the sandbox: a reviewed agent is not handed a tool that writes. */
+  trust: Pick<TrustService, "assertCanBindConnection">;
+  /** The connector seam. The app chooses it once; the tests hand over an in-process fake. */
+  connector: McpConnector;
+  /**
+   * Where a `local_stdio` connection's session comes from: a pooled child process, not a fresh spawn per call.
+   * Only a type import, so there is no runtime cycle with the service that imports `sanitizeFailure` from here.
+   */
+  runtime: Pick<ToolRuntimeService, "session">;
+}
+
+/** The key is not patchable: it is the first half of every tool name the catalog has already stored. */
+export interface ToolApplicationPatch {
+  name?: string | undefined;
+  description?: string | undefined;
+  type?: ToolApplicationCreate["type"] | undefined;
+  status?: ToolApplicationCreate["status"] | undefined;
+}
+
+/**
+ * One callable tool as the profile and policy layers read it: the catalog row, the application key the decision
+ * matches on, the connection's name for the one sentence a refusal carries, and when the row last changed shape
+ * (which is not when it was last seen — see `touchLastSeen`).
+ */
+export interface CallableCatalogItem {
+  entry: ToolCatalogEntry;
+  applicationKey: string;
+  connectionName: string;
+  updatedAt: string;
+}
+
+/** Long enough for a slow catalog, short enough that a hung connection does not hold a request open. */
+const SESSION_TIMEOUT_MS = 20_000;
+
+/** A refresh or a health check is the operator's doing: there is no agent whose boundary could narrow it. */
+const NO_CALLER: SlotCaller = { agentId: null, runId: null, taskId: null };
+
+/**
+ * A URL can carry a token in its query string or its userinfo, and a failure message goes into the database, onto
+ * a page, and back to the agent as the sentence it reads. So every message an upstream failure produces passes
+ * through here first — the health check (Task 6) and the invocation path (Task 9) both.
+ *
+ * Four passes, in order: every URL loses its userinfo and its query string; everything after the first newline
+ * goes, because a stack trace is not a sentence; the whole thing is capped; and any run of 32 or more opaque
+ * characters left over is replaced, because a long token in an upstream error is the most likely way a credential
+ * escapes and this is cheaper than hoping it does not.
+ */
+export function sanitizeFailure(message: string): string {
+  return message
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]*/gi, (match) => {
+      try {
+        const url = new URL(match);
+        return `${url.protocol}//${url.host}${url.pathname}`;
+      } catch {
+        return "[url]";
+      }
+    })
+    .split("\n")[0]!
+    .trim()
+    .slice(0, 300)
+    .replace(/[A-Za-z0-9_-]{32,}/g, "***");
+}
+
+export function createToolConnectionsService(deps: ToolConnectionsDeps) {
+  const { db } = deps;
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  const applicationView = (row: applications.ToolApplicationRow): ToolApplication => ({
+    id: row.id,
+    companyId: row.companyId,
+    key: row.key,
+    name: row.name,
+    description: row.description,
+    type: row.type as ToolApplication["type"],
+    status: row.status as ToolApplication["status"],
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  });
+
+  const connectionView = (view: connections.ToolConnectionView): ToolConnection => ({
+    id: view.row.id,
+    companyId: view.row.companyId,
+    applicationId: view.row.applicationId,
+    applicationKey: view.applicationKey,
+    name: view.row.name,
+    description: view.row.description,
+    transport: view.row.transport as ToolConnection["transport"],
+    authKind: view.row.authKind as ToolConnection["authKind"],
+    credentialPolicy: view.row.credentialPolicy as ToolConnection["credentialPolicy"],
+    status: view.row.status as ToolConnection["status"],
+    enabled: view.row.enabled,
+    config: view.row.config,
+    credentialKeys: view.row.credentialKeys,
+    stdioTemplateKey: view.row.stdioTemplateKey,
+    health: view.row.health as ToolConnection["health"],
+    healthMessage: view.row.healthMessage,
+    healthCheckedAt: view.row.healthCheckedAt?.toISOString() ?? null,
+    catalogRefreshedAt: view.row.catalogRefreshedAt?.toISOString() ?? null,
+    toolCount: view.toolCount,
+    createdAt: view.row.createdAt.toISOString(),
+    updatedAt: view.row.updatedAt.toISOString(),
+  });
+
+  const entryView = (row: catalog.ToolCatalogEntryRow): ToolCatalogEntry => ({
+    id: row.id,
+    companyId: row.companyId,
+    connectionId: row.connectionId,
+    name: row.name,
+    toolName: row.toolName,
+    title: row.title,
+    description: row.description,
+    inputSchema: row.inputSchema,
+    riskLevel: row.riskLevel,
+    status: row.status as ToolCatalogEntryStatus,
+    versionHash: row.versionHash,
+    firstSeenAt: row.firstSeenAt.toISOString(),
+    lastSeenAt: row.lastSeenAt.toISOString(),
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    quarantineReason: row.quarantineReason,
+  });
+
+  const grantView = (row: connections.ConnectionGrantRow): ConnectionGrant => ({
+    id: row.id,
+    companyId: row.companyId,
+    connectionId: row.connectionId,
+    kind: row.kind as ConnectionGrant["kind"],
+    agentId: row.agentId,
+    status: row.status as ConnectionGrant["status"],
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+  async function requireApplication(companyId: string, id: string): Promise<applications.ToolApplicationRow> {
+    const row = await applications.findApplication(db, companyId, id);
+    if (!row) throw new NotFoundError("Application not found", { applicationId: id });
+    return row;
+  }
+
+  async function requireConnection(companyId: string, id: string): Promise<connections.ToolConnectionView> {
+    const view = await connections.findConnection(db, companyId, id);
+    if (!view) throw new NotFoundError("Connection not found", { connectionId: id });
+    return view;
+  }
+
+  /** Every credential key the connection names that the vault has nothing behind. The honest health answer. */
+  async function missingCredentialKeys(companyId: string, row: connections.ToolConnectionRow): Promise<string[]> {
+    if (row.credentialKeys.length === 0) return [];
+    const held = await deps.secrets.keys(companyId);
+    return row.credentialKeys.filter((key) => !held.includes(key));
+  }
+
+  async function setHealth(companyId: string, connectionId: string, health: ToolConnection["health"], message: string | null): Promise<void> {
+    await connections.updateConnection(db, companyId, connectionId, { health, healthMessage: message, healthCheckedAt: new Date() });
+  }
+
+  /**
+   * The only place the connector is called. The `__connectionId` line is test-only plumbing: `McpConnector`'s
+   * signature deliberately says nothing about connections, so the fake reads the id back off the config to know
+   * which connection it is standing in for. `defaultConnector` reads only `config.url` and ignores it.
+   */
+  async function openSession(row: connections.ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
+    // A local server is a child process, and a child process is a slot: it is started once, reused, and reaped.
+    // What comes back is a lease, so the `finally { session.close() }` every caller writes releases it rather
+    // than killing a process the next call would have reused.
+    if (row.transport === "local_stdio") return deps.runtime.session({ companyId: row.companyId, connection: row, credentials, caller });
+    return deps.connector({
+      transport: row.transport as ToolConnection["transport"],
+      config: { ...row.config, __connectionId: row.id },
+      credentials,
+      signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
+    });
+  }
+
+  /** What one tool becomes: the harness-facing name, the derived effect, and the hash a trust rule pins. */
+  function describe(applicationKey: string, tool: McpToolDescriptor): { name: string; toolName: string; description: string; inputSchema: Record<string, unknown>; riskLevel: ToolRiskLevel; versionHash: string } {
+    return {
+      name: `${applicationKey}__${tool.name}`,
+      toolName: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      riskLevel: classifyRisk(tool),
+      versionHash: toolVersionHash({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }),
+    };
+  }
+
+  const service = {
+    // ---- Applications: a provider this company can configure connections of ----
+
+    async listApplications(companyId: string): Promise<ToolApplication[]> {
+      await requireCompany(companyId);
+      return (await applications.listApplications(db, companyId)).map(applicationView);
+    },
+
+    async createApplication(companyId: string, input: ToolApplicationCreate): Promise<ToolApplication> {
+      await requireCompany(companyId);
+      if (await applications.findApplicationByKey(db, companyId, input.key)) throw new ConflictError("This company already has an application with that key", { key: input.key });
+      const row = await applications.insertApplication(db, {
+        id: newId(),
+        companyId,
+        key: input.key,
+        name: input.name,
+        description: input.description,
+        type: input.type,
+        status: input.status,
+      });
+      deps.log.info("tool application created", { companyId, key: row.key });
+      return applicationView(row);
+    },
+
+    async patchApplication(companyId: string, id: string, patch: ToolApplicationPatch): Promise<ToolApplication> {
+      await requireApplication(companyId, id);
+      // The key is the first half of every tool name the catalog has already stored, so it is not patchable here.
+      const next: Partial<applications.NewToolApplicationRow> = {};
+      if (patch.name !== undefined) next.name = patch.name;
+      if (patch.description !== undefined) next.description = patch.description;
+      if (patch.type !== undefined) next.type = patch.type;
+      if (patch.status !== undefined) next.status = patch.status;
+      const row = await applications.updateApplication(db, companyId, id, next);
+      if (!row) throw new NotFoundError("Application not found", { applicationId: id });
+      return applicationView(row);
+    },
+
+    /** Refused while a connection still uses it, and the refusal says how many, so the operator knows what to look at. */
+    async deleteApplication(companyId: string, id: string): Promise<void> {
+      await requireApplication(companyId, id);
+      const used = await connections.countConnectionsForApplication(db, companyId, id);
+      if (used > 0) throw new ConflictError("Something still uses this application", { connections: used });
+      await applications.deleteApplication(db, companyId, id);
+      deps.log.info("tool application deleted", { companyId, applicationId: id });
+    },
+
+    // ---- Connections: one configured instance of an application ----
+
+    async listConnections(companyId: string): Promise<ToolConnection[]> {
+      await requireCompany(companyId);
+      return (await connections.listConnections(db, companyId)).map(connectionView);
+    },
+
+    async getConnection(companyId: string, id: string): Promise<ToolConnection> {
+      await requireCompany(companyId);
+      return connectionView(await requireConnection(companyId, id));
+    },
+
+    /**
+     * A connection is created as a draft and disabled: nothing can call it until its catalog has been read and the
+     * operator has turned it on. Nothing in the request body can carry a value — `credentialKeys` names vault
+     * keys, and an unknown field (a pasted token, say) is dropped by the schema before it reaches here.
+     */
+    async createConnection(companyId: string, input: ToolConnectionCreate): Promise<ToolConnection> {
+      await requireCompany(companyId);
+      const application = await requireApplication(companyId, input.applicationId);
+      if (input.transport === "local_stdio" && !input.stdioTemplateKey) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "stdioTemplateKey", message: "A local tool server needs a command template to start from" }] });
+      }
+      if (await connections.findConnectionByName(db, companyId, input.name)) throw new ConflictError("This company already has a connection with that name", { name: input.name });
+      const row = await connections.insertConnection(db, {
+        id: newId(),
+        companyId,
+        applicationId: application.id,
+        name: input.name,
+        description: input.description,
+        transport: input.transport,
+        authKind: input.authKind,
+        credentialPolicy: input.credentialPolicy,
+        status: "draft",
+        enabled: false,
+        config: input.config,
+        credentialKeys: input.credentialKeys,
+        stdioTemplateKey: input.stdioTemplateKey,
+      });
+      await insertAuditEvent(db, { id: newId(), companyId, type: "connection_changed", outcome: "success", connectionId: row.id, details: { action: "created", name: row.name } });
+      deps.log.info("tool connection created", { companyId, connectionId: row.id, transport: row.transport });
+      return connectionView({ row, applicationKey: application.key, toolCount: 0 });
+    },
+
+    async patchConnection(companyId: string, id: string, patch: ToolConnectionPatch): Promise<ToolConnection> {
+      const current = await requireConnection(companyId, id);
+      const transport = patch.transport ?? current.row.transport;
+      const templateKey = patch.stdioTemplateKey !== undefined ? patch.stdioTemplateKey : current.row.stdioTemplateKey;
+      if (transport === "local_stdio" && !templateKey) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "stdioTemplateKey", message: "A local tool server needs a command template to start from" }] });
+      }
+      const next: Partial<connections.NewToolConnectionRow> = {};
+      if (patch.name !== undefined) next.name = patch.name;
+      if (patch.description !== undefined) next.description = patch.description;
+      if (patch.transport !== undefined) next.transport = patch.transport;
+      if (patch.authKind !== undefined) next.authKind = patch.authKind;
+      if (patch.credentialPolicy !== undefined) next.credentialPolicy = patch.credentialPolicy;
+      if (patch.config !== undefined) next.config = patch.config;
+      if (patch.credentialKeys !== undefined) next.credentialKeys = patch.credentialKeys;
+      if (patch.stdioTemplateKey !== undefined) next.stdioTemplateKey = patch.stdioTemplateKey;
+      if (patch.enabled !== undefined) next.enabled = patch.enabled;
+      if (patch.status !== undefined) next.status = patch.status;
+      if (patch.applicationId !== undefined) next.applicationId = (await requireApplication(companyId, patch.applicationId)).id;
+      const row = await connections.updateConnection(db, companyId, id, next);
+      if (!row) throw new NotFoundError("Connection not found", { connectionId: id });
+      await insertAuditEvent(db, { id: newId(), companyId, type: "connection_changed", outcome: "success", connectionId: id, details: { action: "updated", fields: Object.keys(next) } });
+      return connectionView(await requireConnection(companyId, id));
+    },
+
+    /** The catalog entries, the grants and the delegations go with it; so do the secret bindings pointed at it. */
+    async deleteConnection(companyId: string, id: string): Promise<void> {
+      await requireConnection(companyId, id);
+      await deps.secrets.unbind(companyId, { targetType: "tool_connection", targetId: id });
+      await connections.deleteConnection(db, companyId, id);
+      deps.log.info("tool connection deleted", { companyId, connectionId: id });
+    },
+
+    // ---- The catalog ----
+
+    async listCatalog(companyId: string, connectionId: string, status: ToolCatalogEntryStatus | "all" = "active"): Promise<ToolCatalogEntry[]> {
+      await requireConnection(companyId, connectionId);
+      return (await catalog.listEntries(db, companyId, { connectionId, status })).map(entryView);
+    },
+
+    /**
+     * Every tool the company is offering right now, with the application key beside it, in one query. The one
+     * catalog read the profile and policy layers share: they decide over `applicationKey` and the derived
+     * `riskLevel`, and asking the connector again would make the answer depend on whether it happened to be up.
+     * Entries on a connection that is turned off are left out — a tool behind a disabled connection is not a
+     * tool anyone can call, so it must not appear in a list that says what can be called.
+     */
+    async callableCatalog(companyId: string): Promise<CallableCatalogItem[]> {
+      const rows = await catalog.listEntriesWithApplication(db, companyId, { status: "active" });
+      return rows
+        .filter((r) => r.connectionEnabled)
+        .map((r) => ({
+          entry: entryView(r.row),
+          applicationKey: r.applicationKey,
+          connectionName: r.connectionName,
+          updatedAt: r.row.updatedAt.toISOString(),
+        }));
+    },
+
+    /**
+     * Every credential key this connection names that the vault has nothing behind. Exposed because the
+     * invocation path (Task 9) asks the same question before it opens anything: a call that would fail upstream
+     * for a missing credential should say so without reaching the connector at all, and the honest answer must be
+     * the same one the health check gives.
+     */
+    async missingCredentials(companyId: string, connectionId: string): Promise<string[]> {
+      const connection = await requireConnection(companyId, connectionId);
+      return missingCredentialKeys(companyId, connection.row);
+    },
+
+    /**
+     * A session for one connection, with credentials the caller has already resolved. The one place `openSession`
+     * is reachable from outside this service, so the `__connectionId` plumbing, the transport choice and the
+     * deadline stay in one function — which is what let `local_stdio` become a reused runtime slot without a
+     * single call site moving. `caller` travels with it because that slot is a child process holding credentials
+     * on its environment, and a reviewed agent's boundary is checked there too.
+     */
+    async openCallSession(companyId: string, connectionId: string, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
+      const connection = await requireConnection(companyId, connectionId);
+      return openSession(connection.row, credentials, caller);
+    },
+
+    /** The operator's correction: the derived effect was wrong, or this tool should not be offered at all. */
+    async patchCatalogEntry(companyId: string, connectionId: string, entryId: string, patch: { riskLevel?: ToolRiskLevel | undefined; status?: ToolCatalogEntryStatus | undefined; quarantineReason?: string | null | undefined }): Promise<ToolCatalogEntry> {
+      await requireConnection(companyId, connectionId);
+      const existing = await catalog.findEntry(db, companyId, entryId);
+      if (!existing || existing.connectionId !== connectionId) throw new NotFoundError("No such tool on this connection", { entryId });
+      const next: Partial<catalog.NewToolCatalogEntryRow> = {};
+      if (patch.riskLevel !== undefined) next.riskLevel = patch.riskLevel;
+      if (patch.status !== undefined) next.status = patch.status;
+      if (patch.quarantineReason !== undefined) next.quarantineReason = patch.quarantineReason;
+      const row = await catalog.updateEntry(db, companyId, entryId, next);
+      if (!row) throw new NotFoundError("No such tool on this connection", { entryId });
+      return entryView(row);
+    },
+
+    /**
+     * Refresh is an upsert over `(connectionId, toolName)` with three outcomes per tool. A tool that stopped being
+     * offered becomes `removed` and is kept: an invocation row points at it, and a trust rule that named it should
+     * say what it named rather than dangling.
+     *
+     * What it stores per tool is everything the policy layer later decides on without going back upstream: the
+     * harness-facing name, the upstream name, the description and input schema the model reads, the derived effect
+     * (`riskLevel`), the `versionHash` a remembered permission pins, and when it was first and last seen.
+     */
+    async refreshCatalog(companyId: string, connectionId: string): Promise<ToolCatalogRefresh> {
+      const connection = await requireConnection(companyId, connectionId);
+      const missing = await missingCredentialKeys(companyId, connection.row);
+      if (missing.length > 0) {
+        await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
+        throw new ConflictError("This connection is waiting on a credential", { missing });
+      }
+      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null });
+      if (!credentials.ok) {
+        await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${[...credentials.missing, ...credentials.refused].join(", ")}`);
+        throw new ConflictError("This connection is waiting on a credential", { missing: credentials.missing, refused: credentials.refused });
+      }
+      let tools: McpToolDescriptor[];
+      let session: McpSession | null = null;
+      try {
+        session = await openSession(connection.row, credentials.values);
+        tools = await session.listTools();
+      } catch (error) {
+        const reason = sanitizeFailure(error instanceof Error ? error.message : String(error));
+        await setHealth(companyId, connectionId, "failed", reason);
+        await insertAuditEvent(db, { id: newId(), companyId, type: "catalog_refreshed", outcome: "failure", connectionId, reasonCode: "unreachable", details: { reason } });
+        // `catalogRefreshedAt` is deliberately untouched: a catalog nobody could read is not a current one.
+        throw new DomainError("tool_runtime_unavailable", 502, `Could not reach ${connection.row.name}: ${reason}`, { connectionId, reason });
+      } finally {
+        if (session) await session.close().catch(() => undefined);
+      }
+      const existing = await catalog.listEntries(db, companyId, { connectionId, status: "all" });
+      const byToolName = new Map(existing.map((row) => [row.toolName, row]));
+      const now = new Date();
+      let added = 0;
+      let changed = 0;
+      const seenAgain: string[] = [];
+      for (const tool of tools) {
+        const described = describe(connection.applicationKey, tool);
+        const row = byToolName.get(tool.name);
+        if (!row) {
+          await catalog.insertEntry(db, {
+            id: newId(),
+            companyId,
+            connectionId,
+            name: described.name,
+            toolName: described.toolName,
+            title: tool.name,
+            description: described.description,
+            inputSchema: described.inputSchema,
+            riskLevel: described.riskLevel,
+            status: "active",
+            versionHash: described.versionHash,
+            lastSeenAt: now,
+          });
+          added += 1;
+          continue;
+        }
+        if (row.versionHash !== described.versionHash || row.status === "removed") {
+          // The effect is re-derived only when the tool itself moved: an operator's correction on an unchanged
+          // tool survives every refresh, and a changed tool is reclassified and sent back through the review.
+          await catalog.updateEntry(db, companyId, row.id, {
+            name: described.name,
+            description: described.description,
+            inputSchema: described.inputSchema,
+            riskLevel: row.versionHash === described.versionHash ? row.riskLevel : described.riskLevel,
+            status: "active",
+            versionHash: described.versionHash,
+            lastSeenAt: now,
+            reviewedAt: null,
+          });
+          changed += 1;
+          continue;
+        }
+        // Unchanged: `lastSeenAt` moves and `updatedAt` does not, so the new-tools review (Task 7) can tell a row
+        // that is new or has changed shape from one that was merely seen again.
+        seenAgain.push(row.id);
+      }
+      await catalog.touchLastSeen(db, companyId, seenAgain, now);
+      const removed = await catalog.markRemoved(
+        db,
+        companyId,
+        connectionId,
+        tools.map((t) => t.name),
+      );
+      await connections.updateConnection(db, companyId, connectionId, { health: "healthy", healthMessage: null, healthCheckedAt: now, catalogRefreshedAt: now });
+      const total = await catalog.countActiveEntries(db, companyId, connectionId);
+      await insertAuditEvent(db, { id: newId(), companyId, type: "catalog_refreshed", outcome: "success", connectionId, details: { added, changed, removed, total } });
+      deps.log.info("tool catalog refreshed", { companyId, connectionId, added, changed, removed, total });
+      return { added, changed, removed, total };
+    },
+
+    /**
+     * Health is one question asked in order: is the credential there, and does the connection answer. A failure
+     * here is reported, not thrown — the operator asked what the state is, and "failed" is an answer.
+     */
+    async healthCheck(companyId: string, connectionId: string): Promise<ToolConnection> {
+      const connection = await requireConnection(companyId, connectionId);
+      const missing = await missingCredentialKeys(companyId, connection.row);
+      if (missing.length > 0) {
+        await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${missing.join(", ")}`);
+        return connectionView(await requireConnection(companyId, connectionId));
+      }
+      const credentials = await deps.secrets.resolveForTool({ companyId, connectionId, agentId: null, runId: null, taskId: null });
+      if (!credentials.ok) {
+        await setHealth(companyId, connectionId, "missing_secret", `Waiting on ${[...credentials.missing, ...credentials.refused].join(", ")}`);
+        return connectionView(await requireConnection(companyId, connectionId));
+      }
+      let session: McpSession | null = null;
+      try {
+        session = await openSession(connection.row, credentials.values);
+        await session.listTools();
+        await setHealth(companyId, connectionId, "healthy", null);
+      } catch (error) {
+        await setHealth(companyId, connectionId, "failed", sanitizeFailure(error instanceof Error ? error.message : String(error)));
+      } finally {
+        if (session) await session.close().catch(() => undefined);
+      }
+      return connectionView(await requireConnection(companyId, connectionId));
+    },
+
+    // ---- Grants and the one delegation ----
+
+    async listGrants(companyId: string, connectionId: string): Promise<ConnectionGrant[]> {
+      await requireConnection(companyId, connectionId);
+      return (await connections.listGrants(db, companyId, connectionId)).map(grantView);
+    },
+
+    /**
+     * Who may use this connection: the whole organization, or one agent. An agent grant passes the one gate the
+     * roadmap's P5 item 2 lives in, so a reviewed agent is never handed a tool that writes while no sandbox exists.
+     */
+    async createGrant(companyId: string, connectionId: string, input: ConnectionGrantCreate, by: Actor | null): Promise<ConnectionGrant> {
+      const connection = await requireConnection(companyId, connectionId);
+      const agentId = input.kind === "agent" ? input.agentId! : null;
+      if (agentId) {
+        if (!(await findAgent(db, companyId, agentId))) throw new NotFoundError("Agent not found", { agentId });
+        await deps.trust.assertCanBindConnection(companyId, agentId, { id: connection.row.id, name: connection.row.name });
+      }
+      if (await connections.findGrantFor(db, companyId, connectionId, agentId)) {
+        throw new ConflictError(agentId ? "That agent already has this connection" : "The organization already has this connection", { ...(agentId ? { agentId } : {}) });
+      }
+      const row = await connections.insertGrant(db, { id: newId(), companyId, connectionId, kind: input.kind, agentId, status: "active" });
+      await insertAuditEvent(db, {
+        id: newId(),
+        companyId,
+        type: "grant_changed",
+        outcome: "success",
+        connectionId,
+        ...(by ? { actorKind: by.kind, actorId: by.id } : {}),
+        details: { action: "granted", kind: row.kind, ...(agentId ? { agentId } : {}) },
+      });
+      return grantView(row);
+    },
+
+    /** Revoking takes the delegation with it; the trail is the audit event, not a row left behind. */
+    async revokeGrant(companyId: string, connectionId: string, grantId: string, by: Actor | null): Promise<void> {
+      await requireConnection(companyId, connectionId);
+      const grant = await connections.findGrant(db, companyId, connectionId, grantId);
+      if (!grant) throw new NotFoundError("No such grant", { grantId });
+      await connections.deleteGrant(db, companyId, connectionId, grantId);
+      await insertAuditEvent(db, {
+        id: newId(),
+        companyId,
+        type: "grant_changed",
+        outcome: "success",
+        connectionId,
+        ...(by ? { actorKind: by.kind, actorId: by.id } : {}),
+        details: { action: "revoked", kind: grant.kind, ...(grant.agentId ? { agentId: grant.agentId } : {}) },
+      });
+    },
+
+    async delegateGrant(companyId: string, connectionId: string, grantId: string, input: ConnectionGrantDelegationCreate): Promise<{ id: string; grantId: string; agentId: string; createdAt: string }> {
+      const connection = await requireConnection(companyId, connectionId);
+      const grant = await connections.findGrant(db, companyId, connectionId, grantId);
+      if (!grant) throw new NotFoundError("No such grant", { grantId });
+      if (!(await findAgent(db, companyId, input.agentId))) throw new NotFoundError("Agent not found", { agentId: input.agentId });
+      await deps.trust.assertCanBindConnection(companyId, input.agentId, { id: connection.row.id, name: connection.row.name });
+      if (await connections.findDelegation(db, companyId, grantId, input.agentId)) throw new ConflictError("That agent already uses this grant", { agentId: input.agentId });
+      const row = await connections.insertDelegation(db, { id: newId(), companyId, grantId, agentId: input.agentId });
+      return { id: row.id, grantId: row.grantId, agentId: row.agentId, createdAt: row.createdAt.toISOString() };
+    },
+
+    async revokeDelegation(companyId: string, connectionId: string, grantId: string, delegationId: string): Promise<void> {
+      await requireConnection(companyId, connectionId);
+      if (!(await connections.deleteDelegation(db, companyId, grantId, delegationId))) throw new NotFoundError("No such delegation", { delegationId });
+    },
+  };
+
+  return service;
+}
+
+export type ToolConnectionsService = ReturnType<typeof createToolConnectionsService>;

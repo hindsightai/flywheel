@@ -68,6 +68,13 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/documents/${ID}/revisions/latest`)).toBe(false);
     // The method is part of the match: the read of a task is not the delete of one.
     expect(isAgentAllowed("DELETE", `/api/v1/companies/${ID}/tasks/${ID}`)).toBe(false);
+    // A tool name is not a uuid, so the `:id` slot could never have matched it: the agent door's prefix entry is
+    // what lets the call through, and the operator's half of the tool model stays closed either way.
+    expect(isAgentAllowed("POST", "/api/v1/agents/me/tools/notion__search_pages/call")).toBe(true);
+    expect(isAgentAllowed("GET", "/api/v1/agents/me/tools")).toBe(true);
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/tool-connections`)).toBe(false);
+    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-invocations`)).toBe(false);
+    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-audit`)).toBe(false);
     // Every entry parsed, so a typo in the list is a loud failure rather than a silently dead entry.
     expect(AGENT_ALLOWLIST.every((line) => /^(ALL|GET|POST|PUT|PATCH|DELETE) \/api\/v1\//.test(line))).toBe(true);
   });

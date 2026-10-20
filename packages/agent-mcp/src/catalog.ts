@@ -80,6 +80,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     z.object({ kind: z.literal("task_action"), action: z.string().min(1).max(500), taskIdentifier: z.string().min(1).max(32), taskTitle: z.string().min(1).max(200) }),
   ]).optional(), taskId: Id.optional() }, claims: ["governance:approvals:request"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/approvals", { title: a.title, rationale: a.rationale, ...(a.subject ? { subject: a.subject } : {}), taskIds: [a.taskId ?? env.taskId].filter((id): id is string => Boolean(id)) }) }),
   define({ name: "get_approval_context", title: "Approval status", description: "The approvals you asked for and where each stands.", input: {}, claims: ["governance:approvals:read"], sideEffect: "read", call: (_a, api) => api("GET", "/api/v1/agents/me/approvals") }),
+  // Asking is the only thing an agent may do about a credential: it never sees a value, and the key it names is one
+  // it could already read in `GET /api/v1/agents/me/secrets`, so asking is not a way to probe what exists.
+  define({ name: "request_credential", title: "Ask for a credential", description: "Ask the operator for an API key or token you need, or for permission to use one the company already has. Say what it is for in one sentence. The operator answers in their inbox; say in your comment that you are waiting.", input: { kind: z.enum(["secret", "binding"]).default("secret"), key: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/), name: z.string().max(120).default(""), justification: z.string().min(1).max(2000), connectionId: Id.optional(), taskId: Id.optional() }, claims: ["tools:request"], sideEffect: "write", call: (a, api, env) => {
+    const task = a.taskId ?? env.taskId;
+    return api("POST", "/api/v1/agents/me/secret-proposals", { kind: a.kind, key: a.key, name: a.name, justification: a.justification, ...(a.connectionId ? { targetConnectionId: a.connectionId } : {}), ...(task ? { taskId: task } : {}) });
+  } }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

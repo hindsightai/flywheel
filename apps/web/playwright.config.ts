@@ -37,8 +37,9 @@ export default defineConfig({
       stdout: "pipe",
       stderr: "pipe",
       // HOS_RUNTIME=on so an assignment actually wakes the agent; HOS_FAKE_ADAPTER=1 so the hire lands on the fake
-      // harness (which calls back over HTTP like a real one) and no `claude`/`codex` on the machine is ever spawned.
-      env: { HOS_SERVER_PORT: serverPort, HOS_HINDSIGHT_MODE: hindsightMode, HOS_LOG_LEVEL: "warn", HOS_RUNTIME: "on", HOS_FAKE_ADAPTER: "1" },
+      // harness (which calls back over HTTP like a real one) and no `claude`/`codex` on the machine is ever spawned;
+      // HOS_STUB_MCP=1 so a connected tool answers from the in-process stub and never opens a real session.
+      env: { HOS_SERVER_PORT: serverPort, HOS_HINDSIGHT_MODE: hindsightMode, HOS_LOG_LEVEL: "warn", HOS_RUNTIME: "on", HOS_FAKE_ADAPTER: "1", HOS_STUB_MCP: "1", HOS_SECRETS_KEY: process.env.HOS_SECRETS_KEY ?? "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e" },
     },
     {
       name: "web",

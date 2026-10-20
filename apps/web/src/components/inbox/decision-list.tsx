@@ -4,9 +4,23 @@ import { useTranslations } from "next-intl";
 import type { InboxDecision } from "@hindsight-os/shared";
 import { DecisionRow } from "@/components/inbox/decision-row";
 
-/** Key a decision by what it is about: an approval, an interaction, an incident, or a quarantined artifact. */
-const keyOf = (decision: InboxDecision): string =>
-  decision.kind === "approval" ? `approval-${decision.approval.id}` : decision.kind === "question" ? `question-${decision.interaction.id}` : decision.kind === "budget_incident" ? `incident-${decision.incident.id}` : `promotion-${decision.promotion.kind}-${decision.promotion.id}`;
+/** Key a decision by what it is about: an approval, an interaction, an incident, a quarantined artifact, a waiting call, or a credential an agent asked for. */
+const keyOf = (decision: InboxDecision): string => {
+  switch (decision.kind) {
+    case "approval":
+      return `approval-${decision.approval.id}`;
+    case "tool_approval":
+      return `tool-${decision.approval.id}`;
+    case "question":
+      return `question-${decision.interaction.id}`;
+    case "budget_incident":
+      return `incident-${decision.incident.id}`;
+    case "secret_proposal":
+      return `proposal-${decision.proposal.id}`;
+    case "promotion":
+      return `promotion-${decision.promotion.kind}-${decision.promotion.id}`;
+  }
+};
 
 /**
  * Everything waiting on one answer, in the order the server sent it — oldest first, because the thing that has waited

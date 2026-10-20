@@ -20,11 +20,22 @@ import type { GovernanceBlockers } from "./governance-blockers";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
+/**
+ * What a `tool_action` approval is handed over to. Late-bound in `app.ts` for the same reason the hire seam is: the
+ * tool layer is built after this service and needs `createWithin` from it, so one of the two references is filled
+ * in once both exist.
+ */
+export interface ToolActionsSeam {
+  decideFromApproval(companyId: string, approvalId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; decisionNote: string }): Promise<void>;
+}
+
 export interface ApprovalServiceDeps {
   db: Database;
   log: Logger;
   wakes: Pick<WakeService, "enqueue">;
   governance: GovernanceBlockers;
+  /** Where a tool call's decision goes, whichever door it arrived through. */
+  toolActions: ToolActionsSeam;
 }
 
 /**
@@ -43,9 +54,13 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     return (await findAgent(tx, companyId, requestedBy.id))?.name ?? "An agent";
   }
 
-  /** The provider the governance recompute asks: the oldest open approval linked to the task. */
+  /**
+   * The provider the governance recompute asks: the oldest open approval linked to the task. A `tool_action`
+   * approval is skipped — the tool layer has its own provider, whose sentence names the tool the call is for, and
+   * two providers answering about one row would race on `since` for which sentence the task shows.
+   */
   const provider = async (tx: Executor, companyId: string, taskId: string) => {
-    const [oldest] = await repo.listOpenApprovalsForTask(tx, companyId, taskId);
+    const [oldest] = (await repo.listOpenApprovalsForTask(tx, companyId, taskId)).filter((row) => row.kind !== "tool_action");
     if (!oldest) return null;
     const row = repo.toApproval(oldest);
     return { code: "approval_pending" as const, params: { title: row.title, agent: await requesterName(tx, companyId, row.requestedBy) }, since: oldest.createdAt };
@@ -82,6 +97,18 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     decisionNote: string,
     decidedBy: Actor,
   ): Promise<Approval> {
+    // P5a, the other door: the operator can decide a tool call from the Approvals page as well as from the inbox
+    // row, and both have to do exactly the same thing — check the signature, make the call, release the sentence.
+    // The tool layer owns all of that, so this hands the decision over whole rather than half-deciding it here.
+    if (next !== "revision_requested") {
+      const found = await repo.findApproval(db, companyId, id);
+      if (found?.kind === "tool_action") {
+        await deps.toolActions.decideFromApproval(companyId, id, next, decidedBy, { rememberForThisTool: false, decisionNote });
+        const after = await repo.findApproval(db, companyId, id);
+        if (!after) throw new NotFoundError("Approval not found", { approvalId: id });
+        return repo.toApproval(after);
+      }
+    }
     const { approval, wake } = await db.transaction(async (tx) => {
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });

@@ -1,6 +1,10 @@
 # P5a: Secrets, the tool-access model, and enforcement — Implementation Plan
 
-**Status:** Not started. Branch `p5a-secrets-tool-access` (the worktree already exists at `.worktrees/p5a`), cut from `main` at `9cd7a61`.
+**Status: Complete.** All fifteen tasks are done on branch `p5a-secrets-tool-access` (worktree `.worktrees/p5a`), cut from `main` at `9cd7a61`.
+
+**What shipped.** The secrets vault grew versions, rotation, bindings, usage and access events, provider configs, agent-raised proposals with approve and reject, and user secret definitions — and still has no endpoint, anywhere, that returns a stored value. The tool-access model shipped whole: applications, connections, catalogue entries with a derived effect the operator can correct, profiles with entries and bindings, policies with ordering, duplication and a test endpoint, grants and delegations, invocations and call events, an audit trail, approval-gated signed action requests, rate-limit counters, runtime slots and stdio templates. Enforcement is real rather than advisory because a tool call runs in the server process: `allowedToolClasses` is read before any allow, binding a write connection to a reviewed agent is refused in one sentence, the low-trust boundary carries its allowed secret bindings, and `HARNESS_SECRET_KEYS` is still six model-provider keys long with a test that fails if it grows. The agent sees its tools as dynamic MCP tools and can ask for a credential it has not got; the operator reads every decision on `/c/[slug]/apps`, `/c/[slug]/secrets` and `/c/[slug]/tools`, and answers the two new inbox decisions there.
+
+**Left to P5b on purpose:** the `APP_DEFINITIONS` gallery and the connect wizard, the Composio / Arcade / Zapier / Executor aggregators with their snapshots and freshness, the OAuth connect flow (`tool_oauth_states`, PKCE, the callbacks, `connection_token_issuances`), the outbound MCP gateway and the inbound public MCP server, every channel, and browser-use. **Left to P6:** `connection_grant_members` and per-user secret values, both of which need real users. **Not built, deliberately:** `POST /agents/me/secrets/:key/value`, `tool_action_request_deliveries`, call preflight, operator test calls, the usage rollup, and `tool_runtime_metric_counters` — the P5a plan's "Where Paperclip's model and ours disagree" table carries the reason for each.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -289,7 +293,7 @@ The whole surface in one commit, so every later task imports a name that already
 - **Modify, because this commit changes a list they assert by exact equality** (see the table above; without these four the shared, server and web suites all go red on this commit and stay red): `packages/shared/src/api/blockers.test.ts`, `packages/shared/src/domain/claims.test.ts`, `apps/server/src/routes/openapi.test.ts`, `apps/web/src/messages/en.json`
 - Test: the two new `.test.ts` files above, plus `claims.test.ts`, `secrets.test.ts`, `blockers.test.ts`, `governance.test.ts`
 
-- [ ] **Step 0: Re-measure the baseline**
+- [x] **Step 0: Re-measure the baseline**
 
 On the branch point, run each suite and write the numbers down; every "baseline + k" in this plan is relative to them.
 
@@ -317,7 +321,7 @@ grep -rn "NAV_ITEMS.map" apps/web/src
 
 If any of those has moved since `10792a3`, the moved number wins over this plan.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/shared/src/domain/tool-policy.test.ts`:
 
@@ -601,7 +605,7 @@ describe("P5a contracts on existing unions", () => {
 
 (`approvalFixture` and `proposalFixture` are module-scope literals the implementer writes beside the file's existing `base`, parsed by `Approval` and `CompanySecretProposal` respectively so a missing field fails here rather than in the web.)
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/shared test
@@ -609,7 +613,7 @@ pnpm --filter @hindsight-os/shared test
 
 Expected: the two new files fail to resolve (`Cannot find module './tool-policy'`, `'./tool-access'`), and the three appended blocks fail on missing exports (`tools:read`, `CompanySecretVersion`, `tool_action`).
 
-- [ ] **Step 3: The claim namespace**
+- [x] **Step 3: The claim namespace**
 
 In `packages/shared/src/domain/claims.ts`, add three values to `CLAIMS`, in the alphabetical position the array already keeps: `"tools:read"`, `"tools:request"`, `"tools:use"` — after `"routines:write"` and before `"secrets:metadata:read"` is wrong alphabetically; the array's real order is alphabetical, so they go after `"secrets:values:read"` and before `"workspace:control"`. Then extend the standard preset:
 
@@ -633,7 +637,7 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
 
 Leave `LOW_TRUST_TOOL_CLASSES` exactly as it is and replace its comment's promise with the fact: it now has a reader, `toolClassOf` in `domain/tool-policy.ts`, enforced by `decideToolAccess`.
 
-- [ ] **Step 4: The pure policy decision**
+- [x] **Step 4: The pure policy decision**
 
 Create `packages/shared/src/domain/tool-policy.ts`. **It imports `zod`-free, node-free: one local domain module and nothing else**, because it is re-exported from the barrel and therefore reaches the browser (see "Where the hashing lives"). If you find yourself typing `import … from "node:…"` in this file, the function belongs in `apps/server/src/crypto/tool-hashes.ts` instead.
 
@@ -791,7 +795,7 @@ export function stableStringify(value: unknown): string {
 }
 ```
 
-- [ ] **Step 5: The API schemas**
+- [x] **Step 5: The API schemas**
 
 Create `packages/shared/src/api/tool-access.ts`. Every shape below is read by a route in a later task; the ones an operator never sees (`ToolAccessSnapshot`, the counters) stay in `domain/`.
 
@@ -954,7 +958,7 @@ export const AgentToolResult = z.object({ status: z.enum(["ok", "denied", "await
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 ```
 
-- [ ] **Step 6: The additions to existing contracts**
+- [x] **Step 6: The additions to existing contracts**
 
 `packages/shared/src/api/secrets.ts` — keep every existing export byte-for-byte (P1 and the Claude sign-in import them) and append:
 
@@ -1078,7 +1082,7 @@ Keep `ApprovalCreate`'s `kind` exclusion list in step: it becomes `ApprovalKind.
 
 `packages/shared/src/index.ts` — two lines: `export * from "./api/tool-access";` and `export * from "./domain/tool-policy";`. **Not** `tool-hashes`: it is not in this package.
 
-- [ ] **Step 6b: The four exact-equality assertions this commit breaks**
+- [x] **Step 6b: The four exact-equality assertions this commit breaks**
 
 Three of these are outside `packages/shared`, which is exactly why they are easy to miss. None of them is a judgement call; each is one line.
 
@@ -1098,7 +1102,7 @@ Three of these are outside `packages/shared`, which is exactly why they are easy
    ```
    Task 14's `en.json` step then adds only the `apps`, `secrets`, `tools` and `decisions.sentence` blocks and must **not** re-add these two.
 
-- [ ] **Step 7: Run green**
+- [x] **Step 7: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck
@@ -1109,7 +1113,7 @@ Expected: shared **baseline + 25** — count the new `it` blocks you actually wr
 
 `pnpm --filter @hindsight-os/web typecheck` and `pnpm --filter @hindsight-os/server typecheck` will both fail on the new `allowedSecretBindings` required by `LowTrustBoundary` fixtures — **that is expected and Task 3 Step 6 fixes the server, Task 14 the web**; if the failure is anything else, stop and read it. The **server test suite** must still be green after Step 6b: if `openapi.test.ts` is red, item 3 was missed.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```
 feat(shared): tool-access contracts, the pure policy decision, and the vault's versions, bindings and proposals
@@ -1127,7 +1131,7 @@ feat(shared): tool-access contracts, the pure policy decision, and the vault's v
 - **Modify, because this commit changes a list it asserts by exact equality:** the `EXPECTED_TABLES` array at `packages/db/src/migrate.test.ts:9-11`
 - Test: `packages/db/src/migrate.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 **First, the assertion that otherwise turns this package red with no mention of P5a anywhere in the failure.** `packages/db/src/migrate.test.ts` exports `EXPECTED_TABLES` (lines 9-11) and asserts it at line 40 with `expect(rows.map((r) => r.table_name)).toEqual(EXPECTED_TABLES)` — **exact ordered equality** against `order by table_name`. Twenty-two new tables means twenty-two new entries, in sorted position. Replace the array with this (37 existing + 22 new = **59**, sorted with `LC_ALL=C sort`, which is what the database's `order by table_name` gives for these names):
 
@@ -1238,7 +1242,7 @@ describe("0008 secrets and tool access", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 pnpm --filter @hindsight-os/db test
@@ -1246,7 +1250,7 @@ pnpm --filter @hindsight-os/db test
 
 Expected: the `EXPECTED_TABLES` equality fails with 22 names on one side only, and the new block fails with 22 missing names.
 
-- [ ] **Step 3: The enums and the secrets tables**
+- [x] **Step 3: The enums and the secrets tables**
 
 In `packages/db/src/schema.ts`, after the P3 enum block, add:
 
@@ -1461,7 +1465,7 @@ export const userSecretDefinitions = hos.table(
 );
 ```
 
-- [ ] **Step 4: The tool-access tables**
+- [x] **Step 4: The tool-access tables**
 
 Sixteen more, in the order a reader needs them (the last of them, `tool_access_audit_events`, is the table whose Drizzle export is named `toolAuditEvents` — mind the mismatch when you add it to the barrel). Only the columns that differ from the obvious are commented.
 
@@ -1877,7 +1881,7 @@ export const toolAuditEvents = hos.table(
 );
 ```
 
-- [ ] **Step 5: Generate the migration and add the backfill by hand**
+- [x] **Step 5: Generate the migration and add the backfill by hand**
 
 ```bash
 pnpm db:generate --name secrets_and_tool_access
@@ -1901,7 +1905,7 @@ Then run the migration against the test database and the dev database:
 pnpm db:up && pnpm db:migrate
 ```
 
-- [ ] **Step 6: Export and run green**
+- [x] **Step 6: Export and run green**
 
 Add all twenty-two new tables and all six new enums to `packages/db/src/index.ts`'s re-export list beside the P3 tables, then:
 
@@ -1911,7 +1915,7 @@ pnpm --filter @hindsight-os/db test && pnpm --filter @hindsight-os/db typecheck
 
 Expected: db **baseline + 6** (the existing `EXPECTED_TABLES` test stays one test and goes green with the new array; the six new `it` blocks are the ones above). If `EXPECTED_TABLES` is still red here, the array in Step 1 and the tables in Steps 3 and 4 disagree — read the diff, do not edit the assertion to match whatever shipped.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(db): the secrets vault's versions, bindings and proposals, and the tool-access tables
@@ -1929,7 +1933,7 @@ The existing service keeps every signature it has. P1's onboarding, the Claude s
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/secrets.test.ts` (extend), `apps/server/src/services/secrets.test.ts` (new)
 
-- [ ] **Step 0: Give the harness a `services` handle**
+- [x] **Step 0: Give the harness a `services` handle**
 
 Every service test in this plan reaches a service that no request can reach, and **`ctx.runtime` is not where they live**. `createRuntime` (`apps/server/src/runtime/index.ts:54-82`) returns `bus, runs, wakes, blockers, agents, budgets, costs, scheduler, executor, watchdog, recovery, harnessConfigured, tick, registerPhase, kick, drain, start, stop, attachSupervisor, supervisor` and nothing else; `secrets` is handed *in* on `deps.services` and never re-exposed. `createServices` (`apps/server/src/app.ts`) already returns a bag that includes it, and `createApp` already accepts that bag as its optional `services` argument — so the harness is building one and throwing the reference away.
 
@@ -1956,7 +1960,7 @@ const app = createApp({ config, deps, services });
 
 `ctx.runtime` keeps working and keeps meaning the same thing (`services.runtime`), so no existing test changes. Run the full server suite before going further: this step must be a no-op for all 449.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/secrets.test.ts` (new; the unit-level invariants that no route can express):
 
@@ -2108,7 +2112,7 @@ describe("the vault's API", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/services/secrets.test.ts src/routes/secrets.test.ts
@@ -2116,7 +2120,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: `ctx.services.secrets.rotate is not a function`, and 404 on every new route.
 
-- [ ] **Step 3: The repositories**
+- [x] **Step 3: The repositories**
 
 Four small modules in the shape the existing repos use (a plain function per query, `Executor` as the first argument so a caller can pass a transaction):
 
@@ -2125,7 +2129,7 @@ Four small modules in the shape the existing repos use (a plain function per que
 - `repos/secret-provider-configs.ts`: `ensureBuiltIn(tx, companyId)` (insert-on-conflict-do-nothing the single `local_encrypted` row), `listProviders(db, companyId)`.
 - `repos/user-secret-definitions.ts`: `insertDefinition`, `listDefinitions`, `findDefinitionByKey`, `archiveDefinition`.
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 `apps/server/src/services/secrets.ts` keeps its existing `SecretsServiceDeps`, its `aad` helper and its `requireBox` / `requireCompany` guards. `put` gains a version write; everything else is new. The important shapes:
 
@@ -2173,7 +2177,7 @@ plus `versions(companyId, key)` (newest first, mapping `fingerprintSha256` to it
 
 `remove` gains one line: deleting a secret that still has a required binding is `409 conflict` with the binding's target named, because deleting it would break a connection silently.
 
-- [ ] **Step 5: The routes**
+- [x] **Step 5: The routes**
 
 `apps/server/src/routes/secrets.ts` keeps `listRoute`, `putRoute` and `deleteRoute` exactly as they are — `listRoute`'s response schema changes from `CompanySecretList` to `CompanySecretDetailList`, which is a superset, and the web's one existing caller (`usePutSecret`) does not read the list. Add:
 
@@ -2192,7 +2196,7 @@ Every one of them is an operator route and **none** goes in `AGENT_ALLOWLIST`; `
 
 Eight paths; `GET`/`POST` on `/user-secrets` share one path key, so **`doc.paths` grows by 7**: `…/secrets/{key}/rotate`, `…/secrets/{key}/versions`, `…/secret-access-events`, `…/secret-providers`, `…/user-secrets`, `…/user-secrets/{key}`, `…/user-secrets/{key}/value`. The components they register are `CompanySecretDetail`, `CompanySecretDetailList`, `CompanySecretVersion`, `CompanySecretVersionList`, `CompanySecretRotate`, `SecretAccessEvent`, `SecretAccessEventList`, `SecretProviderConfig`, `SecretProviderConfigList`, `UserSecretDefinition`, `UserSecretDefinitionCreate`, `UserSecretDefinitionList`. **Add both sets to `apps/server/src/routes/openapi.test.ts` in this step** — the path list at line 12 and the `components` array at line 124, each in sorted position — then run the suite and let the `toEqual` diff confirm the exact set; it is the authority, not this paragraph. Delete nothing.
 
-- [ ] **Step 6: Make the rest of the server compile again**
+- [x] **Step 6: Make the rest of the server compile again**
 
 Task 1 added `allowedSecretBindings` to `LowTrustBoundary` with a `.default([])`, so parsed input is fine; what breaks is every *literal* boundary object in server code and tests. Fix them by adding `allowedSecretBindings: []`:
 
@@ -2202,7 +2206,7 @@ pnpm --filter @hindsight-os/server typecheck 2>&1 | grep -n "allowedSecretBindin
 
 The known sites are `apps/server/src/services/trust.test.ts`, `apps/server/src/routes/trust.test.ts` and `apps/server/src/services/agents.test.ts`. Add the field; change no assertion.
 
-- [ ] **Step 7: Run green**
+- [x] **Step 7: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2210,7 +2214,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **baseline + 13** (7 service, 6 route) and **every existing test green again**, including `openapi.test.ts` — if it is still red, Step 5's two lists were not updated. `pnpm --filter @hindsight-os/server typecheck` clean.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```
 feat(server): secret versions, rotation, access events, provider configs and user secret definitions
@@ -2228,7 +2232,7 @@ Roadmap Sequencing-note item 3. A binding says which vault key a connection (or 
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/services/secret-bindings.test.ts` (new), `apps/server/src/routes/trust.test.ts` (extend)
 
-- [ ] **Step 0: The two fixtures this task introduces, written in full**
+- [x] **Step 0: The two fixtures this task introduces, written in full**
 
 `aConnection` is used by Tasks 4, 6 and 9, and `bind` by Tasks 4 and 9, so both are written here, once, in `apps/server/src/test/fixtures.ts`.
 
@@ -2299,7 +2303,7 @@ export async function bind(ctx: TestContext, companyId: string, input: Record<st
 
 One-letter names fail `Slug` min 2, hence "CTO" and "Writer" (the Conventions note). `aConnection`'s agent is deliberately called **CTO**, because Task 6's low-trust refusal test asserts a sentence that names the *connection*, and Task 14's web fixtures use "CTO" for the same agent.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/secret-bindings.test.ts`:
 
@@ -2403,13 +2407,13 @@ it("moving an agent back to standard clears the boundary, and with it the key al
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/services/secret-bindings.test.ts src/routes/trust.test.ts
 ```
 
-- [ ] **Step 3: The repository and the resolver**
+- [x] **Step 3: The repository and the resolver**
 
 `repos/company-secret-bindings.ts`: `insertBinding`, `listBindingsFor(db, companyId, targetType, targetId)`, `listBindingsByKey(db, companyId, key)`, `deleteBinding`, `deleteBindingsFor`.
 
@@ -2461,7 +2465,7 @@ async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly s
   secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
 ```
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path | Body | Answers |
 |---|---|---|---|
@@ -2471,7 +2475,7 @@ async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly s
 
 Operator-only, all three. **`doc.paths` grows by 2** (`GET` and `POST` share `/secret-bindings`; `DELETE` adds `/secret-bindings/{id}`) and the components by 3 (`CompanySecretBinding`, `CompanySecretBindingCreate`, `CompanySecretBindingList`). Update both lists in `apps/server/src/routes/openapi.test.ts` in this step and let the `toEqual` diff confirm.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2479,7 +2483,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **baseline + 22** (Task 3's 13, plus 7 binding tests and 2 trust tests) and `openapi.test.ts` green. Count what the runner reports, not this number.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): secret bindings, and the reviewed agent's allowed secret keys
@@ -2497,7 +2501,7 @@ An agent that needs a credential it has not got raises a proposal. It becomes on
 - **Modify, because this commit registers routes and adds a catalog entry:** `apps/server/src/routes/openapi.test.ts`, **`packages/agent-mcp/src/catalog.test.ts`**
 - Test: `apps/server/src/services/secret-proposals.test.ts` (new), `apps/server/src/routes/agent-secret-proposals.test.ts` (new), `apps/server/src/auth/agent-surface.test.ts` (unchanged, but must stay green)
 
-- [ ] **Step 0: Two fixtures, used only by this task**
+- [x] **Step 0: Two fixtures, used only by this task**
 
 In `apps/server/src/test/fixtures.ts`, beside `aConnection`:
 
@@ -2506,7 +2510,7 @@ In `apps/server/src/test/fixtures.ts`, beside `aConnection`:
 
 Both exist because "a run-bound agent key" is four lines nobody should retype, and because `tools:request` is granted per agent (Task 1), so an agent that may raise a proposal needs an explicit `extraClaims: ["tools:request"]` — `anAgentOnATask` adds it by default and `opts.claims.revoked` takes it away again.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/agent-secret-proposals.test.ts`:
 
@@ -2608,13 +2612,13 @@ describe("the operator decides", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/agent-secret-proposals.test.ts
 ```
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/secret-proposals.ts`, built like `createInteractionService` (P3) and taking the same seams:
 
@@ -2689,7 +2693,7 @@ it("a run advancing does not clear a pending credential question", async () => {
   "tools:request": "ask for a credential",
 ```
 
-- [ ] **Step 4: The routes and the agent door**
+- [x] **Step 4: The routes and the agent door**
 
 Agent-facing, in `apps/server/src/routes/agent-governance.ts` beside the P3 governance routes (an agent key, no run required — the Playwright flow drives it from outside a run, exactly as P3's approvals do):
 
@@ -2707,7 +2711,7 @@ Operator-facing, in a new `apps/server/src/routes/secret-proposals.ts`:
 
 **`doc.paths` grows by 5**: `/api/v1/agents/me/secret-proposals` (GET and POST share it), `/api/v1/agents/me/secrets`, `/api/v1/companies/{companyId}/secret-proposals`, `…/secret-proposals/{id}/approve`, `…/secret-proposals/{id}/reject`. The components are `CompanySecretProposal`, `CompanySecretProposalCreate`, `CompanySecretProposalList`, `CompanySecretProposalApprove`, plus whatever shape `GET /agents/me/secrets` answers with — give it its own `.meta({ id: "AgentSecretList" })` in `packages/shared/src/api/secrets.ts` rather than reusing `CompanySecretDetailList`, because an agent sees key, name and usage guidance and must not see a fingerprint or a rotation date. Update both lists in `apps/server/src/routes/openapi.test.ts`.
 
-- [ ] **Step 5: The MCP tool**
+- [x] **Step 5: The MCP tool**
 
 One descriptor in `packages/agent-mcp/src/catalog.ts`, written in the same shape as `request_approval`:
 
@@ -2731,7 +2735,7 @@ Insert `define({ name: "request_credential", … })` **immediately before** the 
 
 That keeps `api_request` last, keeps `liveTools().toHaveLength(CATALOG.length)` true (the new tool is live, not a stub), and puts the new tool beside the other two things an agent asks the operator for. Then one new `it` block asserts the tool exists, is live, and carries exactly `["tools:request"]` as its claims.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2740,7 +2744,7 @@ pnpm --filter @hindsight-os/agent-mcp test
 
 Expected: server **+11** (10 proposal tests plus the release test in Step 3) and `openapi.test.ts` green; agent-mcp **+1**, with the two existing catalog tests green rather than merely still present — if "lists the P2 tool set" or "keeps the generic request last" is red, the insertion point was wrong.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): agent-raised secret proposals with approve and reject in the inbox
@@ -2759,7 +2763,7 @@ The server becomes an MCP client. An application is a provider; a connection is 
 - Test: `apps/server/src/routes/tool-connections.test.ts` (new), `apps/server/src/services/tool-catalog.test.ts` (new), `apps/server/src/crypto/tool-hashes.test.ts` (new)
 - Reuses, does not redefine: `aConnection` from `apps/server/src/test/fixtures.ts` (Task 4 Step 0)
 
-- [ ] **Step 0: The connector seam, the harness field, and the fake — all three, before any test**
+- [x] **Step 0: The connector seam, the harness field, and the fake — all three, before any test**
 
 Four small changes, and they have to be made together or the tests in Step 1 have nowhere to plug in. **`createTestContext` has no `deps` override today**: its options are only `{ hindsight?, runtime?, claimLockTimeoutMs? }` (verified on `main`), and `AppDeps` has no `mcp` field. So:
 
@@ -2843,7 +2847,7 @@ export function createFakeMcp() {
 
 Its surface is therefore exactly `connector`, `serve`, `answer`, `fail`, `failConnect`, `calls`, `opened`, `reset` — the two the earlier draft of this plan forgot (`failConnect`, `opened`) are the ones Tasks 6 and 11 lean on hardest.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/tool-catalog.test.ts`:
 
@@ -2973,13 +2977,13 @@ describe("applications and connections", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/tool-connections.test.ts src/services/tool-catalog.test.ts
 ```
 
-- [ ] **Step 3: The MCP client**
+- [x] **Step 3: The MCP client**
 
 `apps/server/src/mcp/client.ts`. One small module, the only place in the server that knows the SDK exists, so a test can replace it wholesale.
 
@@ -3040,7 +3044,7 @@ export const defaultConnector: McpConnector = async (input) => {
 
 Move `"@modelcontextprotocol/sdk": "1.32.1"` from `devDependencies` to `dependencies` in `apps/server/package.json` (same version), and `pnpm install`.
 
-- [ ] **Step 4: Risk classification and the version hash**
+- [x] **Step 4: Risk classification and the version hash**
 
 Two pure helpers, and **they do not live in the same file** (see "Where the hashing lives"). `classifyRisk` is a regex over a name, so it goes in `packages/shared/src/domain/tool-policy.ts` beside `toolClassOf` and the web shows the same badge the server stored. `toolVersionHash` needs `createHash`, so it goes in a new server-only module with `canonicalArgumentsHash`, which Tasks 9 and 10 also need.
 
@@ -3108,7 +3112,7 @@ describe("the two P5a hashes", () => {
 });
 ```
 
-- [ ] **Step 5: The service and the routes**
+- [x] **Step 5: The service and the routes**
 
 `apps/server/src/services/tool-connections.ts` owns applications, connections, grants, delegations, health and the catalog. The parts worth spelling out:
 
@@ -3170,7 +3174,7 @@ The routes, all operator-only:
 
 **`doc.paths` grows by 12** — one key per distinct path, methods sharing a key: `/tool-applications`, `/tool-applications/{id}`, `/tool-connections`, `/tool-connections/{id}`, `…/{id}/catalog`, `…/{id}/catalog/refresh`, `…/{id}/catalog/{entryId}`, `…/{id}/health-check`, `…/{id}/grants`, `…/{id}/grants/{grantId}`, `…/{id}/grants/{grantId}/delegations`, `…/{id}/grants/{grantId}/delegations/{delegationId}`. The components are `ToolApplication`, `ToolApplicationList`, `ToolApplicationCreate`, `ToolConnection`, `ToolConnectionList`, `ToolConnectionCreate`, `ToolConnectionPatch`, `ToolCatalogEntry`, `ToolCatalogEntryList`, `ToolCatalogRefresh`, `ConnectionGrant`, `ConnectionGrantList`, `ConnectionGrantCreate`, `ConnectionGrantDelegationCreate`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3179,7 +3183,7 @@ pnpm --filter @hindsight-os/shared test
 
 Expected: server **+15** (13 route and catalog tests, plus the two hash tests in `crypto/tool-hashes.test.ts`), shared **+2** (`classifyRisk`), `openapi.test.ts` green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): tool applications, connections, grants, and the catalog read over MCP
@@ -3194,10 +3198,11 @@ A profile is a named set of tools; a binding attaches it to the company, an agen
 **Files:**
 - Create: `apps/server/src/repos/tool-profiles.ts`, `apps/server/src/services/tool-profiles.ts`, `apps/server/src/routes/tool-profiles.ts`
 - Modify: `apps/server/src/app.ts`, `apps/server/src/services/tool-connections.ts` (reuse its catalog reader), `apps/server/src/services/trust.ts` (`assertCanBindConnection` gains its two profile call sites), `apps/server/src/test/fixtures.ts` (Step 0)
+- **Modified as built, beyond the list above** (each is explained in the step that needed it): `packages/shared/src/domain/tool-policy.ts` (an exclude now wins across profiles, which is what the Decisions section says and what the per-profile `continue` did not do), `packages/shared/src/api/tool-access.ts` (seven `export type` siblings for schemas that had only a value export), `apps/server/src/repos/tool-catalog-entries.ts` (`listEntriesWithApplication`, `touchLastSeen`), `apps/server/src/repos/projects.ts` (`projectIdsForAgent`). `trust.ts` itself needed no edit: `assertCanBindConnection` already had the shape the profile call sites need.
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/tool-profiles.test.ts` (new)
 
-- [ ] **Step 0: `aCatalog` and `aProfile`, written in full**
+- [x] **Step 0: `aCatalog` and `aProfile`, written in full**
 
 `aCatalog` is used by Tasks 7 and 8; `aProfile` only by this one, but it is written here beside it. Both go in `apps/server/src/test/fixtures.ts`.
 
@@ -3239,7 +3244,7 @@ export async function aProfile(
 
 Note what `aCatalog` returns: `{ company, application, connection, agent, otherAgent, project, task, entries }`. The tests below destructure `{ company, connection, agent, entries }` out of it; `entries.create_page.id` is a catalog entry id, which is what the policy test endpoint takes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("tool profiles", () => {
@@ -3324,13 +3329,13 @@ describe("tool profiles", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/tool-profiles.test.ts
 ```
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/tool-profiles.ts`. The one method everything else leans on:
 
@@ -3356,7 +3361,7 @@ async effectiveTools(companyId: string, agentId: string): Promise<ToolCatalogEnt
 
 `duplicate` copies `defaultAction`, `description` and every entry under `key + "-copy"` (and `"-copy-2"` and so on when taken), and copies no binding — a copy that was live the moment it was made would be a trap.
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path |
 |---|---|
@@ -3373,15 +3378,15 @@ async effectiveTools(companyId: string, agentId: string): Promise<ToolCatalogEnt
 
 > **Route-shape trap.** `effective/agents/{agentId}` sits where `{id}` does. `agent-surface.ts`'s matcher only treats a segment as a slot when it parses as a uuid, so `effective` can never be mistaken for a profile id — but Hono's router is first-match, so **register the `effective` route before the `{id}` route** or `GET …/tool-profiles/effective` resolves to the detail handler and answers a 400 on the uuid param. The existing `goals/tree` route has the same shape; follow it.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+8**, `openapi.test.ts` green.
+Expected: server **+9** (498 → 507: the eight tests above, plus one more for the profile-entry call site of `assertCanBindConnection`), `openapi.test.ts` green at **145** paths and **195** components.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): tool profiles, bindings, the effective profile per agent, and the new-tools review
@@ -3400,7 +3405,7 @@ The policy list is the operator's one ordered rulebook. Everything it can decide
 - Test: `apps/server/src/routes/tool-policies.test.ts` (new), `apps/server/src/services/tool-rate-limits.test.ts` (new)
 - Reuses, does not redefine: `aCatalog` from `apps/server/src/test/fixtures.ts` (Task 7 Step 0)
 
-- [ ] **Step 0: `aPolicy`, written in full**
+- [x] **Step 0: `aPolicy`, written in full**
 
 Used by Tasks 8, 9 and 10, so it is written once here, in `apps/server/src/test/fixtures.ts`:
 
@@ -3417,7 +3422,7 @@ export async function aPolicy(ctx: TestContext, companyId: string, body: Record<
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/tool-policies.test.ts`:
 
@@ -3511,9 +3516,9 @@ describe("rate-limit counters", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The counter**
+- [x] **Step 3: The counter**
 
 `apps/server/src/repos/tool-rate-limits.ts`. One statement, so the increment is atomic and the second caller cannot read a stale count:
 
@@ -3548,7 +3553,7 @@ export function rateWindow(kind: ToolRateWindowKind, now: Date): { start: Date; 
 
 `toolPolicies.consume(companyId, policyId, counterKey, windowKind, now)` wraps both and compares against the policy's configured `limit`, returning `{ count, limited, resetAt }`.
 
-- [ ] **Step 4: The service and the routes**
+- [x] **Step 4: The service and the routes**
 
 `reorder(companyId, policyIds)` requires the list to be a permutation of every policy in the company (400 otherwise), then writes `priority = index` for each in one transaction — so the list the operator dragged is the list that runs, and there is no second place where an order is implied.
 
@@ -3558,7 +3563,7 @@ Routes, operator-only: `GET` / `POST` `/tool-policies`, `PATCH` / `DELETE` `/too
 
 **`doc.paths` grows by 7**: `/tool-policies`, `/tool-policies/{id}`, `…/{id}/duplicate`, `…/{id}/revoke`, `/tool-policies/reorder`, `/tool-policies/test`, `/tool-policies/trust-rules`. The components are `ToolPolicy`, `ToolPolicyList`, `ToolPolicyCreate`, `ToolPolicyPatch`, `ToolPolicyReorder`, `ToolPolicyTest`, `ToolPolicyTestResult`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3566,7 +3571,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+9**, `openapi.test.ts` green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): ordered tool policies, the what-would-happen test, and rate-limit counters
@@ -3585,7 +3590,7 @@ The centre of P5a. One endpoint: an agent, inside a run, asks for a tool by name
 - Test: `apps/server/src/routes/agent-tools.test.ts` (new), `apps/server/src/runtime/executor-env.test.ts` (new), `apps/server/src/routes/tool-audit.test.ts` (new)
 - Reuses, does not redefine: `aConnection`, `bind` (Task 4 Step 0), `aPolicy` (Task 8 Step 0)
 
-- [ ] **Step 0: `aGrantedCatalog`, written in full**
+- [x] **Step 0: `aGrantedCatalog`, written in full**
 
 The fixture the whole task runs on, and the one Task 10 and Task 11 import. It goes in `apps/server/src/test/fixtures.ts`.
 
@@ -3633,7 +3638,7 @@ export async function aGrantedCatalog(ctx: TestContext, toolNames: string[], opt
 
 **`withRun: false` returns a standing key with no run header**, which is the shape the "a call without a run is refused" test needs — see the note beside that test for which status that is.
 
-- [ ] **Step 1: Write the guard-rail test first**
+- [x] **Step 1: Write the guard-rail test first**
 
 `apps/server/src/runtime/executor-env.test.ts`. This one exists to fail loudly if anyone ever widens the child's environment, and it is written before a line of the invocation path.
 
@@ -3678,7 +3683,7 @@ describe("the agent's child environment", () => {
 });
 ```
 
-- [ ] **Step 2: Write the invocation tests**
+- [x] **Step 2: Write the invocation tests**
 
 `apps/server/src/routes/agent-tools.test.ts`:
 
@@ -3843,7 +3848,7 @@ describe("an agent calls a tool", () => {
 });
 ```
 
-- [ ] **Step 3: Run them and watch them fail**
+- [x] **Step 3: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/runtime/executor-env.test.ts src/routes/agent-tools.test.ts
@@ -3851,7 +3856,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: the first two guard-rail assertions **pass already** (nothing has changed `HARNESS_SECRET_KEYS`) and the rest 404. That is the right shape: the guard rail is a tripwire, not a feature.
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 `apps/server/src/services/tool-invocations.ts`. One method does the work, in six steps that each write a `tool_call_events` row so a half-finished call can be read afterwards.
 
@@ -3897,7 +3902,7 @@ The details that matter:
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
 ```
 
-- [ ] **Step 5: The routes and the allowlist**
+- [x] **Step 5: The routes and the allowlist**
 
 Agent-facing (`routes/agent-tools.ts`):
 
@@ -3914,7 +3919,7 @@ Operator-facing (`routes/tool-audit.ts`):
 
 **`doc.paths` grows by 5**: `/api/v1/agents/me/tools`, `/api/v1/agents/me/tools/{name}/call`, `/api/v1/companies/{companyId}/tool-invocations`, `…/tool-invocations/{id}`, `…/tool-audit`. The components are `AgentTool`, `AgentToolList`, `AgentToolCall`, `AgentToolResult`, `ToolValueSummary`, `ToolInvocationSummary`, `ToolInvocationList`, `ToolInvocationDetail` (the summary plus its `tool_call_events`), `ToolAuditEvent`, `ToolAuditEventList`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3922,7 +3927,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+18** (3 executor-env, 14 agent-tools, 1 audit) and every existing test still green — in particular `agent-surface.test.ts`, whose route-table walk now covers eleven more operator routes, and `openapi.test.ts`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): the tool invocation path with policy enforcement, redaction and an audit trail
@@ -3942,7 +3947,7 @@ When the decision is `require_approval`, the call stops and becomes one inbox de
 - Test: `apps/server/src/routes/tool-action-requests.test.ts` (new)
 - Reuses, does not redefine: `aGrantedCatalog` (Task 9 Step 0), `aPolicy` (Task 8 Step 0)
 
-- [ ] **Step 0: `onlyActionRequest` and `onlyInvocation`**
+- [x] **Step 0: `onlyActionRequest` and `onlyInvocation`**
 
 Two readers, in `apps/server/src/test/fixtures.ts`, so eight tests below do not each spell out "list it and take the first, and fail loudly if there is more than one":
 
@@ -3962,7 +3967,7 @@ export async function onlyInvocation(ctx: TestContext, companyId: string): Promi
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("a call that needs the operator", () => {
@@ -4082,9 +4087,9 @@ describe("a call that needs the operator", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The signature**
+- [x] **Step 3: The signature**
 
 In `apps/server/src/services/tool-action-requests.ts`, two functions and one dependency — the instance key the secret box already loads (`apps/server/src/crypto/secret-box.ts`), so there is no second key to manage:
 
@@ -4108,7 +4113,7 @@ function verify(instanceKey: string, canonicalHash: string, signature: string | 
 
 An instance with no key cannot sign, so with `box === null` the whole `require_approval` path answers the agent `failed` with "Approvals for tool calls are not configured on this instance" rather than executing unsigned. (In practice the CLI's `onboard` always generates one; this is the same 503-shaped honesty the vault already has.)
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 - `open(invocation, entry, connection, args)` — called by Task 9's step 2 when the decision is `require_approval`. In one transaction: set the invocation `awaiting_approval`; insert the action request with `canonicalArgumentsHash = canonicalArgumentsHash(args)`, `argumentsPreview` (each value `JSON.stringify`'d, truncated to 500 characters, at most 20 keys, keys in the order the agent sent them) and `expiresAt = now + 24h`; create an approval of kind `tool_action` with `subject: { kind: "tool_call", … }` through `approvals.createWithin` (the P3 seam, so one approval machinery serves all of them); set the task's blocker to `tool_approval_pending` with `params: { agent, tool }`. **The arguments themselves are held nowhere**: the executing step reads them back from the agent's retry? No — it cannot. See the next bullet.
 - **Where the arguments live.** They cannot be re-sent by the agent (the run may be over) and they must not be stored in the clear beside an audit table the operator browses. They are sealed with the same `SecretBox` the vault uses, under associated data `action_request:{id}`, and stored in **`tool_action_requests.sealedArguments` (`sealed_arguments text`), which Task 2's schema block already declares and Task 2 Step 1 already asserts** — if that column is not in `0008`, stop and fix `0008` rather than writing a second migration here. The seal is opened once, at execution, and the column is set back to null the moment the request reaches `executed`, `rejected` or `expired` — an approved call's arguments do not outlive the call.
@@ -4129,7 +4134,7 @@ it("a run advancing does not clear a pending tool approval", async () => {
 
 `inbox.ts` gains the `tool_approval` decision kind, built from the approval rather than the request so the P3 approval machinery stays the single source: `{ kind: "tool_approval", sentence: "tool_approval", params: { agent, tool, connection }, actions: ["approve", "decline"], approval, tasks }`.
 
-- [ ] **Step 5: The routes**
+- [x] **Step 5: The routes**
 
 | Method | Path |
 |---|---|
@@ -4141,7 +4146,7 @@ Operator-only. The approval's own `POST /approvals/{id}/approve` (P3) also resol
 
 **`doc.paths` grows by 3**: `/tool-action-requests`, `…/{id}/approve`, `…/{id}/reject`. The components are `ToolActionRequest`, `ToolActionRequestList`, `ToolActionApprove`. `ApprovalSubject.oneOf` and `InboxDecision.oneOf` were already taken to 7 and 6 in Task 1 and must not be touched again. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -4149,7 +4154,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+11** (the nine action-request tests, the both-doors test, and the release test in Step 4), `openapi.test.ts` green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): approval-gated tool calls signed over their arguments, with a remembered permission
@@ -4169,7 +4174,7 @@ A connection whose transport is `local_stdio` runs a child MCP server. One per c
 - Test: `apps/server/src/services/tool-runtime.test.ts` (new)
 - Reuses, does not redefine: `aGrantedCatalog` (Task 9 Step 0)
 
-- [ ] **Step 0: `aStdioConnection`**
+- [x] **Step 0: `aStdioConnection`**
 
 One fixture, used only by this task, in `apps/server/src/test/fixtures.ts`:
 
@@ -4199,7 +4204,7 @@ export async function aStdioConnection(ctx: TestContext, toolNames: string[], ov
 
 That means **`AConnectionOptions` gains one more field, `companyId?: string`** ("use this company instead of making one"), threaded through `aCatalog` and `aGrantedCatalog`. Add it to `aConnection` in Task 4 Step 0's file when you get here; it is two lines and it is the only way a fixture that needs rows in place *before* the connection can share a company with one that makes its own.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("local tool servers", () => {
@@ -4267,9 +4272,9 @@ describe("local tool servers", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/tool-runtime.ts` holds an in-memory `Map<slotKey, { session: McpSession; slotId: string }>` beside the rows, because a session is a live process and a row is only a record of one.
 
@@ -4291,7 +4296,7 @@ Every successful call bumps `lastUsedAt` and pushes `idleExpiresAt` out. `reapId
 
 `workspaceId` and `workspaceScope` are written as null by every path in P5a. The roadmap's Sequencing note says so; one comment on the insert says so too, naming P4.
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path |
 |---|---|
@@ -4305,7 +4310,7 @@ All operator-only. A template whose `envKeys` name a secret the company has not 
 
 **`doc.paths` grows by 5**: `/tool-runtime-slots`, `…/{id}/stop`, `…/{id}/restart`, `/tool-stdio-templates`, `/tool-stdio-templates/{id}`. The components are `ToolRuntimeSlot`, `ToolRuntimeSlotList`, `ToolStdioTemplate`, `ToolStdioTemplateList`, `ToolStdioTemplateCreate`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -4313,7 +4318,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+6**, `openapi.test.ts` green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): tool runtime slots for local MCP servers, with stdio command templates
@@ -4331,7 +4336,7 @@ Everything so far is reachable over HTTP. This task makes it reachable from insi
 - Test: `packages/agent-mcp/src/dynamic.test.ts`, `packages/agent-mcp/src/server.test.ts` (extend — reusing its existing `recordingFetch` and `connect`, and adding one `connectAsync` beside them), `apps/server/src/routes/agent-mcp-live.test.ts` (extend)
 - **Not modified:** `packages/agent-mcp/src/catalog.ts` and `catalog.test.ts` — Task 5 added `request_credential` there. If `CATALOG` has no such entry, go back to Task 5.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/agent-mcp/src/dynamic.test.ts`:
 
@@ -4442,13 +4447,13 @@ it("a connector tool is listed and callable from the stdio server with nothing b
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/agent-mcp test
 ```
 
-- [ ] **Step 3: The dynamic tool list**
+- [x] **Step 3: The dynamic tool list**
 
 `packages/agent-mcp/src/dynamic.ts`:
 
@@ -4486,7 +4491,7 @@ export async function dynamicTools(env: AgentMcpEnv, fetchImpl: typeof fetch = f
 
 `call` posts `{ arguments: args }` to `/api/v1/agents/me/tools/{name}/call` with the bearer and the run header, parses `AgentToolResult`, returns `result` when `status === "ok"`, and **throws an `Error` carrying `message`** for every other status — `server.ts` already turns a thrown error into `{ content: [{ type: "text", text }], isError: true }`, which is exactly the shape a model reads and acts on. `retryAt` is appended to the message for `rate_limited` ("Try again after 13:00."), composed in the client because there is no operator on this side of the wire and no `en.json` within reach: this is the agent's text, not product copy.
 
-- [ ] **Step 4: The server**
+- [x] **Step 4: The server**
 
 `createAgentMcpServer(env, fetchImpl?, options?)` stays exactly as it is — synchronous, static catalog, used by every existing test. Beside it:
 
@@ -4512,7 +4517,7 @@ export async function createAgentMcpServerAsync(env: AgentMcpEnv, fetchImpl: typ
 
 `stdio.ts` becomes `const server = await createAgentMcpServerAsync(readEnv());` — the file is already a top-level-await module.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/agent-mcp test && pnpm --filter @hindsight-os/agent-mcp typecheck
@@ -4521,7 +4526,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: agent-mcp **+8** (4 dynamic, 3 server, and 1 for `jsonSchemaToShape`), server **+1**. Task 5's catalog test is already counted in Task 5.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(agent-mcp): the agent's tool list is the server's, so a connector tool is one MCP tool like any other
@@ -4540,7 +4545,7 @@ Two pages the inventory lists as missing (`/company/settings/connections`, `/com
 - Create: `apps/web/src/test/helpers.tsx` (Step 0)
 - Test: `apps/web/src/components/apps/apps-page.test.tsx`, `connection-detail.test.tsx`, `apps/web/src/components/secrets/secrets-page.test.tsx`
 
-- [ ] **Step 0: The three web test helpers and the new fixtures**
+- [x] **Step 0: The three web test helpers and the new fixtures**
 
 None of `expectNoHorizontalOverflow`, `expectOneGradientButton` or `selectOption` exists on `main`; the one-gradient-button rule is hand-rolled per test today (`apps/web/src/components/approvals/approval-detail.test.tsx:48-55`). Write all three once, in a new `apps/web/src/test/helpers.tsx`, and Task 14 imports them:
 
@@ -4623,7 +4628,7 @@ export function statefulSecrets(initial: ReturnType<typeof secretDetail>[] = [])
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/secrets/secrets-page.test.tsx`. **`mockFetch` takes a `MockRoute[]`**, `path` is the full URL, and `apiError(code, message, details?)` returns a body with no status in it — the status goes in the route's `status` field:
 
@@ -4728,13 +4733,13 @@ describe("the Apps page", () => {
 
 `connection-detail.test.tsx` covers, with the same `MockRoute[]` array form: the catalog table with a risk badge per row; Refresh showing "2 added, 1 changed" from the refresh response rather than making the operator compare lists; the operator correcting a risk level on a row; grants listing the organization grant and the per-agent ones; and the low-trust refusal rendering as the server's sentence rather than a toast with a code — that last one is a route with `status: 403` and `body: apiError("low_trust_write_tool", "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company.")`, and the component shows `error.message` verbatim, because this is one of the five sentences the server composes and the web has no key for it.
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/web test
 ```
 
-- [ ] **Step 3: The messages**
+- [x] **Step 3: The messages**
 
 Everything an operator reads goes in `apps/web/src/messages/en.json` first, so the test above finds English and not a key. The new blocks, and nothing composed on the server:
 
@@ -4790,7 +4795,7 @@ No ICU plurals: `toolCount` and `toolCountOne` are two keys, picked in the compo
 
 **The `blocked` block is not here.** `blocked.tool_approval_pending` and `blocked.secret_proposal_pending` went into `en.json` in **Task 1 Step 6b**, because `apps/web/src/lib/blocked-reason.test.ts:8` asserts `Object.keys(messages.blocked)` **equals** `BLOCKED_REASON_CODES` and the two codes landed in Task 1. If they are not there, that test has been red since Task 1 and something was skipped. Do not add them twice: duplicate JSON keys overwrite silently.
 
-- [ ] **Step 4: The pages**
+- [x] **Step 4: The pages**
 
 `nav-items.ts` gains two entries in the `company` group, after `agents`: `{ id: "apps", icon: Plug, group: "company", segment: "apps" }` and, in the `system` group before `settings`, `{ id: "secrets", icon: KeyRound, group: "system", segment: "secrets" }`. `NavId` grows both and `nav.apps` / `nav.secrets` go in `en.json`.
 
@@ -4808,7 +4813,7 @@ The pages themselves follow the Costs and Approvals pages built in P3: a server 
 
 The Value field is `type="password"`, is cleared on submit, and has no reveal: there is nothing to reveal, because the server never sends one back. The dialog says so in `secrets.subtitle` rather than making the operator discover it.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint:tokens
@@ -4816,7 +4821,7 @@ pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typechec
 
 Expected: web **+15** (6 secrets, 5 apps, 4 connection-detail) and `activity-page.test.tsx` green — if its `NAV_ITEMS` equality is red, Step 4's note was skipped. `lint:tokens` clean. Then look at both pages at 390px and at 1280px with `pnpm dev`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(web): the Apps and Secrets pages
@@ -4835,11 +4840,11 @@ The operator's side of enforcement: the ordered rulebook, what actually happened
 - Test: `apps/web/src/components/tools/policies-page.test.tsx`, `audit-table.test.tsx`, `apps/web/src/components/agents/tools-tab.test.tsx`, `apps/web/src/components/inbox/decision-row.test.tsx` (extend), `apps/web/src/components/approvals/approval-subject.test.tsx` (extend), `apps/web/src/components/agents/trust-section.test.tsx` (extend)
 - Reuses, does not redefine: `expectOneGradientButton`, `expectNoHorizontalOverflow`, `selectOption` from `apps/web/src/test/helpers.tsx` (Task 13 Step 0)
 
-- [ ] **Step 0: Four more fixtures**
+- [x] **Step 0: Four more fixtures**
 
 Appended to `apps/web/src/test/fixtures.ts`, each parsed by its shared schema inside the fixture: `toolPolicy`, `toolInvocation`, `catalogEntry` (an alias over Task 13's `toolCatalogEntry`, or just use that name — pick one and use it in both tasks), `secretProposal`, `inboxDecision` (a discriminated-union builder over the existing `approval` fixture), and `toolApprovalDecision()` — a zero-argument convenience returning `inboxDecision({ kind: "tool_approval", … })` with the subject filled in, because three tests below want the same one.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Every snippet below uses `mockFetch`'s real signature: **an array of `{ method?, path, status?, body? }`**, `path` being the full URL.
 
@@ -4987,9 +4992,9 @@ describe("the inbox gains two decisions", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The rule sentences**
+- [x] **Step 3: The rule sentences**
 
 A rule is an ordered row with a selector and a type. The operator should read it as a sentence, so `apps/web/src/lib/tool-policies.ts` turns `{ policyType, selector }` into a key and params, exactly as `renderBlockedSentence` does for a stall, and `en.json` holds the sentences:
 
@@ -5025,7 +5030,7 @@ The selector key is picked in one small pure function (`describePolicy`) with it
 
 **`en.json`'s `blocked` block already has `tool_approval_pending` and `secret_proposal_pending`** — Task 1 Step 6b added them, because `apps/web/src/lib/blocked-reason.test.ts:8` asserts the key set equals `BLOCKED_REASON_CODES` exactly and could not wait. Do not add them again; a duplicate key in JSON is a silent overwrite and `pnpm lint` may not catch it.
 
-- [ ] **Step 4: The pages and the row**
+- [x] **Step 4: The pages and the row**
 
 - `/c/[slug]/tools` has three sections on one page — Rules (the ordered table with drag-to-reorder that posts the whole list to `/reorder`), Who gets what (profiles and their bindings), and Remembered permissions. `nav-items.ts` gains `{ id: "tools", icon: ShieldCheck, group: "system", segment: "tools" }` before `secrets`, and the `NAV_ITEMS` equality at `apps/web/src/components/activity/activity-page.test.tsx:46` becomes `[…, "activity", "costs", "tools", "secrets", "settings"]`.
 - The audit table lives on the connection detail page (per connection) and on `/c/[slug]/activity` as a fourth tab (company-wide), reusing the same component.
@@ -5046,7 +5051,7 @@ The selector key is picked in one small pure function (`describePolicy`) with it
 - `approval-subject.tsx` gains the `tool_call` branch: the tool name and the connection as a heading, the risk as a `Badge`, and the arguments as a definition list — the thing itself, on the card, with no navigation. The collapsed Details disclosure keeps the invocation id and the policy that asked.
 - `decision-row.tsx` gains the two kinds. The tool approval renders `ApprovalSubject` inline (the same component the Approvals page uses, so the card and the page cannot drift) with Approve and Decline, and Approve opens the one unticked checkbox. The secret proposal renders the justification and a `type="password"` field behind Answer.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint:tokens && pnpm --filter @hindsight-os/ui test
@@ -5054,7 +5059,7 @@ pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typechec
 
 Expected: web **+19** (4 rules, 2 audit, 3 Tools tab, 2 Trust section, 4 inbox, 2 approval subject, 2 `describePolicy`) and `activity-page.test.tsx` green with the third nav id. `lint:tokens` clean, one gradient button per view, both new pages checked at 390px.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(web): the tool rules page, the audit trail, the agent's Tools tab, and the two new inbox decisions
@@ -5073,7 +5078,7 @@ One Playwright flow that proves the whole thing works from the operator's chair 
 - Modify: `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`, `docs/superpowers/research/2026-10-19-paperclip-inventory.md`, this plan's Status line
 - Test: the e2e spec, and every suite
 
-- [ ] **Step 0: The stub-connector seam, which does not exist and nothing else creates it**
+- [x] **Step 0: The stub-connector seam, which does not exist and nothing else creates it**
 
 There is no MCP equivalent of `HOS_FAKE_ADAPTER`. `scripts/e2e.mjs` sets `HOS_E2E_SERVER_PORT`, `HOS_E2E_WEB_PORT`, `HOS_SERVER_PORT`, `HOS_WEB_PORT`, `HOS_API_URL`, `HOS_NEXT_DIST_DIR`, `HOS_HINDSIGHT_MODE`, `HOS_RUNTIME` and `HOS_FAKE_ADAPTER` — and nothing about connectors. `ctx.fakeMcp` is in-process and the e2e server is a separate process, so the spec cannot reach it.
 
@@ -5110,7 +5115,7 @@ export const stubConnector: McpConnector = async () => {
 
 That gives the spec a connection whose refresh reports "2 added", one read tool and one write tool (so the risk classifier produces both badges from the same catalog), and a call that answers. **`pnpm e2e` after this step, with no new spec, must still pass**: the stub is inert until a connection exists.
 
-- [ ] **Step 1: Write the failing end-to-end flow**
+- [x] **Step 1: Write the failing end-to-end flow**
 
 `apps/web/e2e/tool-access.spec.ts`, in the shape of `governance.spec.ts`: one `test.describe.serial` over a seeded company, driving the real server, the real database and the stub connector Step 0 wired in.
 
@@ -5229,13 +5234,13 @@ test("an agent asks for a credential it has not got, and the operator answers on
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail, then make it pass**
+- [x] **Step 2: Run it and watch it fail, then make it pass**
 
 ```bash
 pnpm e2e
 ```
 
-- [ ] **Step 3: The whole repository**
+- [x] **Step 3: The whole repository**
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts && pnpm e2e
@@ -5251,7 +5256,7 @@ pnpm test 2>&1 | grep -iE "skipped|todo"
 
 A test that went from passing to skipped is the failure mode this step exists to catch; a count that is five off an estimate made two days earlier is not.
 
-- [ ] **Step 4: Walk the flows**
+- [ ] **Step 4: Walk the flows** — *not done by hand, and left unticked on purpose.* The operator's own `pnpm dev` stack was running on :3200/:4800 throughout this task and must not be disturbed, so no second stack was opened for a manual pass. What covers it instead, and what does not: the end-to-end flow drives the real Secrets, Apps, Tools, inbox and agent-Tools-tab pages in a real browser at 1280px (steps 1–7 of flow 2, 3 and 4 below, plus flow 5's reviewed-agent half); `apps/web/src/components/{apps,secrets,tools}/*.test.tsx` assert phone width and the one-gradient-button rule through `expectNoHorizontalOverflow` and `expectOneGradientButton`; and `pnpm lint:tokens` passes, which is what flow 6 (no memory-system wording, no raw hex, no emoji) is enforced by. **Still unwalked by a person:** rotation and the version history, deleting a key that is in use, drag-to-reorder, Try it, taking a remembered permission back, a decision ageing, and the credentials control on the Trust section.
 
 Standing rule 5: review is a walkthrough, not a test count. With `pnpm dev`, at 1280px and at 390px:
 
@@ -5262,7 +5267,7 @@ Standing rule 5: review is a walkthrough, not a test count. With `pnpm dev`, at 
 5. An agent page: the Tools tab for a standard agent and for one under review, and the credentials control on the Trust section.
 6. Confirm no page mentions a bank, a scope tag, retention, reflection, or the memory system at all.
 
-- [ ] **Step 5: The roadmap and the inventory**
+- [x] **Step 5: The roadmap and the inventory**
 
 In `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`:
 
@@ -5278,7 +5283,7 @@ Section A1's `/company/settings/secrets` and `/company/settings/connections` row
 
 Flip this plan's **Status** line to Complete, naming what shipped and what was deliberately left to P5b.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 test(e2e): a credential, a connection, a rule, an approval and a tool call end to end
@@ -5289,6 +5294,14 @@ and, separately, because it is documentation and not code:
 ```
 docs: P5 splits into P5a and P5b, and P5a is done
 ```
+
+**What Task 15 found, and what it changed.** Five places where this plan's sketch and the code disagreed; the code won in four of them and the product changed in the fifth.
+
+1. **`/runs/live` is `{ items: [{ run, agent, task }] }`**, not `{ items: [{ id, agentId }] }` as Step 1's helper assumed (`packages/shared/src/api/runtime.ts:230`). It also carries queued runs, and the principal resolver takes only a `running` one (`apps/server/src/auth/current-actor.ts:52`), so the helper waits for the status as well as the row.
+2. **The e2e server had no instance secrets key**, so the flow's very first step — storing a credential — answered 503 and the vault stayed empty. `scripts/e2e.mjs`, the Playwright web-server block and the CI job now carry one of their own, written in the file rather than read from `.env`, so a run can never reach the operator's instance key.
+3. **A connection is created as a draft and disabled on purpose** (`apps/server/src/services/tool-connections.ts:268-273`), and the web had no control that turned one on — Task 13 shipped the connect form and the catalogue but not the switch, so a tool connected through the UI could never be called by anybody. The connection page now has it, beside the health badge, with a sentence that says what the answer means.
+4. **A grant does not permit a call; a policy or a profile does.** `decideToolAccess` never reads `connection_grants` — the grant is the operator's record of who a connection is for and the place the low-trust refusal lives, and permission is the rulebook's answer. The "Where Paperclip's model and ours disagree" row above says grants are our explicit-grant path, which reads as more than the decision actually does. The flow therefore writes two rules through the UI (allow anything that reads, ask first for anything that writes) rather than relying on the grant, which is also the better walkthrough: every step is the operator's.
+5. **The inbox sentences are the ones in `en.json`**, not the placeholders sketched above: a tool approval reads "{agent} wants to run {tool} on {connection}." and the confirm button is "Approve the call", not a second "Approve".
 
 ---
 

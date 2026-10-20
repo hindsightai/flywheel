@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { aGrantedCatalog, bind, createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 // The bin end to end: the app listens on a loopback port, `bin/hos-agent-mcp.mjs` is spawned the way the CLI adapters spawn it
@@ -32,11 +32,34 @@ afterAll(async () => {
   await ctx.close();
 });
 
+/** The environment the last child was spawned with. The guard-rail assertion is about what is *not* in it. */
+let childEnv: Record<string, string> = {};
+
 async function spawnClient(extraEnv: Record<string, string>) {
   const env = { ...getDefaultEnvironment(), HOS_API_URL: served.url, HOS_API_KEY: writer.apiKey.token, HOS_COMPANY_ID: companyId, HOS_AGENT_ID: writer.id, ...extraEnv };
+  childEnv = env;
   const client = new Client({ name: "test", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], env, stderr: "pipe" }));
   return client;
+}
+
+/**
+ * `aGrantedCatalog` with the listening URL alongside it. The plan asked for a separate helper that drove the whole
+ * create-and-grant sequence over `fetch` rather than `ctx.request`; it is the same app, the same process and the
+ * same database either way, and `aConnection` inserts its application and connection rows directly (deliberately —
+ * `POST /tool-connections` answers a *draft* connection, which is the opposite of what every caller wants), so an
+ * HTTP retelling could not be faithful and would buy nothing. What this test is actually about is the *child*
+ * reaching the server over a socket, and that is `HOS_API_URL`, not how the fixture seeded the rows. So: the
+ * fixture, plus the url the child is pointed at, plus the credential the server will resolve and the child will
+ * never see.
+ */
+async function aGrantedCatalogOverHttp(toolNames: string[]) {
+  // Its own company: the suite's `beforeEach` already holds the "acme" slug, and `aConnection` hires a "Writer".
+  const company = (await createCompany(ctx, { name: "Connector Co", slug: "connector-co" })) as { id: string };
+  const built = await aGrantedCatalog(ctx, toolNames, { companyId: company.id, include: toolNames[0]!, withRun: true });
+  await ctx.services.secrets.put(built.company.id, "NOTION_TOKEN", "notion-secret-value");
+  await bind(ctx, built.company.id, { key: "NOTION_TOKEN", targetType: "tool_connection", targetId: built.connection.id, configPath: "headers.Authorization" });
+  return { ...built, token: built.agent.apiKey.token, url: served.url };
 }
 // callTool answers a union (the legacy `toolResult` shape included); every tool here answers text content.
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
@@ -84,6 +107,33 @@ describe("the stdio MCP server against a served app", () => {
     expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toMatchObject([{ name: "Designer", hiredByAgentId: writer.id }]);
     const approvals = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/approvals`)).json()).items;
     expect(approvals).toMatchObject([{ kind: "hire_agent", status: "pending", title: "Hire Designer", requestedBy: { kind: "agent", id: writer.id } }]);
+  }, 30_000);
+
+  it("a connector tool is listed and callable from the stdio server with nothing but the run's own key", async () => {
+    // The whole guard rail in one assertion: the child was given HOS_API_KEY and no connector credential, and the
+    // call still worked, because the call happened in the server.
+    const built = await aGrantedCatalogOverHttp(["search_pages"]);
+    ctx.fakeMcp.answer("search_pages", { content: [{ type: "text", text: "two pages" }] });
+    const client = await spawnClient({
+      HOS_API_KEY: built.token,
+      HOS_COMPANY_ID: built.company.id,
+      HOS_AGENT_ID: built.agent.id,
+      HOS_RUN_ID: built.run!.id,
+      HOS_TASK_ID: built.task!.id,
+    });
+    try {
+      const tools = await client.listTools();
+      expect(tools.tools.map((t) => t.name)).toContain("hos_notion__search_pages");
+      const result = await client.callTool({ name: "hos_notion__search_pages", arguments: { q: "roadmap" } });
+      expect(result.isError).toBeFalsy();
+      expect(JSON.stringify(result)).toContain("two pages");
+    } finally {
+      await client.close();
+    }
+    // The server resolved the credential and called upstream with it; the child's environment never held it.
+    expect(ctx.fakeMcp.calls.at(-1)).toMatchObject({ name: "search_pages", args: { q: "roadmap" }, credentials: { "headers.Authorization": "notion-secret-value" } });
+    expect(Object.keys(childEnv)).not.toContain("NOTION_TOKEN");
+    expect(JSON.stringify(childEnv)).not.toContain("notion-secret-value");
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

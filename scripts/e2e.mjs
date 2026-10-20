@@ -23,6 +23,13 @@ const env = {
   // has to be the fake one (no CLI is installed on CI, and a local `claude` must never be spawned by the e2e run).
   HOS_RUNTIME: "on",
   HOS_FAKE_ADAPTER: "1",
+  // The flow connects a tool and refreshes its catalog: the server serves both from the in-process stub connector,
+  // so nothing on the machine or the network is reached and the catalog is the same on every run.
+  HOS_STUB_MCP: "1",
+  // The flow stores a credential, and a vault with no instance key answers 503 rather than storing a value in the
+  // clear. This one is the flow's own, written here rather than read from .env so a run can never touch the
+  // operator's instance key — and it seals nothing but this database's rows.
+  HOS_SECRETS_KEY: "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e",
 };
 
 function run(cmd, args) {

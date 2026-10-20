@@ -51,6 +51,9 @@ export const BLOCKED_REASON_CODES = [
   "supervisor_reconciled",
   "supervisor_released",
   "supervisor_quota_cleared",
+  // P5a: the two tool-layer stalls, both of which only the operator can clear.
+  "tool_approval_pending",
+  "secret_proposal_pending",
 ] as const;
 
 export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
@@ -62,6 +65,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
+  "tool_approval_pending", "secret_proposal_pending",
 ];
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
   if (reason.code === "inactivity") return reason.params.level === "critical";

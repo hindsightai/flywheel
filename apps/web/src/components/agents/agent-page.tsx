@@ -24,6 +24,7 @@ import { ApiKeysRow } from "@/components/agents/api-key-reveal";
 import { CharterEditor } from "@/components/agents/charter-editor";
 import { HarnessSection } from "@/components/agents/harness-section";
 import { RetireAgentButton } from "@/components/agents/retire-agent-button";
+import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
 import { BudgetSection } from "@/components/budgets/budget-section";
 
@@ -94,6 +95,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
               <TabsTrigger value="runs">{t("runs")}</TabsTrigger>
               <TabsTrigger value="documents">{t("documents")}</TabsTrigger>
               <TabsTrigger value="trust">{t("trust")}</TabsTrigger>
+              <TabsTrigger value="tools">{t("toolsTab")}</TabsTrigger>
               <TabsTrigger value="budget">{t("budget")}</TabsTrigger>
             </TabsList>
             <TabsContent value="charter" className="flex flex-col gap-6">
@@ -115,9 +117,12 @@ export function AgentPage({ agentId }: { agentId: string }) {
             <TabsContent value="documents">
               <DocumentsPanel ownerKind="agent" ownerId={current.id} />
             </TabsContent>
-            {/* Both tabs mount only once selected, so an agent page costs no trust or budget query until it is asked for. */}
+            {/* These three mount only once selected, so an agent page costs no trust, tool or budget query until it is asked for. */}
             <TabsContent value="trust">
               <TrustSection companyId={company.id} agentId={current.id} />
+            </TabsContent>
+            <TabsContent value="tools">
+              <ToolsTab companyId={company.id} agentId={current.id} />
             </TabsContent>
             <TabsContent value="budget">
               <BudgetSection companyId={company.id} scopeKind="agent" scopeId={current.id} />
