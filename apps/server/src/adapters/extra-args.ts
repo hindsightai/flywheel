@@ -29,6 +29,11 @@ export function filterExtraArgs(extra: unknown, denied: readonly (string | RegEx
 
 /** claude: never --bare (drops the login); sessions and the MCP server are the executor's; no permission bypass by typing. */
 export const CLAUDE_DENIED_ARGS: readonly (string | RegExp)[] = ["--bare", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--mcp-config", "--strict-mcp-config", /^--dangerously-/];
-/** codex: `resume` is the executor's; no bypass by typing; `-c mcp_servers.*` overrides are the adapter's own (see CODEX_DENIED_CONFIG_KEYS). */
-export const CODEX_DENIED_ARGS: readonly (string | RegExp)[] = ["resume", /^--dangerously-/];
+/**
+ * codex: `resume` is the executor's; no bypass by typing (which also covers `--dangerously-bypass-hook-trust`, the one
+ * flag that would run the operator's hooks without their persisted trust); `-c mcp_servers.*` overrides are the
+ * adapter's own (see CODEX_DENIED_CONFIG_KEYS); and `--ignore-user-config` is the adapter's isolation, not a preference
+ * to retype — passing it twice is harmless but typing it here would suggest it is optional, which it is not.
+ */
+export const CODEX_DENIED_ARGS: readonly (string | RegExp)[] = ["resume", "--ignore-user-config", /^--dangerously-/];
 export const CODEX_DENIED_CONFIG_KEYS = /^mcp_servers\./;

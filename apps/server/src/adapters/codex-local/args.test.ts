@@ -39,4 +39,33 @@ describe("buildCodexArgs", () => {
     expect(args.join(" ")).not.toContain("mcp_servers.evil");
     expect(args[args.indexOf('model_reasoning_effort="high"') - 1]).toBe("-c");
   });
+
+  /**
+   * The operator's `$CODEX_HOME/config.toml` is theirs. An agent hired here inherits none of it, so a model, an MCP
+   * server or a hook trusted for their own work cannot decide what this run does. A real machine proved the cost of
+   * not doing this: the first run of a new company died on a model nothing in Hindsight OS had chosen.
+   */
+  it("ignores the operator's own codex config on every run, whatever else the agent is configured with", () => {
+    for (const config of [{}, { model: "o3", reasoningEffort: "high" as const }, { bypassApprovalsAndSandbox: true }, { extraArgs: ["-c", 'model_reasoning_effort="low"'] }]) {
+      const args = buildCodexArgs({ config, mcp, cwd: "/w", session: null, forceFreshSession: false });
+      expect(args).toContain("--ignore-user-config");
+    }
+  });
+
+  it("still carries everything the run needs as argv, because argv survives --ignore-user-config and the file does not", () => {
+    const args = buildCodexArgs({ config: { model: "o3", reasoningEffort: "high" }, mcp, cwd: "/w", session: null, forceFreshSession: false });
+    // Each of these would otherwise have come from the file the flag just stopped loading.
+    expect(args[args.indexOf("-m") + 1]).toBe("o3");
+    expect(args).toContain('model_reasoning_effort="high"');
+    expect(args).toContain('approval_policy="never"');
+    expect(args).toContain('mcp_servers.hindsight_os.command="/usr/bin/node"');
+  });
+
+  it("will not let the isolation be typed away, and keeps hook trust out of the operator's reach", () => {
+    const args = buildCodexArgs({ config: { extraArgs: ["--ignore-user-config", "--dangerously-bypass-hook-trust"] }, mcp, cwd: "/w", session: null, forceFreshSession: false });
+    // Exactly once: the adapter's, not the operator's. A second copy would read as though it were optional.
+    expect(args.filter((a) => a === "--ignore-user-config")).toHaveLength(1);
+    // Without persisted hook trust a hook does not run, and this is the one flag that would override that.
+    expect(args).not.toContain("--dangerously-bypass-hook-trust");
+  });
 });

@@ -20,7 +20,9 @@ async function helloProbe(path: string, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let out = "";
-  const r = await spawnWithStreams({ command: path, args: ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c", 'approval_policy="never"', "-"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildCodexEnv(process.env, {}), signal: controller.signal, abortSignalName: "SIGINT", onStdout: async (c) => { out += c; }, onStderr: async (c) => { out += c; }, onSpawn: async () => {} });
+  // `--ignore-user-config` here for the same reason buildCodexArgs passes it, and for one more: a probe that read the
+  // operator's config while a run ignored it would answer a different question than the one the operator is asking.
+  const r = await spawnWithStreams({ command: path, args: ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral", "-s", "read-only", "-c", 'approval_policy="never"', "-"], stdin: "Respond with hello.", cwd: process.cwd(), env: buildCodexEnv(process.env, {}), signal: controller.signal, abortSignalName: "SIGINT", onStdout: async (c) => { out += c; }, onStderr: async (c) => { out += c; }, onSpawn: async () => {} });
   clearTimeout(timer);
   const parser = createCodexStreamParser(() => {});
   parser.feed(out);
