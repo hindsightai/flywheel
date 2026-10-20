@@ -20,6 +20,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL,
+    // The browser's clock, fixed: the product renders instants in the reader's zone, so a spec that asserts a
+    // rendered time would otherwise depend on where it is run.
+    timezoneId: "UTC",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     navigationTimeout: 30_000,
