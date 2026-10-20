@@ -40,6 +40,7 @@ import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
 import { toolApplicationRoutes } from "./routes/tool-applications";
+import { toolActionRequestRoutes } from "./routes/tool-action-requests";
 import { toolAuditRoutes } from "./routes/tool-audit";
 import { toolConnectionRoutes } from "./routes/tool-connections";
 import { toolPolicyRoutes } from "./routes/tool-policies";
@@ -52,7 +53,7 @@ import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
-import { createApprovalService, type ApprovalSeam } from "./services/approvals";
+import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
@@ -74,7 +75,8 @@ import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
-import { createToolInvocationsService } from "./services/tool-invocations";
+import { createToolActionRequestService } from "./services/tool-action-requests";
+import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
@@ -155,6 +157,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     throw new Error("the approval service is not built yet");
   };
   const approvalRef: ApprovalSeam = { createWithin: notBuiltYet, resolveHireApproval: notBuiltYet };
+  // The third late binding, and the same shape as the two above: a `tool_action` approval decided from the
+  // Approvals page is handed to the tool layer, which is built further down because it needs `createWithin`.
+  const toolActionsRef: ToolActionsSeam = { decideFromApproval: notBuiltYet };
+  // And the fourth: the invocation path opens an approval through the action-request service, which executes an
+  // approved call back through the invocation path. One of the two references has to be filled in after both exist.
+  const toolApprovalRef: ToolApprovalSeam = { open: notBuiltYet };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -171,7 +179,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
   // task's single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance });
+  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef });
   // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
   approvalRef.createWithin = approvals.createWithin;
   approvalRef.resolveHireApproval = approvals.resolveHireApproval;
@@ -210,7 +218,22 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The point of the whole phase: the one place a tool call happens. It decides through `toolPolicies.decide` —
   // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
   // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
-  const toolInvocations = createToolInvocationsService({ db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets });
+  const toolInvocations = createToolInvocationsService({ db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
+  // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
+  // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
+  // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.
+  const toolActionRequests = createToolActionRequestService({
+    db: deps.db,
+    log: deps.log,
+    instanceKey,
+    wakes,
+    governance,
+    approvals,
+    toolPolicies,
+    toolInvocations,
+  });
+  toolApprovalRef.open = toolActionRequests.open;
+  toolActionsRef.decideFromApproval = toolActionRequests.decideFromApproval;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
@@ -227,18 +250,24 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request
   // sweep to this same phase, because both are the same kind of deadline.
-  runtime.registerPhase("tool-request-expiry", { everyMs: 60_000, run: (now) => secretProposals.expireDue(now).then(() => undefined) });
+  runtime.registerPhase("tool-request-expiry", {
+    everyMs: 60_000,
+    run: async (now) => {
+      await secretProposals.expireDue(now);
+      await toolActionRequests.expireDue(now);
+    },
+  });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -291,6 +320,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", toolPolicyRoutes({ toolPolicies, currentActor }));
   app.route("/", toolAuditRoutes({ toolInvocations }));
+  app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 

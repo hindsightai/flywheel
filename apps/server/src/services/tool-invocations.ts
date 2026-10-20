@@ -7,13 +7,44 @@ import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
-import { findEntryByNameWithApplication } from "../repos/tool-catalog-entries";
+import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { SecretsService } from "./secrets";
 import { sentences } from "./sentences";
+
+/**
+ * What `open` is told when a decision comes back `require_approval`: everything the operator's card has to name and
+ * the arguments it has to be able to show, sealed and then replayed verbatim. Declared here rather than in the
+ * action-request service because the invocation path is the only caller and this is the shape it already holds.
+ */
+export interface OpenApprovalInput {
+  companyId: string;
+  invocationId: string;
+  agentId: string;
+  taskId: string | null;
+  /** The harness-facing name (`notion__create_page`), which is what the operator reads. */
+  name: string;
+  connectionId: string;
+  connectionName: string;
+  catalogEntryId: string;
+  /** What a remembered permission would pin, so the rule stops applying when the tool changes shape. */
+  versionHash: string;
+  upstreamToolName: string;
+  riskLevel: ToolRiskLevel;
+  arguments: Record<string, unknown>;
+}
+
+/**
+ * The approval seam, late-bound in `app.ts` for the same reason the hire approval is: the action-request service
+ * executes an approved call through `executeApproved` below, and this path opens a request through it. One of the
+ * two references has to be filled in after both exist, and this is the smaller one.
+ */
+export interface ToolApprovalSeam {
+  open(input: OpenApprovalInput): Promise<{ ok: true } | { ok: false; message: string }>;
+}
 
 export interface ToolInvocationsDeps {
   db: Database;
@@ -25,6 +56,24 @@ export interface ToolInvocationsDeps {
   /** What this agent may call, computed from the same decision the call is decided by. */
   toolProfiles: Pick<ToolProfilesService, "effectiveTools">;
   secrets: Pick<SecretsService, "resolveForTool">;
+  /** Where a `require_approval` decision goes. Filled in by `app.ts` once both services exist. */
+  approvals: ToolApprovalSeam;
+}
+
+/** Everything steps 4–6 need, whether they run now or after the operator says yes. */
+interface ExecutionTarget {
+  companyId: string;
+  agentId: string | null;
+  runId: string | null;
+  taskId: string | null;
+  /** The harness-facing name, for every sentence and every audit row. */
+  name: string;
+  invocationId: string;
+  connectionId: string;
+  /** The name the connector is actually called with. */
+  upstreamToolName: string;
+  connectionName: string | null;
+  riskLevel: ToolRiskLevel;
 }
 
 export interface InvokeInput {
@@ -110,6 +159,99 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
 
   /** One audit row, with the agent as the actor on every one of them: a call always has a caller. */
   const audit = (input: Omit<NewToolAuditEventRow, "id">) => insertAuditEvent(db, { id: newId(), ...input });
+
+  /**
+   * Steps 4–6 of a call — resolve the credential, go upstream with a deadline, redact and record — in one function,
+   * because they happen twice: once inline for a call the rulebook allowed, and once later for a call the operator
+   * approved. A remembered permission would otherwise mean one of the two paths quietly doing something different
+   * from the other, and the whole promise of an approval is that it runs the call the normal way.
+   *
+   * `startSeq` is where the call-event numbering resumes: an approved call already has a `decided` event.
+   * The rate-limit window is spent by the caller (step 3) and never here: an approved call is not a second ask.
+   */
+  async function execute(t: ExecutionTarget, args: Record<string, unknown>, startSeq: number): Promise<AgentToolResult> {
+    let seq = startSeq;
+    const step = (kind: ToolCallEventKind, data?: Record<string, unknown>) => {
+      seq += 1;
+      return insertCallEvent(db, { companyId: t.companyId, invocationId: t.invocationId, seq, kind, ...(data ? { data } : {}) });
+    };
+    const finish = async (patch: Partial<NewToolInvocationRow>): Promise<void> => {
+      await updateInvocation(db, t.companyId, t.invocationId, { ...patch, completedAt: new Date() });
+    };
+    const actor = { actorKind: "agent" as const, ...(t.agentId ? { actorId: t.agentId } : {}) };
+
+    // 4. The credentials. A connection whose key the vault has nothing behind fails here, before anything is
+    //    opened: "not configured" is an answer the operator can act on and the agent can stop retrying.
+    const missing = await deps.toolConnections.missingCredentials(t.companyId, t.connectionId);
+    if (missing.length > 0) {
+      const message = `${t.name} is not configured yet: the operator has not stored ${missing.join(", ")}.`;
+      await finish({ status: "failed", errorCode: "missing_secret" });
+      await step("failed", { errorCode: "missing_secret", keys: missing });
+      await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "missing_secret", details: { keys: missing } });
+      return { status: "failed", message, result: null, invocationId: t.invocationId, retryAt: null };
+    }
+    const credentials = await deps.secrets.resolveForTool({ companyId: t.companyId, connectionId: t.connectionId, agentId: t.agentId, runId: t.runId, taskId: t.taskId });
+    if (!credentials.ok) {
+      const keys = [...credentials.missing, ...credentials.refused];
+      const message = `${t.name} is not configured for you: ${keys.join(", ")} could not be used.`;
+      const errorCode = credentials.refused.length > 0 ? "secret_not_bound" : "missing_secret";
+      await finish({ status: "failed", errorCode });
+      await step("failed", { errorCode, keys });
+      await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "credential_unavailable", details: { keys } });
+      return { status: "failed", message, result: null, invocationId: t.invocationId, retryAt: null };
+    }
+    // The keys and the versions, never a value and never a config path (a path can name a header an operator
+    // would not want on a page). `versions` is a map of key → the version number actually used.
+    await step("credential_resolved", { keys: Object.keys(credentials.versions), versions: credentials.versions });
+
+    // 5. Upstream, with a deadline.
+    const startedAt = new Date();
+    await updateInvocation(db, t.companyId, t.invocationId, { status: "executing", startedAt });
+    await step("upstream_started", {});
+    await audit({ companyId: t.companyId, type: "call_started", outcome: "pending", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: {} });
+    let session: McpSession | null = null;
+    let result: unknown;
+    try {
+      session = await withDeadline(deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values), CALL_TIMEOUT_MS);
+      result = await withDeadline(session.callTool(t.upstreamToolName, args), CALL_TIMEOUT_MS);
+    } catch (error) {
+      const timedOut = error instanceof DeadlineExceeded;
+      const errorCode = timedOut ? "timeout" : "upstream_error";
+      // Sanitized, not raw: an upstream message can carry a URL with a token in it, and this one is about to be
+      // stored, shown on a page, and handed to a model.
+      const reasonText = timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
+      const latencyMs = Date.now() - startedAt.getTime();
+      await finish({ status: "failed", errorCode, latencyMs });
+      await step("failed", { errorCode, reason: reasonText, latencyMs });
+      await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: errorCode, details: { reason: reasonText, latencyMs } });
+      deps.log.warn("tool call failed", { companyId: t.companyId, invocationId: t.invocationId, toolName: t.name, errorCode });
+      return { status: "failed", message: timedOut ? reasonText : `${t.name} did not answer successfully: ${reasonText}`, result: null, invocationId: t.invocationId, retryAt: null };
+    } finally {
+      if (session) await session.close().catch(() => undefined);
+    }
+
+    // 6. Redact, record, answer. The result goes back to the agent and is never stored — only its size is.
+    const latencyMs = Date.now() - startedAt.getTime();
+    const resultBytes = bytesOf(result);
+    await finish({ status: "succeeded", resultBytes, latencyMs });
+    await step("upstream_finished", { resultBytes, latencyMs });
+    await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: { latencyMs, resultBytes } });
+    // One thread entry per call that changed something outside this company, so a person reading the task can see
+    // what the agent actually did. A read writes none: the thread is a record of work, not a log of queries.
+    if (t.taskId && (t.riskLevel === "write" || t.riskLevel === "destructive")) {
+      await insertActivity(db, {
+        id: newId(),
+        companyId: t.companyId,
+        taskId: t.taskId,
+        actorKind: "agent",
+        actorId: t.agentId,
+        kind: "tool_call",
+        data: { toolName: t.name, riskLevel: t.riskLevel, connectionName: t.connectionName, invocationId: t.invocationId, ...(t.runId ? { runId: t.runId } : {}) },
+      });
+    }
+    deps.log.info("tool call completed", { companyId: t.companyId, invocationId: t.invocationId, toolName: t.name, latencyMs });
+    return { status: "ok", message: "", result: result ?? null, invocationId: t.invocationId, retryAt: null };
+  }
 
   const service = {
     // ---- What the agent sees ----
@@ -237,9 +379,30 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       }
 
       if (decision === "require_approval") {
-        // Task 10 turns this into an action request, an approval the operator reads, and a blocker on the task.
-        // Until then the call stops here, which is the one thing that must be true either way: nothing is sent.
-        await updateInvocation(db, input.companyId, invocation.id, { status: "awaiting_approval" });
+        // The call stops here and becomes one question in the operator's inbox. Nothing is sent, the arguments are
+        // sealed so that what the operator read is what can later go out, and the task says so in one sentence.
+        const opened = await deps.approvals.open({
+          companyId: input.companyId,
+          invocationId: invocation.id,
+          agentId: input.agentId,
+          taskId: input.taskId,
+          name: input.name,
+          connectionId: found.row.connectionId,
+          connectionName: found.connectionName,
+          catalogEntryId: found.row.id,
+          versionHash: found.row.versionHash,
+          upstreamToolName: found.row.toolName,
+          riskLevel,
+          arguments: input.arguments,
+        });
+        if (!opened.ok) {
+          // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest
+          // answer is that this call cannot be asked about here, not that it quietly went out.
+          await finish({ status: "failed", errorCode: "approvals_unconfigured" });
+          await step(invocation.id, "failed", { errorCode: "approvals_unconfigured" });
+          await audit({ companyId: input.companyId, type: "call_failed", outcome: "failure", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: "approvals_unconfigured", details: {} });
+          return { status: "failed", message: opened.message, result: null, invocationId: invocation.id, retryAt: null };
+        }
         await audit({ companyId: input.companyId, type: "approval_requested", outcome: "pending", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });
         return { status: "awaiting_approval", message: `${input.name} needs the operator's approval. It is with them now; you will be woken when they decide.`, result: null, invocationId: invocation.id, retryAt: null };
       }
@@ -256,76 +419,56 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         return { status: "rate_limited", message: `You have used up your allowance for ${input.name}. Try again after ${retryAt}.`, result: null, invocationId: invocation.id, retryAt };
       }
 
-      // 4. The credentials. A connection whose key the vault has nothing behind fails here, before anything is
-      //    opened: "not configured" is an answer the operator can act on and the agent can stop retrying.
-      const missing = await deps.toolConnections.missingCredentials(input.companyId, found.row.connectionId);
-      if (missing.length > 0) {
-        const message = `${input.name} is not configured yet: the operator has not stored ${missing.join(", ")}.`;
-        await finish({ status: "failed", errorCode: "missing_secret" });
-        await step(invocation.id, "failed", { errorCode: "missing_secret", keys: missing });
-        await audit({ companyId: input.companyId, type: "call_failed", outcome: "failure", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: "missing_secret", details: { keys: missing } });
-        return { status: "failed", message, result: null, invocationId: invocation.id, retryAt: null };
-      }
-      const credentials = await deps.secrets.resolveForTool({ companyId: input.companyId, connectionId: found.row.connectionId, agentId: input.agentId, runId: input.runId, taskId: input.taskId });
-      if (!credentials.ok) {
-        const keys = [...credentials.missing, ...credentials.refused];
-        const message = `${input.name} is not configured for you: ${keys.join(", ")} could not be used.`;
-        await finish({ status: "failed", errorCode: credentials.refused.length > 0 ? "secret_not_bound" : "missing_secret" });
-        await step(invocation.id, "failed", { errorCode: credentials.refused.length > 0 ? "secret_not_bound" : "missing_secret", keys });
-        await audit({ companyId: input.companyId, type: "call_failed", outcome: "failure", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: "credential_unavailable", details: { keys } });
-        return { status: "failed", message, result: null, invocationId: invocation.id, retryAt: null };
-      }
-      // The keys and the versions, never a value and never a config path (a path can name a header an operator
-      // would not want on a page). `versions` is a map of key → the version number actually used.
-      await step(invocation.id, "credential_resolved", { keys: Object.keys(credentials.versions), versions: credentials.versions });
-
-      // 5. Upstream, with a deadline.
-      const startedAt = new Date();
-      await updateInvocation(db, input.companyId, invocation.id, { status: "executing", startedAt });
-      await step(invocation.id, "upstream_started", {});
-      await audit({ companyId: input.companyId, type: "call_started", outcome: "pending", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, details: {} });
-      let session: McpSession | null = null;
-      let result: unknown;
-      try {
-        session = await withDeadline(deps.toolConnections.openCallSession(input.companyId, found.row.connectionId, credentials.values), CALL_TIMEOUT_MS);
-        result = await withDeadline(session.callTool(found.row.toolName, input.arguments), CALL_TIMEOUT_MS);
-      } catch (error) {
-        const timedOut = error instanceof DeadlineExceeded;
-        const errorCode = timedOut ? "timeout" : "upstream_error";
-        // Sanitized, not raw: an upstream message can carry a URL with a token in it, and this one is about to be
-        // stored, shown on a page, and handed to a model.
-        const reasonText = timedOut ? "The tool did not answer in time." : sanitizeFailure(error instanceof Error ? error.message : String(error));
-        const latencyMs = Date.now() - startedAt.getTime();
-        await finish({ status: "failed", errorCode, latencyMs });
-        await step(invocation.id, "failed", { errorCode, reason: reasonText, latencyMs });
-        await audit({ companyId: input.companyId, type: "call_failed", outcome: "failure", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: errorCode, details: { reason: reasonText, latencyMs } });
-        deps.log.warn("tool call failed", { companyId: input.companyId, invocationId: invocation.id, toolName: input.name, errorCode });
-        return { status: "failed", message: timedOut ? reasonText : `${input.name} did not answer successfully: ${reasonText}`, result: null, invocationId: invocation.id, retryAt: null };
-      } finally {
-        if (session) await session.close().catch(() => undefined);
-      }
-
-      // 6. Redact, record, answer. The result goes back to the agent and is never stored — only its size is.
-      const latencyMs = Date.now() - startedAt.getTime();
-      const resultBytes = bytesOf(result);
-      await finish({ status: "succeeded", resultBytes, latencyMs });
-      await step(invocation.id, "upstream_finished", { resultBytes, latencyMs });
-      await audit({ companyId: input.companyId, type: "call_completed", outcome: "success", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, details: { latencyMs, resultBytes } });
-      // One thread entry per call that changed something outside this company, so a person reading the task can see
-      // what the agent actually did. A read writes none: the thread is a record of work, not a log of queries.
-      if (input.taskId && (riskLevel === "write" || riskLevel === "destructive")) {
-        await insertActivity(db, {
-          id: newId(),
+      // 4, 5, 6 — the same function an approved call runs through, so an approval cannot take a different path.
+      return execute(
+        {
           companyId: input.companyId,
+          agentId: input.agentId,
+          runId: input.runId,
           taskId: input.taskId,
-          actorKind: "agent",
-          actorId: input.agentId,
-          kind: "tool_call",
-          data: { toolName: input.name, riskLevel, connectionName: found.connectionName, invocationId: invocation.id, runId: input.runId },
-        });
-      }
-      deps.log.info("tool call completed", { companyId: input.companyId, invocationId: invocation.id, toolName: input.name, latencyMs });
-      return { status: "ok", message: "", result: result ?? null, invocationId: invocation.id, retryAt: null };
+          name: input.name,
+          invocationId: invocation.id,
+          connectionId: found.row.connectionId,
+          upstreamToolName: found.row.toolName,
+          connectionName: found.connectionName,
+          riskLevel,
+        },
+        input.arguments,
+        seq,
+      );
+    },
+
+    /**
+     * The other half of an approved call: the operator said yes, the signature over the arguments checked out, and
+     * now steps 4–6 run exactly as they would have run inline. The arguments come from the caller — the action
+     * request unsealed them — and the invocation row is the one that was opened when the call stopped, so there is
+     * one record of the call and not two.
+     */
+    async executeApproved(companyId: string, invocationId: string, args: Record<string, unknown>): Promise<AgentToolResult> {
+      const view = await findInvocation(db, companyId, invocationId);
+      if (!view) throw new NotFoundError("No such invocation", { invocationId });
+      if (!view.row.connectionId) throw new NotFoundError("The connection this call was for is gone", { invocationId });
+      const entry = view.row.catalogEntryId ? await findEntryWithApplication(db, companyId, view.row.catalogEntryId) : null;
+      // The catalog row carries the upstream name and the effect. If it has been removed since, fall back to the
+      // harness-facing name minus its application prefix rather than refusing an approval the operator already gave.
+      const upstreamToolName = entry?.row.toolName ?? view.row.toolName.split("__").slice(1).join("__");
+      const steps = await listCallEvents(db, companyId, invocationId);
+      return execute(
+        {
+          companyId,
+          agentId: view.row.agentId,
+          runId: view.row.runId,
+          taskId: view.row.taskId,
+          name: view.row.toolName,
+          invocationId,
+          connectionId: view.row.connectionId,
+          upstreamToolName,
+          connectionName: view.connectionName,
+          riskLevel: (entry?.row.riskLevel as ToolRiskLevel | undefined) ?? "write",
+        },
+        args,
+        steps.length,
+      );
     },
 
     // ---- What the operator reads back ----

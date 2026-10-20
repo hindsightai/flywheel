@@ -284,6 +284,60 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       return (await policies.listPolicies(db, companyId)).map(view);
     },
 
+    /**
+     * "Allow this without asking next time", and the only place a `trust_rule` is ever written — the create route
+     * refuses the type on purpose, because a remembered permission is a record of an answer the operator gave and
+     * not a rule they wrote.
+     *
+     * It goes in at the front of the rulebook (rank 0, or the next free one), because it is the most specific rule
+     * there is: one agent, one connection, one tool name. Behind the generic "ask me before anything that writes"
+     * it would never be reached and the operator would be asked again anyway. A `block` still wins — the decision
+     * checks for one inside the `trust_rule` branch, whatever the order — so remembering can never open a fence.
+     *
+     * Remembering the same tuple twice updates the pin rather than adding a second rule: after the tool changed
+     * shape and the operator said yes again, there is still exactly one remembered permission for that call.
+     */
+    async remember(
+      companyId: string,
+      input: { name: string; selector: ToolSelector; versionHash: string; sourceActionRequestId: string; by: Actor | null },
+    ): Promise<ToolPolicy> {
+      const existing = (await policies.listPolicies(db, companyId, { policyType: "trust_rule" })).find(
+        (row) =>
+          (row.selector as ToolSelector).agentId === input.selector.agentId
+          && (row.selector as ToolSelector).connectionId === input.selector.connectionId
+          && (row.selector as ToolSelector).toolName === input.selector.toolName,
+      );
+      if (existing) {
+        const updated = await policies.updatePolicy(db, companyId, existing.id, {
+          enabled: true,
+          config: { versionHash: input.versionHash },
+          sourceActionRequestId: input.sourceActionRequestId,
+        });
+        deps.log.info("tool trust rule refreshed", { companyId, policyId: existing.id });
+        return view(updated ?? existing);
+      }
+      const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
+      const taken = new Set(names);
+      const stem = input.name.slice(0, NAME_MAX - " (9)".length);
+      let name = stem;
+      for (let n = 2; taken.has(name); n += 1) name = `${stem} (${n})`;
+      const row = await policies.insertPolicy(db, {
+        id: newId(),
+        companyId,
+        name,
+        description: "",
+        policyType: "trust_rule",
+        priority: freeRank(0, priorities),
+        enabled: true,
+        selector: { ...input.selector },
+        config: { versionHash: input.versionHash },
+        sourceActionRequestId: input.sourceActionRequestId,
+        ...(input.by ? { createdByKind: input.by.kind, createdBy: input.by.id } : {}),
+      });
+      deps.log.info("tool trust rule remembered", { companyId, policyId: row.id, selector: input.selector });
+      return view(row);
+    },
+
     /** Taking back a remembered permission: the next call asks again. Only a trust rule can be revoked. */
     async revoke(companyId: string, id: string, by: Actor | null): Promise<void> {
       const row = await requirePolicy(companyId, id);

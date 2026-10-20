@@ -287,3 +287,32 @@ export async function aConnectionAndAgent(ctx: TestContext) {
   const run = await startRun(ctx, base.company.id, base.agent.id, base.task!.id);
   return { company: base.company, application: base.application, connection: base.connection, agent: base.agent, task: base.task!, run, key: boundAgent(base.agent.apiKey.token, run.id) };
 }
+
+// ---- P5a Task 10: the one open question, and the one call, read back through their own routes ----
+
+/** What a pending action request looks like to the operator; narrowed to the fields the tests below name. */
+export interface AnActionRequest {
+  id: string;
+  invocationId: string;
+  argumentsPreview: Array<{ key: string; value: string }>;
+  status: string;
+  approvalId: string | null;
+}
+
+/**
+ * The company's single open action request, read through its own route; throws if there is not exactly one. The
+ * loud failure is the point: a test that meant to approve "the" request and silently approved the first of two
+ * would pass for the wrong reason.
+ */
+export async function onlyActionRequest(ctx: TestContext, companyId: string): Promise<AnActionRequest> {
+  const body = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-action-requests?status=pending`)).json()) as { items: AnActionRequest[] };
+  if (body.items.length !== 1) throw new Error(`onlyActionRequest: expected 1 pending request, found ${body.items.length}`);
+  return body.items[0]!;
+}
+
+/** The company's single invocation, same contract. */
+export async function onlyInvocation(ctx: TestContext, companyId: string): Promise<Record<string, unknown>> {
+  const body = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-invocations`)).json()) as { items: Record<string, unknown>[] };
+  if (body.items.length !== 1) throw new Error(`onlyInvocation: expected 1 invocation, found ${body.items.length}`);
+  return body.items[0]!;
+}

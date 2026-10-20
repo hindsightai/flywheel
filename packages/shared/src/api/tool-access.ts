@@ -173,6 +173,7 @@ export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
 export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
 /** The one checkbox on the approve button: a remembered permission that removes the next ask. */
 export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
+export type ToolActionApprove = z.infer<typeof ToolActionApprove>;
 
 export const ToolRuntimeSlot = z.object({ id: Id, companyId: Id, connectionId: Id, connectionName: z.string(), slotKey: z.string(), status: z.enum(["starting", "running", "idle", "stopped", "failed"]), health: ToolConnectionHealth, healthMessage: z.string().nullable(), startedAt: z.iso.datetime().nullable(), lastUsedAt: z.iso.datetime().nullable(), idleExpiresAt: z.iso.datetime().nullable(), workspaceId: Id.nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolRuntimeSlot" });
 export const ToolRuntimeSlotList = z.object({ items: z.array(ToolRuntimeSlot) }).meta({ id: "ToolRuntimeSlotList" });

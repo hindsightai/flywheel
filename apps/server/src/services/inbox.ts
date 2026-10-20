@@ -71,6 +71,21 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
   for (const approval of (await deps.approvals.list(companyId, "pending")).items) {
     const detail = await deps.approvals.get(companyId, approval.id);
     const requester = await actorLabel(db, companyId, approval.requestedBy);
+    // P5a: a tool call waiting on the operator is its own row, built from the approval rather than from the action
+    // request, so the P3 approval machinery stays the single source and the card renders the typed subject.
+    if (approval.kind === "tool_action") {
+      const subject = approval.subject?.kind === "tool_call" ? approval.subject : null;
+      decisions.push({
+        kind: "tool_approval",
+        sentence: "tool_approval",
+        params: { agent: requester, tool: subject?.toolName ?? approval.title, connection: subject?.connectionName ?? "" },
+        since: approval.createdAt,
+        actions: ["approve", "decline"],
+        approval,
+        tasks: detail.tasks,
+      });
+      continue;
+    }
     // A hire's subject is the agent it would start, so the name comes from that agent rather than out of the title.
     // No agent, no name: the row falls back to the generic sentence instead of saying "hire" and leaving a blank.
     const hired = approval.kind === "hire_agent" && typeof approval.payload.agentId === "string" ? await findAgent(db, companyId, approval.payload.agentId) : null;

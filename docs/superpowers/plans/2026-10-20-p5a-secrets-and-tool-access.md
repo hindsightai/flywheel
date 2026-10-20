@@ -3943,7 +3943,7 @@ When the decision is `require_approval`, the call stops and becomes one inbox de
 - Test: `apps/server/src/routes/tool-action-requests.test.ts` (new)
 - Reuses, does not redefine: `aGrantedCatalog` (Task 9 Step 0), `aPolicy` (Task 8 Step 0)
 
-- [ ] **Step 0: `onlyActionRequest` and `onlyInvocation`**
+- [x] **Step 0: `onlyActionRequest` and `onlyInvocation`**
 
 Two readers, in `apps/server/src/test/fixtures.ts`, so eight tests below do not each spell out "list it and take the first, and fail loudly if there is more than one":
 
@@ -3963,7 +3963,7 @@ export async function onlyInvocation(ctx: TestContext, companyId: string): Promi
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("a call that needs the operator", () => {
@@ -4083,9 +4083,9 @@ describe("a call that needs the operator", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The signature**
+- [x] **Step 3: The signature**
 
 In `apps/server/src/services/tool-action-requests.ts`, two functions and one dependency — the instance key the secret box already loads (`apps/server/src/crypto/secret-box.ts`), so there is no second key to manage:
 
@@ -4109,7 +4109,7 @@ function verify(instanceKey: string, canonicalHash: string, signature: string | 
 
 An instance with no key cannot sign, so with `box === null` the whole `require_approval` path answers the agent `failed` with "Approvals for tool calls are not configured on this instance" rather than executing unsigned. (In practice the CLI's `onboard` always generates one; this is the same 503-shaped honesty the vault already has.)
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 - `open(invocation, entry, connection, args)` — called by Task 9's step 2 when the decision is `require_approval`. In one transaction: set the invocation `awaiting_approval`; insert the action request with `canonicalArgumentsHash = canonicalArgumentsHash(args)`, `argumentsPreview` (each value `JSON.stringify`'d, truncated to 500 characters, at most 20 keys, keys in the order the agent sent them) and `expiresAt = now + 24h`; create an approval of kind `tool_action` with `subject: { kind: "tool_call", … }` through `approvals.createWithin` (the P3 seam, so one approval machinery serves all of them); set the task's blocker to `tool_approval_pending` with `params: { agent, tool }`. **The arguments themselves are held nowhere**: the executing step reads them back from the agent's retry? No — it cannot. See the next bullet.
 - **Where the arguments live.** They cannot be re-sent by the agent (the run may be over) and they must not be stored in the clear beside an audit table the operator browses. They are sealed with the same `SecretBox` the vault uses, under associated data `action_request:{id}`, and stored in **`tool_action_requests.sealedArguments` (`sealed_arguments text`), which Task 2's schema block already declares and Task 2 Step 1 already asserts** — if that column is not in `0008`, stop and fix `0008` rather than writing a second migration here. The seal is opened once, at execution, and the column is set back to null the moment the request reaches `executed`, `rejected` or `expired` — an approved call's arguments do not outlive the call.
@@ -4130,7 +4130,7 @@ it("a run advancing does not clear a pending tool approval", async () => {
 
 `inbox.ts` gains the `tool_approval` decision kind, built from the approval rather than the request so the P3 approval machinery stays the single source: `{ kind: "tool_approval", sentence: "tool_approval", params: { agent, tool, connection }, actions: ["approve", "decline"], approval, tasks }`.
 
-- [ ] **Step 5: The routes**
+- [x] **Step 5: The routes**
 
 | Method | Path |
 |---|---|
@@ -4142,7 +4142,7 @@ Operator-only. The approval's own `POST /approvals/{id}/approve` (P3) also resol
 
 **`doc.paths` grows by 3**: `/tool-action-requests`, `…/{id}/approve`, `…/{id}/reject`. The components are `ToolActionRequest`, `ToolActionRequestList`, `ToolActionApprove`. `ApprovalSubject.oneOf` and `InboxDecision.oneOf` were already taken to 7 and 6 in Task 1 and must not be touched again. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -4150,7 +4150,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+11** (the nine action-request tests, the both-doors test, and the release test in Step 4), `openapi.test.ts` green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): approval-gated tool calls signed over their arguments, with a remembered permission
