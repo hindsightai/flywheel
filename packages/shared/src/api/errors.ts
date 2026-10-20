@@ -39,6 +39,10 @@ export const ApiErrorCode = z.enum([
   "tool_runtime_unavailable", // 502: a local MCP child would not start
   "tool_denied",            // never a response code; see the note above
   "tool_class_not_allowed", // never a response code; see the note above
+  // P4a. `DomainError`'s first parameter is this enum, so a code missing here is a compile error at the throw.
+  "environment_invalid_config",     // 422: a provider's validateConfig refused, or a secret field held a value
+  "environment_unsupported_driver", // 422: an agent pointed at an environment its harness cannot run under
+  "environment_lease_unavailable",  // 502: the provider would not give a lease to a probe or a run
 ]);
 
 export const ApiError = z

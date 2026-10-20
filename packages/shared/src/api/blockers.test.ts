@@ -31,6 +31,7 @@ describe("BlockedReasonCode", () => {
       "no_harness",
       "setup_invalid",
       "upstream_error",
+      "environment_unavailable",
       "stopped_inactive",
       "hire_pending_approval",
       "approval_pending",
@@ -63,6 +64,9 @@ describe("BlockedReasonCode", () => {
     expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
     expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
     expect(isNeedsYou({ code: "hire_pending_approval", params: {}, since: at })).toBe(true);
+    // P4a: the place the run was given did not answer, and the run retries. A stall sentence is a promise, so nothing
+    // is owed by the operator until the chain is spent and `retry_exhausted` takes over.
+    expect(isNeedsYou({ code: "environment_unavailable", params: {}, since: at })).toBe(false);
   });
 
   it("parses a reason with params and a since timestamp", () => {

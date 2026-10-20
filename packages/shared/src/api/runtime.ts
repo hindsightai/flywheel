@@ -137,6 +137,8 @@ export const FailureCode = z.enum([
   "auth_required",
   "provider_quota",
   "transient_upstream",
+  /** P4a: the place the run was given would not answer, so the adapter was never reached. Retryable. */
+  "environment_unavailable",
   "configuration",
   "setup_invalid",
   "deadline",

@@ -24,7 +24,16 @@ export interface AdapterExecutionContext {
   onSession(sessionId: string, model: string | null): Promise<void>;
 }
 
-export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
+/**
+ * What an adapter can report, plus one the executor reports on an adapter's behalf: `environment_unavailable`
+ * is raised before `adapter.execute` is ever called, when the place the run was given will not answer. It is
+ * here because `failed()` is the only way to build a `FinalizeResult`, and building that literal by hand at the
+ * one call site would be a second shape of the same thing.
+ *
+ * This union is narrower than the shared `FailureCode`: `deadline`, `orphaned` and `watchdog_killed` are the
+ * runtime's own verdicts and are never an adapter's.
+ */
+export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
 
 export interface AdapterExecutionResult {
   exitCode: number | null;

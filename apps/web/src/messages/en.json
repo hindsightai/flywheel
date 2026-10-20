@@ -220,6 +220,7 @@
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
+    "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
     "hire_pending_approval": "{agent} is waiting for your approval before it can start.",
     "approval_pending": "{agent} is waiting for you to approve: {title}.",
@@ -236,7 +237,7 @@
     "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
+  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "environment": "The place it runs", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",
