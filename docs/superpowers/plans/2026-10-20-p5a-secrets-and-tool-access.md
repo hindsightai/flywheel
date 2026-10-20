@@ -289,7 +289,7 @@ The whole surface in one commit, so every later task imports a name that already
 - **Modify, because this commit changes a list they assert by exact equality** (see the table above; without these four the shared, server and web suites all go red on this commit and stay red): `packages/shared/src/api/blockers.test.ts`, `packages/shared/src/domain/claims.test.ts`, `apps/server/src/routes/openapi.test.ts`, `apps/web/src/messages/en.json`
 - Test: the two new `.test.ts` files above, plus `claims.test.ts`, `secrets.test.ts`, `blockers.test.ts`, `governance.test.ts`
 
-- [ ] **Step 0: Re-measure the baseline**
+- [x] **Step 0: Re-measure the baseline**
 
 On the branch point, run each suite and write the numbers down; every "baseline + k" in this plan is relative to them.
 
@@ -317,7 +317,7 @@ grep -rn "NAV_ITEMS.map" apps/web/src
 
 If any of those has moved since `10792a3`, the moved number wins over this plan.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/shared/src/domain/tool-policy.test.ts`:
 
@@ -601,7 +601,7 @@ describe("P5a contracts on existing unions", () => {
 
 (`approvalFixture` and `proposalFixture` are module-scope literals the implementer writes beside the file's existing `base`, parsed by `Approval` and `CompanySecretProposal` respectively so a missing field fails here rather than in the web.)
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/shared test
@@ -609,7 +609,7 @@ pnpm --filter @hindsight-os/shared test
 
 Expected: the two new files fail to resolve (`Cannot find module './tool-policy'`, `'./tool-access'`), and the three appended blocks fail on missing exports (`tools:read`, `CompanySecretVersion`, `tool_action`).
 
-- [ ] **Step 3: The claim namespace**
+- [x] **Step 3: The claim namespace**
 
 In `packages/shared/src/domain/claims.ts`, add three values to `CLAIMS`, in the alphabetical position the array already keeps: `"tools:read"`, `"tools:request"`, `"tools:use"` — after `"routines:write"` and before `"secrets:metadata:read"` is wrong alphabetically; the array's real order is alphabetical, so they go after `"secrets:values:read"` and before `"workspace:control"`. Then extend the standard preset:
 
@@ -633,7 +633,7 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
 
 Leave `LOW_TRUST_TOOL_CLASSES` exactly as it is and replace its comment's promise with the fact: it now has a reader, `toolClassOf` in `domain/tool-policy.ts`, enforced by `decideToolAccess`.
 
-- [ ] **Step 4: The pure policy decision**
+- [x] **Step 4: The pure policy decision**
 
 Create `packages/shared/src/domain/tool-policy.ts`. **It imports `zod`-free, node-free: one local domain module and nothing else**, because it is re-exported from the barrel and therefore reaches the browser (see "Where the hashing lives"). If you find yourself typing `import … from "node:…"` in this file, the function belongs in `apps/server/src/crypto/tool-hashes.ts` instead.
 
@@ -791,7 +791,7 @@ export function stableStringify(value: unknown): string {
 }
 ```
 
-- [ ] **Step 5: The API schemas**
+- [x] **Step 5: The API schemas**
 
 Create `packages/shared/src/api/tool-access.ts`. Every shape below is read by a route in a later task; the ones an operator never sees (`ToolAccessSnapshot`, the counters) stay in `domain/`.
 
@@ -954,7 +954,7 @@ export const AgentToolResult = z.object({ status: z.enum(["ok", "denied", "await
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 ```
 
-- [ ] **Step 6: The additions to existing contracts**
+- [x] **Step 6: The additions to existing contracts**
 
 `packages/shared/src/api/secrets.ts` — keep every existing export byte-for-byte (P1 and the Claude sign-in import them) and append:
 
@@ -1078,7 +1078,7 @@ Keep `ApprovalCreate`'s `kind` exclusion list in step: it becomes `ApprovalKind.
 
 `packages/shared/src/index.ts` — two lines: `export * from "./api/tool-access";` and `export * from "./domain/tool-policy";`. **Not** `tool-hashes`: it is not in this package.
 
-- [ ] **Step 6b: The four exact-equality assertions this commit breaks**
+- [x] **Step 6b: The four exact-equality assertions this commit breaks**
 
 Three of these are outside `packages/shared`, which is exactly why they are easy to miss. None of them is a judgement call; each is one line.
 
@@ -1098,7 +1098,7 @@ Three of these are outside `packages/shared`, which is exactly why they are easy
    ```
    Task 14's `en.json` step then adds only the `apps`, `secrets`, `tools` and `decisions.sentence` blocks and must **not** re-add these two.
 
-- [ ] **Step 7: Run green**
+- [x] **Step 7: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/shared test && pnpm --filter @hindsight-os/shared typecheck
@@ -1109,7 +1109,7 @@ Expected: shared **baseline + 25** — count the new `it` blocks you actually wr
 
 `pnpm --filter @hindsight-os/web typecheck` and `pnpm --filter @hindsight-os/server typecheck` will both fail on the new `allowedSecretBindings` required by `LowTrustBoundary` fixtures — **that is expected and Task 3 Step 6 fixes the server, Task 14 the web**; if the failure is anything else, stop and read it. The **server test suite** must still be green after Step 6b: if `openapi.test.ts` is red, item 3 was missed.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```
 feat(shared): tool-access contracts, the pure policy decision, and the vault's versions, bindings and proposals
