@@ -1,8 +1,9 @@
 /**
- * The seven 403 messages and the one 400 message the API answers with. Everything else the operator reads is
- * an `en.json` key rendered from a code and params by the web (standing rule: the server never composes copy).
- * These eight are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
- * renderer on the other side, and the reader of a 403 here is an agent, which needs the sentence itself.
+ * The 403 messages and the one 400 message the API answers with — the count is left out of this comment on
+ * purpose, because it went stale twice. Everything else the operator reads is an `en.json` key rendered from a
+ * code and params by the web (standing rule: the server never composes copy). These are the documented
+ * exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}` renderer on the other side, and
+ * the reader of a 403 here is an agent, which needs the sentence itself.
  */
 export const sentences = {
   /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
@@ -15,6 +16,8 @@ export const sentences = {
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
   /** A reviewed agent reached for a credential its boundary does not list. The reader is an agent, so name the key. */
   secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
+  /** One plain sentence, no sandbox mentioned: the operator is told what is refused, not what does not exist yet. */
+  lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this company.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
 };

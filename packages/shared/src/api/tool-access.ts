@@ -17,6 +17,7 @@ export const ToolTransport = z.enum(["mcp_http", "local_stdio", "rest_api"]);
 export const ToolConnectionStatus = z.enum(["draft", "active", "disabled"]);
 export const ToolConnectionHealth = z.enum(["unchecked", "healthy", "degraded", "failed", "missing_secret"]);
 export const ToolCatalogEntryStatus = z.enum(["active", "disabled", "quarantined", "removed"]);
+export type ToolCatalogEntryStatus = z.infer<typeof ToolCatalogEntryStatus>;
 
 const Name = z.string().trim().min(1).max(120);
 const Description = z.string().trim().max(2000);
@@ -54,6 +55,7 @@ export const ToolConnectionCreate = z
   .meta({ id: "ToolConnectionCreate" });
 export type ToolConnectionCreate = z.infer<typeof ToolConnectionCreate>;
 export const ToolConnectionPatch = ToolConnectionCreate.partial().extend({ enabled: z.boolean().optional(), status: ToolConnectionStatus.optional() }).meta({ id: "ToolConnectionPatch" });
+export type ToolConnectionPatch = z.infer<typeof ToolConnectionPatch>;
 
 export const ToolCatalogEntry = z
   .object({
@@ -67,6 +69,7 @@ export type ToolCatalogEntry = z.infer<typeof ToolCatalogEntry>;
 export const ToolCatalogEntryList = z.object({ items: z.array(ToolCatalogEntry) }).meta({ id: "ToolCatalogEntryList" });
 /** What a refresh changed, so the Apps page can say it in one sentence instead of making the operator diff a list. */
 export const ToolCatalogRefresh = z.object({ added: z.number().int(), changed: z.number().int(), removed: z.number().int(), total: z.number().int() }).meta({ id: "ToolCatalogRefresh" });
+export type ToolCatalogRefresh = z.infer<typeof ToolCatalogRefresh>;
 
 export const ToolSelectorSchema = z
   .object({ applicationKey: ApplicationKey.optional(), connectionId: Id.optional(), catalogEntryId: Id.optional(), toolName: z.string().max(200).optional(), riskLevel: ToolRiskLevelSchema.optional(), agentId: Id.optional() })
@@ -108,13 +111,16 @@ export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id }).meta
 export const ToolPolicyTestResult = z.object({ decision: z.enum(TOOL_POLICY_DECISIONS), reason: z.enum(TOOL_DECISION_REASONS), policyIds: z.array(Id), profileIds: z.array(Id) }).meta({ id: "ToolPolicyTestResult" });
 
 export const ConnectionGrant = z.object({ id: Id, companyId: Id, connectionId: Id, kind: z.enum(["organization", "agent"]), agentId: Id.nullable(), status: z.enum(["active", "revoked"]), lastUsedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ConnectionGrant" });
+export type ConnectionGrant = z.infer<typeof ConnectionGrant>;
 export const ConnectionGrantList = z.object({ items: z.array(ConnectionGrant) }).meta({ id: "ConnectionGrantList" });
 export const ConnectionGrantCreate = z
   .object({ kind: z.enum(["organization", "agent"]), agentId: Id.optional() })
   .refine((v) => (v.kind === "agent") === (v.agentId !== undefined), { path: ["agentId"], message: "An agent grant names its agent; an organization grant names none" })
   .meta({ id: "ConnectionGrantCreate" });
+export type ConnectionGrantCreate = z.infer<typeof ConnectionGrantCreate>;
 /** One agent may use another's grant. Paperclip also delegates to a named user list; that needs P6's real users. */
 export const ConnectionGrantDelegationCreate = z.object({ agentId: Id }).meta({ id: "ConnectionGrantDelegationCreate" });
+export type ConnectionGrantDelegationCreate = z.infer<typeof ConnectionGrantDelegationCreate>;
 
 export const ToolInvocationStatus = z.enum(["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
 /** What an argument or a result looked like, without being it: the keys and the size, and nothing else. */

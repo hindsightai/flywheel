@@ -14,6 +14,7 @@ import { findOperator } from "../repos/users";
 import type { Runtime } from "../runtime";
 import type { PtyChild } from "../services/claude-login";
 import type { ExecResult, HarnessProbeDeps } from "../services/harnesses";
+import { createFakeMcp } from "./fake-mcp";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -66,6 +67,12 @@ export interface TestContext {
   services: Services;
   /** The steerable fake harness every hire lands on: `behave()` before a tick, `releaseAll()` to let sleeping runs finish, `calls` to inspect what agents saw. */
   fakeAdapter: ReturnType<typeof createFakeAdapter>;
+  /**
+   * The connector every tool connection is opened through: `serve()` what a connection advertises, `answer()` or
+   * `fail()` a call, `failConnect()` a whole session, and read `calls` and `opened` back. No child is spawned and
+   * no socket opened; reset() clears it.
+   */
+  fakeMcp: ReturnType<typeof createFakeMcp>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -145,6 +152,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   });
   // No PATH probe, no CLI ever spawned: the CLIs report `missing`, nothing is recommended, and the fake is steerable.
   const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false });
+  // Every MCP session the app opens goes through this, exactly as `createFakeAdapter` stands in for a harness.
+  const fakeMcp = createFakeMcp();
   const deps = {
     log: silentLog,
     db: t.db,
@@ -153,6 +162,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     registry,
     harnessProbes: probeDeps,
     spawnPty: () => claudePty,
+    mcp: fakeMcp.connector,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
@@ -189,6 +199,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     runtime: services.runtime,
     services,
     fakeAdapter,
+    fakeMcp,
     claudePty,
     harnessesWith(...binaries) {
       const found = new Map(binaries.map((b) => [b.binary, b]));
@@ -206,6 +217,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     async reset() {
       await settle();
       fakeAdapter.behave({});
+      fakeMcp.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
       ctx.claudePty = claudePty;

@@ -1,4 +1,4 @@
-import { decideToolAccess, stableStringify, toolClassOf, type ToolAccessSnapshot } from "./tool-policy";
+import { classifyRisk, decideToolAccess, stableStringify, toolClassOf, type ToolAccessSnapshot } from "./tool-policy";
 
 const entry = (over: Partial<ToolAccessSnapshot["entry"]> = {}): ToolAccessSnapshot["entry"] => ({
   id: "e1", connectionId: "c1", applicationKey: "notion", toolName: "search_pages", riskLevel: "read", versionHash: "v1", status: "active", ...over,
@@ -99,5 +99,22 @@ describe("stableStringify", () => {
     expect(stableStringify({ a: 1 })).not.toBe(stableStringify({ a: 2 }));
     expect(stableStringify({})).toBe("{}");
     expect(stableStringify(null)).toBe("null");
+  });
+});
+
+describe("classifyRisk", () => {
+  it("takes the server's own annotation over the verb in the name, in both directions", () => {
+    expect(classifyRisk({ name: "delete_page", annotations: { readOnlyHint: true } })).toBe("read");
+    expect(classifyRisk({ name: "search_pages", annotations: { destructiveHint: true } })).toBe("destructive");
+    // `readOnlyHint: false` claims nothing about the effect, so the name still decides.
+    expect(classifyRisk({ name: "create_page", annotations: { readOnlyHint: false } })).toBe("write");
+  });
+
+  it("falls back to the verb, and an unknown verb is a read", () => {
+    expect(classifyRisk({ name: "purge_everything" })).toBe("destructive");
+    expect(classifyRisk({ name: "update_page" })).toBe("write");
+    expect(classifyRisk({ name: "send-email" })).toBe("write");
+    expect(classifyRisk({ name: "notion_search" })).toBe("read");
+    expect(classifyRisk({ name: "deletion_policy" })).toBe("read");
   });
 });

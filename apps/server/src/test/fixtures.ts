@@ -78,9 +78,11 @@ export interface AConnectionOptions {
 
 /**
  * A company, one application, one enabled connection, two agents, and optionally a grant and an assigned task.
- * Rows are inserted straight into the database: the create routes arrive in Task 6, and this fixture is older.
- * `connection.enabled` is true and `status` is "active" — a draft connection is what Task 6's own route tests
- * assert, and every test that uses this fixture wants a connection that can actually be called.
+ * Rows are inserted straight into the database, and they stay that way now that Task 6 has shipped the create
+ * routes: `POST /tool-connections` deliberately answers a **draft, disabled** connection, which is exactly what
+ * Task 6's own route tests assert and the opposite of what every caller of this fixture wants. Going through the
+ * route would mean a create plus a patch to undo the draft, on every test, to exercise validation that the route
+ * tests already cover. The two inserts say what the fixture means.
  */
 export async function aConnection(ctx: TestContext, over: AConnectionOptions = {}) {
   const company = (await createCompany(ctx)) as { id: string; slug: string };

@@ -76,6 +76,22 @@ export function toolClassOf(entry: { applicationKey: string; riskLevel: ToolRisk
   return null;
 }
 
+/**
+ * What effect a tool has. The server's own annotation wins; failing that, the verb in the name decides. Paperclip
+ * reads a list of verbs too; this is the same idea with one scale instead of two, and it is a guess the operator
+ * can correct on the catalog row rather than a field they must fill in first.
+ */
+const DESTRUCTIVE = /^(delete|remove|destroy|drop|purge|revoke|cancel|uninstall)([_-]|$)/i;
+const WRITE = /^(create|update|insert|add|set|post|put|patch|send|write|upload|publish|move|rename|archive|assign|merge|close|start|stop|run|execute|invite)([_-]|$)/i;
+
+export function classifyRisk(tool: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | undefined }): ToolRiskLevel {
+  if (tool.annotations?.destructiveHint === true) return "destructive";
+  if (tool.annotations?.readOnlyHint === true) return "read";
+  if (DESTRUCTIVE.test(tool.name)) return "destructive";
+  if (WRITE.test(tool.name)) return "write";
+  return "read";
+}
+
 const matches = (selector: ToolSelector, s: ToolAccessSnapshot): boolean =>
   (selector.applicationKey === undefined || selector.applicationKey === s.entry.applicationKey)
   && (selector.connectionId === undefined || selector.connectionId === s.entry.connectionId)

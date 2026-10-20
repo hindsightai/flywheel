@@ -18,6 +18,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, setAgentPermissions } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
+import { countWriteEntries } from "../repos/tool-catalog-entries";
 import { CLAIM_VERBS, sentences } from "./sentences";
 
 /** What an agent sees instead of a quarantined body. One sentence, fixed, never composed from data. */
@@ -125,6 +126,21 @@ export function createTrustService(deps: TrustServiceDeps) {
       const permissions = stored(agent.permissions);
       if (permissions.preset !== "low_trust_review") return null;
       return permissions.boundary?.allowedSecretBindings ?? [];
+    },
+
+    /**
+     * Roadmap P5 item 2: while no sandbox exists, a reviewed agent is not given a tool that can change the world.
+     * When P4 lands, the body of this function becomes the sandbox gate and every call site stays where it is.
+     *
+     * It reads the derived `riskLevel` of the connection's active catalog entries, never an entered field, so a
+     * connection whose catalog has never been refreshed offers nothing that writes and is allowed — which is the
+     * honest answer: there is nothing yet to refuse.
+     */
+    async assertCanBindConnection(companyId: string, agentId: string, connection: { id: string; name: string }): Promise<void> {
+      const agent = await load(db, companyId, agentId);
+      if (stored(agent.permissions).preset !== "low_trust_review") return;
+      if ((await countWriteEntries(db, companyId, connection.id)) === 0) return;
+      throw new ForbiddenError(sentences.lowTrustWriteTool(connection.name), { code: "low_trust_write_tool", agentId, connectionId: connection.id });
     },
 
     /** The stamp a low-trust agent's comment or document carries, or null for a standard agent. */
