@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { BudgetSection } from "@/components/budgets/budget-section";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { CompanyForm } from "@/components/settings/company-form";
 import { DeleteCompanyCard } from "@/components/settings/delete-company-card";
@@ -19,6 +20,8 @@ export function SettingsPage() {
     <PageContainer>
       <PageHeader title={t("title")} description={t("subtitle")} />
       <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.mission])}`} company={company} />
+      {/* The company scope: the one limit that covers everything, wherever the spending happens. */}
+      <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} />
       <DocumentsPanel ownerKind="company" ownerId={company.id} heading={t("documents.heading")} />
       <DeleteCompanyCard company={company} />
     </PageContainer>

@@ -1,6 +1,6 @@
-import { Activity, Bot, FolderKanban, Gavel, Inbox, LayoutDashboard, ListChecks, Network, Settings, Target, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, LayoutDashboard, ListChecks, Network, Settings, Target, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "overview" | "agents" | "org" | "tasks" | "projects" | "goals" | "activity" | "settings";
+export type NavId = "inbox" | "approvals" | "overview" | "agents" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -23,6 +23,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
   { id: "goals", icon: Target, group: "company", segment: "goals" },
   { id: "activity", icon: Activity, group: "company", segment: "activity" },
+  { id: "costs", icon: Coins, group: "company", segment: "costs" },
   { id: "settings", icon: Settings, group: "system", segment: "settings" },
 ];
 

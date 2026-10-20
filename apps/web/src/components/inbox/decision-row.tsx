@@ -8,6 +8,7 @@ import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { useDecidePromotion } from "@/lib/api/trust";
 import { renderDecisionSentence } from "@/lib/decisions";
+import { formatMoney } from "@/lib/format";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
 
 /**
@@ -17,6 +18,7 @@ import { ApprovalSubject } from "@/components/approvals/approval-subject";
  */
 export function DecisionRow({ decision, companyId, slug }: { decision: InboxDecision; companyId: string; slug: string }) {
   const t = useTranslations("decisions");
+  const tb = useTranslations("budgets");
   const approve = useApproveApproval(companyId);
   const reject = useRejectApproval(companyId);
   const resolveIncident = useResolveBudgetIncident(companyId);
@@ -44,7 +46,7 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
 
       {decision.kind === "approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "budget_incident" ? (
-        <p className="text-[12px] text-muted-foreground">{t("budgetAmounts", { limit: (decision.incident.amountLimitCents / 100).toFixed(2), observed: (decision.incident.amountObservedCents / 100).toFixed(2) })}</p>
+        <p className="text-[12px] text-muted-foreground">{tb("amounts", { limit: formatMoney(decision.incident.amountLimitCents), observed: formatMoney(decision.incident.amountObservedCents) })}</p>
       ) : null}
       {decision.kind === "promotion" ? <p className="text-[13px] leading-[19px] text-foreground">{decision.promotion.title}</p> : null}
 
@@ -63,7 +65,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
             </Button>
           ) : (
             <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" disabled={pending} onClick={() => run(action)}>
-              {t(`action.${action}`)}
+              {/* The budget card names the amount on its raise button; the inbox says the same words for the same request. */}
+              {decision.kind === "budget_incident" && action === "raise_budget" ? tb("raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) }) : t(`action.${action}`)}
             </Button>
           ),
         )}

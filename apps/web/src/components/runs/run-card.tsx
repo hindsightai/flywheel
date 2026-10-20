@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import type { LiveRun } from "@hindsight-os/shared";
 import { Avatar } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { formatMoney } from "@/lib/format";
 import { useElapsed } from "@/components/runs/live-run-block";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
 
@@ -19,6 +20,8 @@ export function RunCard({ item, slug }: { item: LiveRun; slug: string }) {
         {item.task ? <span className="truncate text-[12px] text-muted-foreground">{item.task.title}</span> : null}
       </span>
       <span className="text-[12px] tabular-nums text-muted-foreground">{elapsed}</span>
+      {/* Nothing is shown for a run with no cost event: an unpriced run is not a zero-cost run. */}
+      {item.run.billedCents !== null ? <span className="text-[12px] tabular-nums text-muted-foreground">{formatMoney(item.run.billedCents)}</span> : null}
       <RunStatusBadge status={item.run.status} />
     </Link>
   );

@@ -3,11 +3,18 @@ import type {
   Agent,
   AgentApiKey,
   AgentHired,
+  AgentTrust,
   Approval,
   BlockedReason,
   BlockedReasonCode,
   BlockedReasonParams,
+  BudgetIncident,
+  BudgetOverview,
+  BudgetPolicy,
   Company,
+  CostBreakdown,
+  CostBreakdownRow,
+  CostSummary,
   DetectedHarness,
   DetectedHarnessList,
   DocumentDetail,
@@ -38,7 +45,7 @@ import type {
   TaskThread,
   TasksByStatus,
 } from "@hindsight-os/shared";
-import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY, PRESET_CLAIMS } from "@hindsight-os/shared";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -73,6 +80,8 @@ export const ids = {
   approval2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffc",
   approval3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffd",
   interaction: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffe",
+  policy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fff",
+  incident: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f00",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -586,6 +595,101 @@ export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInter
     deliveredAt: null,
     createdAt: at,
     updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One month budget on the writer, a quarter of the way through it. Every computed field is present: the client validates the whole shape. */
+export function budgetPolicy(overrides: Partial<BudgetPolicy> = {}): BudgetPolicy {
+  return {
+    id: ids.policy,
+    companyId: ids.company,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    amountCents: 1000,
+    reservationCents: 0,
+    warnPercent: 80,
+    hardStopEnabled: true,
+    unpricedUsagePolicy: "block",
+    isActive: true,
+    observedCents: 250,
+    heldCents: 0,
+    unpricedEventCount: 0,
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    state: "ok",
+    pausedForBudget: false,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One open hard-stop incident with the amount the server proposes, so the operator confirms a number rather than inventing one. */
+export function budgetIncident(overrides: Partial<BudgetIncident> = {}): BudgetIncident {
+  return {
+    id: ids.incident,
+    companyId: ids.company,
+    policyId: ids.policy,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    thresholdKind: "hard",
+    amountLimitCents: 1000,
+    amountObservedCents: 1020,
+    suggestedAmountCents: 1300,
+    status: "open",
+    resolution: null,
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+export function budgetOverview(overrides: Partial<BudgetOverview> = {}): BudgetOverview {
+  return { policies: [budgetPolicy()], incidents: [], pausedAgentCount: 0, pausedProjectCount: 0, ...overrides };
+}
+
+export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {
+  return {
+    from: "2026-10-01T00:00:00.000Z",
+    to: "2026-10-18T12:00:00.000Z",
+    costCents: 1000,
+    eventCount: 7,
+    estimatedEventCount: 7,
+    unpricedEventCount: 0,
+    inputTokens: 1200,
+    cachedInputTokens: 300,
+    cacheWriteTokens: 0,
+    outputTokens: 500,
+    runCount: 7,
+    ...overrides,
+  };
+}
+
+export function costRow(overrides: Partial<CostBreakdownRow> = {}): CostBreakdownRow {
+  return { key: ids.writer, label: "Wren Ito", costCents: 1000, eventCount: 7, unpricedEventCount: 0, inputTokens: 1200, cachedInputTokens: 300, outputTokens: 500, runCount: 7, ...overrides };
+}
+
+export function costBreakdown(overrides: Partial<CostBreakdown> = {}): CostBreakdown {
+  return { by: "agent", from: "2026-10-01T00:00:00.000Z", to: "2026-10-18T12:00:00.000Z", rows: [costRow()], ...overrides };
+}
+
+/** A standard-preset agent: the boundary is null and the claims are the preset's, which is what the section renders as badges. */
+export function agentTrust(overrides: Partial<AgentTrust> = {}): AgentTrust {
+  return {
+    agentId: ids.writer,
+    preset: "standard",
+    extraClaims: [],
+    revokedClaims: [],
+    boundary: null,
+    assignment: { mode: "company_default", blockAssignment: false },
+    effectiveClaims: [...PRESET_CLAIMS.standard],
     ...overrides,
   };
 }
