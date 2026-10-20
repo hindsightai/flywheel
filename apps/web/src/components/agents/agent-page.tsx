@@ -26,6 +26,7 @@ import { HarnessSection } from "@/components/agents/harness-section";
 import { RetireAgentButton } from "@/components/agents/retire-agent-button";
 import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
+import { WhereItRuns } from "@/components/agents/where-it-runs";
 import { BudgetSection } from "@/components/budgets/budget-section";
 
 /** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). */
@@ -102,6 +103,8 @@ export function AgentPage({ agentId }: { agentId: string }) {
               {/* Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft (nor a harness one). */}
               <CharterEditor key={current.id} agent={current} />
               <HarnessSection key={`harness-${current.id}`} agent={current} />
+              {/* Directly under the harness picker, because "where does it run?" is the next question. */}
+              <WhereItRuns agent={current} />
             </TabsContent>
             <TabsContent value="tasks">
               <TaskListView

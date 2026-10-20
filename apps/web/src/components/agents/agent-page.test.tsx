@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentKey, api, blocked, cmo, company, environmentTest, harness, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
+import { agentKey, api, blocked, cmo, company, environment, environmentCapabilities, environmentTest, harness, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
@@ -14,6 +14,9 @@ const routes = (current = writer()): MockRoute[] => [
   { path: `${agentPath}/runs`, body: { items: [], nextCursor: null } },
   { path: `${agentPath}/api-keys`, body: { items: [agentKey()] } },
   { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList() },
+  // "Where it runs" sits under the harness picker, so the page asks where this company's work can run.
+  { path: `${base}/environments`, body: { items: [environment()] } },
+  { path: `${base}/environments/capabilities`, body: environmentCapabilities() },
 ];
 
 describe("AgentPage", () => {

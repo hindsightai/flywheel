@@ -1135,6 +1135,14 @@
       "saved": "Harness saved",
       "checks": "Setup checks"
     },
+    "whereItRuns": {
+      "heading": "Where it runs",
+      "subtitle": "The place this agent's work happens.",
+      "companyDefault": "Company default ({name})",
+      "companyDefaultUnknown": "Company default",
+      "localOnly": "{harness} runs on this machine for now.",
+      "saved": "Where it runs is saved"
+    },
     "controls": {
       "wake": "Wake",
       "woken": "{name} woken",
