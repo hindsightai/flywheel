@@ -14,8 +14,22 @@ A fresh session reads this file plus the named plan and continues without recons
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0010` (P4a's `0009` is applied).
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 9 of 13, the live Modal verification.
-- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes), Task 7 `43ae47e` (the kubernetes provider), Task 8 `6d65802` (the modal provider). Counts after Task 8: shared 135, db 24, server 658 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **In flight:** executing P4a, Task 10 of 13, leases and the executor.
+- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes), Task 7 `43ae47e` (the kubernetes provider), Task 8 `6d65802` (the modal provider), Task 9 `a5ccf20` (the live Modal test, skipped by default). Counts after Task 9: shared 135, db 24, server 658 (+7 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+
+### For the operator, in the morning
+
+Run the live Modal check with your own account. Nothing beyond the two token halves is needed; a workspace environment variable matters only if your workspace has a named environment that is not its profile default.
+
+```bash
+export HOS_LIVE_MODAL=1
+export MODAL_TOKEN_ID=ak-...
+export MODAL_TOKEN_SECRET=as-...
+HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a \
+  pnpm --filter @hindsight-os/server test modal-live
+```
+
+Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines recording what Modal actually says when a sandbox is terminated twice. It leaves behind only an app named `hindsight-os-live-test`, which costs nothing while no sandbox runs. Note the trap: adding a bare `--` before the filter makes the runner hang.
 
 ### Carry forward between P4a tasks
 
@@ -40,6 +54,7 @@ A fresh session reads this file plus the named plan and continues without recons
 - Kubernetes provider notes: the job name is chosen at acquire but the name used is whatever the API returns, so two concurrent executions on one lease would collide. Nothing in P4a does that, since the backend awaits and reusable leases are declared false. The deadline carries a declared startup budget on top of the command's own, because the cluster's clock starts before the container does.
 - Modal declares reusable leases **false** and has no resume method, because the client's lookup by identifier is a local handle constructor with no network call, re-verified in the installed package. A resume built on it could never report a vanished sandbox, so a dead one would be resumed and fail every later command with no recovery. Do not add a liveness check without first verifying a call that actually asks the question.
 - The Modal fake deliberately cannot express a missing sandbox, because the real client cannot ask that question. A double more capable than the thing it doubles produces green tests that mean nothing.
+- A live Modal pass is **not** evidence that the configuration to credentials to transport plumbing works, because the client reads those two variables from the environment itself and the operator exports them to run the file. The fake-transport test is what proves the plumbing; the live file proves the calls the provider makes are the calls Modal accepts.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
 ## Order of work
