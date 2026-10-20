@@ -14,7 +14,7 @@ A fresh session reads this file plus the named plan and continues without recons
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0010` (P4a's `0009` is applied).
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 12 of 13, "Where it runs" on the agent page.
+- **In flight:** executing P4a, Task 13 of 13, the end-to-end flow and the full gate. Then merge to main.
 - **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes), Task 7 `43ae47e` (the kubernetes provider), Task 8 `6d65802` (the modal provider), Task 9 `a5ccf20` (the live Modal test, skipped by default), Task 10 `c0d9fa9` (leases, the executor, the reaper, the stall sentence). Counts after Task 10: shared 135, db 24, server 674 (+7 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
 
 ### For the operator, in the morning
@@ -59,6 +59,8 @@ Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines re
 - A lease that cannot be cleaned up ends `failed` after five attempts, keeping the provider's verbatim last message and its identifier, so the operator can see what is still out there. Only a resolved destroy ever marks a row released.
 - A credential field on the environment form is a picker over the vault's existing keys with a "paste a new one" option; a pasted value leaves by a separate channel and is stored under the provider's derived key **before** the environment is created, so a value can never reach the stored configuration and the operator never names a key.
 - **Flagged by Task 11 for Task 13:** the end-to-end step picks the provider by the name "Fake", but the fake provider's display name is "Fake sandbox" and Playwright matches names exactly, so that line needs the full name or a pattern.
+- **The low-trust guard test is deliberately a test that something stays refused**, in `services/trust.test.ts`: "a reviewed agent configured to run in a sandbox is still refused a write connection". Its failure message says a sandbox is not on the path a tool write takes and that the refusal must survive this phase. It was green the moment it was written; that is the point. Do not "fix" it by relaxing the refusal.
+- A harness that cannot use a chosen environment is refused at the point of choosing, at both the hire and the patch door, and also when a harness change would strand an agent in an environment its new harness cannot use. The web filters on the same matrix, so the refusal is a backstop rather than the operator's first hint.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
 ## Order of work
