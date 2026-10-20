@@ -36,6 +36,20 @@ export const BLOCKED_REASON_CODES = [
   "no_harness",
   "setup_invalid",
   /**
+   * The run moved the work and then stopped, and nothing is scheduled to pick it up: the task is still open, still
+   * assigned to the agent that just ran, with no wake queued and nothing pending. Whatever the agent meant, the next
+   * thing that happens here is the operator's doing.
+   *
+   * This is the failure the product exists to remove, and it was found by walking it: a brand new company's first
+   * task sat "In progress" with no sentence at all, because the CEO had asked its question in a comment instead of
+   * through the question tool. Nothing was wrong by any measure the runtime had, so nothing was said — which is
+   * exactly how it feels to be left guessing whether a task is waiting on you.
+   *
+   * Deliberately not an operator-owed code: it is not a question anyone must answer, it is the absence of anything
+   * scheduled. So it clears the moment a wake is admitted or the work moves, rather than outliving its own truth.
+   */
+  "awaiting_reply",
+  /**
    * The same refusal as `setup_invalid`, for an agent whose harness settings are empty: the value the coding tool
    * rejected was not chosen here, so it came from the tool's own defaults. It is a separate code rather than a
    * parameter because the sentence renderer substitutes placeholders and does not choose between clauses, and
@@ -81,7 +95,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
  * P3's four `supervisor_*` "did it" codes stay out: the system handled them, and nothing is asked of the operator.
  */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
-  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
 ];

@@ -17,7 +17,7 @@ import { deleteSession, findSession, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
-import { findWake, listDeferredForTask } from "../repos/wakes";
+import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
@@ -395,12 +395,38 @@ export function createExecutor(deps: ExecutorDeps) {
     }
   }
 
+  /**
+   * A run that moved the work and then stopped is the one outcome that used to say nothing at all, and "nothing at
+   * all" is indistinguishable from "still working" to the person looking at it. A real first company proved it: the
+   * CEO introduced itself, asked the operator what the company was for — in a comment, not through the question tool
+   * — and the task sat "In progress" with no sentence, no pending question and no wake. Nothing was wrong by any
+   * measure the runtime had, so nothing was said, and the operator could not tell whether it was their move.
+   *
+   * It is their move, and that is provable rather than guessed: the task is still open, still assigned to the agent
+   * that just ran, carries no sentence of its own, and has no wake queued. Nothing in the system will touch it again
+   * until somebody does something. Any one of those being false means someone or something else is next, so nothing
+   * is said — a handoff to another agent, a task put in review, an approval the recompute just restated, a wake the
+   * agent scheduled for itself.
+   *
+   * Deliberately says only what is true. It does not claim to know what the agent wanted, because the agent did not
+   * say in any way the system can read; the thread is right there and says it in the agent's own words.
+   */
+  async function sayIfNothingIsNext(run: RunRow, agent: AgentRow, task: TaskRow): Promise<void> {
+    const fresh = await findTask(db, run.companyId, task.id);
+    if (!fresh || fresh.status === "done" || fresh.status === "cancelled") return;
+    if (fresh.assigneeKind !== "agent" || fresh.assigneeId !== agent.id) return;
+    if (fresh.blockedReasonCode) return;
+    if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
+    await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: agent.name }, runId: run.id });
+  }
+
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
       // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
       // an open approval or question outlives the run that happened to move the work along. One transaction, so the task
       // never shows a moment with nothing on it.
       await db.transaction((tx) => deps.governance.release(tx, { companyId: run.companyId, taskId: task.id, codes: RUN_RESOLVED_CODES, resolvedBy: "run_advanced", runId: run.id }));
+      if (outcome === "advanced") await sayIfNothingIsNext(run, agent, task);
       return;
     }
     if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)

@@ -229,6 +229,7 @@
     "agent_blocked": "{agent} is blocked: {detail}.",
     "admission_lock": "{agent} could not be started after {attempts} tries and will not be tried again on its own. Start it from its page.",
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
+    "awaiting_reply": "{agent} is waiting on you: nothing else is scheduled for this task. Reply in the thread, or reassign it.",
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "setup_invalid_default": "{agent}'s coding tool refused its setup: {detail}. Nothing on its agent page chose this, so it came from the coding tool's own defaults. Set what it should use there, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",

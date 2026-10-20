@@ -26,11 +26,47 @@ const latestRun = async (taskId: string) => (await (await ctx.request("GET", `/a
 const task = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${id}`)).json();
 
 describe("result contract", () => {
-  it("a run that comments is `advanced`; the reason is cleared; the thread shows run_started and run_finished with cost", async () => {
+  /**
+   * This used to assert `blockedReason` was null, and that assertion was the bug. A run that commented and stopped
+   * left the task "In progress" with nothing on it, which is indistinguishable from "still working" to the person
+   * looking at it. A real first company sat exactly like that: the CEO asked the operator what the company was for
+   * and then nothing in the system had anything to say about it. The runtime's own sentence is still cleared — what
+   * replaces it says the one thing that is true, which is that nothing else is scheduled.
+   */
+  it("a run that comments is `advanced`, and the task says nothing else is scheduled rather than nothing at all", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
     expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "advanced", effects: { comments: 1, taskPatches: 0 } });
-    expect((await task(t.id)).blockedReason).toBeNull();
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "awaiting_reply", params: { agent: "Writer" } });
+    expect(isNeedsYou(reason)).toBe(true);
+  });
+
+  /**
+   * The other half, and the half that keeps the sentence honest: it is only said when nothing else is next. A task
+   * the agent finished is not waiting on anybody, and saying so would be the same lie in the other direction.
+   */
+  it("says nothing on a task the run finished", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ markDone: true });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "completed" });
+    const after = await task(t.id);
+    expect(after.status).toBe("done");
+    expect(after.blockedReason).toBeNull();
+  });
+
+  /** And a task whose next move already belongs to somebody else keeps that sentence; this one never overwrites it. */
+  it("does not overwrite a sentence the task already carries", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect((await task(t.id)).blockedReason).toMatchObject({ code: "awaiting_reply" });
+    // A second run on the same task: the release clears the runtime's own sentence first, so this is still a fresh
+    // decision rather than a no-op, and it must land on exactly one open blocker rather than stacking them.
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Keep going." });
+    await run();
+    const blockers = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}/blockers`)).json()) as { items: { cause: string; resolvedAt: string | null }[] };
+    expect(blockers.items.filter((b) => b.resolvedAt === null).map((b) => b.cause)).toEqual(["awaiting_reply"]);
   });
   it("a run that marks the task done is `completed`", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
