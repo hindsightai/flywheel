@@ -22,6 +22,8 @@ const EnvSchema = z.object({
   HOS_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
   /** `1` registers the fake harness and makes it the recommendation (CI and the Playwright flow). */
   HOS_FAKE_ADAPTER: z.enum(["0", "1"]).default("0"),
+  /** `1` serves every tool connection from the in-process stub connector (the Playwright flow only; never production). */
+  HOS_STUB_MCP: z.enum(["0", "1"]).default("0"),
   /** What adapters hand agents as HOS_API_URL; defaults to this server's own port. */
   HOS_PUBLIC_URL: z.url().optional(),
   /** Absolute path to a built hos-agent-mcp executable; unset runs the workspace's bin through tsx. */
@@ -47,6 +49,7 @@ export interface Config {
   runtime: "on" | "off";
   runtimeTickMs: number;
   fakeAdapter: boolean;
+  stubMcp: boolean;
   publicUrl: string;
   agentMcpBin: string | undefined;
   instanceDir: string | undefined;
@@ -83,6 +86,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     runtime: e.HOS_RUNTIME,
     runtimeTickMs: e.HOS_RUNTIME_TICK_MS,
     fakeAdapter: e.HOS_FAKE_ADAPTER === "1",
+    stubMcp: e.HOS_STUB_MCP === "1",
     publicUrl: (e.HOS_PUBLIC_URL ?? `http://localhost:${e.HOS_SERVER_PORT}`).replace(/\/+$/, ""),
     agentMcpBin: e.HOS_AGENT_MCP_BIN,
     instanceDir: e.HOS_INSTANCE_DIR,

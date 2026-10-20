@@ -724,6 +724,9 @@
     "refresh": "Refresh tools",
     "refreshed": "{added} added, {changed} changed, {removed} gone.",
     "refreshedNothing": "Nothing changed.",
+    "on": "On",
+    "turnedOn": "{name} is on. The agents you have given access can use it.",
+    "turnedOff": "{name} is off. Nothing can call it until you turn it back on.",
     "risk": { "read": "Reads", "write": "Writes", "destructive": "Deletes" },
     "back": "All apps",
     "catalog": {

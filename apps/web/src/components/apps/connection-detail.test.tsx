@@ -55,6 +55,22 @@ describe("a connection's detail page", () => {
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ riskLevel: "destructive" });
   });
 
+  it("a connection arrives as a draft, and one switch is what turns it on", async () => {
+    const calls = mockFetch(
+      routes([
+        { path: connection, body: toolConnection({ enabled: false, status: "draft" }) },
+        { method: "PATCH", path: connection, status: 200, body: toolConnection({ enabled: true, status: "active" }) },
+      ]),
+    );
+    open();
+    const toggle = await screen.findByRole("switch", { name: "On" });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.url === connection)).toBe(true));
+    // Both fields, because a connection that is enabled but still a draft reads as neither on nor off.
+    expect(calls.find((c) => c.method === "PATCH" && c.url === connection)?.body).toEqual({ enabled: true, status: "active" });
+  });
+
   it("says who can use it, and refuses an agent under review in the server's own sentence", async () => {
     const refusal = "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company.";
     mockFetch(routes([{ method: "POST", path: `${connection}/grants`, status: 403, body: apiError("low_trust_write_tool", refusal) }]));

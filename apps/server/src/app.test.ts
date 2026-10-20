@@ -23,6 +23,7 @@ const config: Config = {
   runtime: "off",
   runtimeTickMs: 30_000,
   fakeAdapter: false,
+  stubMcp: false,
   publicUrl: "http://localhost:0",
   instanceDir: undefined,
   secretsKeyFile: undefined,

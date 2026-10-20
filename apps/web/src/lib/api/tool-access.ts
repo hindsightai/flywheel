@@ -59,6 +59,9 @@ export const createToolApplication = (companyId: string, body: ToolApplicationCr
 export const createToolConnection = (companyId: string, body: ToolConnectionCreate): Promise<ToolConnection> =>
   apiFetch(connectionsPath(companyId), { method: "POST", body, schema: ToolConnection });
 
+export const patchToolConnection = (companyId: string, connectionId: string, patch: { enabled?: boolean; status?: "draft" | "active" | "disabled" | "error" }): Promise<ToolConnection> =>
+  apiFetch(connectionPath(companyId, connectionId), { method: "PATCH", body: patch, schema: ToolConnection });
+
 export const refreshToolCatalog = (companyId: string, connectionId: string): Promise<ToolCatalogRefresh> =>
   apiFetch(`${connectionPath(companyId, connectionId)}/catalog/refresh`, { method: "POST", body: {}, schema: ToolCatalogRefresh });
 
@@ -98,6 +101,22 @@ export function useCreateToolConnection(companyId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.toolApplications(companyId) });
+    },
+  });
+}
+
+/**
+ * Turning a connection on is the last step of connecting one: a connection is created as a draft and disabled on
+ * purpose, so nothing can call it before its catalog has been read and the operator has looked at it. This is the
+ * control that ends that, and it is the only thing in the web that writes `enabled`.
+ */
+export function usePatchToolConnection(companyId: string, connectionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: { enabled?: boolean; status?: "draft" | "active" | "disabled" | "error" }) => patchToolConnection(companyId, connectionId, patch),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnection(companyId, connectionId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
     },
   });
 }

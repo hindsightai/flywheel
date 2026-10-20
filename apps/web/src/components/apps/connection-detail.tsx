@@ -2,10 +2,11 @@
 
 import { RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge, Button } from "@hindsight-os/ui";
+import { toast } from "sonner";
+import { Badge, Button, Label, Switch } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useErrorToast } from "@/lib/api/errors";
-import { useConnectionGrants, useRefreshToolCatalog, useToolCatalog, useToolConnection } from "@/lib/api/tool-access";
+import { useConnectionGrants, usePatchToolConnection, useRefreshToolCatalog, useToolCatalog, useToolConnection } from "@/lib/api/tool-access";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { CatalogTable } from "@/components/apps/catalog-table";
@@ -32,6 +33,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const grants = useConnectionGrants(company.id, connectionId);
   const agents = useAgents(company.id);
   const refresh = useRefreshToolCatalog(company.id, connectionId);
+  const patch = usePatchToolConnection(company.id, connectionId);
 
   if (connection.isPending) return <PageContainer>{<TableSkeleton rows={4} />}</PageContainer>;
   if (connection.error)
@@ -61,6 +63,27 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
         }
       />
       <div className="flex flex-wrap items-center gap-2">
+        {/*
+          A connection is created as a draft and disabled, so that nothing can call it before its catalog has been
+          read and the operator has looked at what it can reach. This is where that ends — one switch, and the
+          sentence beside it says what the answer means rather than leaving "enabled" to be inferred.
+        */}
+        <span className="flex items-center gap-2">
+          <Switch
+            id="connection-enabled"
+            checked={data.enabled}
+            disabled={patch.isPending}
+            onCheckedChange={(next) =>
+              patch.mutate(
+                { enabled: next, status: next ? "active" : "disabled" },
+                { onSuccess: (row) => toast.success(next ? t("turnedOn", { name: row.name }) : t("turnedOff", { name: row.name })), onError: (err) => toastError(err) },
+              )
+            }
+          />
+          <Label htmlFor="connection-enabled" className="text-[13px] text-foreground">
+            {t("on")}
+          </Label>
+        </span>
         <Badge variant={HEALTH_TONE[data.health]}>{t(`health.${data.health}`)}</Badge>
         <span className="text-[12px] text-muted-foreground">{data.toolCount === 1 ? t("toolCountOne") : t("toolCount", { count: data.toolCount })}</span>
         {missingKey ? (

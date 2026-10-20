@@ -13,6 +13,7 @@ import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
+import { stubConnector } from "./mcp/stub-connector";
 import { setCompanyPauseReason } from "./repos/companies";
 import { setProjectPauseReason } from "./repos/projects";
 import { activityRoutes } from "./routes/activity";
@@ -208,8 +209,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // that decides which sentence a task shows.
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
-  // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it.
-  const connector = deps.mcp ?? defaultConnector;
+  // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
+  // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
+  const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
   // Built before the connections service, which opens every local session through it: a connection whose
   // transport is `local_stdio` is a child process, pooled per connection, and the credentials it needs reach it
   // on its environment and never on its command line.
