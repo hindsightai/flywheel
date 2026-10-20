@@ -154,7 +154,10 @@ describe("scheduler tick", () => {
     expect(wake).toMatchObject({ status: "claimed", claimAttempts: 2 });
     const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${task.id}`)).json();
     expect(runs.items.map((r: { status: string }) => r.status)).toEqual(["completed"]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+    // Nothing the contention did is left on the task. What is there is what any finished run leaves: the run moved
+    // the work and stopped, so the task says nothing else is scheduled. The claim's own silence is asserted above,
+    // while it was still retrying — that is the part this test is about, and it is unchanged.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "awaiting_reply" });
   });
 
   it("a timed wake that comes due while a run is still on its task waits for that run (no sentence, no second run) and is admitted once it ends", async () => {

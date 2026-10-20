@@ -49,6 +49,14 @@ const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = [
  */
 export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => !OPERATOR_OWED_CODES.includes(code));
 
+/**
+ * What a recompute may write over: its own causes, plus `awaiting_reply`. That one says "nothing else is scheduled
+ * for this task", and an open approval or question *is* something else — it is strictly more specific and has to
+ * win. Leaving it out made the weakest sentence in the system shadow every real one, which the approval tests
+ * caught at once.
+ */
+const REPLACEABLE: readonly BlockedReasonCode[] = [...GOVERNANCE_CODES, "awaiting_reply"];
+
 export interface ReleaseInput {
   companyId: string;
   taskId: string;
@@ -77,7 +85,7 @@ export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
     const oldest = causes[0];
     if (!oldest) return null;
     // A non-governance sentence (a dependency, the watchdog) is the runtime's, not ours: never overwrite it.
-    if (task.blockedReasonCode && !GOVERNANCE_CODES.includes(task.blockedReasonCode as BlockedReasonCode)) return null;
+    if (task.blockedReasonCode && !REPLACEABLE.includes(task.blockedReasonCode as BlockedReasonCode)) return null;
     await deps.blockers.block(tx, { companyId, taskId, cause: oldest.code, params: oldest.params });
     return oldest;
   }

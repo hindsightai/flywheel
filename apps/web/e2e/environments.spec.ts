@@ -171,8 +171,11 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
       const thread = page.getByRole("list", { name: "Thread" });
       await expect(thread.getByRole("article", { name: "Finished" })).toBeVisible();
       await expect(thread.getByRole("article", { name: "Runner", exact: true })).toContainText("Fake agent received");
-      // Nothing stalled: the sentence is the only place a cause would show.
-      await expect(page.locator("[data-blocked-code]")).toHaveCount(0);
+      // Nothing stalled. The one sentence there is the one every finished run leaves: the work moved and nothing
+      // else is scheduled, so the next move is the operator's. Asserted by name rather than by absence, because
+      // "no sentence at all" is exactly the silence that made a first company's task look like it was still working.
+      await expect(page.locator("[data-blocked-code]")).toHaveCount(1);
+      await expect(page.locator('[data-blocked-code="awaiting_reply"]')).toContainText("nothing else is scheduled");
     });
 
     await test.step("the lease is on the environment page, and it is closed", async () => {
