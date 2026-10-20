@@ -1,6 +1,7 @@
 import type { SandboxProviderDeclaration, SandboxProviderKey } from "@hindsight-os/shared";
 import type { SandboxProviderModule } from "./contract";
 import { createFakeProviderModule } from "./providers/fake";
+import { createKubernetesProvider } from "./providers/kubernetes";
 
 /**
  * Static, like `createAdapterRegistry`, down to the injection seam: `fake` lets the caller hand in **its own**
@@ -34,11 +35,11 @@ function toDeclaration(module: SandboxProviderModule): SandboxProviderDeclaratio
 }
 
 export function createProviderRegistry(options: ProviderRegistryOptions): ProviderRegistry {
-  // Empty here: `createKubernetesProvider` and `createModalProvider` are written in the two tasks that follow,
-  // and each adds its own line. That is also what makes `providers.test.ts` contribute its block per registered
-  // provider rather than per task.
+  // One line per provider: `createModalProvider` is written in the task that follows and adds its own. That is
+  // also what makes `providers.test.ts` contribute its block per registered provider rather than per task.
   const modules: SandboxProviderModule[] = [];
   if (options.includeFake) modules.push(options.fake ?? createFakeProviderModule());
+  modules.push(createKubernetesProvider());
   return {
     get: (key) => modules.find((m) => m.key === key) ?? null,
     list: () => [...modules],

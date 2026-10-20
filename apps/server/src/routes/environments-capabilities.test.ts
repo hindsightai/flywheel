@@ -19,9 +19,8 @@ describe("what this server can actually do, declared rather than assumed", () =>
     expect(body.drivers).toEqual(["local", "ssh", "sandbox"]);
     expect(body.harnesses.find((h) => h.kind === "process")?.drivers).toEqual({ local: "supported", ssh: "supported", sandbox: "supported" });
     expect(body.harnesses.find((h) => h.kind === "claude_local")?.drivers).toEqual({ local: "supported", ssh: "unsupported", sandbox: "unsupported" });
-    // Only the fake is registered in this task; the two real providers each add a line to the registry and
-    // extend this list in their own step.
-    expect(body.providers.map((p) => p.key)).toEqual(["fake"]);
+    // Each real provider adds a line to the registry and extends this list in its own step; `modal` is next.
+    expect(body.providers.map((p) => p.key)).toEqual(["fake", "kubernetes"]);
   });
 
   it("no config field anywhere declares a default that is a credential", async () => {
