@@ -1,0 +1,37 @@
+# Resume state
+
+Updated at each handoff so a usage limit or a dead session costs one task, not a night.
+A fresh session reads this file plus the named plan and continues without reconstructing anything.
+
+## Now
+
+- **Phase:** P5a, secrets vault and the tool-access model.
+- **Plan:** `docs/superpowers/plans/2026-10-20-p5a-secrets-and-tool-access.md` (being written; review before executing).
+- **Branch / worktree:** `p5a-secrets-tool-access` in `.worktrees/p5a`, based on `main` at `9cd7a61`.
+- **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
+- **Next migration number:** `0008`.
+- **In flight:** writing the P5a plan.
+
+## Order of work
+
+1. Write the P5a plan, then review it against the real code before executing a line of it.
+2. Execute P5a task by task, ticking this plan's checkboxes as each task merges.
+3. Merge P5a to `main`, run the gate, restart the dev stack.
+4. Write and execute P5b: app catalog, the Composio, Arcade, Zapier and Executor aggregators, the MCP gateways in and out, and the channels.
+5. P4, P6, P7, then P8.
+
+## Shipped
+
+P0, P1, P2, P3 are merged to `main`. The gate on `main` is green: server 449 (+3 skipped), web 232, shared 92, db 16, hindsight-client 32 (+1 skipped), agent-mcp 13, cli 79, scripts 10.
+
+## Standing constraints for every session
+
+- The eight standing rules in `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md` govern everything, and go into every subagent brief.
+- Never run `pnpm db:reset`. Never kill a process you did not start: the dev stack is on 3200 and 4800, the operator's memory service on 8888. Never use ports 3100 or 5432–5436.
+- Commits are authored by Chris Latimer alone, with no co-author or AI attribution trailer of any kind.
+- Capture an initiative when a plan is approved and before code is written; recapture when scope moves.
+
+## Open questions for the operator
+
+- Which sandbox providers to verify for real in P4, of `cloudflare`, `createos`, `daytona`, `e2b`, `exe-dev`, `kubernetes`, `modal`, `novita`. Kubernetes needs no vendor account and is the natural reference implementation. Deferred: P5 runs first, so this is not blocking.
+- A Hindsight dev API token was printed to the terminal earlier in the session and needs rotating.
