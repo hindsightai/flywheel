@@ -14,7 +14,16 @@ A fresh session reads this file plus the named plan and continues without recons
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0009`.
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 1 of 13. The plan is written AND reviewed: 29 findings applied at `3c21b8c`. Execute it as written.
+- **In flight:** executing P4a, Task 2 of 13.
+- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections). Counts after Task 1: shared 135, db 22, server 557 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+
+### Carry forward between P4a tasks
+
+- Task 1's Step 7 typechecked every code block in the plan against the branch point and found **thirteen** defects, each corrected in the task that owns it under "What the sweep found". Trust the plan's code more than usual from here, but still verify names against the worktree.
+- Four Zod schemas gained a `Schema` suffix, because the unsuffixed names collide with the domain types in a star re-export (TS2308), the same move the repo already made for `ToolRiskLevelSchema`. OpenAPI component ids are unchanged, so Task 6's component list stands; only Zod-value call sites change.
+- Two test doubles lost every steering knob to a spread: a `return { ...state }` hands the caller a copy while the closures read the original, so setting a flag on the returned object did nothing while arrays kept working, which is what made it quiet. Both are now `Object.assign(state, {...})`. Watch for that shape elsewhere.
+- Task 6 now registers no real provider; Tasks 7 and 8 each append one. Counts shifted: Task 6 +18, Task 8 +24, Task 10 +12, server total +109.
+- Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
 ## Order of work
 
