@@ -14,8 +14,8 @@ A fresh session reads this file plus the named plan and continues without recons
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0010` (P4a's `0009` is applied).
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 7 of 13.
-- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes). Counts after Task 6: shared 135, db 24, server 609 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **In flight:** executing P4a, Task 8 of 13, the Modal provider.
+- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes), Task 7 `43ae47e` (the kubernetes provider). Counts after Task 7: shared 135, db 24, server 634 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
 
 ### Carry forward between P4a tasks
 
@@ -36,6 +36,8 @@ A fresh session reads this file plus the named plan and continues without recons
 - The fake provider is hardened against the spread bug in two further places the plan did not anticipate: its capabilities are a getter reading live state, and `resume` is assigned onto the module rather than spread in, because spreading would have evaluated the getter once and frozen the declaration a later task flips.
 - `backendFor` returns a backend plus a `release`, so the executor gets one `finally` and no branch on the driver; local and ssh release is a no-op.
 - A sandbox probe acquires, executes and destroys in a finally, so it proves work can run rather than that a credential parses.
+- **Flagged by Task 7, not a defect of it:** a probe for any provider that declares run execution runs the provider's own check **and then** the service's acquire-exec-destroy, so a Kubernetes probe starts two jobs and pulls the image twice. The shape belongs to Task 6's service seam; worth settling before P4b adds more providers.
+- Kubernetes provider notes: the job name is chosen at acquire but the name used is whatever the API returns, so two concurrent executions on one lease would collide. Nothing in P4a does that, since the backend awaits and reusable leases are declared false. The deadline carries a declared startup budget on top of the command's own, because the cluster's clock starts before the container does.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
 ## Order of work
