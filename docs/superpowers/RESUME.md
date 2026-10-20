@@ -7,20 +7,21 @@ A fresh session reads this file plus the named plan and continues without recons
 
 - **Phase:** P5a is merged. **P4a is being planned**: the environment model with the Kubernetes and Modal sandboxes only, chosen because the operator has a Modal account and wants something to test, and because P5b stalls partway without Composio and Arcade credentials.
 - **Plan:** `docs/superpowers/plans/2026-10-20-p5a-secrets-and-tool-access.md` (Status: Complete; all fifteen tasks done).
-- **Branch / worktree:** `p5a-secrets-tool-access` in `.worktrees/p5a`, based on `main` at `9cd7a61`.
+- **Branch / worktree:** `p4a-environments` in `.worktrees/p4a`, based on `main` at `3c21b8c`.
+- **P4a test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a`.
 - **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
 - **End-to-end database:** `postgresql://hos:hos@localhost:5440/hindsight_os_p5a_e2e`, created for Task 15 so `pnpm e2e` never migrates the operator's development database. Drop it with `psql "postgresql://hos:hos@localhost:5440/postgres" -c 'DROP DATABASE hindsight_os_p5a_e2e'`; `pnpm e2e` recreates nothing, so pass the URL again next time.
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0009`.
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** writing the P4a plan at `docs/superpowers/plans/2026-10-20-p4a-environments-and-sandboxes.md`. Review it before executing, as with every plan.
+- **In flight:** executing P4a, Task 1 of 13. The plan is written AND reviewed: 29 findings applied at `3c21b8c`. Execute it as written.
 
 ## Order of work
 
 1. ~~Write the P5a plan, review it, execute it task by task.~~ Done.
 2. ~~Merge P5a to `main`, run the gate, restart the dev stack.~~ Done.
 3. Walk the P5a flows by hand once a stack is free. **This is the next thing a person should do.** (Task 15 Step 4 is deliberately unticked; it names exactly what no person has looked at yet).
-4. Write, review and execute P4a: the environment model with the Kubernetes and Modal sandbox providers. The Modal verification is a single task, skipped by default behind an environment variable, so the whole plan runs with no account.
+4. ~~Write and review the P4a plan.~~ Done at `3c21b8c`. Now executing it task by task, 13 tasks. The Modal verification is Task 9, skipped unless `HOS_LIVE_MODAL=1`, so the whole plan runs with no account.
 5. P5b (needs the operator's Composio and Arcade credentials, entered through the product's settings page), the rest of P4, then P6, P7 and P8.
 
 ## Shipped
