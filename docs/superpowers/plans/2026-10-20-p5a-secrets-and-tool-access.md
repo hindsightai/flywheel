@@ -2759,7 +2759,7 @@ The server becomes an MCP client. An application is a provider; a connection is 
 - Test: `apps/server/src/routes/tool-connections.test.ts` (new), `apps/server/src/services/tool-catalog.test.ts` (new), `apps/server/src/crypto/tool-hashes.test.ts` (new)
 - Reuses, does not redefine: `aConnection` from `apps/server/src/test/fixtures.ts` (Task 4 Step 0)
 
-- [ ] **Step 0: The connector seam, the harness field, and the fake — all three, before any test**
+- [x] **Step 0: The connector seam, the harness field, and the fake — all three, before any test**
 
 Four small changes, and they have to be made together or the tests in Step 1 have nowhere to plug in. **`createTestContext` has no `deps` override today**: its options are only `{ hindsight?, runtime?, claimLockTimeoutMs? }` (verified on `main`), and `AppDeps` has no `mcp` field. So:
 
@@ -2843,7 +2843,7 @@ export function createFakeMcp() {
 
 Its surface is therefore exactly `connector`, `serve`, `answer`, `fail`, `failConnect`, `calls`, `opened`, `reset` — the two the earlier draft of this plan forgot (`failConnect`, `opened`) are the ones Tasks 6 and 11 lean on hardest.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/tool-catalog.test.ts`:
 
@@ -2973,13 +2973,13 @@ describe("applications and connections", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/tool-connections.test.ts src/services/tool-catalog.test.ts
 ```
 
-- [ ] **Step 3: The MCP client**
+- [x] **Step 3: The MCP client**
 
 `apps/server/src/mcp/client.ts`. One small module, the only place in the server that knows the SDK exists, so a test can replace it wholesale.
 
@@ -3040,7 +3040,7 @@ export const defaultConnector: McpConnector = async (input) => {
 
 Move `"@modelcontextprotocol/sdk": "1.32.1"` from `devDependencies` to `dependencies` in `apps/server/package.json` (same version), and `pnpm install`.
 
-- [ ] **Step 4: Risk classification and the version hash**
+- [x] **Step 4: Risk classification and the version hash**
 
 Two pure helpers, and **they do not live in the same file** (see "Where the hashing lives"). `classifyRisk` is a regex over a name, so it goes in `packages/shared/src/domain/tool-policy.ts` beside `toolClassOf` and the web shows the same badge the server stored. `toolVersionHash` needs `createHash`, so it goes in a new server-only module with `canonicalArgumentsHash`, which Tasks 9 and 10 also need.
 
@@ -3108,7 +3108,7 @@ describe("the two P5a hashes", () => {
 });
 ```
 
-- [ ] **Step 5: The service and the routes**
+- [x] **Step 5: The service and the routes**
 
 `apps/server/src/services/tool-connections.ts` owns applications, connections, grants, delegations, health and the catalog. The parts worth spelling out:
 
@@ -3170,7 +3170,7 @@ The routes, all operator-only:
 
 **`doc.paths` grows by 12** — one key per distinct path, methods sharing a key: `/tool-applications`, `/tool-applications/{id}`, `/tool-connections`, `/tool-connections/{id}`, `…/{id}/catalog`, `…/{id}/catalog/refresh`, `…/{id}/catalog/{entryId}`, `…/{id}/health-check`, `…/{id}/grants`, `…/{id}/grants/{grantId}`, `…/{id}/grants/{grantId}/delegations`, `…/{id}/grants/{grantId}/delegations/{delegationId}`. The components are `ToolApplication`, `ToolApplicationList`, `ToolApplicationCreate`, `ToolConnection`, `ToolConnectionList`, `ToolConnectionCreate`, `ToolConnectionPatch`, `ToolCatalogEntry`, `ToolCatalogEntryList`, `ToolCatalogRefresh`, `ConnectionGrant`, `ConnectionGrantList`, `ConnectionGrantCreate`, `ConnectionGrantDelegationCreate`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3179,7 +3179,7 @@ pnpm --filter @hindsight-os/shared test
 
 Expected: server **+15** (13 route and catalog tests, plus the two hash tests in `crypto/tool-hashes.test.ts`), shared **+2** (`classifyRisk`), `openapi.test.ts` green.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): tool applications, connections, grants, and the catalog read over MCP
