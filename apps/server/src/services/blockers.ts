@@ -1,9 +1,9 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
-import { findAgent, setAgentBlocked } from "../repos/agents";
+import { lockAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
-import { clearTaskBlockedByCode, findTask, listOpenTasksForAgent, setTaskBlocked } from "../repos/tasks";
+import { clearTaskBlockedByCode, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
 
 export interface BlockerServiceDeps {
   db: Database;
@@ -41,9 +41,15 @@ export interface BlockAgentInput {
 export function createBlockerService(deps: BlockerServiceDeps) {
   const { db } = deps;
 
+  /**
+   * Both writers take the task's row lock first and hold it to commit, so two of them on one task take turns instead
+   * of overwriting each other. `FOR UPDATE` only means anything inside a transaction, so a caller that passes no
+   * executor gets one opened for it here rather than a lock that is released by the statement that took it.
+   */
   async function block(executor: Executor | null, input: BlockInput): Promise<void> {
-    const tx = executor ?? db;
-    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!executor) return db.transaction((tx) => block(tx, input));
+    const tx = executor;
+    const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task) return; // the task went away between the decision and the write; nothing to explain
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open && open.cause === input.cause) {
@@ -68,8 +74,9 @@ export function createBlockerService(deps: BlockerServiceDeps) {
   }
 
   async function clear(executor: Executor | null, input: ClearInput): Promise<boolean> {
-    const tx = executor ?? db;
-    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!executor) return db.transaction((tx) => clear(tx, input));
+    const tx = executor;
+    const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task || !task.blockedReasonCode) return false;
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open) await resolveBlocker(tx, open.id, input.resolvedBy);
@@ -86,9 +93,16 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     return true;
   }
 
+  /**
+   * The agent's own sentence, plus the tasks that mirror it. Opens a transaction when the caller has none, for two
+   * reasons: `FOR UPDATE` outside one is not a lock, and an agent whose card says it is blocked while half its tasks
+   * still say nothing is a worse lie than either state alone. The tasks come back ordered by id, and every path here
+   * takes the agent first and then tasks in that order, so two of these on overlapping sets cannot deadlock.
+   */
   async function blockAgent(executor: Executor | null, input: BlockAgentInput): Promise<void> {
-    const tx = executor ?? db;
-    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!executor) return db.transaction((tx) => blockAgent(tx, input));
+    const tx = executor;
+    const agent = await lockAgent(tx, input.companyId, input.agentId);
     if (!agent) return;
     const since = agent.blockedReasonCode === input.cause && agent.blockedSince ? agent.blockedSince : new Date();
     await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: input.cause, blockedReasonParams: input.params, blockedSince: since });
@@ -101,8 +115,9 @@ export function createBlockerService(deps: BlockerServiceDeps) {
 
   /** Clears the agent's reason and every task that carries the same code (tasks blocked for their own reasons keep theirs). */
   async function clearAgent(executor: Executor | null, input: { companyId: string; agentId: string; resolvedBy: NonNullable<BlockerRow["resolvedBy"]> }): Promise<void> {
-    const tx = executor ?? db;
-    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!executor) return db.transaction((tx) => clearAgent(tx, input));
+    const tx = executor;
+    const agent = await lockAgent(tx, input.companyId, input.agentId);
     if (!agent || !agent.blockedReasonCode) return;
     const code = agent.blockedReasonCode;
     await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });

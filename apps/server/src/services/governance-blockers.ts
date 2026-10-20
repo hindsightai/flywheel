@@ -1,6 +1,6 @@
 import type { Executor } from "@hindsight-os/db";
 import { BLOCKED_REASON_CODES, type BlockedReasonCode, type BlockedReasonParams } from "@hindsight-os/shared";
-import { findTask } from "../repos/tasks";
+import { lockTask } from "../repos/tasks";
 import type { BlockerService, ClearInput } from "./blockers";
 
 /** One open governance cause on a task: the oldest wins, because the inbox orders by age and the task must agree. */
@@ -63,7 +63,10 @@ export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
 
   /** Re-block with the oldest still-open governance cause, or leave the task alone when there is none. */
   async function recompute(tx: Executor, companyId: string, taskId: string): Promise<GovernanceCause | null> {
-    const task = await findTask(tx, companyId, taskId);
+    // The lock comes before the providers are asked, and that order is the whole point: what they report is only
+    // true for as long as nobody else can change it. Taking it afterwards would still let another transaction
+    // answer the question between the read and the write, which is exactly the failure this is here to stop.
+    const task = await lockTask(tx, companyId, taskId);
     if (!task) return null;
     const causes: GovernanceCause[] = [];
     for (const provider of providers) {
@@ -91,7 +94,7 @@ export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
      * Answers the cause the task is left waiting on, so the caller can tell whether its work is free to go on.
      */
     async release(tx: Executor, input: ReleaseInput): Promise<GovernanceCause | null> {
-      const task = await findTask(tx, input.companyId, input.taskId);
+      const task = await lockTask(tx, input.companyId, input.taskId);
       if (!task) return null;
       if (task.blockedReasonCode && input.codes.includes(task.blockedReasonCode as BlockedReasonCode)) {
         await deps.blockers.clear(tx, { companyId: input.companyId, taskId: input.taskId, resolvedBy: input.resolvedBy, runId: input.runId });

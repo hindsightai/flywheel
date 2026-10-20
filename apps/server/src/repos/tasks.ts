@@ -79,6 +79,23 @@ export async function findTask(db: Executor, companyId: string, id: string): Pro
   return row ?? null;
 }
 
+/**
+ * The same row as `findTask`, held until the transaction ends. Every writer of `blocked_reason_*` takes this first.
+ *
+ * The sentence on a task is a read-modify-write: look at what is still open, decide, write the answer. Two of those
+ * running at once on one task is not hypothetical — the operator answering a question and a finishing run both end in
+ * a governance recompute — and without a lock the loser's stale decision lands last. What that produced was a task
+ * still asking for an answer to a question already answered, permanently, because the only thing that clears such a
+ * sentence is the answer the operator had already given. `governance-race.test.ts` is that interleaving, written out.
+ *
+ * Callers must already be in a transaction: `FOR UPDATE` outside one is released by the statement that took it, which
+ * looks like a lock and is not. `blockers.block` and `clear` open their own when the caller passes no executor.
+ */
+export async function lockTask(db: Executor, companyId: string, id: string): Promise<TaskRow | null> {
+  const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).limit(1).for("update");
+  return row ?? null;
+}
+
 export async function findTaskByIdentifier(db: Executor, companyId: string, identifier: string): Promise<TaskRow | null> {
   const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.identifier, identifier))).limit(1);
   return row ?? null;

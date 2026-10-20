@@ -35,6 +35,69 @@ class FakePty extends EventEmitter implements PtyChild {
 }
 
 describe("claude login service", () => {
+  /**
+   * Killing the terminal after reading the token used to race the vault write it had just started. The kill makes the
+   * child exit, the exit handler saw a session that was still live, and it wrote "Claude Code ended the sign-in
+   * without a token" over a sign-in whose token was on its way to the vault. Whether the operator saw a failure
+   * depended on which settled first, and on a slow write they saw one for a sign-in that had actually worked.
+   *
+   * Here the vault write is held open, which is the state the operator is really in while it happens. The session
+   * must say it is still completing, never that it failed, and the store alone decides how it ends.
+   */
+  it("does not report a failure while the token it captured is still being stored", async () => {
+    const pty = new FakePty();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stored: string[] = [];
+    const svc = createClaudeLoginService({
+      spawnPty: () => pty,
+      settleMs: 0,
+      storeToken: async (companyId, token) => {
+        await held;
+        stored.push(`${companyId}:${token}`);
+      },
+    });
+
+    const started = await svc.start({ companyId: COMPANY });
+    pty.emit("data", "https://claude.ai/oauth/authorize?client_id=x\nPaste code here if prompted > ");
+    await svc.submitCode(started.id, "abcdefghij");
+    pty.emit("data", "Success! Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-tok\n");
+
+    // The kill has already happened and its exit has already been emitted; the write has not finished.
+    expect(pty.killed).toBe(true);
+    const during = svc.get(started.id);
+    expect(during?.status).toBe("completing");
+    expect(during?.error).toBeNull();
+
+    release();
+    await new Promise((r) => setImmediate(r));
+    expect(svc.get(started.id)).toMatchObject({ status: "completed", error: null });
+    expect(stored).toEqual([`${COMPANY}:sk-ant-oat01-tok`]);
+  });
+
+  /** The other half: when the store is the thing that fails, that failure is the one the operator is told about. */
+  it("reports the vault's own failure, not the terminal's exit", async () => {
+    const pty = new FakePty();
+    const svc = createClaudeLoginService({
+      spawnPty: () => pty,
+      settleMs: 0,
+      storeToken: async () => {
+        throw new Error("the vault is locked");
+      },
+    });
+    const started = await svc.start({ companyId: COMPANY });
+    pty.emit("data", "https://claude.ai/oauth/authorize?client_id=x\nPaste code here if prompted > ");
+    await svc.submitCode(started.id, "abcdefghij");
+    pty.emit("data", "Success! Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-tok\n");
+    await new Promise((r) => setImmediate(r));
+    const view = svc.get(started.id);
+    expect(view?.status).toBe("failed");
+    expect(view?.error).toContain("the vault is locked");
+    expect(view?.error).not.toContain("exited");
+  });
+
   it("runs start → url → code → token, stores the secret, and reports completed", async () => {
     const pty = new FakePty();
     const stored: string[] = [];
