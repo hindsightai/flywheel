@@ -31,7 +31,13 @@ P0, P1, P2, P3 are merged to `main`. The gate on `main` is green: server 449 (+3
 - Commits are authored by Chris Latimer alone, with no co-author or AI attribution trailer of any kind.
 - Capture an initiative when a plan is approved and before code is written; recapture when scope moves.
 
+## Decided by the operator, 2026-10-20
+
+- **Review every plan before executing it.** The review pass on P3 caught four critical defects and is not optional.
+- **When a plan step is wrong and nobody is awake, decide and flag it.** Make the call a careful colleague would make, implement it, and record the divergence in the report. Never stall the night waiting for an answer.
+- **Overnight scope:** finish P5a and merge it. If that completes with time left, do the sandbox slice of P4 for **Modal** and **Kubernetes** only, so it can be tested in the morning. The operator has a Modal account. The other six providers stay unbuilt.
+
 ## Open questions for the operator
 
-- Which sandbox providers to verify for real in P4, of `cloudflare`, `createos`, `daytona`, `e2b`, `exe-dev`, `kubernetes`, `modal`, `novita`. Kubernetes needs no vendor account and is the natural reference implementation. Deferred: P5 runs first, so this is not blocking.
 - A Hindsight dev API token was printed to the terminal earlier in the session and needs rotating.
+- Composio and Arcade credentials are needed for P5b's aggregator work, entered through the product's own settings page rather than pasted into a session.
