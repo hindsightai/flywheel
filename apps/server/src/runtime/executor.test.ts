@@ -105,6 +105,40 @@ describe("result contract", () => {
     expect(second).toMatchObject({ status: "completed", attempt: 2, retryOfRunId: first.id, invocationSource: "retry" });
     expect((await ctx.runtime.runs.get(companyId, first.id)).status).toBe("failed");
   });
+  /**
+   * The sentence on a rate-limited task says the run retries at a time, and the operator is expected to do nothing
+   * about it. Nothing tested that the clock alone was enough: the only retry covered was the one an operator asks
+   * for with the Retry now button, which proves the opposite of what the sentence claims.
+   *
+   * So: fail with a quota error, leave the operator out of it entirely, and move the clock past the time the
+   * sentence named. A stall sentence is a promise, and this is the promise.
+   */
+  it("a scheduled retry starts on its own once its time has passed, with nobody touching it", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "provider_quota", failMessage: "rate limited" });
+    await run();
+    const first = await latestRun(t.id);
+    expect(first).toMatchObject({ status: "scheduled_retry", attempt: 1 });
+    expect(first.retryAt).not.toBeNull();
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "provider_quota", params: { retryAt: first.retryAt } });
+
+    // Before its time, nothing happens: the wait is real and the run is not started early.
+    await ctx.runtime.tick(new Date(Date.parse(first.retryAt) - 60_000));
+    await ctx.runtime.drain();
+    expect((await latestRun(t.id)).id).toBe(first.id);
+
+    // Past its time, and with no request from anyone, the agent is woken and the work runs.
+    ctx.fakeAdapter.behave({});
+    await ctx.runtime.tick(new Date(Date.parse(first.retryAt) + 1_000));
+    await ctx.runtime.drain();
+    const second = await latestRun(t.id);
+    expect(second.id).not.toBe(first.id);
+    expect(second).toMatchObject({ status: "completed", attempt: 2, retryOfRunId: first.id, invocationSource: "retry" });
+    // The old row closes rather than quietly becoming the new one, so the thread shows one row per attempt.
+    expect((await ctx.runtime.runs.get(companyId, first.id)).status).toBe("failed");
+  });
+
   it("after three failed attempts the task says retry_exhausted and nothing more is scheduled", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ failWith: "transient_upstream", failMessage: "502" });

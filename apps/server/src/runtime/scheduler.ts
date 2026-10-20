@@ -95,6 +95,14 @@ export function createScheduler(deps: SchedulerDeps) {
     return n;
   }
 
+  /**
+   * The promise a `scheduled_retry` makes, kept. Every tick picks up the runs whose time has come, wakes the agent
+   * with the attempt number, and closes the old row as `failed` with `retried: true` so the thread shows one run
+   * per attempt rather than a row that silently changes its mind.
+   *
+   * The operator reads "Waiting to retry at …" and does nothing. That sentence is only true because of this, and
+   * `scheduler.test.ts` holds it to it by moving the clock past the time and watching the run start on its own.
+   */
   async function promoteRetries(now: Date): Promise<number> {
     let n = 0;
     for (const run of await listDueRetries(db, now)) {
