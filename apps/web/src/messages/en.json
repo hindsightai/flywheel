@@ -271,7 +271,7 @@
     "finished": "Finished",
     "failed": "Failed",
     "cancelled": "Cancelled",
-    "scheduledRetry": "Retrying at {at}",
+    "scheduledRetry": "Waiting to retry at {at}",
     "output": "Run output",
     "outputHint": "The raw output of the coding tool. You never need to read it; the sentence above says what matters.",
     "outputEmpty": "No output yet.",
@@ -289,7 +289,7 @@
       "completed": "Completed",
       "failed": "Failed",
       "cancelled": "Cancelled",
-      "scheduled_retry": "Retrying"
+      "scheduled_retry": "Waiting to retry"
     },
     "event": {
       "tool_use": "Used {tool}",
