@@ -6,5 +6,8 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     // Integration tests share one test database; run files one at a time.
     fileParallelism: false,
+    // migrate.test.ts drops, recreates and migrates a database in beforeAll. The default 10 s is enough alone but not
+    // while `pnpm check` runs every package's suite at once, where that DDL queues behind the server suite's load.
+    hookTimeout: 60_000,
   },
 });
