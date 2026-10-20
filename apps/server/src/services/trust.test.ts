@@ -38,7 +38,7 @@ describe("trust", () => {
       message: "Writer is not allowed to create tasks.",
     });
     // Low trust grants nothing, so the key's ["*"] caps nothing and the claim is still missing.
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], projectIds: [], taskIds: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
     await expect(trust.requireClaims(agentPrincipal(company.id, agent.id, ["*"]), ["delegation:tasks:create"])).rejects.toMatchObject({ status: 403, code: "missing_claim" });
   });
 
@@ -48,7 +48,7 @@ describe("trust", () => {
     const project = (await createProject(ctx, company.id, { key: "SITE", name: "Site" })) as { id: string };
     const inside = (await createTask(ctx, company.id, { title: "Inside", projectId: project.id })) as { id: string };
     const outside = (await createTask(ctx, company.id, { title: "Outside" })) as { id: string };
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [project.id], taskIds: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [project.id], taskIds: [], allowedSecretBindings: [] } });
     const p = agentPrincipal(company.id, agent.id, ["*"]);
     await expect(trust.assertInsideBoundary(p, { taskId: inside.id })).resolves.toBeUndefined();
     await expect(trust.assertInsideBoundary(p, { taskId: outside.id })).rejects.toMatchObject({ status: 403, code: "outside_boundary", message: "Intern is only allowed to work on the tasks you listed for it." });
@@ -60,7 +60,7 @@ describe("trust", () => {
   it("quarantines a low-trust agent's output, hides it from agents, and promotes it once", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
-    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
+    await trust.patch(company.id, agent.id, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
     const stamp = await trust.sourceTrustFor(ctx.db, company.id, agent.id, null);
     expect(stamp).toMatchObject({ state: "quarantined", sourceAgentId: agent.id, sourceRunId: null });
     // An agent reading it sees one fixed sentence instead of the body; the operator sees the body.

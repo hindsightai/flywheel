@@ -106,6 +106,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const instanceKey = loadInstanceKey(config);
   const secrets = createSecretsService({
     db: deps.db,
+    log: deps.log,
     box: instanceKey ? createSecretBox(instanceKey) : null,
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
@@ -246,7 +247,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", costRoutes({ costs, currentActor }));
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
-  app.route("/", secretRoutes({ secrets }));
+  app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {

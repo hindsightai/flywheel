@@ -15,7 +15,9 @@ export const CompanySecretPut = z.object({ value: SecretValue }).meta({ id: "Com
 export type CompanySecretPut = z.infer<typeof CompanySecretPut>;
 
 export const SecretScope = z.enum(["company", "user"]);
+export type SecretScope = z.infer<typeof SecretScope>;
 export const SecretVersionStatus = z.enum(["current", "superseded", "revoked"]);
+export type SecretVersionStatus = z.infer<typeof SecretVersionStatus>;
 
 /** A version is a number, a state and eight hex characters. There is no shape here that can carry a value. */
 export const CompanySecretVersion = z.object({ version: z.number().int().min(1), status: SecretVersionStatus, fingerprint: z.string().length(8), createdAt: z.iso.datetime(), revokedAt: z.iso.datetime().nullable() }).meta({ id: "CompanySecretVersion" });
@@ -26,9 +28,12 @@ export const CompanySecretDetail = z
   .meta({ id: "CompanySecretDetail" });
 export type CompanySecretDetail = z.infer<typeof CompanySecretDetail>;
 export const CompanySecretDetailList = z.object({ items: z.array(CompanySecretDetail) }).meta({ id: "CompanySecretDetailList" });
+export type CompanySecretDetailList = z.infer<typeof CompanySecretDetailList>;
 export const CompanySecretVersionList = z.object({ items: z.array(CompanySecretVersion) }).meta({ id: "CompanySecretVersionList" });
+export type CompanySecretVersionList = z.infer<typeof CompanySecretVersionList>;
 /** A rotation is the same shape as a write; it exists as its own verb because it keeps the old version readable. */
 export const CompanySecretRotate = z.object({ value: SecretValue }).meta({ id: "CompanySecretRotate" });
+export type CompanySecretRotate = z.infer<typeof CompanySecretRotate>;
 
 export const SecretBindingTargetType = z.enum(["tool_connection", "agent"]);
 /** There is no projection target: a binding resolves in the server, at the moment of a tool call, and nowhere else. */
@@ -40,18 +45,26 @@ export type CompanySecretBinding = z.infer<typeof CompanySecretBinding>;
 export const CompanySecretBindingList = z.object({ items: z.array(CompanySecretBinding) }).meta({ id: "CompanySecretBindingList" });
 
 export const SecretAccessOutcome = z.enum(["resolved", "missing", "not_bound", "refused"]);
+export type SecretAccessOutcome = z.infer<typeof SecretAccessOutcome>;
 /** The usage trail: who resolved what, when, and whether it was there. Values appear nowhere in this shape either. */
 export const SecretAccessEvent = z.object({ id: Id, companyId: Id, key: SecretKey, version: z.number().int().nullable(), actor: z.string(), consumer: z.string(), connectionId: Id.nullable(), runId: Id.nullable(), taskId: Id.nullable(), outcome: SecretAccessOutcome, errorCode: z.string().nullable(), createdAt: z.iso.datetime() }).meta({ id: "SecretAccessEvent" });
+export type SecretAccessEvent = z.infer<typeof SecretAccessEvent>;
 export const SecretAccessEventList = z.object({ items: z.array(SecretAccessEvent) }).meta({ id: "SecretAccessEventList" });
+export type SecretAccessEventList = z.infer<typeof SecretAccessEventList>;
 
 /** One built-in provider per company in P5a. The row exists so an external vault is a provider, not a migration. */
 export const SecretProviderConfig = z.object({ id: Id, companyId: Id, provider: z.literal("local_encrypted"), displayName: z.string(), status: z.enum(["ready", "unavailable"]), isDefault: z.boolean(), health: z.enum(["healthy", "failed"]), healthMessage: z.string().nullable(), healthCheckedAt: z.iso.datetime().nullable() }).meta({ id: "SecretProviderConfig" });
+export type SecretProviderConfig = z.infer<typeof SecretProviderConfig>;
 export const SecretProviderConfigList = z.object({ items: z.array(SecretProviderConfig) }).meta({ id: "SecretProviderConfigList" });
+export type SecretProviderConfigList = z.infer<typeof SecretProviderConfigList>;
 
 /** "Everyone who works here needs one of these." The value is per member; the declaration is the company's. */
 export const UserSecretDefinitionCreate = z.object({ key: SecretKey, name: z.string().trim().min(1).max(120), description: z.string().trim().max(2000).default(""), usageGuidance: z.string().trim().max(2000).default("") }).meta({ id: "UserSecretDefinitionCreate" });
+export type UserSecretDefinitionCreate = z.infer<typeof UserSecretDefinitionCreate>;
 export const UserSecretDefinition = z.object({ id: Id, companyId: Id, ...UserSecretDefinitionCreate.shape, status: z.enum(["active", "archived"]), filledIn: z.boolean(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "UserSecretDefinition" });
+export type UserSecretDefinition = z.infer<typeof UserSecretDefinition>;
 export const UserSecretDefinitionList = z.object({ items: z.array(UserSecretDefinition) }).meta({ id: "UserSecretDefinitionList" });
+export type UserSecretDefinitionList = z.infer<typeof UserSecretDefinitionList>;
 
 export const SecretProposalKind = z.enum(["secret", "binding"]);
 export const SecretProposalStatus = z.enum(["pending", "approved", "rejected", "expired"]);

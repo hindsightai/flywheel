@@ -41,6 +41,9 @@ export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "routines:write": "change the routines",
   "secrets:metadata:read": "see which secrets exist",
   "secrets:values:read": "read secret values",
+  "tools:read": "see the tools it has",
+  "tools:request": "ask for a credential",
+  "tools:use": "use a tool",
   "workspace:control": "control the workspace",
   "workspace:read": "read the workspace",
 });

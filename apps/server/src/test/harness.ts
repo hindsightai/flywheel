@@ -6,7 +6,7 @@ import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@h
 import type { User } from "@hindsight-os/shared";
 import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
-import { createApp, createServices, type App } from "../app";
+import { createApp, createServices, type App, type Services } from "../app";
 import { localOperatorResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -57,6 +57,13 @@ export interface TestContext {
   operator: User;
   /** The runtime handle: `tick()`, `drain()`, the run service, the bus, and the services a request cannot reach. */
   runtime: Runtime;
+  /**
+   * Every service, as `createServices` built it: the handful a test must drive directly (the vault's `rotate`, a
+   * policy counter, the expiry sweeps) are not on `ctx.runtime`, which is the scheduler handle and exposes only
+   * what the run loop needs. P5a's `secrets`, `secretProposals`, `toolPolicies`, `toolRuntime` and
+   * `toolActionRequests` are all reached through here.
+   */
+  services: Services;
   /** The steerable fake harness every hire lands on: `behave()` before a tick, `releaseAll()` to let sleeping runs finish, `calls` to inspect what agents saw. */
   fakeAdapter: ReturnType<typeof createFakeAdapter>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
@@ -180,6 +187,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsight,
     operator: await operator(),
     runtime: services.runtime,
+    services,
     fakeAdapter,
     claudePty,
     harnessesWith(...binaries) {
