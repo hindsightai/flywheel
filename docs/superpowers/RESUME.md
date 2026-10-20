@@ -10,15 +10,17 @@ A fresh session reads this file plus the named plan and continues without recons
 - **Branch / worktree:** `p5a-secrets-tool-access` in `.worktrees/p5a`, based on `main` at `9cd7a61`.
 - **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
 - **Next migration number:** `0008`.
-- **In flight:** executing P5a, Task 5 of 15.
-- **Landed:** Task 1 `3022983` (shared contracts), Task 2 `8508a22` (schema and migration `0008`), Task 3 `97e4b9a` (the vault grows), Task 4 `0be84ee` (secret bindings and the reviewed agent's allowed keys). Counts after Task 4: shared 120, db 22, server 472 (+3 skipped), web 232, agent-mcp 13, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **In flight:** executing P5a, Task 6 of 15.
+- **Landed:** Task 1 `3022983` (shared contracts), Task 2 `8508a22` (schema and migration `0008`), Task 3 `97e4b9a` (the vault grows), Task 4 `0be84ee` (secret bindings and the reviewed agent's allowed keys), Task 5 `8521c43` (agent-raised secret proposals). Counts after Task 5: shared 120, db 22, server 483 (+3 skipped), web 232, agent-mcp 14, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
 
 ### Carry forward between P5a tasks
 
 - The three zod forms are named `ToolRiskLevelSchema`, `ToolPolicyTypeSchema`, `ToolRateWindowKindSchema`, because the unsuffixed names collide with the domain types in a star re-export (TS2308). Route and web code imports the suffixed names.
-- The OpenAPI lists after Task 4: **118** paths and **166** components. (The branch point was 109 and 153; the plan's 109 was right and my earlier note of 113 was wrong.) Task 3 removed two component names, `CompanySecretSummary` and `CompanySecretList`, because the list route now answers the detail shape and nothing else references them.
+- The OpenAPI lists after Task 5: **123** paths and **171** components. (The branch point was 109 and 153; the plan's 109 was right and my earlier note of 113 was wrong.) Task 3 removed two component names, `CompanySecretSummary` and `CompanySecretList`, because the list route now answers the detail shape and nothing else references them.
 - `aConnection(ctx, over?)` and `bind(ctx, companyId, input)` live in `apps/server/src/test/fixtures.ts` from Task 4; five later tasks call them.
-- `CLAIM_VERBS` has no entry for the three new `tools:*` claims yet. The plan's only concrete step for it is Task 5 Step 3; if Task 5 skips it as "Task 1's job", those claims render a bare identifier in an agent-facing 403.
+- `CLAIM_VERBS` already carries the three `tools:*` verbs (added early, in Task 3's commit) and a test asserts one of them appears in a real 403 body.
+- Both new blocked codes are in `GOVERNANCE_CODES` and `OPERATOR_OWED_CODES`, so a run advancing cannot clear a pending credential question. A test calls the real `release(RUN_RESOLVED_CODES, "run_advanced")` with the imported constant to prove it.
+- Known wrinkle from Task 5, worth a reviewer's eye: with the asker's run still running on the task, an answer's wake defers behind it and writes the runtime's own `deferred` sentence, so the decision tests assert "nothing is owed" (not `secret_proposal_pending`, and not needs-you) rather than a null reason. The alternative is a task-less wake, which costs the agent its task context.
 - The server typechecks clean from Task 3 onward. Web typecheck has 5 (`trust-section.tsx:15` plus four in `decision-list.tsx`/`decision-row.tsx` whose else-branches assume the union ends at `promotion`), all owned by Task 14.
 - Migration `0008` is applied to `hindsight_os_p5a`, so later tasks start from a migrated database. The `company_secrets` unique constraint is now two partial unique indexes, and `services/secrets.ts` already carries the matching `targetWhere`; Task 3 Step 1's test for it will pass on arrival rather than failing first.
 - `TaskActivityKind` in `packages/shared/src/api/tasks.ts` gained `tool_call` and `secret_proposal` in Task 2, because the Drizzle enum and the shared contract have to widen together.
