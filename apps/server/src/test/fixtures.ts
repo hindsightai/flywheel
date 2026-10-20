@@ -142,6 +142,54 @@ export async function bind(ctx: TestContext, companyId: string, input: Record<st
   return (await res.json()) as { id: string };
 }
 
+// ---- P5a Task 7: a connection whose catalog is real, and a profile over it ----
+
+/** One catalog entry as every read of it answers, narrowed to what a profile or a policy test needs. */
+export interface ACatalogEntry {
+  id: string;
+  toolName: string;
+  name: string;
+  riskLevel: string;
+  versionHash: string;
+}
+
+/**
+ * A connection whose catalog has been refreshed from the fake, so `entries` is keyed by the upstream tool name and
+ * every row has a real `versionHash` the trust-rule tests can pin. Built on `aConnection` (Task 4) and the catalog
+ * refresh route (Task 6), so it exercises the same path production does rather than inserting catalog rows.
+ */
+export async function aCatalog(ctx: TestContext, toolNames: string[], over: AConnectionOptions = {}) {
+  const base = await aConnection(ctx, { applicationKey: "notion", withTask: true, ...over });
+  ctx.fakeMcp.serve(
+    base.connection.id,
+    toolNames.map((name) => ({ name, description: "", inputSchema: { type: "object" } })),
+  );
+  const refreshed = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tool-connections/${base.connection.id}/catalog/refresh`, {});
+  if (refreshed.status !== 200) throw new Error(`aCatalog: refresh answered ${refreshed.status}: ${await refreshed.text()}`);
+  const list = (await (await ctx.request("GET", `/api/v1/companies/${base.company.id}/tool-connections/${base.connection.id}/catalog`)).json()) as { items: ACatalogEntry[] };
+  const entries: Record<string, ACatalogEntry> = Object.fromEntries(list.items.map((e) => [e.toolName, e]));
+  for (const name of toolNames) if (!entries[name]) throw new Error(`aCatalog: the refresh did not produce ${name}`);
+  return { ...base, entries };
+}
+
+/** A profile, optionally bound. `bindTo` is "company" or an agent id; the default is unbound. */
+export async function aProfile(
+  ctx: TestContext,
+  companyId: string,
+  body: { key: string; name: string; description?: string; defaultAction?: "allow" | "deny" },
+  opts: { bindTo?: "company" | string } = {},
+): Promise<{ id: string; key: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-profiles`, body);
+  if (res.status !== 201) throw new Error(`aProfile: expected 201, got ${res.status}: ${await res.text()}`);
+  const profile = (await res.json()) as { id: string; key: string };
+  if (opts.bindTo) {
+    const binding = opts.bindTo === "company" ? { targetType: "company", targetId: null } : { targetType: "agent", targetId: opts.bindTo };
+    const bound = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-profiles/${profile.id}/bindings`, binding);
+    if (bound.status !== 201) throw new Error(`aProfile: binding answered ${bound.status}: ${await bound.text()}`);
+  }
+  return profile;
+}
+
 // ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
 
 export interface AnAgentOnATaskOptions {

@@ -40,6 +40,7 @@ import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
 import { toolApplicationRoutes } from "./routes/tool-applications";
 import { toolConnectionRoutes } from "./routes/tool-connections";
+import { toolProfileRoutes } from "./routes/tool-profiles";
 import { trustRoutes } from "./routes/trust";
 import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
@@ -70,6 +71,7 @@ import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
+import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
 
@@ -193,6 +195,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it.
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector: deps.mcp ?? defaultConnector });
+  // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
+  // exist" has one answer and the profile layer never asks a connector anything.
+  const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
@@ -215,12 +220,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -270,6 +275,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
+  app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {

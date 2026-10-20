@@ -144,10 +144,14 @@ export function decideToolAccess(s: ToolAccessSnapshot): ToolAccessDecision {
     if (policy.type === "allow") return at("allow", "policy_allow", [policy.id], profileIds);
   }
 
-  for (const profile of s.profiles) {
-    const matching = profile.entries.filter((e) => matches(e.selector, s));
-    if (matching.some((e) => e.effect === "exclude")) continue;
-    if (profile.defaultAction === "allow" || matching.some((e) => e.effect === "include")) return at("allow", "profile", [], [profile.id]);
+  // An exclude always beats an include, and it does so across every profile bound to the agent — otherwise a
+  // profile whose default is allow would quietly undo the one the operator wrote the exclusion into, and "deny this
+  // tool to this agent" would depend on which profile happened to be consulted first.
+  const excluded = s.profiles.some((p) => p.entries.some((e) => e.effect === "exclude" && matches(e.selector, s)));
+  if (!excluded) {
+    for (const profile of s.profiles) {
+      if (profile.defaultAction === "allow" || profile.entries.some((e) => e.effect === "include" && matches(e.selector, s))) return at("allow", "profile", [], [profile.id]);
+    }
   }
 
   return at("deny", "no_profile", [], profileIds);

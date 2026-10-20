@@ -1,5 +1,5 @@
 import { and, asc, count, eq, inArray, notInArray, type SQL } from "drizzle-orm";
-import { toolCatalogEntries, type Executor } from "@hindsight-os/db";
+import { toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
 
 export type ToolCatalogEntryRow = typeof toolCatalogEntries.$inferSelect;
 export type NewToolCatalogEntryRow = typeof toolCatalogEntries.$inferInsert;
@@ -81,4 +81,49 @@ export async function countWriteEntries(db: Executor, companyId: string, connect
       ),
     );
   return Number(row?.n ?? 0);
+}
+
+/** One catalog entry with the application key its harness-facing name is built from. */
+export interface ToolCatalogEntryWithApplication {
+  row: ToolCatalogEntryRow;
+  applicationKey: string;
+  connectionName: string;
+  /** A tool on a connection that is turned off is not a tool anyone can call. */
+  connectionEnabled: boolean;
+}
+
+/**
+ * Every catalog entry in the company with the application key beside it, in one query. The profile layer decides
+ * over `applicationKey` (`toolClassOf` and the selectors read it), so handing it rows without the key would mean a
+ * second query per connection.
+ */
+export async function listEntriesWithApplication(
+  db: Executor,
+  companyId: string,
+  filter: { status?: string | "all" | undefined; connectionId?: string | undefined } = {},
+): Promise<ToolCatalogEntryWithApplication[]> {
+  const where: SQL[] = [eq(toolCatalogEntries.companyId, companyId)];
+  if (filter.connectionId) where.push(eq(toolCatalogEntries.connectionId, filter.connectionId));
+  if (filter.status && filter.status !== "all") where.push(eq(toolCatalogEntries.status, filter.status));
+  const rows = await db
+    .select({ row: toolCatalogEntries, applicationKey: toolApplications.key, connectionName: toolConnections.name, connectionEnabled: toolConnections.enabled })
+    .from(toolCatalogEntries)
+    .innerJoin(toolConnections, eq(toolConnections.id, toolCatalogEntries.connectionId))
+    .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+    .where(and(...where))
+    .orderBy(asc(toolCatalogEntries.name));
+  return rows.map((r) => ({ row: r.row, applicationKey: r.applicationKey, connectionName: r.connectionName, connectionEnabled: r.connectionEnabled }));
+}
+
+/**
+ * A refresh that found a tool unchanged moves `lastSeenAt` and nothing else — deliberately not `updatedAt`, which
+ * is how the new-tools review tells "this row is new or changed" from "this row was seen again". Bumping
+ * `updatedAt` on every refresh would put every tool back in the review every time the catalog was read.
+ */
+export async function touchLastSeen(tx: Executor, companyId: string, ids: readonly string[], seenAt: Date): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .update(toolCatalogEntries)
+    .set({ lastSeenAt: seenAt })
+    .where(and(eq(toolCatalogEntries.companyId, companyId), inArray(toolCatalogEntries.id, [...ids])));
 }

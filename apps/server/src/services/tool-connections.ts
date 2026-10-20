@@ -32,6 +32,18 @@ export interface ToolApplicationPatch {
   status?: ToolApplicationCreate["status"] | undefined;
 }
 
+/**
+ * One callable tool as the profile and policy layers read it: the catalog row, the application key the decision
+ * matches on, the connection's name for the one sentence a refusal carries, and when the row last changed shape
+ * (which is not when it was last seen — see `touchLastSeen`).
+ */
+export interface CallableCatalogItem {
+  entry: ToolCatalogEntry;
+  applicationKey: string;
+  connectionName: string;
+  updatedAt: string;
+}
+
 /** Long enough for a slow catalog, short enough that a hung connection does not hold a request open. */
 const SESSION_TIMEOUT_MS = 20_000;
 
@@ -303,6 +315,25 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       return (await catalog.listEntries(db, companyId, { connectionId, status })).map(entryView);
     },
 
+    /**
+     * Every tool the company is offering right now, with the application key beside it, in one query. The one
+     * catalog read the profile and policy layers share: they decide over `applicationKey` and the derived
+     * `riskLevel`, and asking the connector again would make the answer depend on whether it happened to be up.
+     * Entries on a connection that is turned off are left out — a tool behind a disabled connection is not a
+     * tool anyone can call, so it must not appear in a list that says what can be called.
+     */
+    async callableCatalog(companyId: string): Promise<CallableCatalogItem[]> {
+      const rows = await catalog.listEntriesWithApplication(db, companyId, { status: "active" });
+      return rows
+        .filter((r) => r.connectionEnabled)
+        .map((r) => ({
+          entry: entryView(r.row),
+          applicationKey: r.applicationKey,
+          connectionName: r.connectionName,
+          updatedAt: r.row.updatedAt.toISOString(),
+        }));
+    },
+
     /** The operator's correction: the derived effect was wrong, or this tool should not be offered at all. */
     async patchCatalogEntry(companyId: string, connectionId: string, entryId: string, patch: { riskLevel?: ToolRiskLevel | undefined; status?: ToolCatalogEntryStatus | undefined; quarantineReason?: string | null | undefined }): Promise<ToolCatalogEntry> {
       await requireConnection(companyId, connectionId);
@@ -357,6 +388,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       const now = new Date();
       let added = 0;
       let changed = 0;
+      const seenAgain: string[] = [];
       for (const tool of tools) {
         const described = describe(connection.applicationKey, tool);
         const row = byToolName.get(tool.name);
@@ -394,8 +426,11 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
           changed += 1;
           continue;
         }
-        await catalog.updateEntry(db, companyId, row.id, { lastSeenAt: now });
+        // Unchanged: `lastSeenAt` moves and `updatedAt` does not, so the new-tools review (Task 7) can tell a row
+        // that is new or has changed shape from one that was merely seen again.
+        seenAgain.push(row.id);
       }
+      await catalog.touchLastSeen(db, companyId, seenAgain, now);
       const removed = await catalog.markRemoved(
         db,
         companyId,

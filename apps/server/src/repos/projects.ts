@@ -1,5 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm";
-import { projects, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { projects, tasks, type Executor } from "@hindsight-os/db";
 import type { ActorKind, Project, ProjectStatus } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
@@ -93,4 +93,21 @@ export async function lockProject(tx: Executor, companyId: string, id: string): 
 /** Call under `lockProject`; the counter is not a user-visible edit, so `updated_at` is untouched. */
 export async function setProjectNextTaskNumber(tx: Executor, id: string, next: number): Promise<void> {
   await tx.update(projects).set({ nextTaskNumber: next }).where(eq(projects.id, id));
+}
+
+/**
+ * The projects an agent is working in: the ones it leads, and the ones its open tasks belong to. "Working in" has
+ * to be a property of the agent and not of a request, because the profile layer is asked "what can this agent
+ * call" with no task in hand — so a project binding reaches the agent for as long as it holds work there.
+ */
+export async function projectIdsForAgent(db: Executor, companyId: string, agentId: string): Promise<string[]> {
+  const led = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.companyId, companyId), eq(projects.leadKind, "agent"), eq(projects.leadId, agentId)));
+  const working = await db
+    .selectDistinct({ id: tasks.projectId })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])));
+  return [...new Set([...led.map((r) => r.id), ...working.flatMap((r) => (r.id ? [r.id] : []))])];
 }

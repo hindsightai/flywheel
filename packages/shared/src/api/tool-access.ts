@@ -79,18 +79,25 @@ export const ToolSelectorSchema = z
 export const ToolProfile = z.object({ id: Id, companyId: Id, key: z.string(), name: Name, description: Description, status: z.enum(["active", "disabled"]), defaultAction: z.enum(["allow", "deny"]), newToolsReviewedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolProfile" });
 export type ToolProfile = z.infer<typeof ToolProfile>;
 export const ToolProfileEntry = z.object({ id: Id, profileId: Id, effect: z.enum(["include", "exclude"]), selector: ToolSelectorSchema, createdAt: z.iso.datetime() }).meta({ id: "ToolProfileEntry" });
+export type ToolProfileEntry = z.infer<typeof ToolProfileEntry>;
 /** Exactly one selector field, so "what does this entry match?" has one answer a person can read off the row. */
 export const ToolProfileEntryCreate = z
   .object({ effect: z.enum(["include", "exclude"]).default("include"), selector: ToolSelectorSchema })
   .refine((v) => Object.values(v.selector).filter((x) => x !== undefined).length === 1, { path: ["selector"], message: "Name exactly one of application, connection, tool, or risk level" })
   .meta({ id: "ToolProfileEntryCreate" });
+export type ToolProfileEntryCreate = z.infer<typeof ToolProfileEntryCreate>;
 export const ToolProfileBinding = z.object({ id: Id, profileId: Id, targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable(), priority: z.number().int(), createdAt: z.iso.datetime() }).meta({ id: "ToolProfileBinding" });
+export type ToolProfileBinding = z.infer<typeof ToolProfileBinding>;
 export const ToolProfileBindingCreate = z.object({ targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable().default(null), priority: z.number().int().min(0).max(1000).default(100) }).meta({ id: "ToolProfileBindingCreate" });
+export type ToolProfileBindingCreate = z.infer<typeof ToolProfileBindingCreate>;
 export const ToolProfileDetail = z.object({ ...ToolProfile.shape, entries: z.array(ToolProfileEntry), bindings: z.array(ToolProfileBinding) }).meta({ id: "ToolProfileDetail" });
+export type ToolProfileDetail = z.infer<typeof ToolProfileDetail>;
 export const ToolProfileList = z.object({ items: z.array(ToolProfile) }).meta({ id: "ToolProfileList" });
 export const ToolProfileCreate = z.object({ key: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/), name: Name, description: Description.default(""), defaultAction: z.enum(["allow", "deny"]).default("deny") }).meta({ id: "ToolProfileCreate" });
+export type ToolProfileCreate = z.infer<typeof ToolProfileCreate>;
 /** The tools a connection has grown since the profile was last reviewed: one list, one Accept, no diffing by hand. */
 export const ToolProfileNewTools = z.object({ items: z.array(ToolCatalogEntry), since: z.iso.datetime().nullable() }).meta({ id: "ToolProfileNewTools" });
+export type ToolProfileNewTools = z.infer<typeof ToolProfileNewTools>;
 
 /** The zod forms of the policy enums; the types sit in domain/tool-policy.ts (see `ToolRiskLevelSchema` above). */
 export const ToolPolicyTypeSchema = z.enum(TOOL_POLICY_TYPES);

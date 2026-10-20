@@ -3194,10 +3194,11 @@ A profile is a named set of tools; a binding attaches it to the company, an agen
 **Files:**
 - Create: `apps/server/src/repos/tool-profiles.ts`, `apps/server/src/services/tool-profiles.ts`, `apps/server/src/routes/tool-profiles.ts`
 - Modify: `apps/server/src/app.ts`, `apps/server/src/services/tool-connections.ts` (reuse its catalog reader), `apps/server/src/services/trust.ts` (`assertCanBindConnection` gains its two profile call sites), `apps/server/src/test/fixtures.ts` (Step 0)
+- **Modified as built, beyond the list above** (each is explained in the step that needed it): `packages/shared/src/domain/tool-policy.ts` (an exclude now wins across profiles, which is what the Decisions section says and what the per-profile `continue` did not do), `packages/shared/src/api/tool-access.ts` (seven `export type` siblings for schemas that had only a value export), `apps/server/src/repos/tool-catalog-entries.ts` (`listEntriesWithApplication`, `touchLastSeen`), `apps/server/src/repos/projects.ts` (`projectIdsForAgent`). `trust.ts` itself needed no edit: `assertCanBindConnection` already had the shape the profile call sites need.
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/tool-profiles.test.ts` (new)
 
-- [ ] **Step 0: `aCatalog` and `aProfile`, written in full**
+- [x] **Step 0: `aCatalog` and `aProfile`, written in full**
 
 `aCatalog` is used by Tasks 7 and 8; `aProfile` only by this one, but it is written here beside it. Both go in `apps/server/src/test/fixtures.ts`.
 
@@ -3239,7 +3240,7 @@ export async function aProfile(
 
 Note what `aCatalog` returns: `{ company, application, connection, agent, otherAgent, project, task, entries }`. The tests below destructure `{ company, connection, agent, entries }` out of it; `entries.create_page.id` is a catalog entry id, which is what the policy test endpoint takes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("tool profiles", () => {
@@ -3324,13 +3325,13 @@ describe("tool profiles", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/tool-profiles.test.ts
 ```
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/tool-profiles.ts`. The one method everything else leans on:
 
@@ -3356,7 +3357,7 @@ async effectiveTools(companyId: string, agentId: string): Promise<ToolCatalogEnt
 
 `duplicate` copies `defaultAction`, `description` and every entry under `key + "-copy"` (and `"-copy-2"` and so on when taken), and copies no binding — a copy that was live the moment it was made would be a trap.
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path |
 |---|---|
@@ -3373,15 +3374,15 @@ async effectiveTools(companyId: string, agentId: string): Promise<ToolCatalogEnt
 
 > **Route-shape trap.** `effective/agents/{agentId}` sits where `{id}` does. `agent-surface.ts`'s matcher only treats a segment as a slot when it parses as a uuid, so `effective` can never be mistaken for a profile id — but Hono's router is first-match, so **register the `effective` route before the `{id}` route** or `GET …/tool-profiles/effective` resolves to the detail handler and answers a 400 on the uuid param. The existing `goals/tree` route has the same shape; follow it.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+8**, `openapi.test.ts` green.
+Expected: server **+9** (498 → 507: the eight tests above, plus one more for the profile-entry call site of `assertCanBindConnection`), `openapi.test.ts` green at **145** paths and **195** components.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): tool profiles, bindings, the effective profile per agent, and the new-tools review
