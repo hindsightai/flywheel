@@ -102,20 +102,30 @@ export type ToolProfileNewTools = z.infer<typeof ToolProfileNewTools>;
 /** The zod forms of the policy enums; the types sit in domain/tool-policy.ts (see `ToolRiskLevelSchema` above). */
 export const ToolPolicyTypeSchema = z.enum(TOOL_POLICY_TYPES);
 export const ToolRateWindowKindSchema = z.enum(TOOL_RATE_WINDOW_KINDS);
-const RateLimitConfig = z.object({ limit: z.number().int().min(1).max(100000), windowKind: ToolRateWindowKindSchema, scope: z.enum(["agent", "connection", "company"]).default("agent") });
+/**
+ * A rate limit's `config`. Exported (and not a registered component, because it lives inside `config`) so the one
+ * place that validates a new rate limit and the one place that validates an edit to an existing one are the same
+ * schema: a patch that emptied the config would otherwise leave a policy that is silently unlimited.
+ */
+export const ToolRateLimitConfig = z.object({ limit: z.number().int().min(1).max(100000), windowKind: ToolRateWindowKindSchema, scope: z.enum(["agent", "connection", "company"]).default("agent") });
 export const ToolPolicy = z.object({ id: Id, companyId: Id, name: Name, description: Description, policyType: ToolPolicyTypeSchema, priority: z.number().int(), enabled: z.boolean(), selector: ToolSelectorSchema, config: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolPolicy" });
 export type ToolPolicy = z.infer<typeof ToolPolicy>;
 export const ToolPolicyList = z.object({ items: z.array(ToolPolicy) }).meta({ id: "ToolPolicyList" });
+export type ToolPolicyList = z.infer<typeof ToolPolicyList>;
 export const ToolPolicyCreate = z
   .object({ name: Name, description: Description.default(""), policyType: ToolPolicyTypeSchema, priority: z.number().int().min(0).max(1000).default(100), enabled: z.boolean().default(true), selector: ToolSelectorSchema.default({}), config: z.record(z.string(), z.unknown()).default({}) })
-  .refine((v) => v.policyType !== "rate_limit" || RateLimitConfig.safeParse(v.config).success, { path: ["config"], message: "A rate limit needs a limit, a window, and a scope" })
+  .refine((v) => v.policyType !== "rate_limit" || ToolRateLimitConfig.safeParse(v.config).success, { path: ["config"], message: "A rate limit needs a limit, a window, and a scope" })
   .refine((v) => v.policyType !== "trust_rule", { path: ["policyType"], message: "A remembered permission is created by approving a call, not by hand" })
   .meta({ id: "ToolPolicyCreate" });
+export type ToolPolicyCreate = z.infer<typeof ToolPolicyCreate>;
 export const ToolPolicyPatch = z.object({ name: Name.optional(), description: Description.optional(), enabled: z.boolean().optional(), selector: ToolSelectorSchema.optional(), config: z.record(z.string(), z.unknown()).optional() }).meta({ id: "ToolPolicyPatch" });
+export type ToolPolicyPatch = z.infer<typeof ToolPolicyPatch>;
 export const ToolPolicyReorder = z.object({ policyIds: z.array(Id).min(1).max(200) }).meta({ id: "ToolPolicyReorder" });
 /** "What would happen if this agent called this tool?" — the policies page answers without making the call. */
 export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id }).meta({ id: "ToolPolicyTest" });
+export type ToolPolicyTest = z.infer<typeof ToolPolicyTest>;
 export const ToolPolicyTestResult = z.object({ decision: z.enum(TOOL_POLICY_DECISIONS), reason: z.enum(TOOL_DECISION_REASONS), policyIds: z.array(Id), profileIds: z.array(Id) }).meta({ id: "ToolPolicyTestResult" });
+export type ToolPolicyTestResult = z.infer<typeof ToolPolicyTestResult>;
 
 export const ConnectionGrant = z.object({ id: Id, companyId: Id, connectionId: Id, kind: z.enum(["organization", "agent"]), agentId: Id.nullable(), status: z.enum(["active", "revoked"]), lastUsedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ConnectionGrant" });
 export type ConnectionGrant = z.infer<typeof ConnectionGrant>;

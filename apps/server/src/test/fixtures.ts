@@ -190,6 +190,19 @@ export async function aProfile(
   return profile;
 }
 
+// ---- P5a Task 8: one rule in the ordered rulebook ----
+
+/**
+ * One policy, through its own route, so the create-time validation (a rate limit needs a config, a trust rule
+ * cannot be made by hand) is exercised by every test that uses this. Returns the created row, because the
+ * decision assertions name `policyIds`.
+ */
+export async function aPolicy(ctx: TestContext, companyId: string, body: Record<string, unknown>): Promise<{ id: string; name: string; priority: number; policyType: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-policies`, body);
+  if (res.status !== 201) throw new Error(`aPolicy: expected 201, got ${res.status}: ${await res.text()}`);
+  return (await res.json()) as { id: string; name: string; priority: number; policyType: string };
+}
+
 // ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
 
 export interface AnAgentOnATaskOptions {

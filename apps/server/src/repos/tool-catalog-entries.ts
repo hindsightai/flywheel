@@ -116,6 +116,22 @@ export async function listEntriesWithApplication(
 }
 
 /**
+ * One entry with its application key and its connection, by id. The same three joins `listEntriesWithApplication`
+ * does, for the one row a decision is about: the policy layer asks this per call, so it never reads the whole
+ * catalog to answer a question about a single tool.
+ */
+export async function findEntryWithApplication(db: Executor, companyId: string, id: string): Promise<ToolCatalogEntryWithApplication | null> {
+  const [r] = await db
+    .select({ row: toolCatalogEntries, applicationKey: toolApplications.key, connectionName: toolConnections.name, connectionEnabled: toolConnections.enabled })
+    .from(toolCatalogEntries)
+    .innerJoin(toolConnections, eq(toolConnections.id, toolCatalogEntries.connectionId))
+    .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+    .where(and(eq(toolCatalogEntries.companyId, companyId), eq(toolCatalogEntries.id, id)))
+    .limit(1);
+  return r ? { row: r.row, applicationKey: r.applicationKey, connectionName: r.connectionName, connectionEnabled: r.connectionEnabled } : null;
+}
+
+/**
  * A refresh that found a tool unchanged moves `lastSeenAt` and nothing else — deliberately not `updatedAt`, which
  * is how the new-tools review tells "this row is new or changed" from "this row was seen again". Bumping
  * `updatedAt` on every refresh would put every tool back in the review every time the catalog was read.

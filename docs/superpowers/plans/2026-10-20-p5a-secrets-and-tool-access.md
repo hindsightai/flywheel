@@ -3401,7 +3401,7 @@ The policy list is the operator's one ordered rulebook. Everything it can decide
 - Test: `apps/server/src/routes/tool-policies.test.ts` (new), `apps/server/src/services/tool-rate-limits.test.ts` (new)
 - Reuses, does not redefine: `aCatalog` from `apps/server/src/test/fixtures.ts` (Task 7 Step 0)
 
-- [ ] **Step 0: `aPolicy`, written in full**
+- [x] **Step 0: `aPolicy`, written in full**
 
 Used by Tasks 8, 9 and 10, so it is written once here, in `apps/server/src/test/fixtures.ts`:
 
@@ -3418,7 +3418,7 @@ export async function aPolicy(ctx: TestContext, companyId: string, body: Record<
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/tool-policies.test.ts`:
 
@@ -3512,9 +3512,9 @@ describe("rate-limit counters", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The counter**
+- [x] **Step 3: The counter**
 
 `apps/server/src/repos/tool-rate-limits.ts`. One statement, so the increment is atomic and the second caller cannot read a stale count:
 
@@ -3549,7 +3549,7 @@ export function rateWindow(kind: ToolRateWindowKind, now: Date): { start: Date; 
 
 `toolPolicies.consume(companyId, policyId, counterKey, windowKind, now)` wraps both and compares against the policy's configured `limit`, returning `{ count, limited, resetAt }`.
 
-- [ ] **Step 4: The service and the routes**
+- [x] **Step 4: The service and the routes**
 
 `reorder(companyId, policyIds)` requires the list to be a permutation of every policy in the company (400 otherwise), then writes `priority = index` for each in one transaction — so the list the operator dragged is the list that runs, and there is no second place where an order is implied.
 
@@ -3559,7 +3559,7 @@ Routes, operator-only: `GET` / `POST` `/tool-policies`, `PATCH` / `DELETE` `/too
 
 **`doc.paths` grows by 7**: `/tool-policies`, `/tool-policies/{id}`, `…/{id}/duplicate`, `…/{id}/revoke`, `/tool-policies/reorder`, `/tool-policies/test`, `/tool-policies/trust-rules`. The components are `ToolPolicy`, `ToolPolicyList`, `ToolPolicyCreate`, `ToolPolicyPatch`, `ToolPolicyReorder`, `ToolPolicyTest`, `ToolPolicyTestResult`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3567,7 +3567,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+9**, `openapi.test.ts` green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): ordered tool policies, the what-would-happen test, and rate-limit counters

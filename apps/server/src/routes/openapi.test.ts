@@ -134,6 +134,13 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations",
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations/{delegationId}",
       "/api/v1/companies/{companyId}/tool-connections/{id}/health-check",
+      "/api/v1/companies/{companyId}/tool-policies",
+      "/api/v1/companies/{companyId}/tool-policies/reorder",
+      "/api/v1/companies/{companyId}/tool-policies/test",
+      "/api/v1/companies/{companyId}/tool-policies/trust-rules",
+      "/api/v1/companies/{companyId}/tool-policies/{id}",
+      "/api/v1/companies/{companyId}/tool-policies/{id}/duplicate",
+      "/api/v1/companies/{companyId}/tool-policies/{id}/revoke",
       "/api/v1/companies/{companyId}/tool-profiles",
       "/api/v1/companies/{companyId}/tool-profiles/effective/agents/{agentId}",
       "/api/v1/companies/{companyId}/tool-profiles/{id}",
@@ -372,6 +379,14 @@ describe("OpenAPI document", () => {
       "ToolProfileBinding",
       "ToolProfileBindingCreate",
       "ToolProfileNewTools",
+      // P5a Task 8: the ordered rulebook, the reorder that names the whole of it, and the what-would-happen test.
+      "ToolPolicy",
+      "ToolPolicyList",
+      "ToolPolicyCreate",
+      "ToolPolicyPatch",
+      "ToolPolicyReorder",
+      "ToolPolicyTest",
+      "ToolPolicyTestResult",
     ];
     // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
     // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.

@@ -1,5 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
-import { newId, toolPolicies, type Database } from "@hindsight-os/db";
+import { newId, type Database } from "@hindsight-os/db";
 import {
   decideToolAccess,
   type ToolAccessSnapshot,
@@ -20,6 +19,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import { findProject, projectIdsForAgent } from "../repos/projects";
+import { listEnabledPolicyInputs } from "../repos/tool-policies";
 import * as profiles from "../repos/tool-profiles";
 import type { CallableCatalogItem, ToolConnectionsService } from "./tool-connections";
 import type { TrustService } from "./trust";
@@ -99,27 +99,6 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
     defaultAction: row.defaultAction as ToolProfileInput["defaultAction"],
     entries: entries.filter((e) => e.profileId === row.id).map((e) => ({ effect: e.effect as "include" | "exclude", selector: e.selector as ToolSelector })),
   });
-
-  /**
-   * Task 8 owns the policy rulebook; until it ships there is nothing enabled to read, and after it ships this is
-   * the one read the profile layer needs of it. Kept here rather than behind an optional dependency, because a
-   * policy layer that is wired up in one place and forgotten in another is a fence with a hole in it.
-   */
-  async function enabledPolicies(companyId: string): Promise<ToolPolicyInput[]> {
-    const rows = await db
-      .select()
-      .from(toolPolicies)
-      .where(and(eq(toolPolicies.companyId, companyId), eq(toolPolicies.enabled, true)))
-      .orderBy(asc(toolPolicies.priority), asc(toolPolicies.createdAt));
-    return rows.map((row) => ({
-      id: row.id,
-      type: row.policyType as ToolPolicyInput["type"],
-      priority: row.priority,
-      enabled: row.enabled,
-      selector: row.selector as ToolSelector,
-      config: row.config,
-    }));
-  }
 
   /** The snapshot one entry is decided on. `counters` is empty on purpose: see `effectiveTools`. */
   const snapshotFor = (
@@ -332,7 +311,13 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
      */
     async effectiveTools(companyId: string, agentId: string): Promise<ToolCatalogEntry[]> {
       const trust = await deps.trust.get(companyId, agentId);
-      const [catalog, policies, inputs] = await Promise.all([deps.toolConnections.callableCatalog(companyId), enabledPolicies(companyId), service.effectiveProfiles(companyId, agentId)]);
+      // The rules come from `repos/tool-policies.ts`, the same reader the policy layer's own decision uses: the
+      // list of tools an agent is shown must be computed from the rulebook the call will be decided by.
+      const [catalog, policies, inputs] = await Promise.all([
+        deps.toolConnections.callableCatalog(companyId),
+        listEnabledPolicyInputs(db, companyId),
+        service.effectiveProfiles(companyId, agentId),
+      ]);
       const agent = { id: agentId, preset: trust.preset, boundary: trust.boundary };
       const now = new Date();
       return catalog
