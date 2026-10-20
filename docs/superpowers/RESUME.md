@@ -10,15 +10,17 @@ A fresh session reads this file plus the named plan and continues without recons
 - **Branch / worktree:** `p5a-secrets-tool-access` in `.worktrees/p5a`, based on `main` at `9cd7a61`.
 - **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
 - **Next migration number:** `0008`.
-- **In flight:** executing P5a, Task 2 of 15.
-- **Landed:** Task 1 at `3022983` (shared contracts). Counts after it: shared 120, db 16, server 449 (+3 skipped), web 232, agent-mcp 13, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **In flight:** executing P5a, Task 3 of 15.
+- **Landed:** Task 1 at `3022983` (shared contracts), Task 2 at `8508a22` (schema and migration `0008`). Counts after Task 2: shared 120, db 22, server 449 (+3 skipped), web 232, agent-mcp 13, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
 
 ### Carry forward between P5a tasks
 
 - The three zod forms are named `ToolRiskLevelSchema`, `ToolPolicyTypeSchema`, `ToolRateWindowKindSchema`, because the unsuffixed names collide with the domain types in a star re-export (TS2308). Route and web code imports the suffixed names.
 - The OpenAPI path list on the branch point is **113** `/api/v1` entries, not the 109 the plan says. Count from 113.
 - `CLAIM_VERBS` has no entry for the three new `tools:*` claims yet. The plan's only concrete step for it is Task 5 Step 3; if Task 5 skips it as "Task 1's job", those claims render a bare identifier in an agent-facing 403.
-- Known red until the task that owns each: server typecheck has 4 errors (three `trust.test.ts` `allowedSecretBindings`, cleared by Task 3 Step 6; one `services/approvals.ts:60` because `ApprovalKind` gained `tool_action` before the Drizzle enum does, cleared by Task 2). Web typecheck has 5 (`trust-section.tsx:15` plus four in `decision-list.tsx`/`decision-row.tsx` whose else-branches assume the union ends at `promotion`), all owned by Task 14.
+- Known red until the task that owns each: server typecheck has 3 errors, all in `apps/server/src/services/trust.test.ts` over `allowedSecretBindings`, cleared by Task 3 Step 6. Web typecheck has 5 (`trust-section.tsx:15` plus four in `decision-list.tsx`/`decision-row.tsx` whose else-branches assume the union ends at `promotion`), all owned by Task 14.
+- Migration `0008` is applied to `hindsight_os_p5a`, so later tasks start from a migrated database. The `company_secrets` unique constraint is now two partial unique indexes, and `services/secrets.ts` already carries the matching `targetWhere`; Task 3 Step 1's test for it will pass on arrival rather than failing first.
+- `TaskActivityKind` in `packages/shared/src/api/tasks.ts` gained `tool_call` and `secret_proposal` in Task 2, because the Drizzle enum and the shared contract have to widen together.
 
 ## Order of work
 
