@@ -47,6 +47,16 @@ screen with no sentence.
    second code rather than a parameter, because the sentence renderer substitutes placeholders and does not choose
    between clauses. It stays in `NEEDS_YOU_CODES` and promises no retry.
 
+**A fifth thing, seen once and not diagnosed. Do not file it as noise.** On the first full `pnpm e2e` run after these
+fixes, `governance.spec.ts` failed at line 129: after the operator submits an answer, no element should carry
+`data-blocked-code="question_pending"`, and one still did. It passed on the next two full runs and on its own, so it
+is intermittent. What makes it worth keeping is the *shape* of the failure rather than the fact of it. Playwright's
+log shows the locator resolving to 2 elements, then to 1 element for the remaining thirty polls — it never cleared
+inside the 15 s window. A race that resolves would have gone to 0. One instance of `components/blocked-reason.tsx`
+updated and another did not, which reads like a query that was not invalidated rather than timing noise, and the run
+that failed took 17.6 s against 2.9 s for the run that passed, so it showed up under load. Nobody has looked at which
+two places were showing the sentence. Not caused by the four fixes above: none of them touches the question path.
+
 **The lesson for P4b and anything after it.** Three of these four were in the first ninety seconds of a new user's
 path, and the one subsystem built to catch exactly this — the stall sentence — worked correctly on the one of them it
 covered. It classified the provider's 400 as a setup refusal, kept the human sentence, dropped the JSON envelope, and
