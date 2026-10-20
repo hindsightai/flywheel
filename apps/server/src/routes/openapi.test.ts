@@ -147,6 +147,7 @@ describe("OpenAPI document", () => {
       "DocumentRevisionList",
       "Inbox",
       "InboxItem",
+      "InboxDecision",
       "Overview",
       "ActivityHub",
       "ActivityFeedItem",
@@ -199,6 +200,7 @@ describe("OpenAPI document", () => {
       "ApprovalLink",
       "ApprovalList",
       "ApprovalResubmit",
+      "ApprovalSubject",
       "AgentHireByAgent",
       "AgentHireRequested",
       // P3 interactions: the card the thread shows, its list, the one create body, and the four answers.
@@ -226,11 +228,73 @@ describe("OpenAPI document", () => {
       // P3 the supervisor: one record per stall the system resolved by itself, as a code and its parameters.
       "SupervisorAction",
       "SupervisorActionList",
+      // Everything P0-P2 registers that this list never carried. The assertion below is an equality now, so the list
+      // is the document rather than a sample of it: these are the request bodies, the write shapes, and the nested
+      // objects that reach /openapi.json and had never been reviewed here.
+      "ApiError",
+      "HealthResponse",
+      "MeResponse",
+      "User",
+      "Membership",
+      "Disposition",
+      "Company",
+      "CompanyCreate",
+      "CompanyList",
+      "CompanyPatch",
+      "CompanySettings",
+      "CompanyMemory",
+      "Agent",
+      "AgentList",
+      "AgentHire",
+      "AgentHired",
+      "AgentPatch",
+      "AgentScope",
+      "AgentMemory",
+      "AgentHarness",
+      "AgentHarnessPatch",
+      "AgentRuntimeState",
+      "AgentApiKey",
+      "AgentApiKeyCreate",
+      "AgentApiKeyList",
+      "AgentInboxItem",
+      "HeartbeatPolicyPatch",
+      "EnvironmentCheck",
+      "HarnessConfigField",
+      "OrgChart",
+      "OrgChartNode",
+      "TaskCreate",
+      "TaskPatch",
+      "TaskBlockerList",
+      "TaskCommentCreate",
+      "TaskCommentPatch",
+      "TaskRelationCreate",
+      "QueuedCommentCreate",
+      "QueuedCommentList",
+      "QueuedCommentOrder",
+      "ProjectCreate",
+      "ProjectPatch",
+      "GoalCreate",
+      "GoalPatch",
+      "DocumentCreate",
+      "DocumentPatch",
+      "DocumentRevise",
+      "LiveRun",
+      "RunUsage",
+      "RunEffects",
+      "RunEventList",
+      "WakeupCreate",
+      "WakeupList",
+      "WatchdogDecisionCreate",
     ];
-    for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
+    // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
+    // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.
+    expect(Object.keys(doc.components.schemas).sort()).toEqual([...components].sort());
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
+    // Five kinds of decision reach the inbox; an approval shows one of six subjects.
+    expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(4);
+    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(6);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

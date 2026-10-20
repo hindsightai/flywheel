@@ -1,6 +1,6 @@
 # P3: Governance and money — Implementation Plan
 
-**Status:** Proposed. Depends on P0, P1, and P2 being merged; written against the P2 branch `p2-runtime-core` at `f0f234b` plus the P2 cleanup list, and against the P1 plan (`2026-10-19-p1-install-onboarding.md`), which executes before this one.
+**Status:** Complete. P3 shipped on `p3-governance-money`: approvals with typed subjects, comments and linked tasks; interactions in the task thread; budgets with reservations, incidents, and pause propagation; the priced cost ledger with summaries; trust presets with the low-trust boundary and quarantine; the decisions inbox; and P7 slice two (the supervisor). Three items the roadmap's P3 row listed were deferred rather than built, and the roadmap now says so: AI subscriptions and provider quota windows moved to P4 (they belong with the adapter that bills them), and principal grants and the `/decisions` queue pages moved to P6 (they need real roles and decision models).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

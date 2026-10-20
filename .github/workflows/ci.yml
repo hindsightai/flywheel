@@ -95,6 +95,8 @@ jobs:
       # No coding-agent CLI is installed on the runner: agents run on the fake harness, which calls the agent API over
       # HTTP exactly as a real one does (scripts/e2e.mjs sets this too; here so the job's env says it out loud).
       HOS_FAKE_ADAPTER: "1"
+      # The governance flow starts a real run to cross a budget, so the scheduler has to be running.
+      HOS_RUNTIME: "on"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
