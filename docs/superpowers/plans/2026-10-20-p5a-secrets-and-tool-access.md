@@ -4836,11 +4836,11 @@ The operator's side of enforcement: the ordered rulebook, what actually happened
 - Test: `apps/web/src/components/tools/policies-page.test.tsx`, `audit-table.test.tsx`, `apps/web/src/components/agents/tools-tab.test.tsx`, `apps/web/src/components/inbox/decision-row.test.tsx` (extend), `apps/web/src/components/approvals/approval-subject.test.tsx` (extend), `apps/web/src/components/agents/trust-section.test.tsx` (extend)
 - Reuses, does not redefine: `expectOneGradientButton`, `expectNoHorizontalOverflow`, `selectOption` from `apps/web/src/test/helpers.tsx` (Task 13 Step 0)
 
-- [ ] **Step 0: Four more fixtures**
+- [x] **Step 0: Four more fixtures**
 
 Appended to `apps/web/src/test/fixtures.ts`, each parsed by its shared schema inside the fixture: `toolPolicy`, `toolInvocation`, `catalogEntry` (an alias over Task 13's `toolCatalogEntry`, or just use that name — pick one and use it in both tasks), `secretProposal`, `inboxDecision` (a discriminated-union builder over the existing `approval` fixture), and `toolApprovalDecision()` — a zero-argument convenience returning `inboxDecision({ kind: "tool_approval", … })` with the subject filled in, because three tests below want the same one.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Every snippet below uses `mockFetch`'s real signature: **an array of `{ method?, path, status?, body? }`**, `path` being the full URL.
 
@@ -4988,9 +4988,9 @@ describe("the inbox gains two decisions", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The rule sentences**
+- [x] **Step 3: The rule sentences**
 
 A rule is an ordered row with a selector and a type. The operator should read it as a sentence, so `apps/web/src/lib/tool-policies.ts` turns `{ policyType, selector }` into a key and params, exactly as `renderBlockedSentence` does for a stall, and `en.json` holds the sentences:
 
@@ -5026,7 +5026,7 @@ The selector key is picked in one small pure function (`describePolicy`) with it
 
 **`en.json`'s `blocked` block already has `tool_approval_pending` and `secret_proposal_pending`** — Task 1 Step 6b added them, because `apps/web/src/lib/blocked-reason.test.ts:8` asserts the key set equals `BLOCKED_REASON_CODES` exactly and could not wait. Do not add them again; a duplicate key in JSON is a silent overwrite and `pnpm lint` may not catch it.
 
-- [ ] **Step 4: The pages and the row**
+- [x] **Step 4: The pages and the row**
 
 - `/c/[slug]/tools` has three sections on one page — Rules (the ordered table with drag-to-reorder that posts the whole list to `/reorder`), Who gets what (profiles and their bindings), and Remembered permissions. `nav-items.ts` gains `{ id: "tools", icon: ShieldCheck, group: "system", segment: "tools" }` before `secrets`, and the `NAV_ITEMS` equality at `apps/web/src/components/activity/activity-page.test.tsx:46` becomes `[…, "activity", "costs", "tools", "secrets", "settings"]`.
 - The audit table lives on the connection detail page (per connection) and on `/c/[slug]/activity` as a fourth tab (company-wide), reusing the same component.
@@ -5047,7 +5047,7 @@ The selector key is picked in one small pure function (`describePolicy`) with it
 - `approval-subject.tsx` gains the `tool_call` branch: the tool name and the connection as a heading, the risk as a `Badge`, and the arguments as a definition list — the thing itself, on the card, with no navigation. The collapsed Details disclosure keeps the invocation id and the policy that asked.
 - `decision-row.tsx` gains the two kinds. The tool approval renders `ApprovalSubject` inline (the same component the Approvals page uses, so the card and the page cannot drift) with Approve and Decline, and Approve opens the one unticked checkbox. The secret proposal renders the justification and a `type="password"` field behind Answer.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint:tokens && pnpm --filter @hindsight-os/ui test
@@ -5055,7 +5055,7 @@ pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typechec
 
 Expected: web **+19** (4 rules, 2 audit, 3 Tools tab, 2 Trust section, 4 inbox, 2 approval subject, 2 `describePolicy`) and `activity-page.test.tsx` green with the third nav id. `lint:tokens` clean, one gradient button per view, both new pages checked at 390px.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(web): the tool rules page, the audit trail, the agent's Tools tab, and the two new inbox decisions
