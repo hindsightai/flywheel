@@ -1929,7 +1929,7 @@ The existing service keeps every signature it has. P1's onboarding, the Claude s
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/secrets.test.ts` (extend), `apps/server/src/services/secrets.test.ts` (new)
 
-- [ ] **Step 0: Give the harness a `services` handle**
+- [x] **Step 0: Give the harness a `services` handle**
 
 Every service test in this plan reaches a service that no request can reach, and **`ctx.runtime` is not where they live**. `createRuntime` (`apps/server/src/runtime/index.ts:54-82`) returns `bus, runs, wakes, blockers, agents, budgets, costs, scheduler, executor, watchdog, recovery, harnessConfigured, tick, registerPhase, kick, drain, start, stop, attachSupervisor, supervisor` and nothing else; `secrets` is handed *in* on `deps.services` and never re-exposed. `createServices` (`apps/server/src/app.ts`) already returns a bag that includes it, and `createApp` already accepts that bag as its optional `services` argument — so the harness is building one and throwing the reference away.
 
@@ -1956,7 +1956,7 @@ const app = createApp({ config, deps, services });
 
 `ctx.runtime` keeps working and keeps meaning the same thing (`services.runtime`), so no existing test changes. Run the full server suite before going further: this step must be a no-op for all 449.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/services/secrets.test.ts` (new; the unit-level invariants that no route can express):
 
@@ -2108,7 +2108,7 @@ describe("the vault's API", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/services/secrets.test.ts src/routes/secrets.test.ts
@@ -2116,7 +2116,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: `ctx.services.secrets.rotate is not a function`, and 404 on every new route.
 
-- [ ] **Step 3: The repositories**
+- [x] **Step 3: The repositories**
 
 Four small modules in the shape the existing repos use (a plain function per query, `Executor` as the first argument so a caller can pass a transaction):
 
@@ -2125,7 +2125,7 @@ Four small modules in the shape the existing repos use (a plain function per que
 - `repos/secret-provider-configs.ts`: `ensureBuiltIn(tx, companyId)` (insert-on-conflict-do-nothing the single `local_encrypted` row), `listProviders(db, companyId)`.
 - `repos/user-secret-definitions.ts`: `insertDefinition`, `listDefinitions`, `findDefinitionByKey`, `archiveDefinition`.
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 `apps/server/src/services/secrets.ts` keeps its existing `SecretsServiceDeps`, its `aad` helper and its `requireBox` / `requireCompany` guards. `put` gains a version write; everything else is new. The important shapes:
 
@@ -2173,7 +2173,7 @@ plus `versions(companyId, key)` (newest first, mapping `fingerprintSha256` to it
 
 `remove` gains one line: deleting a secret that still has a required binding is `409 conflict` with the binding's target named, because deleting it would break a connection silently.
 
-- [ ] **Step 5: The routes**
+- [x] **Step 5: The routes**
 
 `apps/server/src/routes/secrets.ts` keeps `listRoute`, `putRoute` and `deleteRoute` exactly as they are — `listRoute`'s response schema changes from `CompanySecretList` to `CompanySecretDetailList`, which is a superset, and the web's one existing caller (`usePutSecret`) does not read the list. Add:
 
@@ -2192,7 +2192,7 @@ Every one of them is an operator route and **none** goes in `AGENT_ALLOWLIST`; `
 
 Eight paths; `GET`/`POST` on `/user-secrets` share one path key, so **`doc.paths` grows by 7**: `…/secrets/{key}/rotate`, `…/secrets/{key}/versions`, `…/secret-access-events`, `…/secret-providers`, `…/user-secrets`, `…/user-secrets/{key}`, `…/user-secrets/{key}/value`. The components they register are `CompanySecretDetail`, `CompanySecretDetailList`, `CompanySecretVersion`, `CompanySecretVersionList`, `CompanySecretRotate`, `SecretAccessEvent`, `SecretAccessEventList`, `SecretProviderConfig`, `SecretProviderConfigList`, `UserSecretDefinition`, `UserSecretDefinitionCreate`, `UserSecretDefinitionList`. **Add both sets to `apps/server/src/routes/openapi.test.ts` in this step** — the path list at line 12 and the `components` array at line 124, each in sorted position — then run the suite and let the `toEqual` diff confirm the exact set; it is the authority, not this paragraph. Delete nothing.
 
-- [ ] **Step 6: Make the rest of the server compile again**
+- [x] **Step 6: Make the rest of the server compile again**
 
 Task 1 added `allowedSecretBindings` to `LowTrustBoundary` with a `.default([])`, so parsed input is fine; what breaks is every *literal* boundary object in server code and tests. Fix them by adding `allowedSecretBindings: []`:
 
@@ -2202,7 +2202,7 @@ pnpm --filter @hindsight-os/server typecheck 2>&1 | grep -n "allowedSecretBindin
 
 The known sites are `apps/server/src/services/trust.test.ts`, `apps/server/src/routes/trust.test.ts` and `apps/server/src/services/agents.test.ts`. Add the field; change no assertion.
 
-- [ ] **Step 7: Run green**
+- [x] **Step 7: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2210,7 +2210,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **baseline + 13** (7 service, 6 route) and **every existing test green again**, including `openapi.test.ts` — if it is still red, Step 5's two lists were not updated. `pnpm --filter @hindsight-os/server typecheck` clean.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```
 feat(server): secret versions, rotation, access events, provider configs and user secret definitions
