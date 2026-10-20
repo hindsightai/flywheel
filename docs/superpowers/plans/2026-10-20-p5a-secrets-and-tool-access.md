@@ -4541,7 +4541,7 @@ Two pages the inventory lists as missing (`/company/settings/connections`, `/com
 - Create: `apps/web/src/test/helpers.tsx` (Step 0)
 - Test: `apps/web/src/components/apps/apps-page.test.tsx`, `connection-detail.test.tsx`, `apps/web/src/components/secrets/secrets-page.test.tsx`
 
-- [ ] **Step 0: The three web test helpers and the new fixtures**
+- [x] **Step 0: The three web test helpers and the new fixtures**
 
 None of `expectNoHorizontalOverflow`, `expectOneGradientButton` or `selectOption` exists on `main`; the one-gradient-button rule is hand-rolled per test today (`apps/web/src/components/approvals/approval-detail.test.tsx:48-55`). Write all three once, in a new `apps/web/src/test/helpers.tsx`, and Task 14 imports them:
 
@@ -4624,7 +4624,7 @@ export function statefulSecrets(initial: ReturnType<typeof secretDetail>[] = [])
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/web/src/components/secrets/secrets-page.test.tsx`. **`mockFetch` takes a `MockRoute[]`**, `path` is the full URL, and `apiError(code, message, details?)` returns a body with no status in it — the status goes in the route's `status` field:
 
@@ -4729,13 +4729,13 @@ describe("the Apps page", () => {
 
 `connection-detail.test.tsx` covers, with the same `MockRoute[]` array form: the catalog table with a risk badge per row; Refresh showing "2 added, 1 changed" from the refresh response rather than making the operator compare lists; the operator correcting a risk level on a row; grants listing the organization grant and the per-agent ones; and the low-trust refusal rendering as the server's sentence rather than a toast with a code — that last one is a route with `status: 403` and `body: apiError("low_trust_write_tool", "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company.")`, and the component shows `error.message` verbatim, because this is one of the five sentences the server composes and the web has no key for it.
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/web test
 ```
 
-- [ ] **Step 3: The messages**
+- [x] **Step 3: The messages**
 
 Everything an operator reads goes in `apps/web/src/messages/en.json` first, so the test above finds English and not a key. The new blocks, and nothing composed on the server:
 
@@ -4791,7 +4791,7 @@ No ICU plurals: `toolCount` and `toolCountOne` are two keys, picked in the compo
 
 **The `blocked` block is not here.** `blocked.tool_approval_pending` and `blocked.secret_proposal_pending` went into `en.json` in **Task 1 Step 6b**, because `apps/web/src/lib/blocked-reason.test.ts:8` asserts `Object.keys(messages.blocked)` **equals** `BLOCKED_REASON_CODES` and the two codes landed in Task 1. If they are not there, that test has been red since Task 1 and something was skipped. Do not add them twice: duplicate JSON keys overwrite silently.
 
-- [ ] **Step 4: The pages**
+- [x] **Step 4: The pages**
 
 `nav-items.ts` gains two entries in the `company` group, after `agents`: `{ id: "apps", icon: Plug, group: "company", segment: "apps" }` and, in the `system` group before `settings`, `{ id: "secrets", icon: KeyRound, group: "system", segment: "secrets" }`. `NavId` grows both and `nav.apps` / `nav.secrets` go in `en.json`.
 
@@ -4809,7 +4809,7 @@ The pages themselves follow the Costs and Approvals pages built in P3: a server 
 
 The Value field is `type="password"`, is cleared on submit, and has no reveal: there is nothing to reveal, because the server never sends one back. The dialog says so in `secrets.subtitle` rather than making the operator discover it.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typecheck && pnpm lint:tokens
@@ -4817,7 +4817,7 @@ pnpm --filter @hindsight-os/web test && pnpm --filter @hindsight-os/web typechec
 
 Expected: web **+15** (6 secrets, 5 apps, 4 connection-detail) and `activity-page.test.tsx` green — if its `NAV_ITEMS` equality is red, Step 4's note was skipped. `lint:tokens` clean. Then look at both pages at 390px and at 1280px with `pnpm dev`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(web): the Apps and Secrets pages
