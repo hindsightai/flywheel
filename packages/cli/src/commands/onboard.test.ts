@@ -1,10 +1,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
 import { readConfig } from "../config";
 import { instancePaths } from "../home";
 import { planOnboard, runOnboard } from "./onboard";
+import { WEB_HOSTNAME } from "./start";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -132,5 +133,58 @@ test("runOnboard --yes starts the instance and opens the wizard when it is allow
   assert.deepEqual(started, ["starts:bundled"]);
   // The browser is opened from the background wait, not before the supervisor has something to show.
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(opened, [`http://127.0.0.1:${readConfig(paths)!.web.port}/onboarding`]);
+  // The host, not just the port: `next dev` serves its own development resources only to the origin it was started
+  // with, so an address that differs from WEB_HOSTNAME loads the page and none of its scripts. Tied to the constant
+  // rather than spelled out, so the two cannot drift apart again.
+  assert.deepEqual(opened, [`http://${WEB_HOSTNAME}:${readConfig(paths)!.web.port}/onboarding`]);
+  assert.ok(!opened[0]!.includes("127.0.0.1"), "the spelling next dev refuses its own chunks to");
+});
+
+/**
+ * Asked to set up and start, with the instance already running. The state asked for is the state found, so the answer
+ * is one sentence and no work: nothing is started, and nothing is thrown for a package manager to wrap in two more
+ * lines about recursive exec. It must also come before the setup narrative, or the screen says it is starting and
+ * then fails.
+ */
+test("runOnboard says where a running instance already is, starts nothing, and says it before anything else", async () => {
+  const paths = instancePaths(home, "running");
+  const lines: string[] = [];
+  const started: string[] = [];
+  const base = {
+    paths,
+    isPortFree: async () => true,
+    healthy: async () => false,
+    harnessLogin: async () => null,
+    start: async (o: { instance: string; dev: boolean }) => void started.push(o.instance),
+    waitForUrl: async () => true,
+    openBrowser: async () => true,
+    say: (line: string) => void lines.push(line),
+  };
+  // One real onboarding first, so there is a configuration to read the port out of.
+  await runOnboard({ instanceId: "running", yes: true, service: false, browser: false, start: false, env: {} }, base);
+  const port = readConfig(paths)!.web.port;
+
+  // This process is alive, so readPid's signal-0 check confirms it exactly as it would a real supervisor.
+  mkdirSync(paths.run, { recursive: true });
+  writeFileSync(paths.pidFile, `${process.pid}\n`);
+  lines.length = 0;
+  await runOnboard({ instanceId: "running", yes: true, service: false, browser: true, start: true, env: {} }, base);
+
+  assert.deepEqual(started, [], "nothing is started");
+  const answer = lines.filter((l) => l.includes("Already running"));
+  assert.equal(answer.length, 1, `one sentence, not a narrative: ${JSON.stringify(lines)}`);
+  assert.ok(answer[0]!.includes(`http://${WEB_HOSTNAME}:${port}`), "it names where the instance already is");
+  // Nothing may claim it is starting, which is what the old order printed before throwing at the very end.
+  assert.ok(!lines.some((l) => /Starting here|Configured\./.test(l)), `nothing promises a start: ${JSON.stringify(lines)}`);
+});
+
+test("runOnboard --no-start still configures while an instance runs, because it was never asked to start one", async () => {
+  const paths = instancePaths(home, "configure-only");
+  mkdirSync(paths.run, { recursive: true });
+  writeFileSync(paths.pidFile, `${process.pid}\n`);
+  await runOnboard(
+    { instanceId: "configure-only", yes: true, service: false, browser: false, start: false, env: {} },
+    { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, openBrowser: async () => true, say: () => {} },
+  );
+  assert.ok(existsSync(paths.config), "the configuration is written");
 });

@@ -8,7 +8,7 @@ import { openUrl } from "../browser";
 import { readConfig } from "../config";
 import { instancePaths } from "../home";
 import { runOnboard } from "./onboard";
-import { httpAnswers, runStart } from "./start";
+import { httpAnswers, runStart, webUrl } from "./start";
 
 export interface TestDriveOptions {
   companyName: string | undefined;
@@ -126,11 +126,12 @@ export function registerTestDriveCommand(program: Command): void {
               console.error(err instanceof Error ? err.message : String(err));
               process.exit(1);
             });
-            const webUrl = `http://127.0.0.1:${config.web.port}`;
+            // The same spelling the web child was started with; see webUrl in ./start for why it is not 127.0.0.1.
+            const url = webUrl(config.web.port);
             // The first start of a bundled memory service resolves several GB of wheels; the wait matches `onboard`'s.
             const deadline = Date.now() + 20 * 60 * 1000;
             while (Date.now() < deadline) {
-              if (await httpAnswers(`${webUrl}/`)) return { webUrl };
+              if (await httpAnswers(`${url}/`)) return { webUrl: url };
               await new Promise((r) => setTimeout(r, 1000));
             }
             throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing.`);
