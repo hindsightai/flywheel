@@ -14,8 +14,8 @@ A fresh session reads this file plus the named plan and continues without recons
 - **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
 - **Next migration number:** `0010` (P4a's `0009` is applied).
 - **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 4 of 13.
-- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has). Counts after Task 3: shared 135, db 24, server 569 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **In flight:** executing P4a, Task 5 of 13.
+- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam). Counts after Task 4: shared 135, db 24, server 579 (+3 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
 
 ### Carry forward between P4a tasks
 
@@ -27,6 +27,8 @@ A fresh session reads this file plus the named plan and continues without recons
 - The agent row gained its environment column in Task 2, which broke a complete-row literal in the server's agent service test; that is fixed. The web fixture's equivalent break belongs to Task 3, which owns the shared `Agent` type, and is still outstanding.
 - The OpenAPI lists after Task 3: **168** paths and **227** components.
 - **Pre-existing flake, diagnosed but not fixed, roughly one run in three:** `routes/harnesses.test.ts` "walks start to url to code to token". `services/claude-login.ts:88` fires the vault write without awaiting it and then kills the terminal on the next line; the exit handler runs first and marks the session failed while the write is still pending, so the result depends on whether the write settles inside the test's 20 ms wait. It is nobody's step in this plan. Do not let a later task be blamed for it; fix it deliberately or leave it.
+- The execution backend seam: a backend provides a `kind`, a `cwd` that is null when the caller's is authoritative, and an `exec` that **never throws** (a failure to start is a spawn error in the outcome). The request type is the spawn options plus one extra field that only a remote backend enforces. `makeContext` in the adapter test support defaults the backend to local, which is why the whole refactor touched no existing test.
+- The remote script builder quotes a here-document delimiter and re-draws it while the payload contains it, so an agent's prompt cannot close the document early, and the delimiter is quoted so nothing inside expands. Environment variable names are validated and refused by name, since a name cannot be quoted.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
 ## Order of work
