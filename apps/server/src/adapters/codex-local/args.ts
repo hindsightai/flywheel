@@ -20,10 +20,21 @@ export function shouldResumeCodex(session: AdapterExecutionContext["session"], c
 /**
  * Verified against `codex exec --help` 0.145.0. The top-level `-a` flag is not forwarded by `exec` (it answers
  * "unexpected argument '-a'"), so approvals are switched off through the `approval_policy` config override instead.
+ *
+ * `--ignore-user-config` on every run is this adapter's `--strict-mcp-config`: the operator's `$CODEX_HOME/config.toml`
+ * is their own workspace, and an agent hired here must not inherit it. Its help text is exact about the trade — "Do not
+ * load `$CODEX_HOME/config.toml`; auth still uses `CODEX_HOME`" — so the sign-in the operator already made still works
+ * while the file's contents stop reaching the run. It was added after a first run on a real machine failed with "The
+ * 'gpt-5.5' model is not supported when using Codex with a ChatGPT account": nothing in Hindsight OS had chosen that
+ * model, line 1 of the operator's own config had, and the stall sentence sent them to an agent page whose Model field
+ * was empty. The same file also carried personal MCP servers and hook trust state, so one flag closes three leaks:
+ * `model`, `mcp_servers.*`, and `[hooks.state]` (a hook without its persisted trust does not run, and the flag that
+ * would force it is denied below). Everything this adapter needs is passed as an explicit flag or `-c` override, which
+ * are read from argv and so survive the flag.
  */
 export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecutionContext["mcp"]; cwd: string; session: AdapterExecutionContext["session"]; forceFreshSession: boolean }): string[] {
   const { config } = input;
-  const args = ["exec", "--json", "--skip-git-repo-check", "-C", input.cwd, "-c", 'approval_policy="never"'];
+  const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-C", input.cwd, "-c", 'approval_policy="never"'];
   if (config.bypassApprovalsAndSandbox) args.push("--dangerously-bypass-approvals-and-sandbox");
   else args.push("-s", config.sandbox ?? "workspace-write");
   if (config.model) args.push("-m", config.model);

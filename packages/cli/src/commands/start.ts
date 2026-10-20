@@ -55,6 +55,20 @@ export async function httpAnswers(url: string, timeoutMs = 1500): Promise<boolea
 export const WEB_HOSTNAME = "localhost";
 
 /**
+ * The address to hand a person, and the only one every part of this agrees on. `next dev` refuses to serve its own
+ * development resources to a page whose origin it does not recognise, and `127.0.0.1` is not `localhost` by that
+ * check however the name resolves — the IPv4 pin above decides which socket is bound, not which origin Next trusts.
+ *
+ * Printing the other spelling cost an operator a morning. The page answered 200, every script on it answered 403, so
+ * nothing hydrated: the onboarding form showed the name they had typed, a Continue button that never enabled, and no
+ * reason for either. `allowedDevOrigins` in apps/web/next.config.ts now accepts both spellings so a typed address
+ * works too, but this is the one that has always worked and the one this command says out loud.
+ */
+export function webUrl(port: number): string {
+  return `http://${WEB_HOSTNAME}:${port}`;
+}
+
+/**
  * `localhost` is both loopback addresses, and Node binds whichever its resolver returns first — on macOS ::1, which
  * nothing here can reach. Pinning the resolution to IPv4 makes the web app bind 127.0.0.1: the address this command
  * prints, waits for, and hands the operator.
@@ -89,7 +103,10 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
   const config = deps.config ?? readConfig(paths);
   if (!config) throw new Error(`No configuration at ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
   const existing = readPid(paths);
-  if (existing) throw new Error(`Instance ${paths.instanceId} is already running (pid ${existing}). Use ${pc.cyan("hindsight-os stop")} first.`);
+  // `start` was asked to start something, so a running instance is a refusal and stays an error. It still names where
+  // the instance already is, because that is what the person wanted; `onboard` answers the same situation as a plain
+  // sentence, since the state it was asked to reach is the state it found.
+  if (existing) throw new Error(`Instance ${paths.instanceId} is already running (pid ${existing}) at ${webUrl(config.web.port)}. Stop it with ${pc.cyan("hindsight-os stop")} if you want to restart it.`);
   mkdirSync(paths.run, { recursive: true, mode: 0o700 });
   writeFileSync(paths.pidFile, `${process.pid}\n`);
 
@@ -181,8 +198,8 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
         })().catch((err: unknown) => note(`could not restart the memory service with the new sign-in: ${err instanceof Error ? err.message : String(err)}`));
       });
     }
-    writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: `http://127.0.0.1:${config.web.port}`, apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
-    say(`ready: ${pc.cyan(`http://127.0.0.1:${config.web.port}`)}`);
+    writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: webUrl(config.web.port), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
+    say(`ready: ${pc.cyan(webUrl(config.web.port))}`);
     sup.on("gave-up", (name: string) => {
       say(`${name} keeps crashing; see ${logs.path(name)}`);
       void shutdown("gave-up").then(() => process.exit(1));

@@ -8,11 +8,12 @@ import { realExec, type Exec } from "../exec";
 import { healthy as realHealthy } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
 import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
+import { readPid } from "../pid";
 import { isPortFree as realIsPortFree } from "../ports";
 import { ensureSecretsKey } from "../secrets-key";
 import { detectServiceManager, type ServiceManager } from "../service-manager";
 import { VERSION } from "../version";
-import { httpAnswers, runStart } from "./start";
+import { httpAnswers, runStart, webUrl } from "./start";
 
 export interface OnboardOptions {
   instanceId: string;
@@ -139,6 +140,22 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   printBanner(VERSION, say);
   say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
 
+  /**
+   * Asked to set this computer up and start it, and it is already started. That is the state the command was asked to
+   * reach, so it is not a failure and it is not worth a paragraph: one sentence saying where the instance is.
+   *
+   * It has to be checked here, before anything else prints. It used to be caught by `runStart` at the very end, after
+   * this command had already said it was starting and told the operator to open the wizard — so the screen promised
+   * one thing, then the process threw, and the package manager wrapped the throw in two more lines about recursive
+   * exec and lifecycle exit codes. Nothing in that told anyone the thing was simply already running.
+   */
+  const running = options.start === false ? null : readPid(paths);
+  if (running !== null) {
+    const started = readConfig(paths);
+    say(started ? `Already running at ${pc.cyan(webUrl(started.web.port))} (pid ${running}). Nothing to start.` : `Instance ${paths.instanceId} is already running (pid ${running}). Nothing to start.`);
+    return;
+  }
+
   let config = readConfig(paths);
   if (config) {
     say(pc.dim(`Existing configuration kept. Edit it at ${paths.config}, or remove it to start over.`));
@@ -163,7 +180,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const answer = await p.confirm({ message: "Start Hindsight OS at login and keep it running in the background?", initialValue: true });
     installService = !p.isCancel(answer) && answer;
   }
-  const url = `http://127.0.0.1:${config.web.port}/onboarding`;
+  const url = `${webUrl(config.web.port)}/onboarding`;
   if (manager && installService) {
     if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
       const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
