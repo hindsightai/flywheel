@@ -4332,7 +4332,7 @@ Everything so far is reachable over HTTP. This task makes it reachable from insi
 - Test: `packages/agent-mcp/src/dynamic.test.ts`, `packages/agent-mcp/src/server.test.ts` (extend — reusing its existing `recordingFetch` and `connect`, and adding one `connectAsync` beside them), `apps/server/src/routes/agent-mcp-live.test.ts` (extend)
 - **Not modified:** `packages/agent-mcp/src/catalog.ts` and `catalog.test.ts` — Task 5 added `request_credential` there. If `CATALOG` has no such entry, go back to Task 5.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `packages/agent-mcp/src/dynamic.test.ts`:
 
@@ -4443,13 +4443,13 @@ it("a connector tool is listed and callable from the stdio server with nothing b
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 pnpm --filter @hindsight-os/agent-mcp test
 ```
 
-- [ ] **Step 3: The dynamic tool list**
+- [x] **Step 3: The dynamic tool list**
 
 `packages/agent-mcp/src/dynamic.ts`:
 
@@ -4487,7 +4487,7 @@ export async function dynamicTools(env: AgentMcpEnv, fetchImpl: typeof fetch = f
 
 `call` posts `{ arguments: args }` to `/api/v1/agents/me/tools/{name}/call` with the bearer and the run header, parses `AgentToolResult`, returns `result` when `status === "ok"`, and **throws an `Error` carrying `message`** for every other status — `server.ts` already turns a thrown error into `{ content: [{ type: "text", text }], isError: true }`, which is exactly the shape a model reads and acts on. `retryAt` is appended to the message for `rate_limited` ("Try again after 13:00."), composed in the client because there is no operator on this side of the wire and no `en.json` within reach: this is the agent's text, not product copy.
 
-- [ ] **Step 4: The server**
+- [x] **Step 4: The server**
 
 `createAgentMcpServer(env, fetchImpl?, options?)` stays exactly as it is — synchronous, static catalog, used by every existing test. Beside it:
 
@@ -4513,7 +4513,7 @@ export async function createAgentMcpServerAsync(env: AgentMcpEnv, fetchImpl: typ
 
 `stdio.ts` becomes `const server = await createAgentMcpServerAsync(readEnv());` — the file is already a top-level-await module.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 pnpm --filter @hindsight-os/agent-mcp test && pnpm --filter @hindsight-os/agent-mcp typecheck
@@ -4522,7 +4522,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: agent-mcp **+8** (4 dynamic, 3 server, and 1 for `jsonSchemaToShape`), server **+1**. Task 5's catalog test is already counted in Task 5.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(agent-mcp): the agent's tool list is the server's, so a connector tool is one MCP tool like any other

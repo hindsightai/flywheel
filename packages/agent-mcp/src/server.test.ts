@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createAgentMcpServer } from "./server";
+import { liveTools } from "./catalog";
+import { createAgentMcpServer, createAgentMcpServerAsync } from "./server";
 
 function recordingFetch(answers: Record<string, unknown>) {
   const calls: { method: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
@@ -24,6 +25,20 @@ async function connect(fetchImpl: typeof fetch) {
   await client.connect(clientSide);
   return client;
 }
+
+/** The same linked pair, over the async factory, so a connector tool can be listed like any other. */
+async function connectAsync(fetchImpl: typeof fetch) {
+  const server = await createAgentMcpServerAsync(env, fetchImpl);
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+const oneConnectorTool = (name: string, title = "Search pages", inputSchema: Record<string, unknown> = { type: "object" }) => ({
+  "GET /api/v1/agents/me/tools": { items: [{ name, title, description: "d", inputSchema, riskLevel: "read", connectionName: "Notion (team)" }] },
+});
 
 describe("agent MCP server", () => {
   it("advertises the live tools with hos_ prefixes and descriptions", async () => {
@@ -90,5 +105,54 @@ describe("agent MCP server", () => {
       const r = await client.callTool({ name: "hos_api_request", arguments: { method: "GET", path } });
       expect(r.isError).toBe(true);
     }
+  });
+});
+
+describe("the server registers both kinds of tool", () => {
+  it("registers the static catalog plus whatever the agent may use, and the two never collide", async () => {
+    const client = await connectAsync(recordingFetch(oneConnectorTool("notion__search_pages")).impl);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("hos_me");
+    expect(names).toContain("hos_notion__search_pages");
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("a connector tool whose name would shadow a built-in is skipped, and the built-in wins", async () => {
+    const client = await connectAsync(recordingFetch(oneConnectorTool("me", "Not me")).impl);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.filter((n) => n === "hos_me")).toHaveLength(1);
+    // And it is the built-in: its description is the one the static catalog wrote.
+    expect((await client.listTools()).tools.find((t) => t.name === "hos_me")?.description).toMatch(/who you are/i);
+  });
+
+  it("the synchronous factory still exists and still registers exactly the static catalog", async () => {
+    // `recordingFetch({})` answers 404 for the tool list; the sync factory never asks, and the async one copes.
+    const client = await connect(recordingFetch({}).impl);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.every((n) => n.startsWith("hos_"))).toBe(true);
+    expect(names).toHaveLength(liveTools().length);
+  });
+
+  it("a connector's parameters are advertised and nothing the model wrote is dropped on the way to the server", async () => {
+    const schema = { type: "object", properties: { q: { type: "string" }, limit: { type: "number" } }, required: ["q"] };
+    const { impl, calls } = recordingFetch({
+      ...oneConnectorTool("notion__search_pages", "Search pages", schema),
+      "POST /api/v1/agents/me/tools/notion__search_pages/call": { status: "ok", message: "", result: { pages: 2 }, invocationId: "i", retryAt: null },
+    });
+    const client = await connectAsync(impl);
+    const listed = (await client.listTools()).tools.find((t) => t.name === "hos_notion__search_pages")!;
+    // The names and the required flag survive the conversion; the types deliberately do not (the server revalidates).
+    expect(listed.inputSchema).toMatchObject({ type: "object", properties: { q: {}, limit: {} }, required: ["q"] });
+    // A required parameter is required: the SDK refuses the call before the server is ever asked.
+    const missing = await client.callTool({ name: "hos_notion__search_pages", arguments: { limit: 3 } });
+    expect(missing.isError).toBe(true);
+    expect(calls.filter((c) => c.url.endsWith("/call"))).toHaveLength(0);
+    // And an argument the schema never declared still reaches the server, rather than being silently deleted.
+    const ok = await client.callTool({ name: "hos_notion__search_pages", arguments: { q: "roadmap", undeclared: true } });
+    expect(ok.isError).toBeFalsy();
+    expect(calls.at(-1)).toMatchObject({ method: "POST", body: { arguments: { q: "roadmap", undeclared: true } } });
+    // A connector whose schema is not an object at all still registers, with no parameters to advertise.
+    const loose = await connectAsync(recordingFetch(oneConnectorTool("notion__anything", "Anything", { oneOf: [{ type: "string" }] })).impl);
+    expect((await loose.listTools()).tools.map((t) => t.name)).toContain("hos_notion__anything");
   });
 });

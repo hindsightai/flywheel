@@ -1,6 +1,6 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readEnv } from "./env";
-import { createAgentMcpServer } from "./server";
+import { createAgentMcpServerAsync } from "./server";
 
-const server = createAgentMcpServer(readEnv());
+const server = await createAgentMcpServerAsync(readEnv());
 await server.connect(new StdioServerTransport());
