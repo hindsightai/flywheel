@@ -5,17 +5,20 @@ A fresh session reads this file plus the named plan and continues without recons
 
 ## Now
 
-- **Phase:** P5a is merged. **P4a is being planned**: the environment model with the Kubernetes and Modal sandboxes only, chosen because the operator has a Modal account and wants something to test, and because P5b stalls partway without Composio and Arcade credentials.
-- **Plan:** `docs/superpowers/plans/2026-10-20-p5a-secrets-and-tool-access.md` (Status: Complete; all fifteen tasks done).
-- **Branch / worktree:** `p4a-environments` in `.worktrees/p4a`, based on `main` at `3c21b8c`.
-- **P4a test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a`.
-- **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
-- **End-to-end database:** `postgresql://hos:hos@localhost:5440/hindsight_os_p5a_e2e`, created for Task 15 so `pnpm e2e` never migrates the operator's development database. Drop it with `psql "postgresql://hos:hos@localhost:5440/postgres" -c 'DROP DATABASE hindsight_os_p5a_e2e'`; `pnpm e2e` recreates nothing, so pass the URL again next time.
-- **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
-- **Next migration number:** `0010` (P4a's `0009` is applied).
-- **Worktrees:** all four merged worktrees were removed after the P5a merge, reclaiming about 8 GB. Create a fresh one per phase.
-- **In flight:** executing P4a, Task 13 of 13, the end-to-end flow and the full gate. Then merge to main.
-- **Landed:** Task 1 `4b02e48` (shared contracts) and `f48daf7` (the typecheck sweep's corrections), Task 2 `2c173f2` (schema and migration `0009`), Task 3 `af5331d` (environments, with a Local one every company already has), Task 4 `66613cb` (the execution backend seam), Task 5 `096601d` (the ssh driver), Task 6 `113ef2a` (the provider contract, registry, fake, capabilities and both probes), Task 7 `43ae47e` (the kubernetes provider), Task 8 `6d65802` (the modal provider), Task 9 `a5ccf20` (the live Modal test, skipped by default), Task 10 `c0d9fa9` (leases, the executor, the reaper, the stall sentence). Counts after Task 10: shared 135, db 24, server 674 (+7 skipped), web 268, agent-mcp 22, ui 16, hindsight-client 32 (+1 skipped), cli 79, scripts 10.
+- **Phase:** **P4a is merged to `main`** at `376d135`, a no-fast-forward merge of fifteen commits with no conflicts. P0, P1, P2, P3, P5a and P4a are all shipped. **P4b is next**, or P5b if the operator's Composio and Arcade credentials arrive first.
+- **Plan:** `docs/superpowers/plans/2026-10-20-p4a-environments-and-sandboxes.md` (Status: Complete; all thirteen tasks done).
+- **Branch / worktree:** `p4a-environments` in `.worktrees/p4a` is merged and can be removed. Create a fresh worktree for the next phase.
+- **Next migration number:** `0010`. P4a's `0009` is applied to the test databases **and to the operator's development database** — it is purely additive (two tables, one nullable column on agents, constraints and indexes; nothing dropped), so applying it destroyed nothing. The development database now has **61** tables.
+- **The dev stack is live on the merged code** at `http://localhost:3200` and the API at `http://127.0.0.1:4800`, verified after the merge: the served OpenAPI document reports 174 paths, 219 operations and 234 components, ten of those paths environments; `/c/media-company/environments` answers 200 and renders the `Local` row, the Default marker and Add environment.
+- **`ensureLocalEnvironment` worked on real data.** The operator's only company, `media-company`, acquired its `Local` environment (driver `local`, default, no provider) on first boot of the merged server. Nobody created it by hand.
+- **Test databases on the compose Postgres (host port 5440):** `hindsight_os` is the operator's development database; `hindsight_os_p4a` and `hindsight_os_p5a` are phase test databases; `hindsight_os_p4a_e2e` and `hindsight_os_p5a_e2e` are end-to-end databases. Drop an e2e one with `psql "postgresql://hos:hos@localhost:5440/postgres" -c 'DROP DATABASE <name>'`; `pnpm e2e` recreates nothing, so pass the URL again next time.
+- **End-to-end:** `HOS_DATABASE_URL=…/hindsight_os_p4a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — **7** tests, all passing (5 pre-existing plus P4a's 2). Fake Hindsight on purpose, so a run never writes to the memory service on :8888. Note `scripts/e2e.mjs` hardcodes `HOS_NEXT_DIST_DIR=.next-e2e`, so the e2e build cannot be moved.
+
+### Found at the P4a merge: two dev-stack server watchers were fighting over port 4800
+
+Worth knowing because it will happen again and it looks like a product bug when it is not. Two `pnpm --filter @hindsight-os/server dev` watcher trees were alive at once: the supervisor's own, and an orphan from the previous day whose parent had become `init`. Each `tsx watch` reacts to the same file change, so when the merge rewrote `apps/server/src/services/trust.ts` both spawned a child, both raced for `127.0.0.1:4800`, and both children died — one on `EADDRINUSE`, the other with it. The API was then down with two idle watchers and nothing listening, which reads exactly like a crash in the merged code and is not one.
+
+Diagnosis without killing anything: `lsof -nP -iTCP:4800` showed no socket in any state while the log's last line was `EADDRINUSE`, which is the signature. The fix was to `touch apps/server/src/index.ts` so the watchers respawned against a free port; the orphan lost the race, died of its own unhandled error, and the supervisor's watcher has held 4800 since. **No process was killed.** If this recurs, look for a watcher whose parent process id is 1 before suspecting the code.
 
 ### For the operator, in the morning
 
@@ -31,7 +34,9 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a \
 
 Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines recording what Modal actually says when a sandbox is terminated twice. It leaves behind only an app named `hindsight-os-live-test`, which costs nothing while no sandbox runs. Note the trap: adding a bare `--` before the filter makes the runner hang.
 
-### Carry forward between P4a tasks
+### Carry forward into P4b
+
+These were learned while building P4a and still bear on the next phase. The provider and lease notes are the ones P4b will trip over.
 
 - Task 1's Step 7 typechecked every code block in the plan against the branch point and found **thirteen** defects, each corrected in the task that owns it under "What the sweep found". Trust the plan's code more than usual from here, but still verify names against the worktree.
 - Four Zod schemas gained a `Schema` suffix, because the unsuffixed names collide with the domain types in a star re-export (TS2308), the same move the repo already made for `ToolRiskLevelSchema`. OpenAPI component ids are unchanged, so Task 6's component list stands; only Zod-value call sites change.
@@ -58,7 +63,7 @@ Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines re
 - **Two shared test-infrastructure bugs were fixed in Task 10, both pre-existing.** The fake adapter's call list was never cleared between tests, so a whole file accumulated and any assertion on the first call was reading the suite's first run, not its own. And the fake adapter registered its sleep releaser only after a run had already started, so a suite's release could land before the releaser existed; it is now registered synchronously at entry. No test file was edited for either.
 - A lease that cannot be cleaned up ends `failed` after five attempts, keeping the provider's verbatim last message and its identifier, so the operator can see what is still out there. Only a resolved destroy ever marks a row released.
 - A credential field on the environment form is a picker over the vault's existing keys with a "paste a new one" option; a pasted value leaves by a separate channel and is stored under the provider's derived key **before** the environment is created, so a value can never reach the stored configuration and the operator never names a key.
-- **Flagged by Task 11 for Task 13:** the end-to-end step picks the provider by the name "Fake", but the fake provider's display name is "Fake sandbox" and Playwright matches names exactly, so that line needs the full name or a pattern.
+- ~~Flagged by Task 11 for Task 13: the end-to-end step picks the provider by the name "Fake".~~ Resolved; the fake provider's display name is "Fake sandbox" and Playwright matches an accessible name as a whole string. The lesson stands for any new provider's spec.
 - **The low-trust guard test is deliberately a test that something stays refused**, in `services/trust.test.ts`: "a reviewed agent configured to run in a sandbox is still refused a write connection". Its failure message says a sandbox is not on the path a tool write takes and that the refusal must survive this phase. It was green the moment it was written; that is the point. Do not "fix" it by relaxing the refusal.
 - A harness that cannot use a chosen environment is refused at the point of choosing, at both the hire and the patch door, and also when a harness change would strand an agent in an environment its new harness cannot use. The web filters on the same matrix, so the refusal is a backstop rather than the operator's first hint.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
@@ -67,17 +72,29 @@ Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines re
 
 1. ~~Write the P5a plan, review it, execute it task by task.~~ Done.
 2. ~~Merge P5a to `main`, run the gate, restart the dev stack.~~ Done.
-3. Walk the P5a flows by hand once a stack is free. **This is the next thing a person should do.** (Task 15 Step 4 is deliberately unticked; it names exactly what no person has looked at yet).
-4. ~~Write and review the P4a plan.~~ Done at `3c21b8c`. Now executing it task by task, 13 tasks. The Modal verification is Task 9, skipped unless `HOS_LIVE_MODAL=1`, so the whole plan runs with no account.
-5. P5b (needs the operator's Composio and Arcade credentials, entered through the product's settings page), the rest of P4, then P6, P7 and P8.
+3. ~~Write and review the P4a plan, then execute it task by task.~~ Done; thirteen tasks.
+4. ~~Merge P4a to `main`, run the gate, bring the dev stack up on it.~~ Done at `376d135`.
+5. **Walk the P5a and P4a flows by hand. This is the next thing a person should do, and the only work that has no substitute.** Nobody has had eyes on either. P5a's Task 15 Step 4 and P4a's "What a reviewer should check first" are deliberately unticked and name exactly which flows no person has seen; P4a's list has seven items and none has had a human on it.
+6. Run the live Modal check with the operator's own account (the command is above). Until it runs, the `modal` provider is verified only against a faked transport.
+7. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6, P7 and P8.
 
 ## Shipped
 
-P0, P1, P2, P3 and P5a are merged to `main`.
+P0, P1, P2, P3, P5a and **P4a** are merged to `main`.
 
-The gate after the P5a merge: server 557 (+3 skipped), web 268, shared 122, db 22, hindsight-client 32 (+1 skipped), ui 16, agent-mcp 22, cli 79, scripts 10, plus 5 Playwright tests. OpenAPI: 165 paths, 207 operations, 220 components. 59 tables.
+P4a is the fifteen commits from `4b02e48` to `2c198f7`, merged as `376d135` with no conflicts. Every commit is authored by Chris Latimer alone; the tree carries no co-author or AI attribution trailer, checked across all sixteen.
 
-(For comparison, the same figures on `main`: server 449 (+3 skipped), web 232, shared 92, db 16, hindsight-client 32 (+1 skipped), agent-mcp 13, cli 79, scripts 10.)
+The gate on merged `main` after the P4a merge, all green on the first run with no flake: server 678 (+7 skipped), web 291, shared 135, db 24, hindsight-client 32 (+1 skipped), ui 16, agent-mcp 22, cli 79, scripts 10, plus 7 Playwright tests. That is 1,277 passing. OpenAPI: **174** paths, **219** operations, **234** components, measured from the document the running server serves rather than from the source. **61** tables. 26 pages, 4 harness adapters, 34 agent tools, 2 sandbox providers, 0 connectable apps.
+
+P4a added no agent tool and no agent-reachable route: the agent surface is unchanged at 17 allowlisted entries.
+
+(For comparison, after the P5a merge: server 557 (+3 skipped), web 268, shared 122, db 22, ui 16, agent-mcp 22, cli 79, scripts 10, plus 5 Playwright tests; 165 paths, 207 operations, 220 components; 59 tables.)
+
+### What P4a deliberately did not build
+
+Recorded in the inventory and roadmap rather than merely intended, so "partial" cannot read as "nearly all": the six remaining sandbox providers, named individually (`cloudflare`, `createos`, `daytona`, `e2b`, `exe-dev`, `novita`); the eleven remaining harness adapters; the Docker agent-runtime image family and the agent shim, and therefore remote `claude_local` and `codex_local`, which still declare the `local` driver only; workspaces and git worktrees; custom image templates and setup sessions; the login terminal; reusable leases on either real provider; and sandbox network containment.
+
+**The low-trust sandbox gate moved from P4 to P4b, and the roadmap now says why.** A tool call runs in the server process, so the write leaves from the server with the server's credential and the agent's sandbox is never on that path. The containment that would matter is the workspace and the bridge, which are P4b. `services/trust.test.ts` carries the regression: "a reviewed agent configured to run in a sandbox is still refused a write connection".
 
 ## Standing constraints for every session
 
