@@ -93,6 +93,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/runs/{id}/retry-now",
       "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
       "/api/v1/companies/{companyId}/secret-access-events",
+      "/api/v1/companies/{companyId}/secret-bindings",
+      "/api/v1/companies/{companyId}/secret-bindings/{id}",
       "/api/v1/companies/{companyId}/secret-providers",
       "/api/v1/companies/{companyId}/secrets",
       "/api/v1/companies/{companyId}/secrets/{key}",
@@ -186,6 +188,9 @@ describe("OpenAPI document", () => {
       // P5a Task 3: `listRoute` now answers `CompanySecretDetailList`, so `CompanySecretSummary` and
       // `CompanySecretList` are no longer referenced by any route and leave the document with them. The service
       // method and the shared schemas both stay; only the registration went.
+      "CompanySecretBinding",
+      "CompanySecretBindingCreate",
+      "CompanySecretBindingList",
       "CompanySecretDetail",
       "CompanySecretDetailList",
       // P5a Task 1: the `secret_proposal` member of `InboxDecision` references it, so it reaches the document with no new route.

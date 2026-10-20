@@ -1,10 +1,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  CompanySecretBinding,
+  CompanySecretBindingCreate,
+  CompanySecretBindingList,
   CompanySecretDetailList,
   CompanySecretPut,
   CompanySecretRotate,
   CompanySecretVersionList,
   SecretAccessEventList,
+  SecretBindingTargetType,
   SecretKey,
   SecretProviderConfigList,
   UserSecretDefinition,
@@ -98,6 +102,42 @@ const providersRoute = createRoute({
   responses: { 200: { description: "Providers", content: { "application/json": { schema: SecretProviderConfigList } } }, 404: errorResponse("Company not found") },
 });
 
+const bindingListRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/secret-bindings",
+  tags,
+  summary: "Which secret each connection or agent may resolve, and where the value goes (never the value)",
+  request: {
+    params: CompanyIdParam,
+    query: z.object({ targetType: SecretBindingTargetType.optional(), targetId: z.uuid().optional(), key: SecretKey.optional() }),
+  },
+  responses: { 200: { description: "Bindings", content: { "application/json": { schema: CompanySecretBindingList } } }, 404: errorResponse("Company not found") },
+});
+
+const bindingCreateRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/secret-bindings",
+  tags,
+  summary: "Let a connection or an agent resolve a stored secret at one config path",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: CompanySecretBindingCreate } } } },
+  responses: {
+    201: { description: "Bound", content: { "application/json": { schema: CompanySecretBinding } } },
+    400: errorResponse("Validation failed"),
+    403: errorResponse("This agent is under review and its boundary does not list that key"),
+    404: errorResponse("No such secret, or no such target"),
+    409: errorResponse("Something is already bound at that path"),
+  },
+});
+
+const bindingDeleteRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/secret-bindings/{id}",
+  tags,
+  summary: "Stop letting a connection or an agent resolve a secret",
+  request: { params: z.object({ companyId: z.uuid(), id: z.uuid() }) },
+  responses: { 204: { description: "Unbound" }, 400: errorResponse("Validation failed"), 404: errorResponse("No such binding") },
+});
+
 const userSecretListRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/user-secrets",
@@ -173,6 +213,20 @@ export function secretRoutes(deps: { secrets: SecretsService; currentActor: Curr
     return c.json({ items: await deps.secrets.accessEvents(companyId, { key, limit }) }, 200);
   });
   app.openapi(providersRoute, async (c) => c.json({ items: await deps.secrets.providers(c.req.valid("param").companyId) }, 200));
+  app.openapi(bindingListRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
+    const { targetType, targetId, key } = c.req.valid("query");
+    return c.json({ items: await deps.secrets.bindings(companyId, { targetType, targetId, key }) }, 200);
+  });
+  app.openapi(bindingCreateRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
+    return c.json(await deps.secrets.bind(companyId, c.req.valid("json"), await deps.currentActor(c)), 201);
+  });
+  app.openapi(bindingDeleteRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.secrets.unbind(companyId, { id });
+    return c.body(null, 204);
+  });
   app.openapi(userSecretListRoute, async (c) => {
     const { companyId } = c.req.valid("param");
     return c.json({ items: await deps.secrets.userSecrets(companyId, (await deps.currentActor(c)).id) }, 200);

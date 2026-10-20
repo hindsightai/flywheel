@@ -114,6 +114,19 @@ export function createTrustService(deps: TrustServiceDeps) {
       throw new ForbiddenError(sentences.outsideBoundary(agent.name), { code: "outside_boundary", ...(where.taskId ? { taskId: where.taskId } : {}) });
     },
 
+    /**
+     * P5a: the vault keys a reviewed agent may reach. `null` means "not a reviewed agent": no allowlist applies.
+     * An empty array is the opposite answer and the default one — a reviewed agent gets a credential only when the
+     * operator names it. Both gates read this: `secrets.bind` before a binding exists, `secrets.resolveForTool`
+     * every time one is used, because a boundary can be narrowed after the binding was written.
+     */
+    async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly string[] | null> {
+      const agent = await load(db, companyId, agentId);
+      const permissions = stored(agent.permissions);
+      if (permissions.preset !== "low_trust_review") return null;
+      return permissions.boundary?.allowedSecretBindings ?? [];
+    },
+
     /** The stamp a low-trust agent's comment or document carries, or null for a standard agent. */
     async sourceTrustFor(executor: Executor, companyId: string, agentId: string, runId: string | null): Promise<SourceTrust | null> {
       const agent = await findAgent(executor, companyId, agentId);

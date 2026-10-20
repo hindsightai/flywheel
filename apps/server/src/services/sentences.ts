@@ -1,7 +1,7 @@
 /**
- * The six 403 messages and the one 400 message the API answers with. Everything else the operator reads is
+ * The seven 403 messages and the one 400 message the API answers with. Everything else the operator reads is
  * an `en.json` key rendered from a code and params by the web (standing rule: the server never composes copy).
- * These seven are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
+ * These eight are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
  * renderer on the other side, and the reader of a 403 here is an agent, which needs the sentence itself.
  */
 export const sentences = {
@@ -13,6 +13,8 @@ export const sentences = {
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
   notRequester: () => "Only whoever asked for this can send it back for a decision.",
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
+  /** A reviewed agent reached for a credential its boundary does not list. The reader is an agent, so name the key. */
+  secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
 };

@@ -40,9 +40,11 @@ export const SecretBindingTargetType = z.enum(["tool_connection", "agent"]);
 export const CompanySecretBindingCreate = z
   .object({ key: SecretKey, scope: SecretScope.default("company"), targetType: SecretBindingTargetType, targetId: Id, configPath: z.string().trim().min(1).max(200), versionSelector: z.union([z.literal("latest"), z.number().int().min(1)]).default("latest"), required: z.boolean().default(true), label: z.string().trim().max(120).nullable().default(null) })
   .meta({ id: "CompanySecretBindingCreate" });
+export type CompanySecretBindingCreate = z.infer<typeof CompanySecretBindingCreate>;
 export const CompanySecretBinding = z.object({ id: Id, companyId: Id, ...CompanySecretBindingCreate.shape, createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "CompanySecretBinding" });
 export type CompanySecretBinding = z.infer<typeof CompanySecretBinding>;
 export const CompanySecretBindingList = z.object({ items: z.array(CompanySecretBinding) }).meta({ id: "CompanySecretBindingList" });
+export type CompanySecretBindingList = z.infer<typeof CompanySecretBindingList>;
 
 export const SecretAccessOutcome = z.enum(["resolved", "missing", "not_bound", "refused"]);
 export type SecretAccessOutcome = z.infer<typeof SecretAccessOutcome>;

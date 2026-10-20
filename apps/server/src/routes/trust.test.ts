@@ -96,4 +96,30 @@ describe("trust routes", () => {
     // The promotion list carries the quarantined text itself, so an agent key may not read it.
     expect((await ctx.request("GET", `/api/v1/companies/${company.id}/promotions`, undefined, asAgent(writer.apiKey.token))).status).toBe(403);
   });
+
+  it("the boundary carries the keys a reviewed agent may use, and they survive a round trip", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
+    await ctx.services.secrets.put(company.id, "NOTION_TOKEN", "n");
+    const res = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+      preset: "low_trust_review",
+      boundary: { allowedToolClasses: ["git.read"], projectIds: [], taskIds: [], allowedSecretBindings: ["NOTION_TOKEN"] },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ boundary: { allowedSecretBindings: ["NOTION_TOKEN"], allowedToolClasses: ["git.read"] } });
+    const read = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`)).json();
+    expect(read).toMatchObject({ boundary: { allowedSecretBindings: ["NOTION_TOKEN"] } });
+  });
+
+  it("moving an agent back to standard clears the boundary, and with it the key allowlist", async () => {
+    // P3 already nulls the boundary for `standard`; this asserts the new field goes with it rather than lingering.
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+      preset: "low_trust_review",
+      boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: ["NOTION_TOKEN"] },
+    });
+    const res = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "standard" });
+    expect(await res.json()).toMatchObject({ preset: "standard", boundary: null });
+  });
 });

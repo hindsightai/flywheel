@@ -1,17 +1,45 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { companySecretBindings, companySecrets, companySecretVersions, newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, CompanySecretDetail, CompanySecretSummary, CompanySecretVersion, SecretAccessEvent, SecretAccessOutcome, SecretProviderConfig, UserSecretDefinition } from "@hindsight-os/shared";
+import { companySecretBindings, companySecrets, companySecretVersions, newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import type {
+  Actor,
+  CompanySecretBinding,
+  CompanySecretBindingCreate,
+  CompanySecretDetail,
+  CompanySecretSummary,
+  CompanySecretVersion,
+  SecretAccessEvent,
+  SecretAccessOutcome,
+  SecretProviderConfig,
+  UserSecretDefinition,
+} from "@hindsight-os/shared";
 import type { SecretBox } from "../crypto/secret-box";
-import { ConflictError, DomainError, NotFoundError } from "../errors";
+import { ConflictError, DomainError, ForbiddenError, NotFoundError } from "../errors";
+import { findAgent } from "../repos/agents";
+import {
+  deleteBinding,
+  deleteBindingsFor,
+  findBindingAtPath,
+  insertBinding,
+  listBindings,
+  listBindingsByKey,
+  listBindingsFor,
+  type CompanySecretBindingRow,
+} from "../repos/company-secret-bindings";
 import { findCompanyById } from "../repos/companies";
 import { insertVersion, listVersions, supersedeCurrent } from "../repos/company-secret-versions";
 import { insertAccessEvent, listAccessEvents } from "../repos/secret-access-events";
 import { ensureBuiltIn, listProviders, setProviderHealth } from "../repos/secret-provider-configs";
+import { sentences } from "./sentences";
 import { archiveDefinition, findDefinitionByKey, insertDefinition, listDefinitions } from "../repos/user-secret-definitions";
 
 export interface SecretsServiceDeps {
   db: Database;
+  /**
+   * The reviewed agent's key allowlist, read at both gates. Only the one reader is needed, so the dep is that one
+   * method rather than the whole trust service: nothing here decides trust, it only asks what was decided.
+   */
+  trust: { boundarySecretKeys(companyId: string, agentId: string): Promise<readonly string[] | null> };
   /** Null when the instance has no key yet (no `onboard`): writes answer 503, reads find nothing. */
   box: SecretBox | null;
   log: { info: (message: string, fields?: Record<string, unknown>) => void; warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -26,6 +54,21 @@ const aad = (companyId: string, key: string) => `company:${companyId}:${key}`;
 
 /** sha256 of the plaintext. Only its first 8 characters ever leave the server. */
 const fingerprintOf = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export interface ResolvedCredentials {
+  ok: boolean;
+  /** configPath → plaintext. Server-side only: this object is never serialized, logged, or put on a command line. */
+  values: Record<string, string>;
+  /** key → version actually used, for the invocation record and the access events. */
+  versions: Record<string, number>;
+  /** Required keys with no secret behind them. */
+  missing: string[];
+  /** Required keys the caller's boundary does not allow. */
+  refused: string[];
+}
+
+/** Either one binding by id, or every binding on a target. There is no third selector and no `unbindAll`. */
+export type BindingSelector = { id: string } | { targetType: string; targetId: string };
 
 /** What `recordAccess` is told. Nothing here can carry a value, which is the point of the shape. */
 export interface SecretAccessInput {
@@ -60,6 +103,15 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       .where(and(eq(companySecrets.companyId, companyId), eq(companySecrets.key, key), eq(companySecrets.scope, "company")))
       .limit(1);
     return row ?? null;
+  }
+  /** A pinned version. A revoked one is not a credential any more, so the resolver treats it as absent. */
+  async function findVersion(secretId: string, version: number) {
+    const [row] = await db
+      .select()
+      .from(companySecretVersions)
+      .where(and(eq(companySecretVersions.secretId, secretId), eq(companySecretVersions.version, version)))
+      .limit(1);
+    return row && row.status !== "revoked" ? row : null;
   }
   async function findUserSecret(tx: Executor, companyId: string, key: string, ownerUserId: string) {
     const [row] = await tx
@@ -141,6 +193,22 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       });
     }
   }
+
+  /** The stored `version_selector` is text (`latest` or digits); the contract is the literal or a number. */
+  const toBinding = (row: CompanySecretBindingRow): CompanySecretBinding => ({
+    id: row.id,
+    companyId: row.companyId,
+    key: row.key,
+    scope: row.scope,
+    targetType: row.targetType as CompanySecretBinding["targetType"],
+    targetId: row.targetId,
+    configPath: row.configPath,
+    versionSelector: row.versionSelector === "latest" ? "latest" : Number(row.versionSelector),
+    required: row.required,
+    label: row.label,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  });
 
   const toVersion = (row: typeof companySecretVersions.$inferSelect): CompanySecretVersion => ({
     version: row.version,
@@ -233,11 +301,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       await requireCompany(companyId);
       // Deleting a key a connection still needs would break that connection silently, so it is refused with the
       // target named rather than cascading into a tool call that fails much later.
-      const [blocking] = await db
-        .select({ targetType: companySecretBindings.targetType, targetId: companySecretBindings.targetId })
-        .from(companySecretBindings)
-        .where(and(eq(companySecretBindings.companyId, companyId), eq(companySecretBindings.key, key), eq(companySecretBindings.required, true)))
-        .limit(1);
+      const blocking = (await listBindingsByKey(db, companyId, key)).find((b) => b.required);
       if (blocking) throw new ConflictError("This secret is still required by something that uses it", { key, targetType: blocking.targetType, targetId: blocking.targetId });
       const rows = await db
         .delete(companySecrets)
@@ -296,6 +360,139 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         errorCode: r.errorCode,
         createdAt: r.createdAt.toISOString(),
       }));
+    },
+
+    // ---- P5a: bindings, and the two gates on a reviewed agent's keys ----
+
+    /** Every binding, or the ones on one target, or the ones that depend on one key. Keys and paths; never a value. */
+    async bindings(companyId: string, filter: { targetType?: string | undefined; targetId?: string | undefined; key?: string | undefined } = {}): Promise<CompanySecretBinding[]> {
+      await requireCompany(companyId);
+      return (await listBindings(db, companyId, filter)).map(toBinding);
+    },
+
+    /**
+     * Which vault key a connection (or an agent) may resolve, and where the value goes. The checks run in this
+     * order on purpose: the key before the target, so a typo in the key is named rather than hidden behind a 404
+     * on an id the operator did not type; the path conflict before the boundary, so an operator re-binding an
+     * already-bound path is told that and not told about trust.
+     *
+     * The last check is the first of the two gates on a reviewed agent's keys. Refusing the binding is not enough
+     * on its own — a boundary can be narrowed after the row exists — which is why `resolveForTool` checks again.
+     */
+    async bind(companyId: string, input: CompanySecretBindingCreate, actor: Actor | null): Promise<CompanySecretBinding> {
+      await requireCompany(companyId);
+      const secret =
+        input.scope === "company"
+          ? await findSecret(db, companyId, input.key)
+          : // A `user`-scoped binding points at a declaration, not at one member's stored value: the value is per
+            // reader and P5a has no reader at call time. The declaration is what must exist.
+            await findDefinitionByKey(db, companyId, input.key);
+      if (!secret) throw new NotFoundError("Secret not found", { key: input.key });
+      if (input.targetType === "tool_connection") {
+        const [connection] = await db
+          .select({ id: toolConnections.id })
+          .from(toolConnections)
+          .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, input.targetId)))
+          .limit(1);
+        if (!connection) throw new NotFoundError("Connection not found", { connectionId: input.targetId });
+      }
+      const agent = input.targetType === "agent" ? await findAgent(db, companyId, input.targetId) : null;
+      if (input.targetType === "agent" && !agent) throw new NotFoundError("Agent not found", { agentId: input.targetId });
+      if (await findBindingAtPath(db, companyId, input.targetType, input.targetId, input.configPath)) {
+        throw new ConflictError("Something is already bound at that path", { targetType: input.targetType, targetId: input.targetId, configPath: input.configPath });
+      }
+      if (agent) {
+        const allowed = await deps.trust.boundarySecretKeys(companyId, agent.id);
+        if (allowed && !allowed.includes(input.key)) throw new ForbiddenError(sentences.secretNotBound(agent.name, input.key), { code: "secret_not_bound", key: input.key, agentId: agent.id });
+      }
+      const row = await insertBinding(db, {
+        id: newId(),
+        companyId,
+        key: input.key,
+        scope: input.scope,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        configPath: input.configPath,
+        versionSelector: input.versionSelector === "latest" ? "latest" : String(input.versionSelector),
+        required: input.required,
+        label: input.label,
+      });
+      deps.log.info("secret bound", { companyId, key: input.key, targetType: input.targetType, targetId: input.targetId, actor: actor?.kind ?? "user" });
+      return toBinding(row);
+    },
+
+    /** One binding by id, or every binding on a target. The id form answers 404 when there was nothing to remove. */
+    async unbind(companyId: string, selector: BindingSelector): Promise<void> {
+      await requireCompany(companyId);
+      if ("id" in selector) {
+        if (!(await deleteBinding(db, companyId, selector.id))) throw new NotFoundError("No such binding", { id: selector.id });
+        return;
+      }
+      await deleteBindingsFor(db, companyId, selector.targetType, selector.targetId);
+    },
+
+    /**
+     * Everything a connection needs for one call, resolved at the moment of the call and thrown away after it.
+     * `agentId` is the caller when there is one: a reviewed agent's boundary is the fence, and every key it is
+     * refused is recorded as `refused` rather than quietly dropped, because the operator's Secrets page shows the
+     * trail. Nothing in the returned object is ever serialized to a response, a log line or a command line.
+     */
+    async resolveForTool(input: { companyId: string; connectionId: string; agentId: string | null; runId: string | null; taskId: string | null }): Promise<ResolvedCredentials> {
+      const bindings = await listBindingsFor(db, input.companyId, "tool_connection", input.connectionId);
+      // The second gate. `null` means the caller is not a reviewed agent and no allowlist applies; an empty array
+      // means a reviewed agent whose operator has named no keys, which is the default and refuses everything.
+      const allowed = input.agentId ? await deps.trust.boundarySecretKeys(input.companyId, input.agentId) : null;
+      const actor: Actor | null = input.agentId ? { kind: "agent", id: input.agentId } : null;
+      const resolved: ResolvedCredentials = { ok: true, values: {}, versions: {}, missing: [], refused: [] };
+      const record = (key: string, version: number | null, outcome: SecretAccessOutcome, errorCode: string | null) =>
+        service.recordAccess({
+          companyId: input.companyId,
+          key,
+          version,
+          consumer: `tool_connection:${input.connectionId}`,
+          outcome,
+          actor,
+          connectionId: input.connectionId,
+          runId: input.runId,
+          taskId: input.taskId,
+          errorCode,
+        });
+      for (const binding of bindings) {
+        if (allowed && !allowed.includes(binding.key)) {
+          await record(binding.key, null, "refused", "secret_not_bound");
+          if (binding.required) {
+            resolved.refused.push(binding.key);
+            resolved.ok = false;
+          }
+          continue;
+        }
+        // A `user`-scoped binding has no reader at call time (real members arrive in P6), so there is no value to
+        // find and saying so is more honest than reporting the company-scoped row that happens to share the key.
+        const secret = binding.scope === "company" ? await findSecret(db, input.companyId, binding.key) : null;
+        if (!secret || !deps.box) {
+          const errorCode = binding.scope === "user" ? "not_bound" : deps.box ? "not_found" : "secrets_unavailable";
+          await record(binding.key, null, binding.scope === "user" ? "not_bound" : "missing", errorCode);
+          if (binding.required) {
+            resolved.missing.push(binding.key);
+            resolved.ok = false;
+          }
+          continue;
+        }
+        const version = binding.versionSelector === "latest" ? secret.latestVersion : Number(binding.versionSelector);
+        const ciphertext = binding.versionSelector === "latest" ? secret.ciphertext : (await findVersion(secret.id, version))?.ciphertext ?? null;
+        if (ciphertext === null) {
+          await record(binding.key, version, "missing", "version_not_found");
+          if (binding.required) {
+            resolved.missing.push(binding.key);
+            resolved.ok = false;
+          }
+          continue;
+        }
+        resolved.values[binding.configPath] = requireBox().open(ciphertext, aad(input.companyId, binding.key));
+        resolved.versions[binding.key] = version;
+        await record(binding.key, version, "resolved", null);
+      }
+      return resolved;
     },
 
     // ---- P5a: the provider the vault is ----

@@ -1,3 +1,4 @@
+import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { Run, RunOutcome, RunUsage, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
@@ -58,4 +59,83 @@ export async function finishRun(
 /** Every wake row for the agent, newest first, so a test can assert the reason and detail of a wake the server enqueued. */
 export async function wakesFor(ctx: TestContext, companyId: string, agentId: string): Promise<WakeupRequest[]> {
   return (await ctx.runtime.wakes.list(companyId, agentId)).items;
+}
+
+// ---- P5a: a connection to bind a credential to, and the binding itself ----
+
+export interface AConnectionOptions {
+  applicationKey?: string;
+  applicationType?: "mcp_stdio" | "mcp_http" | "rest_api";
+  connectionName?: string;
+  transport?: "mcp_http" | "local_stdio" | "rest_api";
+  credentialKeys?: string[];
+  stdioTemplateKey?: string | null;
+  /** Write a grant as well, so a later task's agent-door test can call through it. */
+  grantTo?: "organization" | "agent" | null;
+  /** Also create a project and a task assigned to the agent (Task 9's executor-env test needs a run to start). */
+  withTask?: boolean;
+}
+
+/**
+ * A company, one application, one enabled connection, two agents, and optionally a grant and an assigned task.
+ * Rows are inserted straight into the database: the create routes arrive in Task 6, and this fixture is older.
+ * `connection.enabled` is true and `status` is "active" — a draft connection is what Task 6's own route tests
+ * assert, and every test that uses this fixture wants a connection that can actually be called.
+ */
+export async function aConnection(ctx: TestContext, over: AConnectionOptions = {}) {
+  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "CTO" })) as { id: string; name: string; apiKey: { token: string } };
+  const otherAgent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; name: string; apiKey: { token: string } };
+  const applicationKey = over.applicationKey ?? "notion";
+  const application = {
+    id: newId(),
+    companyId: company.id,
+    key: applicationKey,
+    name: applicationKey === "notion" ? "Notion" : applicationKey,
+    description: "",
+    type: over.applicationType ?? "mcp_http",
+    status: "active" as const,
+  };
+  await ctx.db.insert(toolApplications).values(application);
+  const connection = {
+    id: newId(),
+    companyId: company.id,
+    applicationId: application.id,
+    name: over.connectionName ?? "Notion (team)",
+    description: "",
+    transport: over.transport ?? "mcp_http",
+    authKind: "api_key" as const,
+    credentialPolicy: "shared" as const,
+    status: "active" as const,
+    enabled: true,
+    config: { url: "https://mcp.example.com" },
+    credentialKeys: over.credentialKeys ?? [],
+    stdioTemplateKey: over.stdioTemplateKey ?? null,
+    health: "unchecked" as const,
+  };
+  await ctx.db.insert(toolConnections).values(connection);
+  if (over.grantTo) {
+    await ctx.db.insert(connectionGrants).values({
+      id: newId(),
+      companyId: company.id,
+      connectionId: connection.id,
+      kind: over.grantTo,
+      agentId: over.grantTo === "agent" ? agent.id : null,
+      status: "active",
+    });
+  }
+  let project: { id: string } | undefined;
+  let task: { id: string } | undefined;
+  if (over.withTask) {
+    project = (await createProject(ctx, company.id, { name: "Platform" })) as { id: string };
+    task = (await createTask(ctx, company.id, { title: "Research the workspace", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  }
+  return { company, application, connection, agent, otherAgent, project, task };
+}
+
+/** One secret binding, through the route Task 4 adds, so the fixture exercises the validation too. */
+export async function bind(ctx: TestContext, companyId: string, input: Record<string, unknown>): Promise<{ id: string }> {
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/secret-bindings`, input);
+  if (res.status !== 201) throw new Error(`bind: expected 201, got ${res.status}: ${await res.text()}`);
+  return (await res.json()) as { id: string };
 }

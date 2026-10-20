@@ -107,6 +107,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secrets = createSecretsService({
     db: deps.db,
     log: deps.log,
+    // Both gates on a reviewed agent's keys read the boundary through this one method: `bind` before a binding
+    // exists, `resolveForTool` every time one is used.
+    trust,
     box: instanceKey ? createSecretBox(instanceKey) : null,
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
