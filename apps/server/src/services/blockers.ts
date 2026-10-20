@@ -3,7 +3,7 @@ import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/share
 import { findAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
-import { clearTaskBlockedByCode, findTask, listOpenTasksForAgent, setTaskBlocked } from "../repos/tasks";
+import { clearTaskBlockedByCode, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
 
 export interface BlockerServiceDeps {
   db: Database;
@@ -41,9 +41,15 @@ export interface BlockAgentInput {
 export function createBlockerService(deps: BlockerServiceDeps) {
   const { db } = deps;
 
+  /**
+   * Both writers take the task's row lock first and hold it to commit, so two of them on one task take turns instead
+   * of overwriting each other. `FOR UPDATE` only means anything inside a transaction, so a caller that passes no
+   * executor gets one opened for it here rather than a lock that is released by the statement that took it.
+   */
   async function block(executor: Executor | null, input: BlockInput): Promise<void> {
-    const tx = executor ?? db;
-    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!executor) return db.transaction((tx) => block(tx, input));
+    const tx = executor;
+    const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task) return; // the task went away between the decision and the write; nothing to explain
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open && open.cause === input.cause) {
@@ -68,8 +74,9 @@ export function createBlockerService(deps: BlockerServiceDeps) {
   }
 
   async function clear(executor: Executor | null, input: ClearInput): Promise<boolean> {
-    const tx = executor ?? db;
-    const task = await findTask(tx, input.companyId, input.taskId);
+    if (!executor) return db.transaction((tx) => clear(tx, input));
+    const tx = executor;
+    const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task || !task.blockedReasonCode) return false;
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open) await resolveBlocker(tx, open.id, input.resolvedBy);
