@@ -52,6 +52,14 @@ interface Session {
   companyId: string;
   pty: PtyChild;
   buffer: string;
+  /**
+   * The token has been read out of the stream and is on its way to the vault, so the terminal is being killed on
+   * purpose and the exit that follows is expected. Without this the kill below raced its own store: the exit handler
+   * saw a still-live session and wrote "Claude Code exited before the sign-in finished", and the store's own result
+   * landed afterwards, if it landed first at all. The operator could be told a sign-in failed whose token was
+   * already safely stored. What decides the outcome now is the store, and nothing else.
+   */
+  capturing: boolean;
 }
 const LIVE: readonly ClaudeLoginStatus[] = ["starting", "waiting_for_code", "completing"];
 
@@ -76,15 +84,16 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
     async start(input: { companyId: string }): Promise<ClaudeLoginSession> {
       if (active()) throw new ConflictError("A Claude Code sign-in is already in progress", { field: "session" });
       const pty = deps.spawnPty();
-      const s: Session = { view: { id: randomUUID(), status: "starting", url: null, error: null }, companyId: input.companyId, pty, buffer: "" };
+      const s: Session = { view: { id: randomUUID(), status: "starting", url: null, error: null }, companyId: input.companyId, pty, buffer: "", capturing: false };
       sessions.set(s.view.id, s);
       pty.on("data", (chunk: string) => {
-        if (!LIVE.includes(s.view.status)) return;
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
         s.buffer = (s.buffer + chunk).slice(-MAX_BUFFER);
         const parsed = parseSetupTokenOutput(s.buffer);
         if (parsed.token) {
           const token = parsed.token;
           s.buffer = "";
+          s.capturing = true;
           void deps.storeToken(s.companyId, token).then(
             () => finish(s, "completed"),
             (err: unknown) => finish(s, "failed", `Could not store the sign-in: ${err instanceof Error ? err.message : "unknown error"}`),
@@ -95,11 +104,11 @@ export function createClaudeLoginService(deps: ClaudeLoginDeps) {
         if (s.view.status === "starting" && parsed.url && parsed.promptSeen) s.view = { ...s.view, status: "waiting_for_code", url: parsed.url };
       });
       pty.on("error", (err: Error) => {
-        if (!LIVE.includes(s.view.status)) return;
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
         finish(s, "failed", `Could not start the Claude Code sign-in: ${err.message}`);
       });
       pty.once("exit", (code: number) => {
-        if (!LIVE.includes(s.view.status)) return;
+        if (s.capturing || !LIVE.includes(s.view.status)) return;
         finish(s, "failed", code === 0 ? "Claude Code ended the sign-in without a token" : `Claude Code exited with code ${code} before the sign-in finished`);
       });
       return s.view;

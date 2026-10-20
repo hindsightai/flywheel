@@ -13,6 +13,16 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
+/** Reads the session until it reaches a settled state, so no assertion depends on how fast the vault answers. */
+async function poll(id: string, done: (view: { status: string }) => boolean, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const view = (await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${id}`)).json()) as { status: string; url: string | null };
+    if (done(view) || Date.now() > deadline) return view;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 describe("harness registry", () => {
   it("lists the registered harnesses with status, config schemas, and the recommendation (none under the test registry, which never probes)", async () => {
     const body = await (await ctx.request("GET", "/api/v1/instance/harnesses")).json();
@@ -67,8 +77,10 @@ describe("the Claude Code sign-in session", () => {
     expect((await ctx.request("POST", `/api/v1/instance/harnesses/claude_local/login/${started.id}/code`, { code: "abcdefghij" })).status).toBe(200);
     expect(ctx.claudePty.written).toEqual(["abcdefghij", "\r"]);
     ctx.claudePty.emit("data", "Success! Use this token by setting: export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-tok\n");
-    await new Promise((r) => setTimeout(r, 20));
-    const done = await (await ctx.request("GET", `/api/v1/instance/harnesses/claude_local/login/${started.id}`)).json();
+    // Wait for the outcome rather than for a number of milliseconds. The token goes to the vault before the session
+    // is settled, and how long that write takes is not this test's business: a fixed pause asserted whichever state
+    // the clock happened to be in, which is what made this the suite's one reliable flake.
+    const done = await poll(started.id, (view) => view.status !== "completing" && view.status !== "waiting_for_code");
     expect(done).toMatchObject({ status: "completed", url: null });
     expect(JSON.stringify(done)).not.toContain("sk-ant-oat01-tok");
     const keys = await (await ctx.request("GET", `/api/v1/companies/${companyId}/secrets`)).json();
