@@ -1,6 +1,10 @@
 {
-  "app": { "name": "Hindsight OS" },
-  "theme": { "toggle": "Toggle theme" },
+  "app": {
+    "name": "Hindsight OS"
+  },
+  "theme": {
+    "toggle": "Toggle theme"
+  },
   "design": {
     "title": "Design showcase",
     "subtitle": "Every primitive, in the current theme. Toggle the theme to check both."
@@ -30,7 +34,7 @@
     "costs": "Costs",
     "tools": "Tools",
     "environments": "Environments",
-  "secrets": "Secrets",
+    "secrets": "Secrets",
     "settings": "Settings",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
@@ -97,11 +101,12 @@
       "hint": "You can change this later in Settings.",
       "name": "Organization name",
       "continue": "Continue",
-      "creating": "Creating\u2026"
+      "creating": "Creating…"
     },
     "connect": {
       "heading": "Connect a model",
       "hint": "Your CEO runs on a coding agent already installed on this computer.",
+      "detecting": "Looking for the coding agents installed on this computer…",
       "status": {
         "ready": "Signed in",
         "needs_login": "Not signed in",
@@ -109,10 +114,10 @@
         "unknown": "Sign-in unknown"
       },
       "install": "Install it with",
-      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO\u2019s first task says so.",
+      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO’s first task says so.",
       "checkAgain": "Check again",
       "signIn": "Sign in",
-      "signingIn": "Signing in\u2026",
+      "signingIn": "Signing in…",
       "signInHint": "A sign-in page opens. Paste the code it shows you here.",
       "openSignIn": "Open the sign-in page",
       "code": "Code",
@@ -122,9 +127,9 @@
       "orTerminal": "Or run {command} in a terminal, then check again.",
       "useApiKey": "Use an API key instead",
       "apiKey": "API key",
-      "apiKeyHint": "Stored encrypted on this computer and used only by this company\u2019s agents.",
+      "apiKeyHint": "Stored encrypted on this computer and used only by this company’s agents.",
       "saveApiKey": "Save key",
-      "savingApiKey": "Saving\u2026",
+      "savingApiKey": "Saving…",
       "apiKeySaved": "API key saved",
       "apiKeyNeedsHarness": "An API key needs the coding agent installed as well.",
       "noHarness": "No coding agent found. Install one of these, then check again.",
@@ -140,7 +145,7 @@
       "firstTask": "First task",
       "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
       "finish": "Finish",
-      "finishing": "Finishing\u2026",
+      "finishing": "Finishing…",
       "back": "Back"
     }
   },
@@ -165,7 +170,12 @@
     "unread": "Unread",
     "dismiss": "Dismiss {identifier}",
     "dismissed": "{identifier} dismissed",
-    "reason": { "needs_you": "Needs you", "awaiting_review": "Awaiting review", "assigned_to_you": "Assigned to you", "waiting": "Waiting" }
+    "reason": {
+      "needs_you": "Needs you",
+      "awaiting_review": "Awaiting review",
+      "assigned_to_you": "Assigned to you",
+      "waiting": "Waiting"
+    }
   },
   "decisions": {
     "heading": "Decisions",
@@ -239,7 +249,20 @@
     "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "environment": "The place it runs", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
+  "blockedFallback": {
+    "agent": "The agent",
+    "other": "Another agent",
+    "detail": "no reason was given",
+    "retryAt": "shortly",
+    "environment": "The place it runs",
+    "command": "claude login",
+    "title": "something",
+    "scope": "This company",
+    "window": "month",
+    "days": "a while",
+    "tool": "a tool",
+    "key": "one it does not have"
+  },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",
@@ -259,7 +282,14 @@
     "wake": "Wake",
     "woken": "{agent} woken",
     "comments": "{count} comments",
-    "status": { "queued": "Queued", "running": "Running", "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "scheduled_retry": "Retrying" },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "scheduled_retry": "Retrying"
+    },
     "event": {
       "tool_use": "Used {tool}",
       "tool_result": "Tool result",
@@ -270,7 +300,12 @@
       "watchdog": "No activity ({level})",
       "usage": "Usage"
     },
-    "watchdogLevel": { "suspicious": "5 minutes", "critical": "15 minutes", "snoozed": "snoozed", "ok": "ok" },
+    "watchdogLevel": {
+      "suspicious": "5 minutes",
+      "critical": "15 minutes",
+      "snoozed": "snoozed",
+      "ok": "ok"
+    },
     "live": "Live",
     "liveRuns": "Live runs",
     "noLiveRuns": "No agent is running right now",
@@ -278,7 +313,14 @@
     "viewAll": "View all runs",
     "workingOn": "{agent} is working on {task}",
     "checkingIn": "{agent} is checking in",
-    "columns": { "status": "Status", "trigger": "Trigger", "started": "Started", "duration": "Duration", "comments": "Comments", "cost": "Cost" },
+    "columns": {
+      "status": "Status",
+      "trigger": "Trigger",
+      "started": "Started",
+      "duration": "Duration",
+      "comments": "Comments",
+      "cost": "Cost"
+    },
     "trigger": {
       "assigned": "Assigned",
       "reassigned": "Handed over",
@@ -359,10 +401,37 @@
     "agents": "Agents",
     "someone": "Someone",
     "unknownAgent": "Unknown agent",
-    "columns": { "identifier": "ID", "title": "Title", "status": "Status", "priority": "Priority", "assignee": "Assignee", "dueDate": "Due" },
-    "status": { "triage": "Triage", "backlog": "Backlog", "todo": "Todo", "in_progress": "In progress", "in_review": "In review", "blocked": "Blocked", "done": "Done", "cancelled": "Cancelled" },
-    "priority": { "none": "None", "urgent": "Urgent", "high": "High", "medium": "Medium", "low": "Low" },
-    "relation": { "blocks": "Blocks", "blocked_by": "Blocked by", "relates_to": "Relates to", "duplicates": "Duplicates" },
+    "columns": {
+      "identifier": "ID",
+      "title": "Title",
+      "status": "Status",
+      "priority": "Priority",
+      "assignee": "Assignee",
+      "dueDate": "Due"
+    },
+    "status": {
+      "triage": "Triage",
+      "backlog": "Backlog",
+      "todo": "Todo",
+      "in_progress": "In progress",
+      "in_review": "In review",
+      "blocked": "Blocked",
+      "done": "Done",
+      "cancelled": "Cancelled"
+    },
+    "priority": {
+      "none": "None",
+      "urgent": "Urgent",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
+    "relation": {
+      "blocks": "Blocks",
+      "blocked_by": "Blocked by",
+      "relates_to": "Relates to",
+      "duplicates": "Duplicates"
+    },
     "activity": {
       "created": "created this task",
       "status_changed": "changed the status",
@@ -382,7 +451,14 @@
       "wake_refused": "was not woken",
       "comment_queued": "queued a comment for the next run",
       "runtime": "The runtime",
-      "outcome": { "advanced": "made progress", "blocked": "got blocked", "needs_followup": "asked for follow-up", "completed": "finished the task", "failed": "failed", "no_progress": "made no progress" },
+      "outcome": {
+        "advanced": "made progress",
+        "blocked": "got blocked",
+        "needs_followup": "asked for follow-up",
+        "completed": "finished the task",
+        "failed": "failed",
+        "no_progress": "made no progress"
+      },
       "unassigned": "Unassigned",
       "none": "None"
     },
@@ -479,8 +555,20 @@
     "create": "Create project",
     "empty": "No projects yet",
     "emptyHint": "Create a project to give its tasks a key like OPS-1.",
-    "columns": { "key": "Key", "name": "Name", "status": "Status", "goal": "Goal", "lead": "Lead", "targetDate": "Target" },
-    "status": { "planned": "Planned", "active": "Active", "completed": "Completed", "cancelled": "Cancelled" },
+    "columns": {
+      "key": "Key",
+      "name": "Name",
+      "status": "Status",
+      "goal": "Goal",
+      "lead": "Lead",
+      "targetDate": "Target"
+    },
+    "status": {
+      "planned": "Planned",
+      "active": "Active",
+      "completed": "Completed",
+      "cancelled": "Cancelled"
+    },
     "noLead": "No lead",
     "noGoal": "No goal",
     "newDialog": {
@@ -525,7 +613,11 @@
     "create": "Create goal",
     "empty": "No goals yet",
     "emptyHint": "Create a goal for one deliverable, such as one video, then add its stage tasks.",
-    "status": { "active": "Active", "achieved": "Achieved", "abandoned": "Abandoned" },
+    "status": {
+      "active": "Active",
+      "achieved": "Achieved",
+      "abandoned": "Abandoned"
+    },
     "target": "Target {date}",
     "newDialog": {
       "heading": "Create goal",
@@ -654,7 +746,13 @@
     "backToApprovals": "Back to approvals",
     "notFound": "Approval not found",
     "notFoundHint": "There is no approval here, or it belongs to another company.",
-    "status": { "pending": "Pending", "revision_requested": "Sent back", "approved": "Approved", "rejected": "Declined", "cancelled": "Cancelled" }
+    "status": {
+      "pending": "Pending",
+      "revision_requested": "Sent back",
+      "approved": "Approved",
+      "rejected": "Declined",
+      "cancelled": "Cancelled"
+    }
   },
   "interactions": {
     "heading": "Waiting on you",
@@ -666,7 +764,11 @@
     "reason": "Why?",
     "reasonFor": "{item}: Why?",
     "reasonPlaceholder": "One sentence the agent will read",
-    "verdict": { "approve": "Approve", "reject": "Reject", "defer": "Defer" },
+    "verdict": {
+      "approve": "Approve",
+      "reject": "Reject",
+      "defer": "Defer"
+    },
     "verdictFor": "{item}: {verdict}",
     "answered": "You answered",
     "accepted": "You accepted",
@@ -682,7 +784,7 @@
     "noLimit": "No limit",
     "unpriced": "Some usage could not be priced.",
     "save": "Save budget",
-    "saving": "Saving\u2026",
+    "saving": "Saving…",
     "saved": "Budget saved",
     "more": "More",
     "warnAt": "Warn at",
@@ -695,7 +797,7 @@
     "paused": "Paused",
     "keepPaused": "Keep paused",
     "raiseTo": "Raise to {amount} and resume",
-    "amounts": "Limit {limit} \u00b7 spent {observed}"
+    "amounts": "Limit {limit} · spent {observed}"
   },
   "costs": {
     "title": "Costs",
@@ -705,8 +807,20 @@
     "tokens": "Tokens this month",
     "unpriced": "Some usage could not be priced.",
     "groupBy": "Group by",
-    "by": { "agent": "Agent", "model": "Model", "provider": "Provider", "project": "Project", "user": "Person" },
-    "columns": { "group": "Name", "runs": "Runs", "tokens": "Tokens", "share": "Share", "cost": "Cost" },
+    "by": {
+      "agent": "Agent",
+      "model": "Model",
+      "provider": "Provider",
+      "project": "Project",
+      "user": "Person"
+    },
+    "columns": {
+      "group": "Name",
+      "runs": "Runs",
+      "tokens": "Tokens",
+      "share": "Share",
+      "cost": "Cost"
+    },
     "notPriced": "Not priced",
     "partlyUnpriced": "Some of this could not be priced",
     "unattributed": "Not attributed",
@@ -721,7 +835,13 @@
     "connect": "Connect a tool",
     "toolCount": "{count} tools",
     "toolCountOne": "1 tool",
-    "health": { "healthy": "Connected", "degraded": "Having trouble", "failed": "Not reachable", "missing_secret": "Needs a credential", "unchecked": "Not checked yet" },
+    "health": {
+      "healthy": "Connected",
+      "degraded": "Having trouble",
+      "failed": "Not reachable",
+      "missing_secret": "Needs a credential",
+      "unchecked": "Not checked yet"
+    },
     "missingSecret": "{key} is not stored yet.",
     "addSecret": "Add it",
     "refresh": "Refresh tools",
@@ -730,12 +850,20 @@
     "on": "On",
     "turnedOn": "{name} is on. The agents you have given access can use it.",
     "turnedOff": "{name} is off. Nothing can call it until you turn it back on.",
-    "risk": { "read": "Reads", "write": "Writes", "destructive": "Deletes" },
+    "risk": {
+      "read": "Reads",
+      "write": "Writes",
+      "destructive": "Deletes"
+    },
     "back": "All apps",
     "catalog": {
       "heading": "What it can reach",
       "empty": "This connection has not told us what it can do yet.",
-      "columns": { "tool": "Tool", "does": "What it does", "risk": "Effect" },
+      "columns": {
+        "tool": "Tool",
+        "does": "What it does",
+        "risk": "Effect"
+      },
       "riskLabel": "What {tool} does"
     },
     "grants": {
@@ -753,13 +881,17 @@
       "name": "Name",
       "namePlaceholder": "Notion (team)",
       "transport": "How it connects",
-      "transportOption": { "mcp_http": "Over the web", "local_stdio": "On this machine", "rest_api": "A web API" },
+      "transportOption": {
+        "mcp_http": "Over the web",
+        "local_stdio": "On this machine",
+        "rest_api": "A web API"
+      },
       "url": "Address",
       "credentialKey": "Credential",
       "noCredential": "None",
       "cancel": "Cancel",
       "submit": "Connect",
-      "submitting": "Connecting\u2026",
+      "submitting": "Connecting…",
       "connected": "{name} is connected."
     }
   },
@@ -772,7 +904,12 @@
       "empty": "No rules yet.",
       "emptyHint": "Until you write one, a tool is reachable only where a profile below names it.",
       "add": "Add a rule",
-      "columns": { "order": "Order", "name": "Rule", "does": "What it does", "state": "On" },
+      "columns": {
+        "order": "Order",
+        "name": "Rule",
+        "does": "What it does",
+        "state": "On"
+      },
       "moveUp": "Move {name} up",
       "moveDown": "Move {name} down",
       "enabled": "{name} is on",
@@ -783,8 +920,20 @@
       "saved": "{name} is saved."
     },
     "rule": {
-      "block": { "any": "Blocks every tool", "risk": "Blocks anything that {risk}", "tool": "Blocks {tool}", "connection": "Blocks everything from {connection}", "agent": "Blocks {agent}" },
-      "allow": { "any": "Allows every tool", "risk": "Allows anything that {risk}", "tool": "Allows {tool}", "connection": "Allows everything from {connection}", "agent": "Allows {agent}" },
+      "block": {
+        "any": "Blocks every tool",
+        "risk": "Blocks anything that {risk}",
+        "tool": "Blocks {tool}",
+        "connection": "Blocks everything from {connection}",
+        "agent": "Blocks {agent}"
+      },
+      "allow": {
+        "any": "Allows every tool",
+        "risk": "Allows anything that {risk}",
+        "tool": "Allows {tool}",
+        "connection": "Allows everything from {connection}",
+        "agent": "Allows {agent}"
+      },
       "require_approval": {
         "any": "Asks you first for every tool",
         "risk": "Asks you first for anything that {risk}",
@@ -792,12 +941,30 @@
         "connection": "Asks you first for everything from {connection}",
         "agent": "Asks you first for {agent}"
       },
-      "rate_limit": { "any": "At most {limit} calls per {window}", "anyOne": "At most 1 call per {window}", "connection": "At most {limit} calls per {window} on {connection}", "connectionOne": "At most 1 call per {window} on {connection}" },
+      "rate_limit": {
+        "any": "At most {limit} calls per {window}",
+        "anyOne": "At most 1 call per {window}",
+        "connection": "At most {limit} calls per {window} on {connection}",
+        "connectionOne": "At most 1 call per {window} on {connection}"
+      },
       "trust_rule": "You said yes to this one before."
     },
-    "window": { "minute": "minute", "hour": "hour", "day": "day" },
-    "riskVerb": { "read": "reads", "write": "writes", "destructive": "deletes" },
-    "decision": { "allow": "Allowed", "deny": "Blocked", "require_approval": "Asked you", "rate_limited": "Too many calls" },
+    "window": {
+      "minute": "minute",
+      "hour": "hour",
+      "day": "day"
+    },
+    "riskVerb": {
+      "read": "reads",
+      "write": "writes",
+      "destructive": "deletes"
+    },
+    "decision": {
+      "allow": "Allowed",
+      "deny": "Blocked",
+      "require_approval": "Asked you",
+      "rate_limited": "Too many calls"
+    },
     "reason": {
       "policy_block": "Blocked by {policy}.",
       "policy_allow": "Allowed by {policy}.",
@@ -839,7 +1006,13 @@
       "heading": "What happened",
       "hint": "Every call that was attempted, newest first, refused ones included.",
       "empty": "No tool has been called yet.",
-      "columns": { "tool": "Tool", "agent": "Agent", "decision": "Decision", "took": "Took", "arguments": "Arguments" },
+      "columns": {
+        "tool": "Tool",
+        "agent": "Agent",
+        "decision": "Decision",
+        "took": "Took",
+        "arguments": "Arguments"
+      },
       "latency": "{ms} ms",
       "noLatency": "Never started",
       "noArguments": "None",
@@ -860,13 +1033,22 @@
       "cancel": "Cancel",
       "submit": "Add the rule",
       "submitting": "Adding…",
-      "type": { "allow": "Allow", "block": "Block", "require_approval": "Ask me first", "rate_limit": "Limit how often" }
+      "type": {
+        "allow": "Allow",
+        "block": "Block",
+        "require_approval": "Ask me first",
+        "rate_limit": "Limit how often"
+      }
     },
     "agentEmpty": "This agent has no tools yet. Give it access from a connection on the Apps page.",
     "agentReviewed": "While this agent's work is being reviewed, it cannot use connected tools.",
     "agentHint": "What this agent can reach right now, grouped by where it comes from.",
-    "_classesNote": "Keyed without dots on purpose: next-intl reads a dot as a namespace separator, so \"git.read\" would resolve to classes \u203a git \u203a read and come back as the key.",
-    "classes": { "gitRead": "Read a repository", "githubPrRead": "Read a pull request", "testsLocal": "Run the tests" },
+    "_classesNote": "Keyed without dots on purpose: next-intl reads a dot as a namespace separator, so \"git.read\" would resolve to classes › git › read and come back as the key.",
+    "classes": {
+      "gitRead": "Read a repository",
+      "githubPrRead": "Read a pull request",
+      "testsLocal": "Run the tests"
+    },
     "allowedClasses": "Tools this agent may use",
     "allowedClassesHint": "An agent under review can use only these, and only once the tools exist.",
     "allowedClassesPlaceholder": "Choose a kind of tool",
@@ -888,9 +1070,16 @@
     "empty": "Your agents run on this machine.",
     "emptyHint": "Add an environment to run them somewhere else.",
     "add": "Add environment",
-    "default": "Default \u2014 agents with no environment of their own run here",
-    "driver": { "local": "Local", "ssh": "SSH", "sandbox": "Sandbox" },
-    "status": { "active": "Active", "disabled": "Disabled" },
+    "default": "Default — agents with no environment of their own run here",
+    "driver": {
+      "local": "Local",
+      "ssh": "SSH",
+      "sandbox": "Sandbox"
+    },
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
     "agentsHere": "Agents pointed here: {count}",
     "openLeases": "Open leases: {count}",
     "probe": {
@@ -898,7 +1087,7 @@
       "failed": "{provider} could not start a sandbox with this configuration.",
       "invalidConfig": "{provider} refused this configuration.",
       "action": "Test connection",
-      "testing": "Asking\u2026",
+      "testing": "Asking…",
       "answered": "Answered",
       "didNotAnswer": "Did not answer",
       "never": "Not tested yet",
@@ -928,7 +1117,7 @@
       "provider": "Provider",
       "cancel": "Cancel",
       "submit": "Create",
-      "submitting": "Creating\u2026",
+      "submitting": "Creating…",
       "created": "{name} is ready."
     },
     "delete": {
@@ -945,10 +1134,21 @@
       "heading": "Leases",
       "hint": "What has been held here, newest first. A lease that could not be cleaned up stays until somebody ends it.",
       "empty": "Nothing has run here yet.",
-      "columns": { "status": "Status", "providerId": "The provider's id", "taken": "Taken", "action": "End it" },
-      "status": { "pending": "Starting", "active": "Active", "released": "Released", "failed": "Failed", "pending_cleanup": "Cleaning up" },
+      "columns": {
+        "status": "Status",
+        "providerId": "The provider's id",
+        "taken": "Taken",
+        "action": "End it"
+      },
+      "status": {
+        "pending": "Starting",
+        "active": "Active",
+        "released": "Released",
+        "failed": "Failed",
+        "pending_cleanup": "Cleaning up"
+      },
       "release": "End it",
-      "releasing": "Ending\u2026",
+      "releasing": "Ending…",
       "released": "That lease is closed.",
       "none": "none"
     }
@@ -966,7 +1166,11 @@
     "rotate": "Replace the value",
     "history": "History",
     "hideHistory": "Hide history",
-    "status": { "current": "In use", "superseded": "Replaced", "revoked": "Revoked" },
+    "status": {
+      "current": "In use",
+      "superseded": "Replaced",
+      "revoked": "Revoked"
+    },
     "lastUsed": "Last used {when}",
     "neverUsed": "Not used yet",
     "usedBy": "{name} uses this key.",
@@ -977,18 +1181,24 @@
     "deleteDescription": "Anything that resolves this key stops working. The value cannot be recovered.",
     "deleted": "{key} is gone.",
     "cancel": "Cancel",
-    "bindings": { "heading": "Where it is used", "empty": "Nothing uses this yet." },
-    "versions": { "heading": "Versions", "empty": "Only the current value has ever been stored." },
+    "bindings": {
+      "heading": "Where it is used",
+      "empty": "Nothing uses this yet."
+    },
+    "versions": {
+      "heading": "Versions",
+      "empty": "Only the current value has ever been stored."
+    },
     "providerUnavailable": "{name} is not reachable, so nothing can be stored or resolved right now.",
     "dialog": {
       "addHeading": "Add a secret",
-      "addDescription": "The value is encrypted as soon as you save it and is never shown again \u2014 not here, not to an agent.",
+      "addDescription": "The value is encrypted as soon as you save it and is never shown again — not here, not to an agent.",
       "rotateHeading": "Replace {key}",
       "rotateDescription": "The old value stops being used the moment you save. Its version stays in the history so you can tell them apart.",
       "keyHint": "Environment-variable style, e.g. NOTION_TOKEN",
       "keyInvalid": "Use an environment-variable style key, e.g. NOTION_TOKEN",
       "save": "Save",
-      "saving": "Saving\u2026",
+      "saving": "Saving…",
       "cancel": "Cancel",
       "saved": "{key} is stored.",
       "rotated": "{key} has a new value."
@@ -998,9 +1208,9 @@
     "heading": "Trust",
     "legend": "How far this agent is trusted",
     "standard": "Standard",
-    "standardHint": "Standard \u2014 works across the company.",
+    "standardHint": "Standard — works across the company.",
     "lowTrust": "Under review",
-    "lowTrustHint": "Under review \u2014 works only where you say, and what it writes waits for you.",
+    "lowTrustHint": "Under review — works only where you say, and what it writes waits for you.",
     "boundary": "Where it may work",
     "boundaryHint": "Pick at least one project or task. Nothing outside it is in reach.",
     "project": "Project",
@@ -1014,7 +1224,7 @@
     "noClaims": "Nothing yet.",
     "assignment": "Only its manager assigns work to it",
     "save": "Save",
-    "saving": "Saving\u2026",
+    "saving": "Saving…",
     "saved": "Trust saved",
     "claimLabel": {
       "api:call": "Call APIs",
@@ -1034,7 +1244,7 @@
       "governance:approvals:decide": "Decide approvals",
       "governance:approvals:read": "See approvals",
       "governance:approvals:request": "Ask for approval",
-      "portability:export": "Export the company\u2019s work",
+      "portability:export": "Export the company’s work",
       "routines:read": "See routines",
       "routines:write": "Change routines",
       "secrets:metadata:read": "See which secrets exist",
@@ -1052,22 +1262,69 @@
     "hire": "Hire agent",
     "empty": "No agents yet",
     "emptyHint": "Hire your first agent. Pick a role; the rest is filled in.",
-    "columns": { "name": "Name", "role": "Role", "title": "Title", "status": "Status", "manager": "Manager" },
+    "columns": {
+      "name": "Name",
+      "role": "Role",
+      "title": "Title",
+      "status": "Status",
+      "manager": "Manager"
+    },
     "noManager": "No manager",
-    "status": { "active": "Active", "paused": "Paused", "retired": "Retired", "pending_approval": "Waiting for you" },
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "retired": "Retired",
+      "pending_approval": "Waiting for you"
+    },
     "roles": {
-      "ceo": { "label": "CEO", "description": "Sets the goals, hires the team, and decides what comes first." },
-      "cto": { "label": "CTO", "description": "Owns technical direction, standards, and engineering review." },
-      "cmo": { "label": "CMO", "description": "Owns positioning, channels, and what the audience sees." },
-      "cfo": { "label": "CFO", "description": "Owns the numbers: costs, budgets, and forecasts." },
-      "security": { "label": "Security", "description": "Finds exposure, reviews risky changes, and handles incidents." },
-      "engineer": { "label": "Engineer", "description": "Builds and changes software, with tests." },
-      "designer": { "label": "Designer", "description": "Designs how things look and behave, down to the copy." },
-      "pm": { "label": "Product manager", "description": "Turns goals into tasks with a clear definition of done." },
-      "qa": { "label": "QA", "description": "Finds what is broken before users do and reports it so it can be reproduced." },
-      "devops": { "label": "DevOps", "description": "Runs builds, deployments, environments, and monitoring." },
-      "researcher": { "label": "Researcher", "description": "Finds out what is true and reports it with sources." },
-      "general": { "label": "Generalist", "description": "Takes whatever the task asks for and does it well." }
+      "ceo": {
+        "label": "CEO",
+        "description": "Sets the goals, hires the team, and decides what comes first."
+      },
+      "cto": {
+        "label": "CTO",
+        "description": "Owns technical direction, standards, and engineering review."
+      },
+      "cmo": {
+        "label": "CMO",
+        "description": "Owns positioning, channels, and what the audience sees."
+      },
+      "cfo": {
+        "label": "CFO",
+        "description": "Owns the numbers: costs, budgets, and forecasts."
+      },
+      "security": {
+        "label": "Security",
+        "description": "Finds exposure, reviews risky changes, and handles incidents."
+      },
+      "engineer": {
+        "label": "Engineer",
+        "description": "Builds and changes software, with tests."
+      },
+      "designer": {
+        "label": "Designer",
+        "description": "Designs how things look and behave, down to the copy."
+      },
+      "pm": {
+        "label": "Product manager",
+        "description": "Turns goals into tasks with a clear definition of done."
+      },
+      "qa": {
+        "label": "QA",
+        "description": "Finds what is broken before users do and reports it so it can be reproduced."
+      },
+      "devops": {
+        "label": "DevOps",
+        "description": "Runs builds, deployments, environments, and monitoring."
+      },
+      "researcher": {
+        "label": "Researcher",
+        "description": "Finds out what is true and reports it with sources."
+      },
+      "general": {
+        "label": "Generalist",
+        "description": "Takes whatever the task asks for and does it well."
+      }
     },
     "hireDialog": {
       "heading": "Hire agent",
@@ -1117,7 +1374,14 @@
       "budget": "Budget",
       "checkIns": "Check-ins",
       "checkInsUpdated": "Check-ins updated",
-      "checkInterval": { "0": "Off", "15": "Every 15 minutes", "30": "Every 30 minutes", "60": "Every hour", "240": "Every 4 hours", "1440": "Once a day" },
+      "checkInterval": {
+        "0": "Off",
+        "15": "Every 15 minutes",
+        "30": "Every 30 minutes",
+        "60": "Every hour",
+        "240": "Every 4 hours",
+        "1440": "Once a day"
+      },
       "apiKeys": "API keys"
     },
     "harness": {
@@ -1198,6 +1462,8 @@
       "cancel": "Cancel",
       "deleted": "{name} deleted"
     },
-    "documents": { "heading": "Documents" }
+    "documents": {
+      "heading": "Documents"
+    }
   }
 }

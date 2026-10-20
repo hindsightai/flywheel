@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,5 +57,81 @@ describe("codex_local execute", () => {
     setTimeout(() => controller.abort(), 300);
     const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.failureCode).toBe("cancelled");
+  });
+});
+
+/**
+ * Detection asks the CLI whether it is signed in. It used to answer by sending a real turn to the model: measured on
+ * a real machine, 3.3 seconds and 14,211 input tokens, every time, and the wizard detects twice across two adapters.
+ * That is the blank "Connect a model" card an operator sat in front of, and it is quota spent before their CEO had
+ * done anything. The Test setup button still sends a real turn; that is the operator asking whether a run works.
+ */
+describe("codex_local detect", () => {
+  /**
+   * A `codex` on PATH that answers `--version` and `login status` itself, as the real one does, and leaves `reached`
+   * behind if anything gets past them to the CLI proper.
+   */
+  function install(login: { exit?: number; out?: string; delayMs?: number } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "codex-bin-"));
+    const reached = join(dir, "cli-was-started");
+    const sleep = login.delayMs ? `sleep ${login.delayMs / 1000}\n` : "";
+    const out = login.out ?? "Logged in using ChatGPT";
+    const bin = join(dir, "codex");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n` +
+        `if [ "$1" = "--version" ]; then echo "codex-cli 9.9.9"; exit 0; fi\n` +
+        // To stderr, because that is where codex 0.145 writes it. A fixture that used stdout would have hidden a
+        // real bug: a version of the adapter that read stdout alone called a signed-in machine signed out.
+        `if [ "$1" = "login" ]; then ${sleep}printf '%s' ${JSON.stringify(out)} 1>&2; exit ${login.exit ?? 0}; fi\n` +
+        `: > ${JSON.stringify(reached)}\n` +
+        `exit 0\n`,
+    );
+    chmodSync(bin, 0o755);
+    return { dir, bin, reached };
+  }
+
+  /**
+   * `dir` first, then the system directories, because the fixture script uses `sleep`. A PATH of only `dir` made the
+   * script fail on a missing `sleep` and still answer, which is how the stderr noise below was found.
+   */
+  const withPath = async <T>(dir: string, run: () => Promise<T>, system = true): Promise<T> => {
+    const before = process.env.PATH;
+    process.env.PATH = system ? `${dir}:/usr/bin:/bin` : dir;
+    try {
+      return await run();
+    } finally {
+      process.env.PATH = before;
+    }
+  };
+
+  it("reads the sign-in from the CLI, names the method, and sends nothing to a model", async () => {
+    const { dir, bin, reached } = install();
+    const d = await withPath(dir, () => createCodexLocalAdapter({ probeTimeoutMs: 5_000 }).detect());
+    expect(d).toEqual({ status: "ready", path: bin, version: "codex-cli 9.9.9", account: "ChatGPT", detail: null });
+    expect(existsSync(reached)).toBe(false);
+    // The account is one clean word, not whatever else happened to be on the stream.
+    expect(d.account).not.toMatch(/\n|\//);
+  });
+
+  it("is needs_login with the CLI's own words when it is not signed in", async () => {
+    // No backticks in this message: it is interpolated into a shell script, where they would be run rather than printed.
+    const { dir, bin } = install({ exit: 1, out: "Not logged in. Run codex login." });
+    const d = await withPath(dir, () => createCodexLocalAdapter({ probeTimeoutMs: 5_000 }).detect());
+    expect(d).toMatchObject({ status: "needs_login", path: bin, account: null });
+    expect(d.detail).toContain("Not logged in");
+  });
+
+  it("is unknown, never needs_login, when the check does not answer in time", async () => {
+    const { dir } = install({ delayMs: 2000 });
+    const d = await withPath(dir, () => createCodexLocalAdapter({ probeTimeoutMs: 300 }).detect());
+    // Guessing "not signed in" would send the operator to fix something that may not be broken.
+    expect(d.status).toBe("unknown");
+    expect(d.detailCode).toBe("probe_timeout");
+  });
+
+  it("is missing when there is no codex on PATH", async () => {
+    const d = await withPath(mkdtempSync(join(tmpdir(), "empty-bin-")), () => createCodexLocalAdapter({}).detect(), false);
+    expect(d).toEqual({ status: "missing", path: null, version: null, account: null, detail: null });
   });
 });

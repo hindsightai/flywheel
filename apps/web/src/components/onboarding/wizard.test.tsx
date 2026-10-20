@@ -91,11 +91,18 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 
-  /** Detection can take 15 s on a cold instance and the server caches it for a minute; spend that while they type. */
-  it("warms harness detection while the operator is still typing", async () => {
+  /**
+   * The first step asks for a name and nothing else, so it must not go looking at the machine. A prefetch used to
+   * run here to "warm" detection, on two assumptions that were both false: that the server cached the answer, and
+   * that the connect step would reuse it. It asked under a different key, so nothing read the result — and while
+   * detection still sent a turn to the model, that was an entire extra model call per wizard, spent on nothing.
+   */
+  it("does not go looking at the machine until the step that needs it", async () => {
     const calls = mockFetch([{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
     renderWithProviders(<OnboardingWizard />);
-    await waitFor(() => expect(calls.some((c) => c.url === api("/instance/harnesses"))).toBe(true));
+    expect(await screen.findByRole("heading", { name: "Name your organization" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument());
+    expect(calls.some((c) => c.url === api("/instance/harnesses"))).toBe(false);
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 

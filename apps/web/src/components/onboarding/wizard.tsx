@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Company } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { fetchHarnesses } from "@/lib/api/harnesses";
 import { useFinishOnboarding } from "@/lib/api/onboarding";
 import { rememberLastCompany } from "@/lib/last-company";
 import { clearDraft, readDraft, writeDraft } from "@/lib/onboarding-draft";
@@ -35,15 +34,16 @@ export function OnboardingWizard() {
     }
   }, []);
 
-  /**
-   * Detection runs the coding agents' own sign-in checks and can take 15 s the first time; the server then caches it
-   * for a minute. Asking for it the moment the wizard opens spends that wait while the operator is typing the name,
-   * so the second step has its tiles immediately instead of a quarter-minute of skeleton. The answer is discarded:
-   * the connect step asks again, scoped to the company, and that call lands on the warm cache.
+  /*
+   * There used to be a prefetch here, on the reasoning that detection was slow enough to be worth starting while the
+   * operator typed the company name. Two things were wrong with it. The server has no cache, so the "warm cache" it
+   * counted on did not exist; and it asked under a different key than the connect step uses, so the answer could not
+   * have been reused even in the browser. It was one extra full detection per wizard — and while detection still sent
+   * a turn to the model, that was thousands of tokens of somebody's quota spent on a result nothing read.
+   *
+   * Detection now asks each CLI whether it is signed in, which takes about a tenth of a second and costs nothing, so
+   * there is nothing left worth starting early. The connect step asks once, when it is the step being looked at.
    */
-  useEffect(() => {
-    void fetchHarnesses(null).catch(() => {});
-  }, []);
 
   const onCreated = useCallback((created: Company) => {
     setCompany(created);

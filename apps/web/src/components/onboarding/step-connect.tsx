@@ -79,7 +79,16 @@ export function StepConnect({
         <p className="text-[13px] leading-[19px] text-muted-foreground">{t("hint")}</p>
       </div>
       {harnesses.isPending ? (
-        <CardSkeleton />
+        <div className="flex flex-col gap-3">
+          {/* A card with nothing in it and no words reads as broken, and this step is the first thing a new
+              operator waits on. Detection is fast now that it no longer sends a turn to a model, but "fast" is
+              not "instant" on a cold machine, and a wait with no sentence is the thing this product exists to
+              remove. `role="status"` so it is announced rather than only drawn. */}
+          <p role="status" className="text-center text-[13px] leading-[19px] text-muted-foreground">
+            {t("detecting")}
+          </p>
+          <CardSkeleton />
+        </div>
       ) : harnesses.error ? (
         <ErrorState error={harnesses.error} onRetry={() => void harnesses.refetch()} />
       ) : (
