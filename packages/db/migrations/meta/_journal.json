@@ -64,6 +64,13 @@
       "when": 1792472775797,
       "tag": "0008_secrets_and_tool_access",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1792502182411,
+      "tag": "0009_environments_and_sandboxes",
+      "breakpoints": true
     }
   ]
 }
