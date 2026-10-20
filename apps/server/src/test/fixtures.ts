@@ -403,3 +403,28 @@ export async function aSandboxEnvironment(ctx: TestContext, companyId: string, o
     ...over,
   })) as { id: string; name: string; provider: string };
 }
+
+// ---- P4a Task 10: an agent with a place to work, and the run a tick just made ----
+
+/** An agent on the fake harness, pointed at an environment, ready to be woken by a tick. */
+export async function anAgentInEnvironment(ctx: TestContext, companyId: string, environmentId: string | null) {
+  return (await hireAgent(ctx, companyId, { role: "engineer", name: "Runner", ...(environmentId ? { environmentId } : {}) })) as { id: string; name: string };
+}
+
+/**
+ * The most recent run in a company, however it was started. Every lease test drives the runtime with
+ * `tick()`/`drain()` rather than `startRun`, so there is no id to hold on to and the run has to be read back.
+ * `GET /api/v1/companies/{companyId}/runs` is already "Runs, newest first" and `RunListQuery.limit` is a coerced
+ * integer, so one query is the whole helper. It throws rather than returning undefined: a test asserting on
+ * `run.status` of `undefined` fails three lines later with a message about a property of undefined, which is the
+ * wrong message. `Run` is the shared API shape, so `failureCode` is `FailureCode | null` and `status` is
+ * `RunStatus` — both of which the assertions rely on.
+ */
+export async function lastRun(ctx: TestContext, companyId: string): Promise<Run> {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/runs?limit=1`);
+  if (res.status !== 200) throw new Error(`lastRun: GET /runs answered ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { items: Run[]; nextCursor: string | null };
+  const run = body.items[0];
+  if (!run) throw new Error(`lastRun: company ${companyId} has no runs; did the tick drain?`);
+  return run;
+}

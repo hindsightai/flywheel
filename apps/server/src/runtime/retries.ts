@@ -10,6 +10,9 @@ export function planRetry(input: { failureCode: FailureCode; attempt: number; re
   const retryable =
     input.failureCode === "provider_quota" ||
     input.failureCode === "transient_upstream" ||
+    // P4a: the place the run was given would not give it a lease. Retried like `transient_upstream` — two tries,
+    // 30 s apart — because the stall sentence promises a retry, and a promise is only made while one is coming.
+    input.failureCode === "environment_unavailable" ||
     input.failureCode === "deadline" ||
     input.failureCode === "watchdog_killed" ||
     input.failureCode === "orphaned" ||

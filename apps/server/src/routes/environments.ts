@@ -4,6 +4,8 @@ import {
   EnvironmentCapabilitiesSchema,
   EnvironmentCreate,
   EnvironmentDeleteImpact,
+  EnvironmentLease,
+  EnvironmentLeaseList,
   EnvironmentList,
   EnvironmentPatch,
   EnvironmentProbeConfig,
@@ -136,6 +138,49 @@ const deleteImpactRoute = createRoute({
   },
 });
 
+/**
+ * A lease is the record of a sandbox the operator is paying for, which is why it is reachable by its **own** id
+ * and not only through its environment: a lease deliberately outlives the environment it was taken in
+ * (`on delete set null`), so a row the reaper is still working on would otherwise be unreadable exactly when it
+ * matters most. Nothing here returns a credential — a lease carries the provider's own id for the thing it made
+ * and never the configuration behind it.
+ */
+const leaseJson = (description: string) => ({ description, content: { "application/json": { schema: EnvironmentLease } } });
+
+const leasesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/environments/{id}/leases",
+  tags,
+  summary: "Every lease taken on this environment, newest first",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: { description: "Lease list", content: { "application/json": { schema: EnvironmentLeaseList } } },
+    404: errorResponse("Not found"),
+  },
+});
+
+const leaseRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/environment-leases/{id}",
+  tags,
+  summary: "One lease, including one whose environment has since been deleted",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: leaseJson("Lease"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
+});
+
+const releaseLeaseRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/environment-leases/{id}/release",
+  tags,
+  summary: "Tear down what this lease holds and close it; works on a lease that failed to clean itself up",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: leaseJson("Released"),
+    404: errorResponse("Not found"),
+    502: errorResponse("The provider would not tear it down; the lease stays open and is retried"),
+  },
+});
+
 export function environmentRoutes(deps: EnvironmentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.environments.list(c.req.valid("param").companyId) }, 200));
@@ -147,6 +192,18 @@ export function environmentRoutes(deps: EnvironmentRouteDeps) {
   app.openapi(probeRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.environments.probe(companyId, id), 200);
+  });
+  app.openapi(leasesRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.environments.leases(companyId, id) }, 200);
+  });
+  app.openapi(leaseRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.environments.lease(companyId, id), 200);
+  });
+  app.openapi(releaseLeaseRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.environments.releaseLease(companyId, id), 200);
   });
   app.openapi(deleteImpactRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

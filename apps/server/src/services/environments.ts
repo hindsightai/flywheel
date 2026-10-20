@@ -2,6 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import {
   getEnvironmentCapabilities,
   type Environment,
+  type EnvironmentLease,
   type EnvironmentCapabilities,
   type EnvironmentConfig,
   type EnvironmentConfigField,
@@ -15,7 +16,7 @@ import {
 } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { ExecRequest, ExecutionBackend } from "../environments/backend";
-import type { ProviderContext, ProviderLease, SandboxProviderModule } from "../environments/contract";
+import type { LeasePolicy, ProviderContext, ProviderLease, ProviderLeaseRef, SandboxProviderModule } from "../environments/contract";
 import { createLocalBackend } from "../environments/local";
 import type { ProviderRegistry } from "../environments/registry";
 import { createSandboxBackend } from "../environments/sandbox";
@@ -23,7 +24,9 @@ import { createSshBackend, SSH_CONFIG_FIELDS } from "../environments/ssh";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
+import { findAgent } from "../repos/agents";
 import { findCompanyById, listCompanyIds } from "../repos/companies";
+import * as leaseRepo from "../repos/environment-leases";
 import * as repo from "../repos/environments";
 import { sentences } from "./sentences";
 
@@ -46,6 +49,13 @@ const PROBE_COMMAND = { command: "printf", args: ["hos-probe"] };
 
 /** A probe is a question, not a job. A place that cannot answer in this long has answered. */
 const PROBE_TIMEOUT_MS = 60_000;
+
+/**
+ * How many times the reaper asks a provider to tear one lease down before it stops asking and leaves the row
+ * `failed` for the operator to read. Five cheap calls, then a sentence from the provider on a row the environment
+ * page shows — never a silent `released`, because a sandbox nobody is tracking is a bill nobody can see.
+ */
+export const MAX_CLEANUP_ATTEMPTS = 5;
 
 export interface EnvironmentServiceDeps {
   db: Database;
@@ -86,6 +96,26 @@ export interface EnvironmentBackend extends ExecutionBackend {
  * happens here rather than in the route.
  */
 export type EnvironmentCapabilitiesResponse = Omit<EnvironmentCapabilities, "drivers"> & { drivers: EnvironmentDriver[] };
+
+/**
+ * A run's place to work: the row it was given, the lease it holds on it, and the backend commands go through.
+ * The executor keeps exactly one of these and releases `lease` in a `finally` — one shape for all three drivers,
+ * so there is no branch on the driver anywhere above this line.
+ */
+export interface Placement {
+  environment: repo.EnvironmentRow;
+  lease: leaseRepo.LeaseRow;
+  backend: ExecutionBackend;
+}
+
+export interface AcquireForRunInput {
+  companyId: string;
+  agentId: string | null;
+  taskId: string | null;
+  runId: string | null;
+  /** The row the caller already resolved, so the environment is read once and the two cannot disagree. */
+  environment?: repo.EnvironmentRow | undefined;
+}
 
 /** Whatever a thrown thing had to say, without ever stringifying an object into `[object Object]`. */
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "The provider failed without saying why.");
@@ -416,9 +446,310 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     }
   }
 
+  // ---- Leases: the record of a sandbox somebody is paying for ----
+
+  /**
+   * Which row this run happens in. The agent's environment, else the company's default, else — for a company that
+   * somehow has neither — the local one, created on the spot. **This never refuses for a provider reason**: it is
+   * one read, it is called before the acquire so the sentence can name the place even when the acquire fails, and
+   * every reason a run cannot have a place (disabled, wrong driver, a provider that will not answer) lives in
+   * `acquireForRun`. A run is never refused for want of a place; only for a place that will not answer.
+   */
+  async function resolveEnvironment(companyId: string, agentId: string | null): Promise<repo.EnvironmentRow> {
+    if (agentId !== null) {
+      const agent = await findAgent(db, companyId, agentId);
+      if (agent?.environmentId) {
+        const chosen = await repo.findEnvironment(db, companyId, agent.environmentId);
+        if (chosen) return chosen;
+      }
+    }
+    return (await repo.findDefaultEnvironment(db, companyId)) ?? (await ensureLocal(companyId));
+  }
+
+  /** The module behind a lease's snapshotted provider key, or a throw naming the key the operator would have to install. */
+  function registeredProvider(provider: string): SandboxProviderModule {
+    const module = deps.providers.get(provider as SandboxProviderKey);
+    if (!module) throw new Error(`No sandbox provider named ${provider} is registered on this server.`);
+    return module;
+  }
+
+  /**
+   * The agent page refuses this at the point of choosing, so reaching it means the harness changed after the
+   * environment was picked — which is exactly when a defensive check earns its place. Raised **before** the lease
+   * row exists, because nothing was created and there is nothing to tear down.
+   */
+  async function assertHarnessCanUse(companyId: string, agentId: string | null, environment: repo.EnvironmentRow): Promise<void> {
+    if (agentId === null) return;
+    const agent = await findAgent(db, companyId, agentId);
+    const harness = agent?.harness ?? null;
+    if (!harness) return;
+    const module = deps.registry.get(harness.kind);
+    // An unknown harness is the executor's own `configuration` failure and not this service's to report.
+    if (!module) return;
+    if (!module.drivers.includes(environment.driver as EnvironmentDriver)) {
+      throw new DomainError("environment_unsupported_driver", 422, sentences.harnessCannotUseDriver(module.label, environment.driver), {
+        harness: harness.kind,
+        driver: environment.driver,
+      });
+    }
+  }
+
+  /**
+   * Everything a provider needs for one call, built **from the lease row alone**. Nothing here joins to
+   * `environments`: the rows this exists for are exactly the ones whose environment may already be gone, so a
+   * join would return null for every one of them and the sweep would be a no-op that looks healthy.
+   * `environmentName` and `providerConfig` were snapshotted at acquire; credentials are re-resolved from the
+   * snapshot's keys, which still exist because the vault is company-scoped and outlives the environment.
+   */
+  async function leaseContext(lease: leaseRepo.LeaseRow): Promise<ProviderContext> {
+    const credentials = await resolveCredentials(lease.companyId, lease.environmentName, lease.providerConfig);
+    return providerContext({
+      companyId: lease.companyId,
+      environmentId: lease.environmentId,
+      name: lease.environmentName,
+      config: lease.providerConfig,
+      credentials,
+    });
+  }
+
+  const leaseRef = (lease: leaseRepo.LeaseRow): ProviderLeaseRef => ({ providerLeaseId: lease.providerLeaseId ?? "", metadata: lease.providerMetadata });
+
+  /**
+   * Writes the row first, then calls the provider. The order is the whole design: if the provider throws after
+   * making something, the row is already there to record what to tear down, and the reaper has an instruction
+   * rather than a bill nobody can see.
+   */
+  async function acquireForRun(input: AcquireForRunInput): Promise<Placement> {
+    const environment = input.environment ?? (await resolveEnvironment(input.companyId, input.agentId));
+    // Disabling is the operator saying stop, and it is refused here rather than in `resolveEnvironment` so the
+    // sentence can still name the place.
+    if (environment.status === "disabled") {
+      throw new DomainError("environment_lease_unavailable", 502, sentences.environmentLeaseUnavailable(environment.name), { environmentId: environment.id });
+    }
+    await assertHarnessCanUse(input.companyId, input.agentId, environment);
+
+    const driver = environment.driver as EnvironmentDriver;
+    const module = driver === "sandbox" && environment.provider !== null ? deps.providers.get(environment.provider as SandboxProviderKey) : null;
+    // `reusable` only when the registered provider **declares** reusable leases and the config asks for it. In
+    // P4a both real providers declare `false`, so in practice only the fake takes this branch — which is the
+    // point of a declared capability: the behaviour is driven by the declaration, and a test flips it.
+    const leasePolicy: LeasePolicy = module?.capabilities.reusableLeases === true && environment.config.reuseLease === true ? "reusable" : "ephemeral";
+
+    const lease = await leaseRepo.insertLease(db, {
+      id: newId(),
+      companyId: input.companyId,
+      environmentId: environment.id,
+      agentId: input.agentId,
+      taskId: input.taskId,
+      runId: input.runId,
+      status: "pending",
+      leasePolicy,
+      // The acquire-time snapshot, and the reason the `pending_cleanup` rows the schema goes out of its way to
+      // keep are rows something can act on. A stored config is keys and scalars only, so nothing secret is copied.
+      provider: environment.provider,
+      environmentName: environment.name,
+      providerConfig: environment.config,
+    });
+
+    // Held outside the try: once the provider has made something, its id is the only reference anything will
+    // ever have to it, and the thing that throws next may be the write that was going to record it.
+    let created: ProviderLease | null = null;
+    try {
+      if (driver !== "sandbox") {
+        // `local` and `ssh` create nothing, so there is no provider call and no id to record.
+        const backend = await backendFor(environment);
+        return { environment, lease: await leaseRepo.updateLease(db, lease.id, { status: "active", lastUsedAt: new Date() }), backend };
+      }
+      if (!module) throw new Error(`No sandbox provider named ${environment.provider ?? "sandbox"} is registered on this server.`);
+      const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
+      const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: environment.config, credentials });
+
+      let held: ProviderLease | null = null;
+      let adopted: leaseRepo.LeaseRow | null = null;
+      if (leasePolicy === "reusable" && module.resume) {
+        const open = await leaseRepo.findReusableLease(db, input.companyId, environment.id);
+        if (open?.providerLeaseId) {
+          // A null answer is the contract's whole point: the sandbox is gone and the fall-through below makes a new one.
+          held = await module.resume(ctx, open.providerLeaseId);
+          adopted = open;
+        }
+      }
+      if (held === null) held = await module.acquire(ctx, { runId: input.runId, leasePolicy });
+      created = held;
+      // The older row stops being the holder either way: this row adopted its sandbox, or the provider said the
+      // sandbox is gone. Two `active` rows pointing at one provider lease would make the next resume a coin toss.
+      if (adopted) await leaseRepo.updateLease(db, adopted.id, { status: "released", releasedAt: new Date() });
+
+      const active = await leaseRepo.updateLease(db, lease.id, {
+        status: "active",
+        providerLeaseId: held.providerLeaseId,
+        providerMetadata: held.metadata,
+        expiresAt: held.expiresAt,
+        lastUsedAt: new Date(),
+        failureReason: null,
+      });
+      return {
+        environment,
+        lease: active,
+        backend: createSandboxBackend({ provider: module, ctx, lease: { providerLeaseId: held.providerLeaseId, metadata: held.metadata, remoteCwd: held.remoteCwd }, envVars: environment.envVars }),
+      };
+    } catch (err) {
+      // A provider that created something and then threw puts the id it did get on the error. That id is the only
+      // reference anything will ever have to the thing it made, so the row keeps it and the reaper tears it down.
+      // `created` covers the other half of the same hazard: a provider that answered and then a write that
+      // failed before the id reached the row. Either way the id is kept and the reaper has something to call.
+      const partial = partialLeaseIdOf(err) ?? created?.providerLeaseId ?? null;
+      const changes: leaseRepo.LeaseChanges = { failureReason: messageOf(err) };
+      if (partial !== null) {
+        changes.status = "pending_cleanup";
+        changes.providerLeaseId = partial;
+        if (created) changes.providerMetadata = created.metadata;
+      } else {
+        changes.status = "failed";
+      }
+      await leaseRepo.updateLease(db, lease.id, changes).catch((inner: unknown) => {
+        log.error("a failed lease could not be recorded", { leaseId: lease.id, message: messageOf(inner) });
+      });
+      // A `DomainError` already says which refusal this was (a vault key that is gone is `environment_invalid_config`,
+      // and the operator has to fix it); anything else is the provider declining, which is a 502.
+      if (err instanceof DomainError) throw err;
+      throw new DomainError("environment_lease_unavailable", 502, sentences.environmentLeaseUnavailable(environment.name), { environmentId: environment.id });
+    }
+  }
+
+  /**
+   * **Never throws.** A failed teardown must not turn a completed run into a failed one — and it must not be
+   * recorded as done either: the row keeps its reference, goes `pending_cleanup`, and the reaper comes back to it.
+   */
+  async function releaseForRun(lease: leaseRepo.LeaseRow): Promise<void> {
+    const now = new Date();
+    try {
+      if (lease.provider !== null && lease.providerLeaseId !== null) {
+        const module = registeredProvider(lease.provider);
+        await module.release(await leaseContext(lease), { ...leaseRef(lease), leasePolicy: lease.leasePolicy as LeasePolicy });
+      }
+      if (lease.leasePolicy === "reusable" && lease.providerLeaseId !== null) {
+        // Detached, not destroyed: the row stays `active` so the next run can resume the sandbox, which is what
+        // reusable means and why the orphan sweep leaves a reusable row alone.
+        await leaseRepo.updateLease(db, lease.id, { status: "active", lastUsedAt: now });
+      } else {
+        await leaseRepo.updateLease(db, lease.id, { status: "released", releasedAt: now, lastUsedAt: now });
+      }
+    } catch (err) {
+      log.warn("a lease could not be released; the reaper will come back to it", { leaseId: lease.id, provider: lease.provider, message: messageOf(err) });
+      await leaseRepo.updateLease(db, lease.id, { status: "pending_cleanup", failureReason: messageOf(err) }).catch((inner: unknown) => {
+        log.error("a lease could not even be marked for cleanup", { leaseId: lease.id, message: messageOf(inner) });
+      });
+    }
+  }
+
+  /**
+   * A hold nobody is holding becomes a teardown instruction. No sentence is composed onto `failureReason`: that
+   * field is the provider's own words, and the row's status, `runId` and `expiresAt` already say what happened.
+   */
+  async function markForCleanup(lease: leaseRepo.LeaseRow): Promise<void> {
+    if (lease.providerLeaseId === null) {
+      // Nothing was created: a `local` or `ssh` lease makes nothing at all, and that is simply done. A sandbox
+      // lease with no id is the one case nothing can act on, so it ends `failed` where the operator can see it
+      // rather than `released`, which would claim a teardown that never happened.
+      await leaseRepo.updateLease(db, lease.id, lease.provider === null ? { status: "released", releasedAt: new Date() } : { status: "failed" });
+      return;
+    }
+    await leaseRepo.updateLease(db, lease.id, { status: "pending_cleanup" });
+  }
+
+  /**
+   * The phase. Three passes, in this order, so a hold that has just become garbage is torn down by the same
+   * sweep rather than the next one: expired holds, holds whose run is over, then the teardown queue itself.
+   */
+  async function reapLeases(now: Date): Promise<{ released: number; failed: number }> {
+    for (const lease of await leaseRepo.listExpiredLeases(db, now)) await markForCleanup(lease);
+    for (const lease of await leaseRepo.listOrphanedLeases(db)) await markForCleanup(lease);
+
+    const counts = { released: 0, failed: 0 };
+    for (const lease of await leaseRepo.listPendingCleanup(db, MAX_CLEANUP_ATTEMPTS)) {
+      if (lease.provider === null || lease.providerLeaseId === null) {
+        await markForCleanup(lease);
+        if (lease.provider === null) counts.released += 1;
+        else counts.failed += 1;
+        continue;
+      }
+      try {
+        const module = registeredProvider(lease.provider);
+        await module.destroy(await leaseContext(lease), leaseRef(lease));
+        // **Only a resolved destroy ends the row**, and `destroyOnMissing` is why that is a rule rather than an
+        // assumption. A provider declaring `resolves` can tell an already-gone sandbox from a failed call and
+        // answers by resolving; one declaring `throws` cannot tell them apart, so its error is evidence of
+        // nothing. In neither case may a throw be read as "already gone and therefore done".
+        await leaseRepo.updateLease(db, lease.id, { status: "released", releasedAt: new Date(), failureReason: null });
+        counts.released += 1;
+      } catch (err) {
+        const attempts = lease.cleanupAttempts + 1;
+        const exhausted = attempts >= MAX_CLEANUP_ATTEMPTS;
+        if (exhausted) counts.failed += 1;
+        // Verbatim, because this is the provider's own words channel — the same one the probe's disclosure uses.
+        await leaseRepo.updateLease(db, lease.id, { status: exhausted ? "failed" : "pending_cleanup", cleanupAttempts: attempts, failureReason: messageOf(err) });
+        // A `throws` provider's error may mean the sandbox was already gone, so it is a warning; a `resolves`
+        // provider's error means the sandbox is still there and nobody could remove it, which is an error.
+        const unknowable = deps.providers.get(lease.provider as SandboxProviderKey)?.destroyOnMissing === "throws";
+        const line = { leaseId: lease.id, provider: lease.provider, providerLeaseId: lease.providerLeaseId, attempts, exhausted, message: messageOf(err) };
+        if (unknowable) log.warn("a sandbox lease could not be torn down, and this provider cannot say whether it is already gone", line);
+        else log.error("a sandbox lease could not be torn down and is still there", line);
+      }
+    }
+    return counts;
+  }
+
+  async function loadLease(companyId: string, id: string): Promise<leaseRepo.LeaseRow> {
+    const row = await leaseRepo.findLease(db, companyId, id);
+    if (!row) throw new NotFoundError("Environment lease not found", { companyId, leaseId: id });
+    return row;
+  }
+
+  /**
+   * The operator's "stop paying for that". Unconditional teardown, so it works on a `pending_cleanup` row and on
+   * one whose environment is gone. A teardown the provider refuses is **not** reported as released: the row goes
+   * back on the reaper's queue carrying the provider's words, and the operator is told it did not happen.
+   */
+  async function releaseLease(companyId: string, id: string): Promise<EnvironmentLease> {
+    await requireCompany(companyId);
+    const row = await loadLease(companyId, id);
+    if (row.status === "released") return leaseRepo.toEnvironmentLease(row);
+    if (row.provider === null || row.providerLeaseId === null) {
+      await markForCleanup(row);
+      return leaseRepo.toEnvironmentLease(await loadLease(companyId, id));
+    }
+    try {
+      const module = registeredProvider(row.provider);
+      await module.destroy(await leaseContext(row), leaseRef(row));
+    } catch (err) {
+      await leaseRepo.updateLease(db, row.id, { status: "pending_cleanup", failureReason: messageOf(err) });
+      throw new DomainError("environment_lease_unavailable", 502, sentences.environmentLeaseUnavailable(row.environmentName), { leaseId: id });
+    }
+    return leaseRepo.toEnvironmentLease(await leaseRepo.updateLease(db, row.id, { status: "released", releasedAt: new Date(), failureReason: null }));
+  }
+
   return {
     ensureLocal,
     backendFor,
+    resolveEnvironment,
+    acquireForRun,
+    releaseForRun,
+    reapLeases,
+    releaseLease,
+
+    /** Every lease ever taken on one environment, newest first. The operator's "what is open, and what failed". */
+    async leases(companyId: string, environmentId: string): Promise<EnvironmentLease[]> {
+      await requireCompany(companyId);
+      await load(companyId, environmentId);
+      return (await leaseRepo.listLeasesForEnvironment(db, companyId, environmentId)).map(leaseRepo.toEnvironmentLease);
+    },
+
+    /** One lease by its own id, which is how a row whose environment has been deleted is still reachable. */
+    async lease(companyId: string, id: string): Promise<EnvironmentLease> {
+      await requireCompany(companyId);
+      return leaseRepo.toEnvironmentLease(await loadLease(companyId, id));
+    },
 
     /**
      * What this server can actually do, composed from what the adapter registry and the provider registry

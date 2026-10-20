@@ -233,6 +233,10 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     async reset() {
       await settle();
       fakeAdapter.behave({});
+      // The record of what agents saw belongs to the test that drove them. It accumulated across a whole file
+      // before P4a, which made `calls[0]` the first run of the *suite* and `toHaveLength(0)` unwritable — a test
+      // asserting that no adapter was reached would read the previous test's runs and fail for the wrong reason.
+      fakeAdapter.calls.length = 0;
       // Before the tables go: a slot the last test started is a live child in the service's map, and the row it
       // points at is about to be truncated. Nothing this suite starts is allowed to outlive the test that did.
       await services.toolRuntime.stopAll();

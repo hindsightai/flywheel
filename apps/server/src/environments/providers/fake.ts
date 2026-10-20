@@ -82,6 +82,12 @@ export interface FakeProviderState {
   failAcquire: string | null;
   /** Set with `failAcquire` to model a provider that made something and then threw: the pending_cleanup path. */
   partialLeaseId: string | null;
+  /**
+   * Non-null makes `destroy` throw with exactly this message, which is the only way to reach the reaper's
+   * attempt budget: a teardown a provider refuses must end on a `failed` row carrying the provider's own words,
+   * never on a row silently marked done.
+   */
+  failDestroy: string | null;
   answer: { exitCode: number | null; stdout: string; stderr: string };
   /** The ids this fake has handed out and not torn down, so `resume` can answer null for one that is gone. */
   live: Set<string>;
@@ -102,6 +108,7 @@ export function createFakeProviderState(): FakeProviderState {
     validateErrors: [],
     failAcquire: null,
     partialLeaseId: null,
+    failDestroy: null,
     answer: { exitCode: 0, stdout: "", stderr: "" },
     live: new Set<string>(),
     nextLease: 0,
@@ -123,6 +130,7 @@ export function resetFakeProviderState(state: FakeProviderState): void {
   state.validateErrors.length = 0;
   state.failAcquire = null;
   state.partialLeaseId = null;
+  state.failDestroy = null;
   state.answer = fresh.answer;
   state.live.clear();
   state.nextLease = 0;
@@ -202,6 +210,8 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
     async destroy(ctx: ProviderContext, held: ProviderLeaseRef): Promise<void> {
       state.destroyed.push(held.providerLeaseId);
       state.destroyedWith.push(snapshot(ctx));
+      // Recorded before the refusal, so a test can count the attempts the reaper actually made.
+      if (state.failDestroy !== null) throw new Error(state.failDestroy);
       state.live.delete(held.providerLeaseId);
     },
     async exec(_ctx: ProviderContext, held: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
