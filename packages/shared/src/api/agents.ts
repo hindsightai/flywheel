@@ -45,6 +45,8 @@ export const Agent = z
     /** The agent that hired this one, when an agent did; null for every hire the operator made. */
     hiredByAgentId: Id.nullable(),
     harness: AgentHarness.nullable(),
+    /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
+    environmentId: z.uuid().nullable(),
     heartbeat: HeartbeatPolicy,
     runtime: AgentRuntimeState,
     avatarSeed: z.string(),
@@ -75,6 +77,12 @@ export const AgentHire = z
     reportsToAgentId: Id.nullable().optional(),
     /** Omitted: the registry's recommended harness. */
     harness: AgentHarnessPatch.optional(),
+    /**
+     * P4a: where this agent's runs happen. Optional with **no default**, so an absent key stays absent from the
+     * parse output and `AgentHire.parse({})` is unchanged. Null (or absent) means the company's default
+     * environment, which for every company that exists is the `Local` row created with it.
+     */
+    environmentId: Id.nullable().optional(),
   })
   .meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;
@@ -89,6 +97,8 @@ export const AgentPatch = z
     reportsToAgentId: Id.nullable().optional(),
     heartbeat: HeartbeatPolicyPatch.optional(),
     harness: AgentHarnessPatch.optional(),
+    /** P4a: where this agent's runs happen; null puts it back in the company default. No default here either. */
+    environmentId: Id.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")

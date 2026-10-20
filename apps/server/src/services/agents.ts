@@ -31,6 +31,7 @@ import type { Logger } from "../log";
 import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
+import { findEnvironment } from "../repos/environments";
 import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
@@ -160,6 +161,15 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (!(await lockCompanyRow(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
 
+  /**
+   * P4a: an agent may be pointed at an environment of its own company, and that is the whole check here. Whether
+   * its harness can run under that environment's driver is Task 12's `422 environment_unsupported_driver`, and
+   * until that lands nothing reads this column at run time, so a mismatch costs nothing.
+   */
+  async function requireEnvironment(tx: Executor, companyId: string, environmentId: string): Promise<void> {
+    if (!(await findEnvironment(tx, companyId, environmentId))) throw new NotFoundError("Environment not found in this company", { field: "environmentId", environmentId });
+  }
+
   /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. Call under lockCompany. */
   async function validateManager(tx: Executor, companyId: string, agentId: string | null, managerId: string): Promise<void> {
     if (managerId === agentId) throw new ConflictError("An agent cannot report to itself", { field: "reportsToAgentId" });
@@ -193,6 +203,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (taken.has(identity.slug)) throw slugTaken(identity.slug);
     const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
+    if (input.environmentId) await requireEnvironment(tx, companyId, input.environmentId);
     const id = newId();
     let row: repo.AgentRow;
     try {
@@ -208,6 +219,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness: input.harness ? validateHarness(input.harness) : await deps.defaultHarness(),
+        // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
+        ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         avatarSeed: id,
       });
     } catch (err) {
@@ -329,6 +342,12 @@ export function createAgentService(deps: AgentServiceDeps) {
           changes.heartbeat = parsed.data;
         }
         if (patch.harness !== undefined) changes.harness = validateHarness(patch.harness);
+        if (patch.environmentId !== undefined) {
+          // Existence only. Whether this agent's harness can actually run under that environment's driver is
+          // Task 12's 422, and nothing reads `agents.environmentId` at run time until Task 10.
+          if (patch.environmentId !== null) await requireEnvironment(tx, companyId, patch.environmentId);
+          changes.environmentId = patch.environmentId;
+        }
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
         return updated;

@@ -5,12 +5,18 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/companies";
+import type { EnvironmentService } from "./environments";
 
 export interface CompanyServiceDeps {
   db: Database;
   hindsight: HindsightBanks;
   log: Logger;
   hindsightUiUrl: string | undefined;
+  /**
+   * Every company gets somewhere for its agents to run, in the same transaction that makes it. No field, no name
+   * to invent, no decision: a company that never opens the Environments page behaves exactly as it does today.
+   */
+  environments: Pick<EnvironmentService, "ensureLocal">;
 }
 
 /** Spec §7: one bank per company, id fixed at creation and stored on the row. */
@@ -64,6 +70,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
           throw err;
         }
         await repo.addMember(tx, id, user.id, "owner");
+        await deps.environments.ensureLocal(id, tx);
         return inserted;
       });
       log.info("company created", { companyId: row.id, slug: row.slug, bankId });

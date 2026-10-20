@@ -4,7 +4,7 @@ import { describeError } from "@hindsight-os/shared";
 import { createDatabase } from "@hindsight-os/db";
 import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createAdapterRegistry } from "./adapters/registry";
-import { createApp } from "./app";
+import { createApp, createServices } from "./app";
 import { localOperatorResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
@@ -41,18 +41,24 @@ export function main() {
   }
   // Built once: the fake harness exists outside production (and whenever HOS_FAKE_ADAPTER=1 asks for it).
   const registry = createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production", preferFake: config.fakeAdapter });
-  const app = createApp({
-    config,
-    deps: {
-      log,
-      db: database,
-      hindsight,
-      currentUser: localOperatorResolver(database),
-      registry,
-      pingPostgres: () => db.ping(),
-      pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
-    },
-  });
+  const deps = {
+    log,
+    db: database,
+    hindsight,
+    currentUser: localOperatorResolver(database),
+    registry,
+    pingPostgres: () => db.ping(),
+    pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
+  };
+  const services = createServices({ config, deps });
+  const app = createApp({ config, deps, services });
+
+  // Every company needs somewhere for its agents to run. New ones get it in their create transaction; this is the
+  // one-off for the companies that existed before P4a, and it is idempotent, so it costs one query per company.
+  // Boot, not `createServices`: the test harness builds services against a database it truncates between tests.
+  void services.environments
+    .ensureLocalForAllCompanies()
+    .catch((err) => log.error("could not give every company a local environment", { error: describeError(err) }));
 
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a

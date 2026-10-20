@@ -68,6 +68,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/documents/{id}",
       "/api/v1/companies/{companyId}/documents/{id}/revisions",
       "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}",
+      "/api/v1/companies/{companyId}/environments",
+      "/api/v1/companies/{companyId}/environments/{id}",
+      "/api/v1/companies/{companyId}/environments/{id}/delete-impact",
       "/api/v1/companies/{companyId}/goals",
       "/api/v1/companies/{companyId}/goals/by-slug/{slug}",
       "/api/v1/companies/{companyId}/goals/tree",
@@ -420,6 +423,15 @@ describe("OpenAPI document", () => {
       "ToolStdioTemplate",
       "ToolStdioTemplateList",
       "ToolStdioTemplateCreate",
+      // P4a Task 3: the places work runs. `SecretRef` arrives with them, because an environment's config shows a
+      // credential as the vault key behind it and no endpoint anywhere returns what is behind that key.
+      "Environment",
+      "EnvironmentCreate",
+      "EnvironmentDeleteImpact",
+      "EnvironmentList",
+      "EnvironmentPatch",
+      "EnvironmentProbeResult",
+      "SecretRef",
     ];
     // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
     // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.

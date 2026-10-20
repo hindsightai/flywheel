@@ -364,3 +364,28 @@ export async function aStdioConnection(ctx: TestContext, toolNames: string[], ov
   ctx.fakeMcp.opened.length = 0;
   return built;
 }
+
+// ---- P4a Task 3: the places work runs ----
+
+/** An environment of whatever driver the test needs; defaults to an ssh one, because `local` already exists. */
+export async function anEnvironment(ctx: TestContext, companyId: string, over: Record<string, unknown> = {}) {
+  return (await created(ctx, `/api/v1/companies/${companyId}/environments`, {
+    name: "Build box",
+    driver: "ssh",
+    config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" } },
+    ...over,
+  })) as { id: string; name: string; driver: string; provider: string | null; isDefault: boolean };
+}
+
+/**
+ * The `Local` row company creation made. Every company has exactly one and it is the default, so a test that needs
+ * "where a run goes when nobody chose" asks for this rather than making another one — `environments_company_local_uq`
+ * would refuse a second anyway.
+ */
+export async function theLocalEnvironment(ctx: TestContext, companyId: string) {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/environments`);
+  const body = (await res.json()) as { items: Array<{ id: string; driver: string; isDefault: boolean; name: string }> };
+  const local = body.items.find((e) => e.driver === "local");
+  if (!local) throw new Error("theLocalEnvironment: the company has no local environment; ensureLocalEnvironment did not run");
+  return local;
+}

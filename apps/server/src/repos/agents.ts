@@ -22,6 +22,8 @@ export interface AgentChanges {
   heartbeat?: HeartbeatPolicy;
   permissions?: AgentPermissions;
   harness?: AgentHarness | null;
+  /** P4a: where this agent's runs happen. Null puts it back in the company's default environment. */
+  environmentId?: string | null;
   lastCheckInAt?: Date | null;
   lastRunAt?: Date | null;
 }
@@ -46,6 +48,7 @@ export function toAgent(row: AgentRow): Agent {
     reportsToAgentId: row.reportsToAgentId,
     hiredByAgentId: row.hiredByAgentId,
     harness: row.harness ?? null,
+    environmentId: row.environmentId,
     heartbeat,
     runtime: {
       pausedAt: row.pausedAt ? row.pausedAt.toISOString() : null,

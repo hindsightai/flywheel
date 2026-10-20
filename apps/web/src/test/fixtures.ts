@@ -155,6 +155,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     reportsToAgentId: null,
     hiredByAgentId: null,
     harness: null,
+    environmentId: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
     avatarSeed: ids.cmo,
