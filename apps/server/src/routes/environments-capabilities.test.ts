@@ -19,8 +19,16 @@ describe("what this server can actually do, declared rather than assumed", () =>
     expect(body.drivers).toEqual(["local", "ssh", "sandbox"]);
     expect(body.harnesses.find((h) => h.kind === "process")?.drivers).toEqual({ local: "supported", ssh: "supported", sandbox: "supported" });
     expect(body.harnesses.find((h) => h.kind === "claude_local")?.drivers).toEqual({ local: "supported", ssh: "unsupported", sandbox: "unsupported" });
-    // Each real provider adds a line to the registry and extends this list in its own step; `modal` is next.
-    expect(body.providers.map((p) => p.key)).toEqual(["fake", "kubernetes"]);
+    // Each real provider adds a line to the registry and extends this list in its own step; P4b's six are next.
+    expect(body.providers.map((p) => p.key)).toEqual(["fake", "kubernetes", "modal"]);
+  });
+
+  it("a provider's config fields reach the operator with their labels and hints, so the form is the provider's", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const body = await capabilities(company.id);
+    const modal = body.providers.find((p) => p.key === "modal")!;
+    expect(modal.configFields.map((f) => f.key)).toContain("image");
+    expect(modal.configFields.find((f) => f.key === "tokenId")).toMatchObject({ kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" });
   });
 
   it("no config field anywhere declares a default that is a credential", async () => {

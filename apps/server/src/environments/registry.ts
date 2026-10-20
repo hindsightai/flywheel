@@ -2,6 +2,7 @@ import type { SandboxProviderDeclaration, SandboxProviderKey } from "@hindsight-
 import type { SandboxProviderModule } from "./contract";
 import { createFakeProviderModule } from "./providers/fake";
 import { createKubernetesProvider } from "./providers/kubernetes";
+import { createModalProvider } from "./providers/modal";
 
 /**
  * Static, like `createAdapterRegistry`, down to the injection seam: `fake` lets the caller hand in **its own**
@@ -35,11 +36,12 @@ function toDeclaration(module: SandboxProviderModule): SandboxProviderDeclaratio
 }
 
 export function createProviderRegistry(options: ProviderRegistryOptions): ProviderRegistry {
-  // One line per provider: `createModalProvider` is written in the task that follows and adds its own. That is
-  // also what makes `providers.test.ts` contribute its block per registered provider rather than per task.
+  // One line per provider, which is what makes `providers.test.ts` contribute its block per registered provider
+  // rather than per task, and what makes P4b's six a file and a line each.
   const modules: SandboxProviderModule[] = [];
   if (options.includeFake) modules.push(options.fake ?? createFakeProviderModule());
   modules.push(createKubernetesProvider());
+  modules.push(createModalProvider());
   return {
     get: (key) => modules.find((m) => m.key === key) ?? null,
     list: () => [...modules],

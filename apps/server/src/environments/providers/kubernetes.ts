@@ -2,6 +2,10 @@ import { randomBytes } from "node:crypto";
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
+// Nothing the cluster says is printed, stored or returned without passing through `sanitize`. The token is never
+// in a body, so it cannot normally be in a message — but a cluster that echoed a header, or an operator who put a
+// credential in a URL, would otherwise put one in a lease row the operator's page renders.
+import { sanitize } from "./redact";
 
 /**
  * The shape of the one transport this provider uses. **Not `typeof fetch`**: `fetch`'s first parameter is
@@ -125,19 +129,6 @@ function readSettings(config: Record<string, unknown>): Settings {
     imagePullSecrets: pullSecrets,
     serviceAccountName: text(config.serviceAccountName),
   };
-}
-
-/**
- * Nothing the cluster says is printed, stored or returned without passing through here. The token is never in a
- * body, so it cannot normally be in a message — but a cluster that echoed a header, or an operator who put a
- * credential in a URL, would otherwise put one in a lease row the operator's page renders.
- */
-function sanitize(message: string, credentials: Record<string, string>): string {
-  let out = message;
-  for (const value of Object.values(credentials)) {
-    if (value.length >= 8) out = out.split(value).join("[redacted]");
-  }
-  return out.replace(/\bbearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]").replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@");
 }
 
 interface KubeError {
