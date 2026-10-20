@@ -1,8 +1,24 @@
 # Paperclip parity roadmap
 
-**Status:** Proposed. Awaiting approval before any sub-project plan is written.
+**Status:** P0, P1, P2 and P3 are shipped and merged to `main`. P4 through P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
+
+## Why this project exists
+
+Two products are being built here, and each is meant to improve the other.
+
+**Hindsight OS is an agentic operating system optimised for Hindsight.** That cuts both ways: it improves how agents use memory, and it surfaces what Hindsight itself needs to add in order to support the way agents actually work. A finding about Hindsight's capabilities is an output of this project, not a distraction from it.
+
+**Hindsight is intended to be the system of record for task outputs.** This may well differ from how Paperclip stores that information today. Where it does, Paperclip's behaviour remains the parity bar for what the product *does*, while the storage model underneath is ours to choose.
+
+**Agents should self-improve as they operate**, using Hindsight's learning capabilities to recognise the tasks, feedback and instructions that matter. That includes direct operator feedback, and it also includes key performance indicators and other data-driven signals rather than explicit correction alone.
+
+**Retention has to be economical.** How and when work is retained at the end of a task decides how much churn, consolidation and pipeline work Hindsight does. Done carelessly it makes Hindsight more expensive to run than it needs to be. The retention design is therefore a first-class concern, not an afterthought.
+
+**The business reason.** Depending on a coding-agent harness that ignores a configured memory system, and leaves that system looking ineffective, puts this data and this layer outside our control. The point of owning the operating system around the agents is to not be at the mercy of a harness for the part of the stack that matters most.
+
+**Sequencing.** Parity with Paperclip comes first, through P7. The data model and the question of when and how to use Hindsight most effectively are settled after that, in P8, with the benefit of a complete product to measure against.
 
 **Definition of done:** the inventory in `docs/superpowers/research/2026-10-19-paperclip-inventory.md`. Every row marked `missing` or `partial` becomes `exists`. The flow comparison in `docs/superpowers/research/2026-10-19-paperclip-ux-comparison.md` is the user-experience bar: for every flow, Hindsight OS takes no more steps than Paperclip.
 
@@ -27,7 +43,7 @@ Rule 2 forbids anything that adds work. These are the cases where removing work 
 
 ## Scale
 
-Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62 agent protocol actions, 44 MCP tools, 8 sandbox providers, ~45 connectable apps. Hindsight OS today: 48 endpoints, 12 tables, 12 pages, 0 adapters. The roadmap below is sequenced by what a user notices first, and each sub-project is sized by the inventory rows it closes.
+Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62 agent protocol actions, 44 MCP tools, 8 sandbox providers, ~45 connectable apps. Hindsight OS after P0-P3: 160 endpoints, 37 tables, 21 pages, 4 adapters, 33 agent tools, 0 sandbox providers, 0 connectable apps. The roadmap below is sequenced by what a user notices first, and each sub-project is sized by the inventory rows it closes.
 
 ## Sequence
 
@@ -41,6 +57,7 @@ Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62
 | P5 | Integrations and tools | Secrets vault, app catalog, Composio and Arcade and Zapier and Executor, tool policies and profiles, MCP gateway in and out, GitHub, Slack, email, Discord, Telegram, Teams, iMessage, voice, browser-use | A6, A2 secrets/webhooks/tool-access, A1 apps/connections/secrets pages | P3 |
 | P6 | Skills, plugins, routines, pipelines, auth, remaining surfaces | Skill catalog and studio, plugin system, routines, cases and pipelines, decisions and status cards, board chat and artifacts, agent chat, timeline, inbox mechanics, company export/import, real auth with invites and roles, instance settings and backups | A7 skills/plugins/auth/instance, A2 plugins/skills/auth/instance/other resources, A1 remaining pages | P3, P5 |
 | P7 | The supervisor | Stuck work is detected, explained in one sentence, and resolved automatically where safe; the operator is asked one question when needed and the answer is remembered | the stuck-work table in the comparison document, every row | P2 (sentence), P3 (safe actions), P4–P5 (coverage) |
+| P8 | Hindsight as the system of record | Task outputs live in Hindsight by design rather than by convention; agents improve from feedback and measured signals; retention costs what it should | no inventory row: this is past parity | P7 |
 
 P7 is not last in time. Its first slice (the reason sentence) ships inside P2, its second (automatic resolution for runtime-only causes) right after P3, and it grows with every later sub-project. The row sits at the end only because it is complete when everything else is.
 
