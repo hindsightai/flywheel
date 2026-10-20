@@ -147,9 +147,31 @@ export function createWakeService(deps: WakeServiceDeps) {
       return { items: (await listWakesForAgent(db, companyId, agentId)).map(toWakeupRequest) };
     },
     /** Deferred → pending once the run that held them ends (Paperclip's releaseIssueExecutionAndPromote). */
+    /**
+     * The run that was holding the task has ended, so what was waiting behind it can go — as **one** wake.
+     *
+     * Each of these used to be promoted to `pending` on its own, which meant one run each. A real company approved
+     * three hires in two seconds: the first wake started a run, the other two were deferred behind it, and the task
+     * then ran three times in twenty-six seconds. Every one of those runs resumes the same coding-tool session, so
+     * each replayed the whole conversation — 363k, then 440k, then 522k cached tokens — and the fourth wake came
+     * back `429 Too Many Requests`. One run would have done the work of all three and cost the first of those.
+     *
+     * This is the same folding `enqueue` already does when a pending wake is there to fold into, and it keeps the
+     * same shape: the oldest survives, the rest become `coalesced` rows pointing at it, and the payloads merge so
+     * the run's prompt still names every comment and approval that woke it. Nothing is dropped, and nothing that
+     * was waiting is forgotten.
+     */
     async promoteDeferred(tx: Executor, rows: WakeRow[]): Promise<void> {
-      for (const row of rows) await updateWake(tx, row.id, { status: "pending", notBefore: null });
-      if (rows.length > 0) deps.onEnqueued();
+      const [first, ...rest] = rows; // oldest first: listDeferredForTask orders by created_at
+      if (!first) return;
+      let payload = first.payload;
+      for (const row of rest) {
+        payload = mergePayload(payload, row.payload);
+        await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: first.id, resolvedAt: new Date() });
+        await bumpCoalesced(tx, first.id, payload);
+      }
+      await updateWake(tx, first.id, { status: "pending", notBefore: null, payload });
+      deps.onEnqueued();
     },
   };
 }
