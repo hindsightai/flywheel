@@ -177,7 +177,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // that decides which sentence a task shows.
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
-  const inbox = createInboxService({ db: deps.db });
+  // Built after approvals, budgets, and trust: the decisions list reads all three, and the overview's awaiting figure reads it.
+  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.

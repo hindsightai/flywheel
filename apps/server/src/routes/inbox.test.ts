@@ -28,6 +28,8 @@ describe("GET .../inbox", () => {
     const body = await res.json();
     expect(body.items.map((i: { task: { title: string }; reason: string }) => [i.task.title, i.reason])).toEqual([["Mine", "assigned_to_you"]]);
     expect(body.items[0].task).toEqual(mine);
+    // P3 added the decisions beside the task groups; nothing here waits on an answer, so the list is empty.
+    expect(body.decisions).toEqual([]);
   });
 
   it("includes every in_review task regardless of assignee as awaiting_review, which wins when both reasons apply", async () => {

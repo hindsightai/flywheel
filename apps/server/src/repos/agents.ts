@@ -117,15 +117,6 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
   return rows.length;
 }
 
-/** The hires waiting for the operator, oldest first — the order the inbox lists them in. */
-export async function listPendingApproval(db: Executor, companyId: string): Promise<AgentRow[]> {
-  return db
-    .select()
-    .from(agents)
-    .where(and(eq(agents.companyId, companyId), eq(agents.status, "pending_approval")))
-    .orderBy(asc(agents.createdAt), asc(agents.slug));
-}
-
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
   return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
 }
