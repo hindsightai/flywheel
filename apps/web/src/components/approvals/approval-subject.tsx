@@ -27,7 +27,9 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
   const t = useTranslations("approvals");
   const subject = approval.subject;
 
-  const evidence = (
+  // Compact is the inbox row and the list card: one sentence, the subject, and the buttons. The identifiers belong to
+  // the one view that shows a single approval, where a fold is not a third control on every row.
+  const evidence = compact ? null : (
     <Disclosure label={t("evidence")}>
       <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground">
         <div className="flex gap-2">

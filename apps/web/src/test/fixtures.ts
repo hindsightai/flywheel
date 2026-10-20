@@ -32,6 +32,7 @@ import type {
   TaskActivity,
   TaskComment,
   TaskDetail,
+  TaskInteraction,
   TaskStatus,
   TaskSummary,
   TaskThread,
@@ -69,6 +70,9 @@ export const ids = {
   key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
   key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
   approval: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffb",
+  approval2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffc",
+  approval3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffd",
+  interaction: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffe",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -557,6 +561,29 @@ export function approval(overrides: Partial<Approval> = {}): Approval {
     decisionNote: null,
     decidedBy: null,
     decidedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One pending yes-or-no the writer asked on ACME-1. Pass `kind` and `payload` together: the payload is read against the kind. */
+export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInteraction {
+  return {
+    id: ids.interaction,
+    companyId: ids.company,
+    taskId: ids.task1,
+    kind: "confirmation",
+    status: "pending",
+    title: "Delete the old files?",
+    payload: { prompt: "Delete the old files?", details: "", acceptLabel: "Delete them", rejectLabel: "Keep them", rejectRequiresReason: false },
+    result: null,
+    requestedByAgentId: ids.writer,
+    sourceRunId: ids.run1,
+    resolvedBy: null,
+    resolvedAt: null,
+    delivery: "not_applicable",
+    deliveredAt: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,

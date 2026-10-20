@@ -1,0 +1,398 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type TaskInteraction } from "@hindsight-os/shared";
+import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
+import { useAcceptInteraction, useRejectInteraction, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
+import { Disclosure } from "@/components/disclosure";
+
+type Verdict = "approve" | "reject" | "defer";
+
+/** The card's frame: the question once, at the top, and whatever answers it underneath. */
+function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <article aria-label={title} className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+      <h3 className="text-[13px] font-semibold leading-[19px] text-foreground">{title}</h3>
+      {children}
+    </article>
+  );
+}
+
+/** Agents often send the same words as the title and the prompt; the operator should read them once. */
+function Prompt({ title, prompt }: { title: string; prompt: string }) {
+  if (prompt.trim() === title.trim()) return null;
+  return <p className="text-[13px] leading-[19px] text-foreground">{prompt}</p>;
+}
+
+/**
+ * One pending interaction as a form: exactly one question and one or two buttons, by kind. There is no Dismiss and
+ * no Cancel on any of them — the operator answers, or the asking agent withdraws (Decisions).
+ *
+ * `readOnly` is the thread's view: the thread is the record of what was asked, and the live form lives once, above
+ * the description, so there is a single answer surface for any one question.
+ */
+export function InteractionCard({ interaction, companyId, readOnly = false }: { interaction: TaskInteraction; companyId: string; readOnly?: boolean | undefined }) {
+  if (readOnly || interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
+  switch (interaction.kind) {
+    case "questions":
+      return <QuestionsForm interaction={interaction} companyId={companyId} />;
+    case "confirmation":
+      return <ConfirmationForm interaction={interaction} companyId={companyId} />;
+    case "checkbox_confirmation":
+      return <CheckboxForm interaction={interaction} companyId={companyId} />;
+    case "item_verdicts":
+      return <VerdictsForm interaction={interaction} companyId={companyId} />;
+    case "suggested_tasks":
+      return <SuggestedTasksForm interaction={interaction} companyId={companyId} />;
+  }
+}
+
+function QuestionsForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+  const t = useTranslations("interactions");
+  const respond = useRespondToInteraction(companyId);
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [other, setOther] = useState<Record<string, string>>({});
+  const parsed = QuestionsPayload.safeParse(interaction.payload);
+  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
+  const { questions } = parsed.data;
+
+  const answerFor = (id: string) => ({ optionIds: picked[id] ?? [], otherText: (other[id] ?? "").trim() });
+  const answered = (id: string) => answerFor(id).optionIds.length > 0 || answerFor(id).otherText !== "";
+  const ready = questions.every((question) => !question.required || answered(question.id));
+
+  const submit = () => {
+    const answers = questions
+      .filter((question) => answered(question.id))
+      .map((question) => {
+        const { optionIds, otherText } = answerFor(question.id);
+        return { questionId: question.id, optionIds, ...(otherText ? { otherText } : {}) };
+      });
+    respond.mutate({ interactionId: interaction.id, body: { answers } });
+  };
+
+  return (
+    <Shell title={interaction.title}>
+      {questions.map((question) => (
+        <fieldset key={question.id} className="flex flex-col gap-2">
+          <legend className="pb-1 text-[13px] leading-[19px] text-foreground">{question.prompt}</legend>
+          {question.selectionMode === "single" ? (
+            <RadioGroup
+              aria-label={question.prompt}
+              value={picked[question.id]?.[0] ?? ""}
+              onValueChange={(next) => setPicked((current) => ({ ...current, [question.id]: [next] }))}
+            >
+              {question.options.map((option) => (
+                <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                  <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
+                  <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+                </label>
+              ))}
+            </RadioGroup>
+          ) : (
+            question.options.map((option) => (
+              <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                <Checkbox
+                  id={`${question.id}-${option.id}`}
+                  aria-labelledby={`${question.id}-${option.id}-label`}
+                  checked={(picked[question.id] ?? []).includes(option.id)}
+                  onCheckedChange={(checked) =>
+                    setPicked((current) => {
+                      const selected = new Set(current[question.id] ?? []);
+                      if (checked === true) selected.add(option.id);
+                      else selected.delete(option.id);
+                      return { ...current, [question.id]: question.options.filter((candidate) => selected.has(candidate.id)).map((candidate) => candidate.id) };
+                    })
+                  }
+                />
+                <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+              </label>
+            ))
+          )}
+          {question.allowOther ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${question.id}-other`}>{t("other")}</Label>
+              <Textarea id={`${question.id}-other`} rows={2} placeholder={t("otherPlaceholder")} value={other[question.id] ?? ""} onChange={(event) => setOther((current) => ({ ...current, [question.id]: event.target.value }))} />
+            </div>
+          ) : null}
+        </fieldset>
+      ))}
+      <div className="flex justify-end">
+        <Button size="sm" disabled={!ready || respond.isPending} onClick={submit}>
+          {t("submit")}
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+/** The reason a refusal needs, revealed only once the operator has chosen to refuse. */
+function RejectReason({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (next: string) => void }) {
+  const t = useTranslations("interactions");
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea id={id} rows={2} placeholder={t("reasonPlaceholder")} value={value} onChange={(event) => onChange(event.target.value)} />
+    </div>
+  );
+}
+
+function ConfirmationForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+  const t = useTranslations("interactions");
+  const accept = useAcceptInteraction(companyId);
+  const reject = useRejectInteraction(companyId);
+  const [reason, setReason] = useState<string | null>(null);
+  const parsed = ConfirmationPayload.safeParse(interaction.payload);
+  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
+  const payload = parsed.data;
+  const busy = accept.isPending || reject.isPending;
+
+  const refuse = () => {
+    if (payload.rejectRequiresReason && reason === null) return setReason("");
+    reject.mutate({ interactionId: interaction.id, body: { reason: (reason ?? "").trim() } });
+  };
+
+  return (
+    <Shell title={interaction.title}>
+      <Prompt title={interaction.title} prompt={payload.prompt} />
+      {payload.details ? (
+        <Disclosure label={t("details")}>
+          <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{payload.details}</p>
+        </Disclosure>
+      ) : null}
+      {reason === null ? null : <RejectReason id={`interaction-${interaction.id}-reason`} label={t("reason")} value={reason} onChange={setReason} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={refuse}>
+          {payload.rejectLabel}
+        </Button>
+        {reason === null ? (
+          <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+            {payload.acceptLabel}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy || reason.trim() === ""} onClick={refuse}>
+            {t("submit")}
+          </Button>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+function CheckboxForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+  const t = useTranslations("interactions");
+  const accept = useAcceptInteraction(companyId);
+  const reject = useRejectInteraction(companyId);
+  const parsed = CheckboxPayload.safeParse(interaction.payload);
+  const [ticked, setTicked] = useState<string[]>(parsed.success ? parsed.data.defaultSelectedOptionIds : []);
+  const [reason, setReason] = useState<string | null>(null);
+  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
+  const payload = parsed.data;
+  const busy = accept.isPending || reject.isPending;
+  const chosen = payload.options.filter((option) => ticked.includes(option.id)).map((option) => option.id);
+  const withinBounds = chosen.length >= payload.minSelected && (payload.maxSelected === undefined || chosen.length <= payload.maxSelected);
+
+  const refuse = () => {
+    if (payload.rejectRequiresReason && reason === null) return setReason("");
+    reject.mutate({ interactionId: interaction.id, body: { reason: (reason ?? "").trim() } });
+  };
+
+  return (
+    <Shell title={interaction.title}>
+      <Prompt title={interaction.title} prompt={payload.prompt} />
+      {payload.details ? (
+        <Disclosure label={t("details")}>
+          <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{payload.details}</p>
+        </Disclosure>
+      ) : null}
+      <div className="flex flex-col gap-2">
+        {payload.options.map((option) => (
+          <label key={option.id} htmlFor={`${interaction.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <Checkbox
+              id={`${interaction.id}-${option.id}`}
+              aria-labelledby={`${interaction.id}-${option.id}-label`}
+              checked={ticked.includes(option.id)}
+              onCheckedChange={(checked) => setTicked((current) => (checked === true ? [...current, option.id] : current.filter((id) => id !== option.id)))}
+            />
+            <span id={`${interaction.id}-${option.id}-label`}>{option.label}</span>
+          </label>
+        ))}
+      </div>
+      {reason === null ? null : <RejectReason id={`interaction-${interaction.id}-reason`} label={t("reason")} value={reason} onChange={setReason} />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={refuse}>
+          {payload.rejectLabel}
+        </Button>
+        {reason === null ? (
+          <Button size="sm" disabled={busy || !withinBounds} onClick={() => accept.mutate({ interactionId: interaction.id, body: { selectedOptionIds: chosen } })}>
+            {payload.acceptLabel}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy || reason.trim() === ""} onClick={refuse}>
+            {t("submit")}
+          </Button>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+function VerdictsForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+  const t = useTranslations("interactions");
+  const submitVerdicts = useSubmitVerdicts(companyId);
+  const [chosen, setChosen] = useState<Record<string, Verdict>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const parsed = ItemVerdictsPayload.safeParse(interaction.payload);
+  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
+  const payload = parsed.data;
+
+  const needsReason = (item: string) => {
+    const verdict = chosen[item];
+    return verdict !== undefined && payload.requireReasonOn.includes(verdict);
+  };
+  const ready = payload.items.every((item) => chosen[item.id] !== undefined && (!needsReason(item.id) || (reasons[item.id] ?? "").trim() !== ""));
+
+  return (
+    <Shell title={interaction.title}>
+      <Prompt title={interaction.title} prompt={payload.prompt} />
+      {payload.items.map((item) => (
+        <div key={item.id} className="flex flex-col gap-2 border-t border-border/40 pt-3 first:border-t-0 first:pt-0">
+          <p className="text-[13px] leading-[19px] text-foreground">{item.label}</p>
+          {item.description ? <p className="text-[12px] leading-[17px] text-muted-foreground">{item.description}</p> : null}
+          <RadioGroup aria-label={item.label} className="flex flex-wrap gap-4" value={chosen[item.id] ?? ""} onValueChange={(next) => setChosen((current) => ({ ...current, [item.id]: next as Verdict }))}>
+            {payload.verdicts.map((verdict) => (
+              <label key={verdict} htmlFor={`${item.id}-${verdict}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                <RadioGroupItem id={`${item.id}-${verdict}`} value={verdict} aria-label={t("verdictFor", { item: item.label, verdict: t(`verdict.${verdict}`) })} />
+                <span aria-hidden>{t(`verdict.${verdict}`)}</span>
+              </label>
+            ))}
+          </RadioGroup>
+          {needsReason(item.id) ? (
+            <RejectReason id={`${item.id}-reason`} label={t("reasonFor", { item: item.label })} value={reasons[item.id] ?? ""} onChange={(next) => setReasons((current) => ({ ...current, [item.id]: next }))} />
+          ) : null}
+        </div>
+      ))}
+      <div className="flex justify-end">
+        <Button
+          size="sm"
+          disabled={!ready || submitVerdicts.isPending}
+          onClick={() =>
+            submitVerdicts.mutate({
+              interactionId: interaction.id,
+              body: { verdicts: payload.items.map((item) => ({ id: item.id, verdict: chosen[item.id] as Verdict, reason: (reasons[item.id] ?? "").trim() })) },
+            })
+          }
+        >
+          {t("submit")}
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+function SuggestedTasksForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+  const t = useTranslations("interactions");
+  const accept = useAcceptInteraction(companyId);
+  const parsed = SuggestedTasksPayload.safeParse(interaction.payload);
+  // Everything is ticked to start: the agent is suggesting work it already thinks is worth doing.
+  const [ticked, setTicked] = useState<string[]>(parsed.success ? parsed.data.tasks.map((suggested) => suggested.clientKey) : []);
+  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
+  const payload = parsed.data;
+  const chosen = payload.tasks.filter((suggested) => ticked.includes(suggested.clientKey)).map((suggested) => suggested.clientKey);
+
+  return (
+    <Shell title={interaction.title}>
+      <Prompt title={interaction.title} prompt={payload.prompt} />
+      <div className="flex flex-col gap-2">
+        {payload.tasks.map((suggested) => (
+          <label key={suggested.clientKey} htmlFor={`${interaction.id}-${suggested.clientKey}`} className="flex cursor-pointer items-start gap-2 text-[13px] text-foreground">
+            <Checkbox
+              id={`${interaction.id}-${suggested.clientKey}`}
+              aria-labelledby={`${interaction.id}-${suggested.clientKey}-label`}
+              className="mt-0.5"
+              checked={ticked.includes(suggested.clientKey)}
+              onCheckedChange={(checked) => setTicked((current) => (checked === true ? [...current, suggested.clientKey] : current.filter((key) => key !== suggested.clientKey)))}
+            />
+            <span id={`${interaction.id}-${suggested.clientKey}-label`}>{suggested.title}</span>
+          </label>
+        ))}
+      </div>
+      <div className="flex justify-end">
+        <Button size="sm" disabled={chosen.length === 0 || accept.isPending} onClick={() => accept.mutate({ interactionId: interaction.id, body: { selectedClientKeys: chosen } })}>
+          {t("create")}
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+/** Option ids, item ids, and suggestion keys back to the words the agent used, so a resolved card reads as an answer. */
+function labelsOf(interaction: TaskInteraction): Map<string, string> {
+  const out = new Map<string, string>();
+  const questions = QuestionsPayload.safeParse(interaction.payload);
+  if (questions.success) for (const question of questions.data.questions) for (const option of question.options) out.set(option.id, option.label);
+  const checkbox = CheckboxPayload.safeParse(interaction.payload);
+  if (checkbox.success) for (const option of checkbox.data.options) out.set(option.id, option.label);
+  const verdicts = ItemVerdictsPayload.safeParse(interaction.payload);
+  if (verdicts.success) for (const item of verdicts.data.items) out.set(item.id, item.label);
+  const suggested = SuggestedTasksPayload.safeParse(interaction.payload);
+  if (suggested.success) for (const task of suggested.data.tasks) out.set(task.clientKey, task.title);
+  return out;
+}
+
+const asRecords = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null) : []);
+const asStrings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
+
+/** What was answered, in the operator's own choices, with no buttons: the thread is the record, not a second form. */
+function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
+  const t = useTranslations("interactions");
+  const labels = labelsOf(interaction);
+  const name = (id: string) => labels.get(id) ?? id;
+  const result = interaction.result ?? {};
+  const lines: { prompt: string | null; value: string }[] = [];
+
+  for (const answer of asRecords(result.answers)) {
+    const chosen = asStrings(answer.optionIds).map(name);
+    const free = typeof answer.otherText === "string" ? answer.otherText.trim() : "";
+    const prompt = QuestionsPayload.safeParse(interaction.payload).data?.questions.find((question) => question.id === answer.questionId)?.prompt ?? null;
+    const value = [...chosen, ...(free ? [free] : [])].join(", ");
+    if (value) lines.push({ prompt, value });
+  }
+  for (const verdict of asRecords(result.verdicts)) {
+    const kind = typeof verdict.verdict === "string" ? verdict.verdict : "";
+    const reason = typeof verdict.reason === "string" ? verdict.reason.trim() : "";
+    lines.push({ prompt: name(String(verdict.id)), value: [kind ? t(`verdict.${kind}`) : "", reason].filter(Boolean).join(" — ") });
+  }
+  for (const id of [...asStrings(result.selectedOptionIds), ...asStrings(result.selectedClientKeys)]) lines.push({ prompt: null, value: name(id) });
+  if (typeof result.reason === "string" && result.reason.trim()) lines.push({ prompt: t("reason"), value: result.reason.trim() });
+
+  // Still open: the thread shows what was asked and says where it is answered, rather than repeating the form.
+  if (interaction.status === "pending") {
+    const questions = QuestionsPayload.safeParse(interaction.payload);
+    const prompts = questions.success ? questions.data.questions.map((question) => question.prompt) : [ConfirmationPayload.safeParse(interaction.payload).data?.prompt, ItemVerdictsPayload.safeParse(interaction.payload).data?.prompt, SuggestedTasksPayload.safeParse(interaction.payload).data?.prompt].filter((prompt): prompt is string => Boolean(prompt));
+    return (
+      <Shell title={interaction.title}>
+        <Badge variant="warning">{t("heading")}</Badge>
+        {prompts.map((prompt) => (
+          <Prompt key={prompt} title={interaction.title} prompt={prompt} />
+        ))}
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell title={interaction.title}>
+      <Badge variant="neutral">{t(interaction.status)}</Badge>
+      {lines.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t("noAnswer")}</p>
+      ) : (
+        lines.map((line, index) => (
+          <div key={`${index}-${line.value}`} className="flex flex-col gap-0.5">
+            {line.prompt ? <p className="text-[12px] leading-[17px] text-muted-foreground">{line.prompt}</p> : null}
+            <p className="text-[13px] leading-[19px] text-foreground">{line.value}</p>
+          </div>
+        ))
+      )}
+    </Shell>
+  );
+}

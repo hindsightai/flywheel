@@ -13,6 +13,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { DecisionList } from "@/components/inbox/decision-list";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 
@@ -45,7 +46,8 @@ export function InboxPage() {
         />
       ) : (
         <>
-          {/* Task 11 renders the decisions group above these four; until then the inbox is P2's four reason groups. */}
+          {/* What needs one answer comes first; the four reason groups are the tasks behind it. */}
+          <DecisionList decisions={inbox.data.decisions} companyId={company.id} slug={company.slug} />
           {REASONS.map((reason) => (
             <ReasonGroup key={reason} reason={reason} items={inbox.data.items.filter((item) => item.reason === reason)} slug={company.slug} companyId={company.id} />
           ))}

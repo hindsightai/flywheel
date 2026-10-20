@@ -33,6 +33,7 @@ import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { LiveRunBlock } from "@/components/runs/live-run-block";
 import { CommentComposer } from "@/components/tasks/comment-composer";
+import { InteractionCard } from "@/components/tasks/interaction-card";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run };
 
@@ -88,8 +89,11 @@ export function TaskThread({ companyId, task }: { companyId: string; task: TaskD
                 <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
               </li>
             ) : (
-              // Task 11 renders the interaction card here; nothing sends an interaction item until Task 5.
-              null
+              // Read-only on purpose: the thread is the record of what was asked and answered, and the form that
+              // answers it lives once, in TaskDecisions above the description, so there is one answer surface.
+              <li key={`interaction-${entry.item.interaction.id}`}>
+                <InteractionCard interaction={entry.item.interaction} companyId={companyId} readOnly />
+              </li>
             ),
           )}
         </ol>

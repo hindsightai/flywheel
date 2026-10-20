@@ -1,6 +1,6 @@
-import { Activity, Bot, FolderKanban, Inbox, LayoutDashboard, ListChecks, Network, Settings, Target, type LucideIcon } from "lucide-react";
+import { Activity, Bot, FolderKanban, Gavel, Inbox, LayoutDashboard, ListChecks, Network, Settings, Target, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "overview" | "agents" | "org" | "tasks" | "projects" | "goals" | "activity" | "settings";
+export type NavId = "inbox" | "approvals" | "overview" | "agents" | "org" | "tasks" | "projects" | "goals" | "activity" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -15,6 +15,7 @@ export interface NavItem {
 /** Spec §8 sidebar order: Inbox, Overview, then the COMPANY section, then Settings at the bottom. One list for the sidebar and the palette. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: "inbox", icon: Inbox, group: "work", segment: "inbox" },
+  { id: "approvals", icon: Gavel, group: "work", segment: "approvals" },
   { id: "overview", icon: LayoutDashboard, group: "work", segment: "overview" },
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
   { id: "org", icon: Network, group: "company", segment: "org" },

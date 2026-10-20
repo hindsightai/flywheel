@@ -21,6 +21,7 @@ import { MarkdownField } from "@/components/markdown-field";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
+import { TaskDecisions } from "@/components/tasks/task-decisions";
 import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
 import { TaskThread } from "@/components/tasks/task-thread";
 import { TaskTitle } from "@/components/tasks/task-title";
@@ -88,6 +89,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
         <TaskTitle task={task} companyId={companyId} />
         <BlockedReasonLine reason={task.blockedReason} />
       </div>
+
+      {/* The inbox, inline: what is waiting on an answer here, before the work it is holding up. */}
+      <TaskDecisions companyId={companyId} taskId={task.id} slug={slug} />
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
