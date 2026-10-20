@@ -17,11 +17,18 @@ export type GovernanceProvider = (tx: Executor, companyId: string, taskId: strin
 export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
 
 /**
- * What the run path resolves: every cause the runtime itself wrote, and none of the operator's. A wake being admitted
- * and a run getting work done say the machine moved; neither is an answer to an approval or a question, so those are
- * left to the recompute, which restates the oldest one still open.
+ * The operator's own open questions. A wake being admitted and a run getting work done say the machine moved; neither
+ * is an answer to an approval or a question, so these are never cleared by the run path.
  */
-export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => !GOVERNANCE_CODES.includes(code));
+const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending"];
+
+/**
+ * What the run path resolves: every cause except the operator's own open questions. The three budget codes are in
+ * here even though the recompute owns them too, because admission re-checks every covering policy before it admits
+ * anything: a run starting is proof the budget allows it, and the recompute restates `budget_hard_stop` at once when
+ * an incident the operator has not answered still covers the task.
+ */
+export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => !OPERATOR_OWED_CODES.includes(code));
 
 export interface ReleaseInput {
   companyId: string;

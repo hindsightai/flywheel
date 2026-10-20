@@ -54,6 +54,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/approvals/{id}/request-revision",
       "/api/v1/companies/{companyId}/approvals/{id}/tasks",
       "/api/v1/companies/{companyId}/approvals/{id}/tasks/{taskId}",
+      "/api/v1/companies/{companyId}/budget-incidents/{id}/resolve",
+      "/api/v1/companies/{companyId}/budgets",
       "/api/v1/companies/{companyId}/comments/{id}",
       "/api/v1/companies/{companyId}/cost-events",
       "/api/v1/companies/{companyId}/costs/breakdown",
@@ -214,6 +216,12 @@ describe("OpenAPI document", () => {
       "CostBreakdown",
       "CostBreakdownRow",
       "TaskCost",
+      // P3 budgets: the policy and its upsert body, the incident and the one question it asks, and the page's overview.
+      "BudgetPolicy",
+      "BudgetPolicyUpsert",
+      "BudgetIncident",
+      "BudgetIncidentResolve",
+      "BudgetOverview",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

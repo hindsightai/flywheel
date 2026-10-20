@@ -1,0 +1,276 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { utcWindow, type BlockedReasonCode, type BlockedReasonParams, type BudgetIncident, type BudgetIncidentResolve, type BudgetOverview, type BudgetPolicy, type BudgetPolicyUpsert, type BudgetScopeKind } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { findAgent } from "../repos/agents";
+import * as incidents from "../repos/budget-incidents";
+import * as policies from "../repos/budget-policies";
+import * as reservations from "../repos/budget-reservations";
+import { findCompanyById } from "../repos/companies";
+import { findProject } from "../repos/projects";
+import type { RunRow } from "../repos/runs";
+import { findTask } from "../repos/tasks";
+import type { RunService } from "../runtime/runs";
+import type { AgentService } from "./agents";
+import type { CostService } from "./costs";
+
+export interface BudgetServiceDeps {
+  db: Database;
+  log: Logger;
+  costs: Pick<CostService, "spentCentsInWindowForScope">;
+  agents: Pick<AgentService, "pause" | "resume">;
+  /** Both finish hooks: `onFinished` settles inside the transaction, `afterFinished` evaluates once it has committed. */
+  runs: Pick<RunService, "onFinished" | "afterFinished">;
+  /** Project and company pausing lives here rather than in their services: a budget is the only thing that pauses them. */
+  setProjectPause(companyId: string, projectId: string, reason: "budget" | null): Promise<void>;
+  setCompanyPause(companyId: string, reason: "budget" | null): Promise<void>;
+}
+
+/** The amount the inbox proposes when the operator raises a budget: observed + 25%, rounded up to the next dollar, at least a dollar over the limit. */
+export function suggestedAmountCents(observed: number, limit: number): number {
+  const raised = Math.max(observed * 1.25, limit + 100);
+  return Math.ceil(raised / 100) * 100;
+}
+
+/** Spent + held against the limit: `ok`, `warning` past the warn percent, `hard_stop` at or over the limit. */
+export function stateOf(policy: { amountCents: number; warnPercent: number }, observedCents: number, heldCents: number): "ok" | "warning" | "hard_stop" {
+  if (policy.amountCents <= 0) return "ok";
+  const total = observedCents + heldCents;
+  if (total >= policy.amountCents) return "hard_stop";
+  if (total >= (policy.amountCents * policy.warnPercent) / 100) return "warning";
+  return "ok";
+}
+
+export function createBudgetService(deps: BudgetServiceDeps) {
+  const { db } = deps;
+
+  async function scopeName(tx: Executor, companyId: string, scopeKind: BudgetScopeKind, scopeId: string): Promise<string> {
+    if (scopeKind === "agent") return (await findAgent(tx, companyId, scopeId))?.name ?? "An agent";
+    if (scopeKind === "project") return (await findProject(tx, companyId, scopeId))?.name ?? "A project";
+    return (await findCompanyById(tx, companyId))?.name ?? "The company";
+  }
+
+  /** What one policy has spent and holds in its current window; the one query every caller shares. */
+  async function observe(tx: Executor, row: policies.PolicyRow, now: Date) {
+    const window = utcWindow(row.windowKind, now);
+    const spent = await deps.costs.spentCentsInWindowForScope(tx, row.companyId, { scopeKind: row.scopeKind, scopeId: row.scopeId }, window.start, window.end);
+    return { window, observedCents: spent.costCents, unpricedEventCount: spent.unpricedEventCount, heldCents: await reservations.sumHeld(tx, row.id) };
+  }
+
+  /** Whether the scope is already paused for a budget. One query, shared by `evaluate` and `present`. */
+  async function pausedForBudget(row: policies.PolicyRow): Promise<boolean> {
+    if (row.scopeKind === "agent") return (await findAgent(db, row.companyId, row.scopeId))?.pauseReason === "budget";
+    if (row.scopeKind === "project") return (await findProject(db, row.companyId, row.scopeId))?.pauseReason === "budget";
+    return (await findCompanyById(db, row.companyId))?.pauseReason === "budget";
+  }
+
+  /** Pausing the scope: the agent through its own service (so its runs are cancelled and its wakes refused), the others in place. */
+  async function pauseScope(row: policies.PolicyRow): Promise<void> {
+    if (row.scopeKind === "agent") await deps.agents.pause(row.companyId, row.scopeId, "budget");
+    else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, "budget");
+    else await deps.setCompanyPause(row.companyId, "budget");
+  }
+
+  /** Resuming lifts only a budget pause: an agent the operator paused by hand stays paused. */
+  async function resumeScope(row: policies.PolicyRow): Promise<void> {
+    if (row.scopeKind === "agent") await deps.agents.resume(row.companyId, row.scopeId, { onlyPauseReason: "budget" });
+    else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, null);
+    else await deps.setCompanyPause(row.companyId, null);
+  }
+
+  /**
+   * After every booked cost, and only once that cost has committed: open the warn or hard incident, and pause on a
+   * hard stop. Never called inside a finish transaction — `pauseScope` cancels the agent's other runs, which locks run
+   * rows (Decisions).
+   */
+  async function evaluate(row: policies.PolicyRow, now: Date): Promise<void> {
+    if (!row.isActive || row.amountCents <= 0) return;
+    const { window, observedCents, heldCents } = await observe(db, row, now);
+    const state = stateOf(row, observedCents, heldCents);
+    if (state === "ok") return;
+    const thresholdKind = state === "hard_stop" ? ("hard" as const) : ("warn" as const);
+    await incidents.openIncident(db, {
+      id: newId(),
+      companyId: row.companyId,
+      policyId: row.id,
+      scopeKind: row.scopeKind,
+      scopeId: row.scopeId,
+      windowKind: row.windowKind,
+      windowStart: window.start,
+      windowEnd: window.end,
+      thresholdKind,
+      amountLimitCents: row.amountCents,
+      amountObservedCents: String(observedCents),
+    });
+    // Already paused for this budget: pausing again would cancel runs that are already cancelled, and a cancel is
+    // itself a finish, so the second pass is also what keeps the cascade of finishes from re-entering forever.
+    if (state === "hard_stop" && row.hardStopEnabled && !(await pausedForBudget(row))) {
+      await pauseScope(row);
+      deps.log.warn("budget hard stop", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
+    }
+  }
+
+  const service = {
+    /**
+     * The admission gate, pure of side effects: the first covering policy that cannot take this run.
+     * `observed + held + reservation > amount` refuses with `budget_would_exceed`; at or over the limit it is
+     * `budget_hard_stop`; unpriced events in the window under `block` are `budget_unpriced`.
+     */
+    async checkAdmission(
+      tx: Executor,
+      input: { companyId: string; agentId: string; projectId: string | null },
+    ): Promise<{ code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams } | null> {
+      const now = new Date();
+      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
+        if (row.amountCents <= 0) continue;
+        const { observedCents, heldCents, unpricedEventCount } = await observe(tx, row, now);
+        const params = { scope: await scopeName(tx, input.companyId, row.scopeKind, row.scopeId), window: row.windowKind };
+        if (row.unpricedUsagePolicy === "block" && unpricedEventCount > 0) return { code: "budget_unpriced", params };
+        if (!row.hardStopEnabled) continue;
+        if (observedCents + heldCents >= row.amountCents) return { code: "budget_hard_stop", params };
+        if (observedCents + heldCents + row.reservationCents > row.amountCents) return { code: "budget_would_exceed", params };
+      }
+      return null;
+    },
+
+    /** Right after `runs.create`, inside the claim transaction: one held row per covering policy with a reservation. */
+    async hold(tx: Executor, runId: string, input: { companyId: string; agentId: string; projectId: string | null }): Promise<number> {
+      let held = 0;
+      for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
+        if (!row.isActive || row.reservationCents <= 0) continue;
+        await reservations.insertReservation(tx, { id: newId(), companyId: row.companyId, policyId: row.id, runId, agentId: input.agentId, projectId: input.projectId, amountCents: row.reservationCents, state: "held" });
+        held += 1;
+      }
+      return held;
+    },
+
+    /**
+     * In-transaction half (`runs.onFinished`): the hold becomes the actual, on the finish's own `tx`, beside the
+     * `run:<id>` cost event the cost service writes there. Both commit with the run row, so a held reservation can
+     * never outlive the run that holds it. Nothing here reads the ledger back and nothing here takes another lock.
+     */
+    async settleOnFinish(run: RunRow, tx: Executor): Promise<void> {
+      await reservations.settleForRun(tx, run.id);
+    },
+
+    /**
+     * Post-commit half (`runs.afterFinished`): every covering policy is re-evaluated against the ledger row that has
+     * just committed. This is the half that must not run inside the finish — `evaluate` can pause the scope, and
+     * pausing an agent cancels its other runs, which takes `SELECT … FOR UPDATE` on run rows the finish transaction
+     * was still holding, including its own.
+     */
+    async evaluateAfterFinish(run: RunRow): Promise<void> {
+      // A run row carries no project, so a run's project is its task's — the same lookup the cost service does for
+      // the ledger row. A run with no task (a heartbeat, a manual wake) is covered by the company policy only.
+      const projectId = run.taskId ? ((await findTask(db, run.companyId, run.taskId))?.projectId ?? null) : null;
+      for (const row of await policies.listCovering(db, run.companyId, { agentId: run.agentId, projectId })) await evaluate(row, new Date());
+    },
+
+    async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
+      return service.present(row, new Date());
+    },
+
+    async present(row: policies.PolicyRow, now: Date): Promise<BudgetPolicy> {
+      const { window, observedCents, heldCents, unpricedEventCount } = await observe(db, row, now);
+      const paused = await pausedForBudget(row);
+      return {
+        ...policies.toBudgetPolicyBase(row),
+        scopeName: await scopeName(db, row.companyId, row.scopeKind, row.scopeId),
+        observedCents,
+        heldCents,
+        unpricedEventCount,
+        windowStart: window.start.toISOString(),
+        windowEnd: window.end.toISOString(),
+        state: stateOf(row, observedCents, heldCents),
+        pausedForBudget: Boolean(paused),
+      };
+    },
+
+    async overview(companyId: string, scope: { scopeKind?: BudgetScopeKind | undefined; scopeId?: string | undefined } = {}): Promise<BudgetOverview> {
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      const now = new Date();
+      const rows = await policies.listPolicies(db, companyId, scope);
+      const presented = [];
+      for (const row of rows) presented.push(await service.present(row, now));
+      const open = await incidents.listOpenIncidents(db, companyId);
+      const incidentViews: BudgetIncident[] = [];
+      for (const row of open) {
+        const policy = presented.find((p) => p.id === row.policyId);
+        incidentViews.push({
+          ...incidents.toBudgetIncidentBase(row),
+          scopeName: policy?.scopeName ?? (await scopeName(db, companyId, row.scopeKind, row.scopeId)),
+          suggestedAmountCents: suggestedAmountCents(Number(row.amountObservedCents), row.amountLimitCents),
+        });
+      }
+      return {
+        policies: presented,
+        incidents: incidentViews,
+        pausedAgentCount: presented.filter((p) => p.scopeKind === "agent" && p.pausedForBudget).length,
+        pausedProjectCount: presented.filter((p) => p.scopeKind === "project" && p.pausedForBudget).length,
+      };
+    },
+
+    /** The one question a budget incident asks, with its two answers. */
+    async resolveIncident(companyId: string, id: string, input: BudgetIncidentResolve): Promise<BudgetIncident> {
+      const row = await incidents.findIncident(db, companyId, id);
+      if (!row) throw new NotFoundError("Budget incident not found", { incidentId: id });
+      if (row.status !== "open") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      const policy = await policies.findPolicy(db, companyId, row.policyId);
+      if (!policy) throw new NotFoundError("Budget policy not found", { policyId: row.policyId });
+      if (input.action === "raise_budget_and_resume") {
+        await policies.upsertPolicy(db, {
+          id: policy.id,
+          companyId,
+          scopeKind: policy.scopeKind,
+          scopeId: policy.scopeId,
+          windowKind: policy.windowKind,
+          amountCents: input.amountCents,
+          reservationCents: policy.reservationCents,
+          warnPercent: policy.warnPercent,
+          hardStopEnabled: policy.hardStopEnabled,
+          unpricedUsagePolicy: policy.unpricedUsagePolicy,
+          isActive: true,
+        });
+        await resumeScope(policy);
+      }
+      const resolved = await incidents.resolveIncident(db, id, input.action);
+      return {
+        ...incidents.toBudgetIncidentBase(resolved),
+        scopeName: await scopeName(db, companyId, row.scopeKind, row.scopeId),
+        suggestedAmountCents: suggestedAmountCents(Number(row.amountObservedCents), row.amountLimitCents),
+      };
+    },
+
+    /**
+     * The governance provider: a task carries a budget stall only when an open hard incident actually covers *it* —
+     * the whole company, the task's own project, or the agent the task is assigned to. Matching on nothing but
+     * `thresholdKind` would stamp `budget_hard_stop` on every task the recompute touched the moment one agent went
+     * over its own budget, which is the opposite of one sentence that says why *this* task stopped.
+     * `listOpenIncidents` is oldest first, so `find` returns the oldest covering incident, which is the one the
+     * inbox row for it is also ordered by.
+     */
+    async provider(tx: Executor, companyId: string, taskId: string) {
+      const task = await findTask(tx, companyId, taskId);
+      if (!task) return null;
+      const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
+      const covers = (row: incidents.IncidentRow): boolean => {
+        if (row.scopeKind === "company") return true;
+        if (row.scopeKind === "project") return task.projectId !== null && row.scopeId === task.projectId;
+        return agentId !== null && row.scopeId === agentId;
+      };
+      const open = (await incidents.listOpenIncidents(tx, companyId)).find((row) => row.thresholdKind === "hard" && covers(row));
+      if (!open) return null;
+      return { code: "budget_hard_stop" as const, params: { scope: await scopeName(tx, companyId, open.scopeKind, open.scopeId), window: open.windowKind }, since: open.createdAt };
+    },
+  };
+
+  // The two halves, each on its own hook. This split is the Decisions' rule, and it is the whole of it: settle inside
+  // the transaction so the ledger cannot drift, evaluate after it commits so a budget is never evaluated inside a finish.
+  deps.runs.onFinished((run, tx) => service.settleOnFinish(run, tx));
+  deps.runs.afterFinished((run) => service.evaluateAfterFinish(run));
+  return service;
+}
+
+export type BudgetService = ReturnType<typeof createBudgetService>;

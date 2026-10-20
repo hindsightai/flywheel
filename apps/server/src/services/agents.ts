@@ -221,6 +221,46 @@ export function createAgentService(deps: AgentServiceDeps) {
   }
 
   /**
+   * Everything a pause writes, on the caller's transaction. The reason is stored because the sentence the operator
+   * reads depends on it: a budget hard stop offers Keep paused / Raise the budget, the operator's own pause offers
+   * Resume.
+   */
+  async function pauseWithin(tx: Executor, companyId: string, id: string, reason: "manual" | "budget"): Promise<repo.AgentRow> {
+    const current = await repo.findAgent(tx, companyId, id);
+    if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
+    // Already paused: the status does not change, but the reason does, and `pausedForBudget` is what stops the
+    // cascade of finishes from re-pausing forever. The column only — the agent is already blocked and its pending
+    // wakes are already refused.
+    if (current.status === "paused") {
+      if (current.pauseReason === reason) return current;
+      return (await repo.updateAgent(tx, companyId, id, { pauseReason: reason }))!;
+    }
+    const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date(), pauseReason: reason });
+    await refusePendingWakesForAgent(tx, companyId, id, "agent_paused");
+    // A budget stop says so on the agent and on its tasks; the operator's own pause keeps P2's sentence.
+    if (reason === "budget") await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "budget_hard_stop", params: { agent: current.name, scope: current.name, window: "month" }, mirrorToTasks: true });
+    else await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });
+    return updated!;
+  }
+
+  /** The resume half. `onlyPauseReason` leaves an agent paused for any other reason exactly as it was. */
+  async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined }): Promise<repo.AgentRow> {
+    const current = await repo.findAgent(tx, companyId, id);
+    if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    if (current.status !== "paused") return current;
+    if (options.onlyPauseReason && current.pauseReason !== options.onlyPauseReason) return current;
+    const updated = await repo.updateAgent(tx, companyId, id, { status: "active", pausedAt: null, pauseReason: null });
+    await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
+    for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
+      if (task.status === "todo" || task.status === "in_progress") {
+        await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `resume:${updated!.updatedAt.toISOString()}`, requestedBy: null });
+      }
+    }
+    return updated!;
+  }
+
+  /**
    * The one way out of `pending_approval`, both ways. Declining retires rather than deletes, so the hire stays in the
    * record of what was asked for, and it gives up its reporting line and its key the way a retirement does.
    */
@@ -296,36 +336,16 @@ export function createAgentService(deps: AgentServiceDeps) {
       return present(db, row);
     },
 
-    async pause(companyId: string, id: string): Promise<Agent> {
-      const row = await db.transaction(async (tx) => {
-        const current = await repo.findAgent(tx, companyId, id);
-        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-        if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
-        if (current.status === "paused") return current;
-        const updated = await repo.updateAgent(tx, companyId, id, { status: "paused", pausedAt: new Date() });
-        await refusePendingWakesForAgent(tx, companyId, id, "agent_paused");
-        await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });
-        return updated!;
-      });
-      await deps.runs.cancelActiveForAgent(companyId, id, "Paused by the operator");
+    /** `reason` distinguishes the operator's pause from a budget hard stop, which answers a different sentence and offers different buttons. */
+    async pause(companyId: string, id: string, reason: "manual" | "budget" = "manual"): Promise<Agent> {
+      const row = await db.transaction((tx) => pauseWithin(tx, companyId, id, reason));
+      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : "Paused by the operator");
       return present(db, row);
     },
 
-    async resume(companyId: string, id: string): Promise<Agent> {
-      const row = await db.transaction(async (tx) => {
-        const current = await repo.findAgent(tx, companyId, id);
-        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-        if (current.status !== "paused") return current;
-        const updated = await repo.updateAgent(tx, companyId, id, { status: "active", pausedAt: null });
-        await deps.blockers.clearAgent(tx, { companyId, agentId: id, resolvedBy: "operator" });
-        for (const task of await listOpenTasksForAgent(tx, companyId, id)) {
-          if (task.status === "todo" || task.status === "in_progress") {
-            await deps.wakes.enqueue(tx, { companyId, agentId: id, taskId: task.id, reason: "manual", detail: `resume:${updated!.updatedAt.toISOString()}`, requestedBy: null });
-          }
-        }
-        return updated!;
-      });
-      return present(db, row);
+    /** `onlyPauseReason` makes a budget resume a no-op on an agent the operator paused by hand. */
+    async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined } = {}): Promise<Agent> {
+      return present(db, await db.transaction((tx) => resumeWithin(tx, companyId, id, options)));
     },
 
     /** The runtime records a failure that needs the operator (auth, configuration); the agent stops taking wakes until cleared. */

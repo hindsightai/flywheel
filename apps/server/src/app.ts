@@ -12,11 +12,14 @@ import { createSecretBox, loadInstanceKey } from "./crypto/secret-box";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { setCompanyPauseReason } from "./repos/companies";
+import { setProjectPauseReason } from "./repos/projects";
 import { activityRoutes } from "./routes/activity";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
 import { approvalRoutes } from "./routes/approvals";
+import { budgetRoutes } from "./routes/budgets";
 import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
@@ -42,6 +45,7 @@ import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createApprovalService, type ApprovalSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
+import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
 import { createGovernanceBlockers } from "./services/governance-blockers";
@@ -158,6 +162,20 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
+  // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
+  // project and company services, where an operator patch could reach them.
+  const budgets = createBudgetService({
+    db: deps.db,
+    log: deps.log,
+    costs,
+    agents,
+    runs,
+    setProjectPause: async (companyId, projectId, reason) => void (await setProjectPauseReason(deps.db, companyId, projectId, reason)),
+    setCompanyPause: async (companyId, reason) => void (await setCompanyPauseReason(deps.db, companyId, reason)),
+  });
+  // Budgets answer last, after approvals and interactions, so the recompute's oldest-cause order is the only thing
+  // that decides which sentence a task shows.
+  governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   const inbox = createInboxService({ db: deps.db });
   const overview = createOverviewService({ db: deps.db, inbox });
@@ -165,16 +183,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -218,6 +236,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));
   app.route("/", costRoutes({ costs, currentActor }));
+  app.route("/", budgetRoutes({ budgets }));
   app.route("/", secretRoutes({ secrets }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 

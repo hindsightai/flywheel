@@ -16,6 +16,8 @@ export interface AgentChanges {
   reportsToAgentId?: string | null;
   hiredByAgentId?: string | null;
   pausedAt?: Date | null;
+  /** Why it is paused: the operator's hand, or a budget hard stop (the two answer different sentences). `null` clears it on resume. */
+  pauseReason?: AgentRow["pauseReason"];
   lastError?: string | null;
   heartbeat?: HeartbeatPolicy;
   permissions?: AgentPermissions;

@@ -6,11 +6,13 @@ import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
 import { findCheckout } from "../repos/checkouts";
-import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
+import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
 import { claimDueWakes, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
+import type { BudgetService } from "../services/budgets";
+import type { CostService } from "../services/costs";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
@@ -27,6 +29,10 @@ export interface SchedulerDeps {
   blockers: BlockerService;
   /** An admitted wake clears what the runtime had left on the task, and leaves whatever the operator still owes. */
   governance: Pick<GovernanceBlockers, "release">;
+  /** The admission gate and the reservation: checked under the claim lock, held the moment the run row exists. */
+  budgets: Pick<BudgetService, "checkAdmission" | "hold">;
+  /** The daily cost cap reads the ledger, never `runs.cost_cents`. */
+  costs: Pick<CostService, "spentCentsForAgentToday">;
   tasks: Pick<TaskService, "blockStatus">;
   executor: RunExecutor;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
@@ -111,6 +117,7 @@ export function createScheduler(deps: SchedulerDeps) {
       taskSnapshot = {
         id: task.id,
         identifier: task.identifier,
+        projectId: task.projectId,
         status: task.status,
         assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
         openBlockers: (await listOpenBlockersForTask(tx, wake.companyId, task.id)).map((b) => b.identifier),
@@ -126,12 +133,13 @@ export function createScheduler(deps: SchedulerDeps) {
       lastRunFinishedAt = recent[0]?.finishedAt ?? null;
     }
     return {
-      agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
+      agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, pauseReason: agent.pauseReason, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
       harnessConfigured: deps.harnessConfigured(agent.harness),
       wake: { reason: wake.reason, taskId: wake.taskId },
       runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
-      costTodayCents: await sumCostCentsInWindow(tx, agent.id, window.start, window.end),
+      costTodayCents: await deps.costs.spentCentsForAgentToday(agent.id, now),
+      budget: await deps.budgets.checkAdmission(tx, { companyId: wake.companyId, agentId: agent.id, projectId: taskSnapshot?.projectId ?? null }),
       task: taskSnapshot,
       actionableTasks: wake.reason === "timer" ? await countActionableTasksForAgent(tx, wake.companyId, agent.id) : undefined,
       noProgressStreak,
@@ -147,7 +155,10 @@ export function createScheduler(deps: SchedulerDeps) {
       await refuseWake(tx, wake.id, "agent_gone", now);
       return { counter: "dropped", runId: null };
     }
-    const decision = decideAdmission(await snapshot(tx, wake, agent, now));
+    // Kept, rather than inlined into `decideAdmission`: the reservation below needs the task's project, which a run
+    // row does not carry.
+    const snap = await snapshot(tx, wake, agent, now);
+    const decision = decideAdmission(snap);
     if (decision.kind === "drop") {
       await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };
@@ -179,6 +190,8 @@ export function createScheduler(deps: SchedulerDeps) {
       retryOfRunId: payload.retryOfRunId ?? null,
       forceFreshSession: payload.forceFreshSession,
     });
+    // The reservation exists before the process does, so two wakes admitted in the same tick cannot both fit in the last of the budget.
+    await deps.budgets.hold(tx, run.id, { companyId: wake.companyId, agentId: agent.id, projectId: snap.task?.projectId ?? null });
     await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
     // The task is moving again, so the runtime's own sentence goes; a governance cause the operator has not answered stays,
     // because a run starting is not an answer, and the recompute restates the oldest one still open.

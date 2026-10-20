@@ -67,6 +67,19 @@ export async function updateProject(db: Executor, companyId: string, id: string,
   return row ?? null;
 }
 
+/**
+ * A budget is the only thing that pauses a project, so the column has its own setter rather than a `ProjectChanges`
+ * key the operator's patch could reach. Not a user-visible edit of the project, so `updated_at` is untouched.
+ */
+export async function setProjectPauseReason(db: Executor, companyId: string, id: string, reason: ProjectRow["pauseReason"]): Promise<ProjectRow | null> {
+  const [row] = await db
+    .update(projects)
+    .set({ pauseReason: reason })
+    .where(and(eq(projects.companyId, companyId), eq(projects.id, id)))
+    .returning();
+  return row ?? null;
+}
+
 /** `SELECT ... FOR UPDATE` on the project row: task identifiers read and increment `next_task_number` under it (spec §5). Always take `lockCompany` first (lock order company → project → document). */
 export async function lockProject(tx: Executor, companyId: string, id: string): Promise<ProjectRow | null> {
   const [row] = await tx

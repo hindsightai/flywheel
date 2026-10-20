@@ -69,6 +69,12 @@ export async function updateCompany(db: Executor, id: string, changes: CompanyCh
   return row ?? null;
 }
 
+/** A budget is the only thing that pauses a company; `CompanyChanges` deliberately has no key for it. */
+export async function setCompanyPauseReason(db: Executor, id: string, reason: CompanyRow["pauseReason"]): Promise<CompanyRow | null> {
+  const [row] = await db.update(companies).set({ pauseReason: reason }).where(eq(companies.id, id)).returning();
+  return row ?? null;
+}
+
 export async function deleteCompany(db: Executor, id: string): Promise<boolean> {
   const rows = await db.delete(companies).where(eq(companies.id, id)).returning({ id: companies.id });
   return rows.length > 0;

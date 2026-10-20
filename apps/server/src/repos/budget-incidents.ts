@@ -1,0 +1,59 @@
+import { and, asc, eq } from "drizzle-orm";
+import { budgetIncidents, type Executor } from "@hindsight-os/db";
+import type { BudgetIncident, BudgetScopeKind, BudgetWindowKind } from "@hindsight-os/shared";
+
+export type IncidentRow = typeof budgetIncidents.$inferSelect;
+export type NewIncidentRow = typeof budgetIncidents.$inferInsert;
+
+/** The stored half of a `BudgetIncident`; the service adds the scope's name and the amount it proposes. */
+export type BudgetIncidentBase = Omit<BudgetIncident, "scopeName" | "suggestedAmountCents">;
+
+export const toBudgetIncidentBase = (row: IncidentRow): BudgetIncidentBase => ({
+  id: row.id,
+  companyId: row.companyId,
+  policyId: row.policyId,
+  scopeKind: row.scopeKind as BudgetScopeKind,
+  scopeId: row.scopeId,
+  windowKind: row.windowKind as BudgetWindowKind,
+  windowStart: row.windowStart.toISOString(),
+  windowEnd: row.windowEnd.toISOString(),
+  thresholdKind: row.thresholdKind as "warn" | "hard",
+  amountLimitCents: row.amountLimitCents,
+  /** `numeric(20, 6)` reads back as a string (Library facts). */
+  amountObservedCents: Number(row.amountObservedCents),
+  status: row.status as BudgetIncident["status"],
+  resolution: row.resolution as BudgetIncident["resolution"],
+  resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
+  createdAt: row.createdAt.toISOString(),
+});
+
+/** `onConflictDoNothing` against `budget_incidents_open_unique`: one open incident per policy, window, and threshold, however often a run finishes. */
+export async function openIncident(db: Executor, row: NewIncidentRow): Promise<IncidentRow | null> {
+  const [inserted] = await db.insert(budgetIncidents).values(row).onConflictDoNothing().returning();
+  return inserted ?? null;
+}
+
+export async function findIncident(db: Executor, companyId: string, id: string): Promise<IncidentRow | null> {
+  const [row] = await db
+    .select()
+    .from(budgetIncidents)
+    .where(and(eq(budgetIncidents.companyId, companyId), eq(budgetIncidents.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Oldest first, so the inbox's age order and this list agree. */
+export async function listOpenIncidents(db: Executor, companyId: string): Promise<IncidentRow[]> {
+  return db
+    .select()
+    .from(budgetIncidents)
+    .where(and(eq(budgetIncidents.companyId, companyId), eq(budgetIncidents.status, "open")))
+    .orderBy(asc(budgetIncidents.createdAt), asc(budgetIncidents.id));
+}
+
+/** The operator answered the one question; the row is the record of which answer. */
+export async function resolveIncident(db: Executor, id: string, resolution: "keep_paused" | "raise_budget_and_resume"): Promise<IncidentRow> {
+  const [row] = await db.update(budgetIncidents).set({ status: "resolved", resolution, resolvedAt: new Date() }).where(eq(budgetIncidents.id, id)).returning();
+  if (!row) throw new Error("update of budget_incidents returned no row");
+  return row;
+}
