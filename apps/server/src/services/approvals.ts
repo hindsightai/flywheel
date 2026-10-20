@@ -62,6 +62,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       title: input.title,
       rationale: input.rationale,
       payload: input.payload,
+      subject: input.subject,
       requestedByKind: requestedBy?.kind ?? null,
       requestedById: requestedBy?.id ?? null,
     });
@@ -147,6 +148,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
         const changes: Partial<typeof row> = { status: "pending", decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null };
         if (input.rationale !== undefined) changes.rationale = input.rationale;
         if (input.payload !== undefined) changes.payload = input.payload;
+        if (input.subject !== undefined) changes.subject = input.subject;
         const updated = (await repo.updateApproval(tx, id, changes))!;
         for (const taskId of await repo.listTaskIdsForApproval(tx, companyId, id)) await deps.governance.recompute(tx, companyId, taskId);
         return repo.toApproval(updated);

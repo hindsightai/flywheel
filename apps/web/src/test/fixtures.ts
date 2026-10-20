@@ -3,6 +3,7 @@ import type {
   Agent,
   AgentApiKey,
   AgentHired,
+  Approval,
   BlockedReason,
   BlockedReasonCode,
   BlockedReasonParams,
@@ -67,6 +68,7 @@ export const ids = {
   wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
   key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
   key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
+  approval: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffb",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -531,6 +533,32 @@ export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
     runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
     today: { runs: 3, costCents: 5, failed: 1 },
     feed: overview().recentActivity,
+    ...overrides,
+  };
+}
+
+// ---- P3: governance ----
+
+/**
+ * One pending approval asked for by the CMO. `subject` defaults to `unrenderable` — the shape an approval whose
+ * requester sent nothing renderable reads as — so a test that cares about a subject passes the one it is about.
+ */
+export function approval(overrides: Partial<Approval> = {}): Approval {
+  return {
+    id: ids.approval,
+    companyId: ids.company,
+    kind: "generic",
+    status: "pending",
+    title: "Publish the launch post",
+    rationale: "It is ready to go out.",
+    payload: {},
+    subject: { kind: "unrenderable" },
+    requestedBy: { kind: "agent", id: ids.cmo },
+    decisionNote: null,
+    decidedBy: null,
+    decidedAt: null,
+    createdAt: at,
+    updatedAt: at,
     ...overrides,
   };
 }

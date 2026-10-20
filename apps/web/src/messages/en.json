@@ -591,6 +591,15 @@
       "created": "{title} created"
     }
   },
+  "approvals": {
+    "evidence": "Identifiers and references",
+    "evidenceId": "Approval",
+    "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
+    "postImageAlt": "Image attached to the post",
+    "postAt": "Goes out {at}",
+    "postNow": "Goes out as soon as you approve",
+    "overrideAmounts": "Limit ${limit} · spent ${observed}"
+  },
   "agents": {
     "title": "Agents",
     "subtitle": "Everyone hired into this company.",

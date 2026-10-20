@@ -448,6 +448,8 @@ export function createAgentService(deps: AgentServiceDeps) {
             kind: "hire_agent",
             title: `Hire ${agent.name}`,
             rationale: input.rationale,
+            // The subject is what the hire already decided — no new input, and the card shows who would start.
+            subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter },
             payload: { agentId: agent.id, role: agent.role, ...(input.taskId ? { taskId: input.taskId } : {}) },
             taskIds: input.taskId ? [input.taskId] : [],
           },

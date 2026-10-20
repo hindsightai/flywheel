@@ -18,6 +18,7 @@ export function toApproval(row: ApprovalRow): Approval {
     title: row.title,
     rationale: row.rationale,
     payload: row.payload,
+    subject: row.subject,
     requestedBy: toActor(row.requestedByKind, row.requestedById),
     decisionNote: row.decisionNote,
     decidedBy: toActor(row.decidedByKind, row.decidedById),

@@ -175,4 +175,25 @@ describe("approvals", () => {
     // Nobody may decide through the agent door, whatever its claims say.
     expect((await ctx.request("POST", `/api/v1/agents/me/approvals/${run.id}/approve`, {}, asAgent(agent.apiKey.token))).status).toBe(404);
   });
+
+  it("stores the subject the agent sent and gives it back on the row, the detail, and the inbox", async () => {
+    const { id, agent } = await company();
+    const task = (await createTask(ctx, id, { title: "Launch", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const subject = { kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" };
+    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Publish the launch post", rationale: "It is ready.", subject, taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    expect((await asked.json()).subject).toEqual(subject);
+    const approval = (await (await ctx.request("GET", `/api/v1/companies/${id}/approvals`)).json()).items[0] as { id: string; subject: { kind: string; body: string } };
+    expect(approval.subject).toMatchObject({ kind: "post", body: "We shipped it." });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/approvals/${approval.id}`)).json()).subject.kind).toBe("post");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/inbox`)).json()).decisions[0].approval.subject.kind).toBe("post");
+  });
+
+  it("gives a hire approval a hire subject and an approval with no subject the honest fallback", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { apiKey: { token: string } };
+    const hired = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, asAgent(ceo.apiKey.token))).json()) as { approval: { subject: { kind: string; name: string; role: string } } };
+    expect(hired.approval.subject).toMatchObject({ kind: "hire", name: "Intern", role: "engineer" });
+    const bare = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Something" }, asAgent(ceo.apiKey.token))).json()) as { subject: { kind: string } };
+    expect(bare.subject.kind).toBe("unrenderable");
+  });
 });

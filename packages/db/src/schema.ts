@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -664,6 +664,9 @@ export const approvals = hos.table(
     title: text("title").notNull(),
     rationale: text("rationale").notNull().default(""),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    /** What is being approved, rendered as the thing itself by the web (roadmap allowed enhancement 2). A row written
+     * before 0007, or by a requester that sent nothing renderable, reads as `unrenderable` and the card says so. */
+    subject: jsonb("subject").$type<ApprovalSubject>().notNull().default(sql`'{"kind":"unrenderable"}'::jsonb`),
     requestedByKind: actorKind("requested_by_kind"),
     requestedById: uuid("requested_by_id"),
     decisionNote: text("decision_note"),

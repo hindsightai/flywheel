@@ -1,4 +1,4 @@
-import { Approval, ApprovalDecision } from "./approvals";
+import { Approval, ApprovalDecision, ApprovalSubject } from "./approvals";
 import { BLOCKED_REASON_CODES, isNeedsYou } from "./blockers";
 import { BudgetPolicyUpsert } from "./budgets";
 import { Inbox } from "./inbox";
@@ -8,7 +8,7 @@ import { AgentTrustPatch } from "./trust";
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const at = "2026-10-19T00:00:00.000Z";
 /** Module scope, beside ID and at: Task 10 adds a second top-level describe that parses `{ ...base, subject }`. */
-const base = { id: ID, companyId: ID, kind: "hire_agent", status: "pending", title: "Hire an Engineer", rationale: "We need one.", payload: { agentId: ID }, requestedBy: { kind: "agent", id: ID }, decisionNote: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
+const base = { id: ID, companyId: ID, kind: "hire_agent", status: "pending", title: "Hire an Engineer", rationale: "We need one.", payload: { agentId: ID }, subject: { kind: "unrenderable" }, requestedBy: { kind: "agent", id: ID }, decisionNote: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
 
 describe("approvals", () => {
   it("parses an approval and rejects an unknown kind", () => {
@@ -52,5 +52,23 @@ describe("budgets, blockers, inbox, trust", () => {
   it("trust patch allows preset, extras, revocations, boundary, and assignment only", () => {
     expect(AgentTrustPatch.parse({ preset: "low_trust_review", boundary: { allowedToolClasses: ["git.read"], projectIds: [ID] } }).preset).toBe("low_trust_review");
     expect(AgentTrustPatch.safeParse({ claims: ["company:admin"] }).success).toBe(false);
+  });
+});
+
+describe("approval subjects", () => {
+  it("accepts a post, a document, a task action, a hire, and a budget override, and rejects an unknown subject", () => {
+    expect(ApprovalSubject.parse({ kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: at }).kind).toBe("post");
+    // Narrowed through `kind` so the union typechecks: a document with no previous body is an original, not a revision.
+    const doc = ApprovalSubject.parse({ kind: "document", title: "Launch post", body: "# Launch" });
+    expect(doc.kind).toBe("document");
+    expect(doc.kind === "document" ? doc.previousBody : undefined).toBeNull();
+    expect(ApprovalSubject.parse({ kind: "task_action", action: "Publish the launch post", taskIdentifier: "OPS-12", taskTitle: "Launch" }).kind).toBe("task_action");
+    expect(ApprovalSubject.parse({ kind: "hire", name: "Intern", role: "engineer", title: "Engineer", charter: "Ship the site." }).kind).toBe("hire");
+    expect(ApprovalSubject.parse({ kind: "budget_override", scopeName: "Writer", windowKind: "month", limitCents: 1000, observedCents: 1200 }).kind).toBe("budget_override");
+    // The honest fallback: an approval that cannot show its subject says so rather than showing an id.
+    expect(ApprovalSubject.parse({ kind: "unrenderable" }).kind).toBe("unrenderable");
+    expect(ApprovalSubject.safeParse({ kind: "linkedin_package", id: ID }).success).toBe(false);
+    // Every approval has one; an older row with no subject reads as unrenderable.
+    expect(Approval.parse({ ...base, subject: { kind: "unrenderable" } }).subject.kind).toBe("unrenderable");
   });
 });
