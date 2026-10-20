@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createLocalBackend } from "../environments/local";
 import type { AdapterExecutionContext } from "./contract";
 
 export interface RecordingContext extends AdapterExecutionContext {
@@ -8,8 +9,8 @@ export interface RecordingContext extends AdapterExecutionContext {
   sessions: { sessionId: string; model: string | null }[];
 }
 
-/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, and a never-aborting signal. */
-export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
+/** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
@@ -36,6 +37,8 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     mcp: { name: "hindsight_os", command: process.execPath, args: ["-e", ""], env },
     session: overrides.session ?? null,
     forceFreshSession: false,
+    // The default is what every adapter did before the seam existed, so an existing adapter test needed no edit.
+    exec: overrides.exec ?? createLocalBackend(),
     signal: overrides.signal ?? new AbortController().signal,
     logs: { stdout: [], stderr: [] },
     events: [],

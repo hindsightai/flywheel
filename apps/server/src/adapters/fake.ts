@@ -37,6 +37,10 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     kind: "fake",
     label: "Fake (testing)",
     description: "Echoes the task back as a comment. For tests and demos only.",
+    /** Every driver: this adapter calls the agent API in-process and never uses `ctx.exec`, so where it "runs" is
+     *  not a fact about it. It is registered only under HOS_FAKE_ADAPTER=1, so no operator is being promised
+     *  anything; what this does is let the lease seam be tested end to end without a real CLI. */
+    drivers: ["local", "ssh", "sandbox"],
     binary: null,
     install: null,
     apiKeyEnv: null,

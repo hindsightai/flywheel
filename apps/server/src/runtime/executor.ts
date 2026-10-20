@@ -5,6 +5,7 @@ import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
+import { createLocalBackend } from "../environments/local";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
@@ -171,6 +172,9 @@ export function createExecutor(deps: ExecutorDeps) {
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
         forceFreshSession: run.forceFreshSession,
+        // Task 10 replaces this with the backend of the environment the run acquired a lease in; until then
+        // every run is where it has always been, which is a child process of this server.
+        exec: createLocalBackend(),
         signal: controller.signal,
         onLog: async (stream, chunk) => {
           producedOutput = true;

@@ -67,6 +67,8 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     kind: "codex_local",
     label: "Codex",
     description: "Runs the codex CLI on this machine with your existing login.",
+    /** Local only until the agent-runtime images put the codex CLI on a sandbox's PATH (P4b). */
+    drivers: ["local"],
     binary: "codex",
     install: "npm install -g @openai/codex",
     apiKeyEnv: "OPENAI_API_KEY",
