@@ -111,12 +111,14 @@ lease a provider refused to tear down stays on that list, with the provider's ow
 **The sentence on a task.** When work is not moving, the task says why in one plain sentence — on the task, the board
 card, the agents table, and the Inbox. "Wren Ito is paused. Resume the agent to continue." is something only you can
 clear, and those group under **Needs you**. "Wren Ito is busy with another task; this one is queued behind it." is the
-runtime's own business, and those group under **Waiting** — they clear themselves. You never have to read run output
-to find out which it is: every cause is stored as data, and the sentence is the whole story.
+runtime's own business, and those group under **Waiting** — they clear themselves. Which of the two it is never
+requires reading run output: every cause is stored as data, and the sentence names it.
 
 **Where run output lives.** Each run is a row in the thread where it happened: who worked, for how long, what it did,
 what it cost, and its comments. The raw output of the coding tool is behind a collapsed "Run output" on that row and
-on the run's own page (an agent's Runs tab lists them). It is there for curiosity, never for diagnosis.
+on the run's own page (an agent's Runs tab lists them). The sentence is meant to be enough for deciding what to do
+next; the output is there for when you want to see exactly what the coding tool did, and it is nobody's job to tell
+you not to look.
 
 **The web app.** The browser calls the API same-origin at `/api/v1/*`, which the web app forwards to the API server at
 request time, so there is no CORS and no port baked into the build. `/` opens the last company you used (remembered in

@@ -273,7 +273,7 @@
     "cancelled": "Cancelled",
     "scheduledRetry": "Waiting to retry at {at}",
     "output": "Run output",
-    "outputHint": "The raw output of the coding tool. You never need to read it; the sentence above says what matters.",
+    "outputHint": "The coding tool's own output, exactly as it was written.",
     "outputEmpty": "No output yet.",
     "loadMore": "Load earlier output",
     "cancel": "Cancel run",
@@ -282,7 +282,7 @@
     "retried": "Retry queued",
     "wake": "Wake",
     "woken": "{agent} woken",
-    "comments": "{count} comments",
+    "comments": "{count, plural, one {# comment} other {# comments}}",
     "status": {
       "queued": "Queued",
       "running": "Running",

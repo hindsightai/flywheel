@@ -79,7 +79,12 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       // The run block names itself by what it is doing ("<agent> is working", then "Finished"); a comment by its author.
       await expect(thread.getByRole("article", { name: /is working|is about to start/ })).toBeVisible();
       await expect(thread.getByRole("article", { name: engineer.name, exact: true })).toContainText("Fake agent received", { timeout: 30_000 });
-      await expect(thread.getByRole("article", { name: "Finished" })).toBeVisible({ timeout: 30_000 });
+      const finished = thread.getByRole("article", { name: "Finished" });
+      await expect(finished).toBeVisible({ timeout: 30_000 });
+      // One comment is one comment. This read "1 comments" on a real screen; the catalogue now carries a plural and
+      // this is the only place the real formatter renders it, since the jest translator is a stand-in.
+      await expect(finished).toContainText("1 comment");
+      await expect(finished).not.toContainText("1 comments");
       const header = page.getByTestId("task-header");
       await expect(header).toContainText("In progress");
       // The run advanced the task, so no cause is on screen anywhere (the sentence is the only place one would show).

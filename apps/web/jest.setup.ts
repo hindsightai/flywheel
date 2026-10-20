@@ -7,11 +7,31 @@ type Node = string | { [k: string]: Node };
 const mockGet = (obj: Node, path: string): Node | undefined =>
   path.split(".").reduce<Node | undefined>((cur, k) => (cur && typeof cur === "object" ? cur[k] : undefined), obj);
 
+/**
+ * `{count, plural, one {# comment} other {# comments}}` — the one ICU form the catalogue uses.
+ *
+ * Without this the mock renders the pattern itself, so a test sees a wall of braces while the product renders
+ * English. A mock that answers differently from the thing it stands in for is worse than no mock: the first ICU
+ * message added to this catalogue was caught only because its test printed the raw pattern, and the next one would
+ * have been "fixed" by writing the pattern into the expectation.
+ */
+const mockPlural = (template: string, values: Record<string, string | number>): string =>
+  template.replace(/\{(\w+),\s*plural\s*,\s*((?:\w+\s*\{[^{}]*\}\s*)+)\}/g, (whole, name: string, arms: string) => {
+    const count = values[name];
+    if (typeof count !== "number") return whole;
+    const branches = new Map<string, string>();
+    for (const match of arms.matchAll(/(\w+)\s*\{([^{}]*)\}/g)) branches.set(match[1] ?? "", match[2] ?? "");
+    const exact = branches.get(`=${count}`);
+    const chosen = exact ?? (count === 1 ? branches.get("one") : undefined) ?? branches.get("other") ?? "";
+    return chosen.replace(/#/g, String(count));
+  });
+
 const mockBuildT = (ns?: string) => {
   const section = ns ? mockGet(mockMessages as Node, ns) : (mockMessages as Node);
   const t = (key: string, values?: Record<string, string | number>) => {
     let v = mockGet(section as Node, key);
     if (typeof v !== "string") return key;
+    v = mockPlural(v, values ?? {});
     for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
     return v;
   };

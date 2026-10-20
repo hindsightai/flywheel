@@ -11,6 +11,36 @@ const logUrl = (offset: number) => `${base}/runs/${ids.run1}/log?offset=${offset
 const TAIL = 65_536;
 
 describe("RunOutput", () => {
+  /**
+   * Three things an operator said about this row, all of them fair.
+   *
+   * The description used to sit inside the `<summary>`, which is the fold's control. A summary carries
+   * `select-none` so a drag does not toggle the fold, so the description could not be selected or copied — the one
+   * piece of text on the row somebody might want to quote. It is now ordinary prose in the panel.
+   *
+   * And it used to read "You never need to read it; the sentence above says what matters", on a finished run where
+   * there is no sentence above: a sentence only appears when something is wrong. It told the reader not to look,
+   * and pointed at nothing.
+   */
+  it("keeps the control and the description apart, so the description can be read and copied", async () => {
+    mockFetch([{ path: logPath, body: { runId: ids.run1, offset: 0, content: "hello", nextOffset: null, totalBytes: 5 } }]);
+    renderWithProviders(<RunOutput run={liveRun({ logBytes: 5 })} companyId={ids.company} live={false} defaultOpen />);
+    const summary = document.querySelector("summary")!;
+    // The control says what it opens, and nothing else.
+    expect(summary.textContent?.trim()).toBe("Run output");
+    const hint = await screen.findByText(/The coding tool's own output/);
+    expect(summary.contains(hint)).toBe(false);
+    // Nothing in the panel is unselectable; the class that makes a summary safe to drag does not belong on prose.
+    expect(hint.closest(".select-none")).toBeNull();
+  });
+
+  it("does not tell the reader there is a sentence above, because on a finished run there is not", async () => {
+    mockFetch([{ path: logPath, body: { runId: ids.run1, offset: 0, content: "hello", nextOffset: null, totalBytes: 5 } }]);
+    renderWithProviders(<RunOutput run={liveRun({ logBytes: 5 })} companyId={ids.company} live={false} defaultOpen />);
+    const hint = await screen.findByText(/The coding tool's own output/);
+    expect(hint.textContent).not.toMatch(/never need|sentence above/i);
+  });
+
   it("follows the tail as the live run keeps writing past the window", async () => {
     // One stateful chunk: the log grows under the viewer, so every refetch answers with what the tail holds now.
     let chunk = { runId: ids.run1, offset: 0, content: "the first bytes", nextOffset: null as number | null, totalBytes: 15 };

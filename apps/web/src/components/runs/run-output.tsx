@@ -21,12 +21,16 @@ export function RunOutput({ run, companyId, live, defaultOpen = false }: { run: 
   const log = useRunLog(companyId, run.id, offset, { enabled: open, refetchMs: live ? 3000 : false });
   return (
     <details open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)} className="rounded-[10px] border border-border/60 bg-muted/30">
-      <summary className="cursor-pointer select-none px-3 py-2 text-[12px] font-medium text-muted-foreground">
-        {t("output")}
-        <span className="ml-2 font-normal">{t("outputHint")}</span>
-      </summary>
+      {/*
+        The summary is the control, and nothing else. The description used to live inside it, which made it part of
+        the click target and, because a summary needs `select-none` to stop a drag from toggling the fold, made it
+        impossible to select or copy — the one piece of text on this row somebody might want to quote. It now sits
+        in the panel, as ordinary prose, where it can be read and copied like any other text.
+      */}
+      <summary className="cursor-pointer select-none px-3 py-2 text-[12px] font-medium text-muted-foreground">{t("output")}</summary>
       {open ? (
         <div className="flex flex-col gap-2 px-3 pb-3">
+          <p className="text-[12px] leading-[17px] text-muted-foreground">{t("outputHint")}</p>
           {offset > 0 ? (
             <Button
               variant="ghost"

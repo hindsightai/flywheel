@@ -80,10 +80,19 @@ describe("LiveRunBlock", () => {
     const block = await screen.findByRole("article", { name: "Finished" });
     // The sentence and the badge sit in a polite live region, so the change of state is announced.
     expect(block.querySelector('[aria-live="polite"]')).toHaveTextContent("Finished");
-    expect(block).toHaveTextContent("1 comments");
+    // One comment is one comment. This read "1 comments" on a real screen, next to a sentence about how carefully
+    // the product chooses its words.
+    expect(block).toHaveTextContent("1 comment");
+    expect(block).not.toHaveTextContent("1 comments");
     expect(block).toHaveTextContent("$0.02");
     expect(within(block).queryByRole("button", { name: "Cancel run" })).toBeNull();
     expect(within(block).queryByRole("status")).toBeNull();
+  });
+
+  it("counts more than one comment as comments", async () => {
+    mockFetch(routes());
+    renderWithProviders(<LiveRunBlock run={run({ effects: { comments: 3, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false }, costCents: 2, billedCents: 2 })} task={taskDetail()} companyId={ids.company} />);
+    expect(await screen.findByRole("article", { name: "Finished" })).toHaveTextContent("3 comments");
   });
 
   it("explains a failed run with the task's sentence, never the code, and offers Retry now", async () => {
