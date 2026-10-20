@@ -47,15 +47,40 @@ screen with no sentence.
    second code rather than a parameter, because the sentence renderer substitutes placeholders and does not choose
    between clauses. It stays in `NEEDS_YOU_CODES` and promises no retry.
 
-**A fifth thing, seen once and not diagnosed. Do not file it as noise.** On the first full `pnpm e2e` run after these
-fixes, `governance.spec.ts` failed at line 129: after the operator submits an answer, no element should carry
-`data-blocked-code="question_pending"`, and one still did. It passed on the next two full runs and on its own, so it
-is intermittent. What makes it worth keeping is the *shape* of the failure rather than the fact of it. Playwright's
-log shows the locator resolving to 2 elements, then to 1 element for the remaining thirty polls — it never cleared
-inside the 15 s window. A race that resolves would have gone to 0. One instance of `components/blocked-reason.tsx`
-updated and another did not, which reads like a query that was not invalidated rather than timing noise, and the run
-that failed took 17.6 s against 2.9 s for the run that passed, so it showed up under load. Nobody has looked at which
-two places were showing the sentence. Not caused by the four fixes above: none of them touches the question path.
+**The fifth thing was not a flake. It was the worst bug found all day.** `governance.spec.ts` failed once under load
+because a task still said `question_pending` after the operator had answered. Investigating it found a real race, now
+fixed on `governance-race`.
+
+The sentence on a task is a read-modify-write: ask every governance provider what is still open, decide, write the
+answer. Nothing held the task while that happened. A recompute asks the providers and is told a question is pending;
+the operator answers and their transaction clears the sentence and commits; the recompute then writes
+`question_pending` back. **The interaction is answered and the task asks for an answer forever**, because the only
+thing that clears such a sentence is the answer the operator already gave. A stall sentence is a promise, and that one
+is a lie with no expiry.
+
+Three things worth carrying forward from it.
+
+1. **The window is between the provider read and the write, and nowhere else.** The write is an UPDATE and takes the
+   row lock by itself, so two writers that both reach it already serialize. That is why it is rare — six full
+   end-to-end runs did not reproduce it — and it is the trap in testing it. The first version of the regression tests
+   held a transaction open *after* the write, proved nothing, and passed just as happily with the fix removed. The
+   committed tests hold a registered test provider instead, which is where the real delay lives, and both were
+   confirmed to fail with the lock taken back out.
+2. **`FOR UPDATE` outside a transaction is not a lock.** `blockAgent` passed `executor ?? db` straight into `block`,
+   so on the executor's path the new lock did nothing at all. Both agent writers now open a transaction when they
+   have none; every other caller already passes null or a real one.
+3. **A suite that holds a lock needs a database of its own.** Suites share one and `reset()` truncates every table,
+   which waits for an exclusive lock. The new tests hold locks on purpose, and the first full run after adding them
+   failed in `onboarding.test.ts` — an unrelated file, timing out, for no reason visible in it. `createTestContext`
+   now takes `databaseSuffix` and the race suite uses it.
+
+**And the suite's long-standing flake was the same kind of bug, not test noise.** `routes/harnesses.test.ts` failing
+roughly one gate run in three had been diagnosed and left. Reading the token out of the terminal kicked off the vault
+write and killed the terminal on the next line without awaiting either; the exit handler then wrote "Claude Code
+ended the sign-in without a token" over a sign-in whose token was already on its way to the vault. **On a slow write
+the operator is told a sign-in failed that actually worked.** The session now records that it is capturing, so the
+exit it asked for is expected and the store alone decides the outcome; the test waits for the outcome instead of
+twenty milliseconds. Two unit tests hold the write open, both confirmed to fail with the fix removed.
 
 **The lesson for P4b and anything after it.** Three of these four were in the first ninety seconds of a new user's
 path, and the one subsystem built to catch exactly this — the stall sentence — worked correctly on the one of them it
