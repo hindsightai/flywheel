@@ -1,0 +1,54 @@
+"use client";
+
+import { useState } from "react";
+import { Plug } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Button } from "@hindsight-os/ui";
+import { useToolConnections } from "@/lib/api/tool-access";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { ConnectionCard } from "@/components/apps/connection-card";
+import { NewConnectionDialog } from "@/components/apps/new-connection-dialog";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { TableSkeleton } from "@/components/page-skeleton";
+
+/**
+ * What your agents can reach, and whether it is working. One primary action — Connect a tool — in the header,
+ * so the empty state can say what a connection is for without offering a second copy of the same button.
+ */
+export function AppsPage() {
+  const company = useCompany();
+  const t = useTranslations("apps");
+  const connections = useToolConnections(company.id);
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <Button variant="gradient" size="sm" onClick={() => setDialogOpen(true)}>
+            {t("connect")}
+          </Button>
+        }
+      />
+      {connections.isPending ? (
+        <TableSkeleton rows={3} />
+      ) : connections.error ? (
+        <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />
+      ) : connections.data.length === 0 ? (
+        <EmptyState icon={Plug} title={t("empty")} description={t("emptyHint")} />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {connections.data.map((connection) => (
+            <ConnectionCard key={connection.id} connection={connection} slug={company.slug} />
+          ))}
+        </ul>
+      )}
+      {/* Mounted only while open: the form reads the vault's key list, and a closed dialog should ask nothing. */}
+      {dialogOpen ? <NewConnectionDialog companyId={company.id} open onOpenChange={setDialogOpen} /> : null}
+    </PageContainer>
+  );
+}
