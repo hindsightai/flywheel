@@ -3586,7 +3586,7 @@ The centre of P5a. One endpoint: an agent, inside a run, asks for a tool by name
 - Test: `apps/server/src/routes/agent-tools.test.ts` (new), `apps/server/src/runtime/executor-env.test.ts` (new), `apps/server/src/routes/tool-audit.test.ts` (new)
 - Reuses, does not redefine: `aConnection`, `bind` (Task 4 Step 0), `aPolicy` (Task 8 Step 0)
 
-- [ ] **Step 0: `aGrantedCatalog`, written in full**
+- [x] **Step 0: `aGrantedCatalog`, written in full**
 
 The fixture the whole task runs on, and the one Task 10 and Task 11 import. It goes in `apps/server/src/test/fixtures.ts`.
 
@@ -3634,7 +3634,7 @@ export async function aGrantedCatalog(ctx: TestContext, toolNames: string[], opt
 
 **`withRun: false` returns a standing key with no run header**, which is the shape the "a call without a run is refused" test needs — see the note beside that test for which status that is.
 
-- [ ] **Step 1: Write the guard-rail test first**
+- [x] **Step 1: Write the guard-rail test first**
 
 `apps/server/src/runtime/executor-env.test.ts`. This one exists to fail loudly if anyone ever widens the child's environment, and it is written before a line of the invocation path.
 
@@ -3679,7 +3679,7 @@ describe("the agent's child environment", () => {
 });
 ```
 
-- [ ] **Step 2: Write the invocation tests**
+- [x] **Step 2: Write the invocation tests**
 
 `apps/server/src/routes/agent-tools.test.ts`:
 
@@ -3844,7 +3844,7 @@ describe("an agent calls a tool", () => {
 });
 ```
 
-- [ ] **Step 3: Run them and watch them fail**
+- [x] **Step 3: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/runtime/executor-env.test.ts src/routes/agent-tools.test.ts
@@ -3852,7 +3852,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: the first two guard-rail assertions **pass already** (nothing has changed `HARNESS_SECRET_KEYS`) and the rest 404. That is the right shape: the guard rail is a tripwire, not a feature.
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 `apps/server/src/services/tool-invocations.ts`. One method does the work, in six steps that each write a `tool_call_events` row so a half-finished call can be read afterwards.
 
@@ -3898,7 +3898,7 @@ The details that matter:
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
 ```
 
-- [ ] **Step 5: The routes and the allowlist**
+- [x] **Step 5: The routes and the allowlist**
 
 Agent-facing (`routes/agent-tools.ts`):
 
@@ -3915,7 +3915,7 @@ Operator-facing (`routes/tool-audit.ts`):
 
 **`doc.paths` grows by 5**: `/api/v1/agents/me/tools`, `/api/v1/agents/me/tools/{name}/call`, `/api/v1/companies/{companyId}/tool-invocations`, `…/tool-invocations/{id}`, `…/tool-audit`. The components are `AgentTool`, `AgentToolList`, `AgentToolCall`, `AgentToolResult`, `ToolValueSummary`, `ToolInvocationSummary`, `ToolInvocationList`, `ToolInvocationDetail` (the summary plus its `tool_call_events`), `ToolAuditEvent`, `ToolAuditEventList`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -3923,7 +3923,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+18** (3 executor-env, 14 agent-tools, 1 audit) and every existing test still green — in particular `agent-surface.test.ts`, whose route-table walk now covers eleven more operator routes, and `openapi.test.ts`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): the tool invocation path with policy enforcement, redaction and an audit trail
