@@ -48,4 +48,26 @@ describe("ApprovalSubject", () => {
     // The subject is above the disclosure in the DOM, so it is what the operator reads first.
     expect(screen.getByText("We shipped it.").compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  // P5a: the call itself on the card, so a tool approval is decided from what would happen, not from an id.
+  it("renders a tool call as the call: the tool, the connection, the effect, and the arguments", () => {
+    renderWithProviders(
+      <ApprovalSubject
+        approval={approval({ kind: "tool_action", subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] } })}
+      />,
+    );
+    expect(screen.getByText("notion__create_page")).toBeInTheDocument();
+    expect(screen.getByText("Notion (team)")).toBeInTheDocument();
+    expect(screen.getByText("Writes")).toBeInTheDocument();
+    expect(screen.getByText("title")).toBeInTheDocument();
+    expect(screen.getByText("Q4 plan")).toBeInTheDocument();
+  });
+
+  it("a tool call with no arguments says so rather than showing an empty list, and keeps its identifiers folded away", () => {
+    renderWithProviders(
+      <ApprovalSubject approval={approval({ kind: "tool_action", payload: { invocationId: "inv-1" }, subject: { kind: "tool_call", toolName: "notion__search_pages", connectionName: "Notion (team)", riskLevel: "read", argumentsPreview: [] } })} />,
+    );
+    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Identifiers and references" })).toHaveAttribute("aria-expanded", "false");
+  });
 });

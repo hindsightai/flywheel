@@ -1,7 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentTrust, api, company, ids, project } from "@/test/fixtures";
+import type { AgentTrust } from "@hindsight-os/shared";
+import { agentTrust, api, company, ids, project, secretDetail, secretList } from "@/test/fixtures";
 import { failingFetch, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TrustSection } from "./trust-section";
@@ -80,5 +81,41 @@ describe("TrustSection", () => {
     failingFetch();
     open();
     expect(await screen.findByText("The API is unreachable. Start it with pnpm dev.")).toBeInTheDocument();
+  });
+
+  // --- P5a: the two controls the reviewed boundary never had, and the Save gate that kept them unsaveable ---
+
+  it("a reviewed agent's tool classes and credentials can both be chosen, and Save is reachable with only those", async () => {
+    const user = userEvent.setup();
+    const reviewed = agentTrust({ preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [], allowedSecretBindings: [] } });
+    const calls = mockFetch([
+      { path: trustPath, body: reviewed },
+      { path: `${base}/projects`, body: { items: [project()] } },
+      { path: `${base}/secrets`, body: secretList([secretDetail({ key: "NOTION_TOKEN" })]) },
+      { method: "PATCH", path: trustPath, status: 200, body: (b: unknown) => agentTrust({ preset: "low_trust_review", boundary: (b as { boundary: AgentTrust["boundary"] }).boundary }) },
+    ]);
+    open();
+    // Neither control existed before P5a: `allowedToolClasses` was stored, unread and uneditable, and a boundary
+    // whose only content was tool classes or secret keys could not be saved at all.
+    await user.click(await screen.findByLabelText("Tools this agent may use"));
+    await user.click(await screen.findByRole("option", { name: "Read a repository" }));
+    await user.click(screen.getByLabelText("Credentials this agent may use"));
+    await user.click(await screen.findByRole("option", { name: "NOTION_TOKEN" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Trust saved"));
+    const patched = calls.find((c) => c.method === "PATCH")?.body as { boundary: { allowedToolClasses: string[]; allowedSecretBindings: string[] } };
+    expect(patched.boundary.allowedToolClasses).toEqual(["git.read"]);
+    expect(patched.boundary.allowedSecretBindings).toEqual(["NOTION_TOKEN"]);
+    expect(await screen.findByText("NOTION_TOKEN")).toBeInTheDocument();
+  });
+
+  it("neither control is shown for a standard agent", async () => {
+    mockFetch(routes());
+    open();
+    await screen.findByText("Standard — works across the company.");
+    expect(screen.queryByLabelText("Tools this agent may use")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Credentials this agent may use")).not.toBeInTheDocument();
   });
 });

@@ -1,15 +1,21 @@
 "use client";
 
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { Button, Checkbox, Input, Label } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
+import { useAnswerSecretProposal, useDeclineSecretProposal } from "@/lib/api/secrets-vault";
+import { useApproveToolAction, useRejectToolAction } from "@/lib/api/tool-access";
 import { useDecidePromotion } from "@/lib/api/trust";
 import { renderDecisionSentence } from "@/lib/decisions";
 import { formatMoney } from "@/lib/format";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
+
+/** The action request behind a `tool_action` approval. It is in the payload because the approval is opened by the call. */
+const actionRequestId = (payload: Record<string, unknown>): string | null => (typeof payload.toolActionRequestId === "string" ? payload.toolActionRequestId : null);
 
 /**
  * One decision, one row: the sentence, the thing it is about, and at most two buttons. The buttons are `default` and
@@ -19,11 +25,24 @@ import { ApprovalSubject } from "@/components/approvals/approval-subject";
 export function DecisionRow({ decision, companyId, slug }: { decision: InboxDecision; companyId: string; slug: string }) {
   const t = useTranslations("decisions");
   const tb = useTranslations("budgets");
+  const tt = useTranslations("tools");
+  const ts = useTranslations("secrets");
   const approve = useApproveApproval(companyId);
   const reject = useRejectApproval(companyId);
   const resolveIncident = useResolveBudgetIncident(companyId);
   const decidePromotion = useDecidePromotion(companyId);
-  const pending = approve.isPending || reject.isPending || resolveIncident.isPending || decidePromotion.isPending;
+  const approveTool = useApproveToolAction(companyId);
+  const rejectTool = useRejectToolAction(companyId);
+  const answerSecret = useAnswerSecretProposal(companyId);
+  const declineSecret = useDeclineSecretProposal(companyId);
+  const pending =
+    approve.isPending || reject.isPending || resolveIncident.isPending || decidePromotion.isPending || approveTool.isPending || rejectTool.isPending || answerSecret.isPending || declineSecret.isPending;
+
+  // The second step the two P5a rows have, and the only one either of them has: a tick box before a yes, and a
+  // field before a credential. Neither is a page, a dialog, or a name to invent.
+  const [remember, setRemember] = useState<boolean | null>(null);
+  const [value, setValue] = useState<string | null>(null);
+  const fieldId = useId();
 
   // The decision's own kind chooses both what is rendered and where each button posts, so the two cannot disagree —
   // a hire is shown as a hire and answered at the agent door, which activates the agent as well as closing the row.
@@ -34,21 +53,81 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
     if (decision.kind === "budget_incident" && action === "raise_budget")
       return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "raise_budget_and_resume", amountCents: decision.incident.suggestedAmountCents } });
     if (decision.kind === "promotion") return decidePromotion.mutate({ id: decision.promotion.id, kind: decision.promotion.kind, action: action === "publish" ? "publish" : "keep_hidden" });
+    if (decision.kind === "tool_approval") {
+      // Approve opens the one checkbox and nothing else; the request is sent by the confirm button below, because
+      // "allow this without asking next time" has to be answerable before the yes it changes.
+      if (action === "approve") return setRemember(false);
+      const requestId = actionRequestId(decision.approval.payload);
+      // A tool call is declined at the tool door, never the generic approval route: only the tool door tells the
+      // agent its call was refused, and a half-decided call would leave the invocation waiting for ever.
+      if (requestId) return rejectTool.mutate(requestId);
+      return reject.mutate(decision.approval);
+    }
+    if (decision.kind === "secret_proposal") {
+      if (action === "answer") return setValue("");
+      return declineSecret.mutate(decision.proposal.id);
+    }
+  };
+
+  const confirmTool = () => {
+    if (decision.kind !== "tool_approval") return;
+    const requestId = actionRequestId(decision.approval.payload);
+    if (!requestId) return approve.mutate(decision.approval);
+    approveTool.mutate({ requestId, body: { rememberForThisTool: remember === true, decisionNote: "" } });
+  };
+
+  const confirmSecret = () => {
+    if (decision.kind !== "secret_proposal") return;
+    // A `binding` proposal needs no value: the key already exists and the answer is only "yes, this agent may use it".
+    answerSecret.mutate({ proposalId: decision.proposal.id, ...(decision.proposal.kind === "secret" ? { value: value ?? "" } : {}) });
   };
 
   // Where the decision lands: the task an answer unblocks, or the tasks an approval is holding up.
-  const tasks = decision.kind === "approval" ? decision.tasks : decision.kind === "budget_incident" ? [] : decision.task ? [decision.task] : [];
+  const tasks = decision.kind === "approval" || decision.kind === "tool_approval" ? decision.tasks : decision.kind === "budget_incident" || decision.kind === "secret_proposal" ? [] : decision.task ? [decision.task] : [];
   const answerAt = decision.kind === "question" ? decision.task : null;
 
   return (
     <li className="flex flex-col gap-3 border-b border-border/40 px-[21px] py-4 last:border-b-0">
       <p className="text-[13px] leading-[19px] text-foreground">{renderDecisionSentence(decision)}</p>
 
-      {decision.kind === "approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
+      {decision.kind === "approval" || decision.kind === "tool_approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "budget_incident" ? (
         <p className="text-[12px] text-muted-foreground">{tb("amounts", { limit: formatMoney(decision.incident.amountLimitCents), observed: formatMoney(decision.incident.amountObservedCents) })}</p>
       ) : null}
       {decision.kind === "promotion" ? <p className="text-[13px] leading-[19px] text-foreground">{decision.promotion.title}</p> : null}
+      {decision.kind === "secret_proposal" ? <p className="text-[13px] leading-[19px] text-muted-foreground">{decision.proposal.justification}</p> : null}
+
+      {decision.kind === "tool_approval" && remember !== null ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor={`${fieldId}-remember`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+            <Checkbox id={`${fieldId}-remember`} aria-labelledby={`${fieldId}-remember-label`} checked={remember} onCheckedChange={(checked) => setRemember(checked === true)} />
+            <span id={`${fieldId}-remember-label`}>{tt("remember")}</span>
+          </label>
+          <div className="flex-1" />
+          <Button variant="outline" size="sm" disabled={pending} onClick={() => setRemember(null)}>
+            {tt("cancel")}
+          </Button>
+          <Button variant="default" size="sm" disabled={pending} onClick={confirmTool}>
+            {tt("confirmApprove")}
+          </Button>
+        </div>
+      ) : null}
+
+      {decision.kind === "secret_proposal" && value !== null ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Label htmlFor={`${fieldId}-value`}>{ts("value")}</Label>
+            {/* `type="password"`, and nothing reads it back: the value goes straight into the vault from here. */}
+            <Input id={`${fieldId}-value`} type="password" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+          </div>
+          <Button variant="outline" size="sm" disabled={pending} onClick={() => setValue(null)}>
+            {tt("cancel")}
+          </Button>
+          <Button variant="default" size="sm" disabled={pending || value.length === 0} onClick={confirmSecret}>
+            {tt("send")}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {tasks.map((summary) => (

@@ -14,6 +14,7 @@ import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { companyHref } from "@/components/nav-items";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { AuditTable } from "@/components/tools/audit-table";
 
 const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destructive", missing_secret: "warning", unchecked: "neutral" } as const;
 
@@ -24,6 +25,7 @@ const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destruct
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const company = useCompany();
   const t = useTranslations("apps");
+  const tt = useTranslations("tools");
   const toastError = useErrorToast();
   const connection = useToolConnection(company.id, connectionId);
   const catalog = useToolCatalog(company.id, connectionId);
@@ -88,6 +90,12 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
       </section>
 
       {grants.isPending ? <TableSkeleton rows={2} /> : grants.error ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : <ConnectionGrants companyId={company.id} connectionId={connectionId} grants={grants.data} agents={agents.data ?? []} />}
+
+      {/* The same audit component the Tools page shows company-wide, filtered to this connection. */}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{tt("audit.heading")}</h2>
+        <AuditTable connectionId={connectionId} />
+      </section>
     </PageContainer>
   );
 }

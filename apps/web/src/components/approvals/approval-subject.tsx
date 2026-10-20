@@ -25,6 +25,9 @@ function diffLines(body: string, previous: string): { text: string; change: "add
  */
 export function ApprovalSubject({ approval, compact = false }: { approval: Approval | ApprovalDetail; compact?: boolean | undefined }) {
   const t = useTranslations("approvals");
+  // The effect badge and the "no arguments" line are the tool vocabulary; they read the same here as on the Tools page.
+  const ta = useTranslations("apps");
+  const tt = useTranslations("tools");
   const subject = approval.subject;
 
   // Compact is the inbox row and the list card: one sentence, the subject, and the buttons. The identifiers belong to
@@ -99,6 +102,33 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
           <p className="text-[13px] font-semibold text-foreground">{subject.name}</p>
           <p className="text-[12px] text-muted-foreground">{subject.title}</p>
           <p className="text-[13px] text-foreground">{subject.charter}</p>
+        </Card>
+      ) : null}
+
+      {/*
+        P5a: a tool call, as the call. The tool and the connection are the heading, the effect is a badge in the
+        same tone system the catalog uses, and the arguments are a definition list — the thing itself, on the
+        card, with nothing to navigate to before deciding.
+      */}
+      {subject.kind === "tool_call" ? (
+        <Card className="flex flex-col gap-2 p-[17px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[13px] text-foreground">{subject.toolName}</span>
+            <Badge variant={subject.riskLevel === "destructive" ? "destructive" : subject.riskLevel === "write" ? "warning" : "neutral"}>{ta(`risk.${subject.riskLevel}`)}</Badge>
+          </div>
+          <p className="text-[12px] text-muted-foreground">{subject.connectionName}</p>
+          {subject.argumentsPreview.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">{tt("audit.noArguments")}</p>
+          ) : (
+            <dl className="flex flex-col gap-1 text-[12px]">
+              {subject.argumentsPreview.map((argument) => (
+                <div key={argument.key} className="flex flex-wrap gap-2">
+                  <dt className="font-mono text-muted-foreground">{argument.key}</dt>
+                  <dd className="min-w-0 break-all text-foreground">{argument.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </Card>
       ) : null}
 

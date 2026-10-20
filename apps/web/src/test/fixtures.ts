@@ -49,13 +49,17 @@ import {
   CompanySecretBinding,
   CompanySecretDetail,
   CompanySecretDetailList,
+  CompanySecretProposal,
   CompanySecretVersion,
   ConnectionGrant,
   DEFAULT_HEARTBEAT_POLICY,
+  InboxDecision,
   PRESET_CLAIMS,
   SecretProviderConfig,
   ToolCatalogEntry,
   ToolConnection,
+  ToolInvocationSummary,
+  ToolPolicy,
 } from "@hindsight-os/shared";
 import type { MockRoute } from "./mock-fetch";
 
@@ -103,6 +107,13 @@ export const ids = {
   grant: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f15",
   grant2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f16",
   binding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f17",
+  toolPolicy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f18",
+  toolPolicy2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f19",
+  profile: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1a",
+  invocation: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1b",
+  invocation2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1c",
+  proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1d",
+  actionRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1e",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -858,3 +869,106 @@ export function statefulSecrets(initial: CompanySecretDetail[] = []): MockRoute[
     },
   ];
 }
+
+// ---------------------------------------------------------------------------
+// P5a Task 14: the rulebook, the audit trail, and the two new inbox decisions.
+// ---------------------------------------------------------------------------
+
+/** One rule in the rulebook. `policyType` and `selector` are what the page turns into a sentence. */
+export function toolPolicy(overrides: Partial<ToolPolicy> = {}): ToolPolicy {
+  return ToolPolicy.parse({
+    id: ids.toolPolicy,
+    companyId: ids.company,
+    name: "No deletes",
+    description: "",
+    policyType: "block",
+    priority: 0,
+    enabled: true,
+    selector: { riskLevel: "destructive" },
+    config: {},
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  });
+}
+
+/** One call that was attempted. `argumentsSummary` is keys and bytes — never a value, in a fixture either. */
+export function toolInvocation(overrides: Partial<ToolInvocationSummary> = {}): ToolInvocationSummary {
+  return ToolInvocationSummary.parse({
+    id: ids.invocation,
+    companyId: ids.company,
+    toolName: "notion__search_pages",
+    connectionId: ids.connection,
+    connectionName: "Notion (team)",
+    agentId: ids.writer,
+    runId: null,
+    taskId: null,
+    status: "succeeded",
+    decision: "allow",
+    reason: "profile",
+    policyIds: [],
+    argumentsSummary: { keys: ["q"], bytes: 18 },
+    resultBytes: 420,
+    errorCode: null,
+    latencyMs: 142,
+    startedAt: at,
+    completedAt: at,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/** An agent asking for a credential the company does not have yet. */
+export function secretProposal(overrides: Partial<CompanySecretProposal> = {}): CompanySecretProposal {
+  return CompanySecretProposal.parse({
+    id: ids.proposal,
+    companyId: ids.company,
+    kind: "secret",
+    status: "pending",
+    key: "FIGMA_TOKEN",
+    name: "Figma token",
+    description: "",
+    justification: "The mockups live in Figma and I cannot open them.",
+    targetConnectionId: null,
+    targetConnectionName: null,
+    proposedByAgentId: ids.writer,
+    taskId: null,
+    expiresAt: "2026-10-25T12:00:00.000Z",
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
+/**
+ * One inbox decision of any kind, parsed through the discriminated union so a row that is missing a member of its
+ * own variant fails here rather than inside the component. `kind` picks the defaults; everything else is yours.
+ */
+export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Record<string, unknown>): InboxDecision {
+  const shared = { params: {}, since: at, actions: [] };
+  const perKind: Record<InboxDecision["kind"], Record<string, unknown>> = {
+    approval: { sentence: "generic_approval", approval: approval(), tasks: [] },
+    question: { sentence: "question" },
+    budget_incident: { sentence: "budget_incident" },
+    promotion: { sentence: "promotion", task: null },
+    tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },
+    secret_proposal: { sentence: "secret_proposal", proposal: secretProposal() },
+  };
+  return InboxDecision.parse({ ...shared, ...perKind[overrides.kind], ...overrides });
+}
+
+/** The approval a waiting tool call raises: kind `tool_action`, subject `tool_call`, and the request id in the payload. */
+export function toolActionApproval(overrides: Partial<Approval> = {}): Approval {
+  return approval({
+    kind: "tool_action",
+    title: "notion__create_page",
+    rationale: "",
+    payload: { toolActionRequestId: ids.actionRequest, invocationId: ids.invocation },
+    subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] },
+    ...overrides,
+  });
+}
+
+/** The tool approval three tests below all want: the CTO asking to create a page on Notion. */
+export const toolApprovalDecision = (): InboxDecision =>
+  inboxDecision({ kind: "tool_approval", sentence: "tool_approval", params: { agent: "CTO", tool: "notion__create_page", connection: "Notion (team)" }, actions: ["approve", "decline"], approval: toolActionApproval(), tasks: [] });

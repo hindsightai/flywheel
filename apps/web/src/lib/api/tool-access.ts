@@ -9,9 +9,17 @@ import {
   ToolCatalogRefresh,
   ToolConnection,
   ToolConnectionList,
+  ToolInvocationList,
+  ToolPolicy,
+  ToolPolicyList,
+  ToolPolicyTestResult,
+  ToolProfileList,
   type ConnectionGrantCreate,
+  type ToolActionApprove,
   type ToolApplicationCreate,
   type ToolConnectionCreate,
+  type ToolPolicyCreate,
+  type ToolPolicyTest,
   type ToolRiskLevel,
 } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
@@ -127,4 +135,88 @@ export function useRevokeConnectionGrant(companyId: string, connectionId: string
     mutationFn: (grantId: string) => revokeConnectionGrant(companyId, connectionId, grantId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.toolGrants(companyId, connectionId) }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// P5a Task 14: the rulebook, who gets what, the audit trail, and a call waiting on the operator.
+// ---------------------------------------------------------------------------
+
+const policiesPath = (companyId: string) => `/companies/${companyId}/tool-policies`;
+
+export async function fetchToolPolicies(companyId: string, signal?: AbortSignal) {
+  return (await apiFetch(policiesPath(companyId), { schema: ToolPolicyList, ...(signal ? { signal } : {}) })).items;
+}
+
+/** The remembered permissions, which the rulebook deliberately does not mix in: they are yeses, not rules someone wrote. */
+export async function fetchTrustRules(companyId: string, signal?: AbortSignal) {
+  return (await apiFetch(`${policiesPath(companyId)}/trust-rules`, { schema: ToolPolicyList, ...(signal ? { signal } : {}) })).items;
+}
+
+export async function fetchToolProfiles(companyId: string, signal?: AbortSignal) {
+  return (await apiFetch(`/companies/${companyId}/tool-profiles`, { schema: ToolProfileList, ...(signal ? { signal } : {}) })).items;
+}
+
+/** What this agent may call right now, as the catalog rows it will see. The same answer the agent's own door gives. */
+export async function fetchToolsForAgent(companyId: string, agentId: string, signal?: AbortSignal) {
+  return (await apiFetch(`/companies/${companyId}/tool-profiles/effective/agents/${agentId}`, { schema: ToolCatalogEntryList, ...(signal ? { signal } : {}) })).items;
+}
+
+export async function fetchToolInvocations(companyId: string, filters: { connectionId?: string | undefined; limit?: number | undefined } = {}, signal?: AbortSignal) {
+  const query = new URLSearchParams();
+  if (filters.connectionId) query.set("connectionId", filters.connectionId);
+  query.set("limit", String(filters.limit ?? 50));
+  return (await apiFetch(`/companies/${companyId}/tool-invocations?${query.toString()}`, { schema: ToolInvocationList, ...(signal ? { signal } : {}) })).items;
+}
+
+export const createToolPolicy = (companyId: string, body: ToolPolicyCreate): Promise<ToolPolicy> => apiFetch(policiesPath(companyId), { method: "POST", body, schema: ToolPolicy });
+export const deleteToolPolicy = (companyId: string, policyId: string): Promise<void> => apiFetch(`${policiesPath(companyId)}/${policyId}`, { method: "DELETE" });
+export const reorderToolPolicies = (companyId: string, policyIds: string[]): Promise<unknown> => apiFetch(`${policiesPath(companyId)}/reorder`, { method: "POST", body: { policyIds }, schema: ToolPolicyList });
+export const revokeTrustRule = (companyId: string, policyId: string): Promise<void> => apiFetch(`${policiesPath(companyId)}/${policyId}/revoke`, { method: "POST", body: {} });
+
+/** What would happen, run through the same decision the real call runs — so the answer cannot be a convincing imitation. */
+export const testToolPolicies = (companyId: string, body: ToolPolicyTest): Promise<ToolPolicyTestResult> => apiFetch(`${policiesPath(companyId)}/test`, { method: "POST", body, schema: ToolPolicyTestResult });
+
+/**
+ * A call waiting on the operator is answered at the tool door, not the generic approval route: only this one carries
+ * the "don't ask me again" flag, and only this one makes the call with the arguments that were signed.
+ */
+export const approveToolAction = (companyId: string, requestId: string, body: ToolActionApprove): Promise<unknown> =>
+  apiFetch(`/companies/${companyId}/tool-action-requests/${requestId}/approve`, { method: "POST", body });
+export const rejectToolAction = (companyId: string, requestId: string): Promise<unknown> => apiFetch(`/companies/${companyId}/tool-action-requests/${requestId}/reject`, { method: "POST", body: {} });
+
+export function useToolPolicies(companyId: string) {
+  return useQuery({ queryKey: queryKeys.toolPolicies(companyId), queryFn: ({ signal }) => fetchToolPolicies(companyId, signal) });
+}
+
+export function useTrustRules(companyId: string) {
+  return useQuery({ queryKey: queryKeys.toolTrustRules(companyId), queryFn: ({ signal }) => fetchTrustRules(companyId, signal) });
+}
+
+export function useToolProfiles(companyId: string) {
+  return useQuery({ queryKey: queryKeys.toolProfiles(companyId), queryFn: ({ signal }) => fetchToolProfiles(companyId, signal) });
+}
+
+export function useToolsForAgent(companyId: string, agentId: string, enabled = true) {
+  return useQuery({ queryKey: queryKeys.toolsForAgent(companyId, agentId), queryFn: ({ signal }) => fetchToolsForAgent(companyId, agentId, signal), enabled });
+}
+
+export function useToolInvocations(companyId: string, filters: { connectionId?: string | undefined; limit?: number | undefined } = {}) {
+  return useQuery({ queryKey: queryKeys.toolInvocations(companyId, filters), queryFn: ({ signal }) => fetchToolInvocations(companyId, filters, signal) });
+}
+
+/** One invalidation of the company covers the rulebook, the remembered permissions, the audit trail and the inbox. */
+function useToolMutation<T>(companyId: string, mutationFn: (input: T) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn, onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }) });
+}
+
+export const useCreateToolPolicy = (companyId: string) => useToolMutation(companyId, (body: ToolPolicyCreate) => createToolPolicy(companyId, body));
+export const useDeleteToolPolicy = (companyId: string) => useToolMutation(companyId, (policyId: string) => deleteToolPolicy(companyId, policyId));
+export const useReorderToolPolicies = (companyId: string) => useToolMutation(companyId, (policyIds: string[]) => reorderToolPolicies(companyId, policyIds));
+export const useRevokeTrustRule = (companyId: string) => useToolMutation(companyId, (policyId: string) => revokeTrustRule(companyId, policyId));
+export const useApproveToolAction = (companyId: string) => useToolMutation(companyId, ({ requestId, body }: { requestId: string; body: ToolActionApprove }) => approveToolAction(companyId, requestId, body));
+export const useRejectToolAction = (companyId: string) => useToolMutation(companyId, (requestId: string) => rejectToolAction(companyId, requestId));
+
+export function useTestToolPolicies(companyId: string) {
+  return useMutation({ mutationFn: (body: ToolPolicyTest) => testToolPolicies(companyId, body) });
 }

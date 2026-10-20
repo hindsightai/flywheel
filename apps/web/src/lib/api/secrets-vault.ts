@@ -33,8 +33,8 @@ export const putSecretValue = (companyId: string, key: string, value: string): P
 export const rotateSecret = (companyId: string, key: string, value: string): Promise<void> => apiFetch(`${keyPath(companyId, key)}/rotate`, { method: "POST", body: { value } });
 export const deleteSecret = (companyId: string, key: string): Promise<void> => apiFetch(keyPath(companyId, key), { method: "DELETE" });
 
-export function useSecrets(companyId: string) {
-  return useQuery({ queryKey: queryKeys.secretsVault(companyId), queryFn: ({ signal }) => fetchSecrets(companyId, signal) });
+export function useSecrets(companyId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.secretsVault(companyId), queryFn: ({ signal }) => fetchSecrets(companyId, signal), enabled: options.enabled ?? true });
 }
 
 export function useSecretProviders(companyId: string) {
@@ -83,4 +83,29 @@ export function useRotateSecret(companyId: string) {
 export function useDeleteSecret(companyId: string) {
   const invalidate = useVaultInvalidation(companyId);
   return useMutation({ mutationFn: (key: string) => deleteSecret(companyId, key), onSuccess: invalidate });
+}
+
+/**
+ * P5a Task 14: answering an agent that asked for a credential. The value travels out in the approve body and is
+ * stored by the server; nothing reads it back, here or anywhere, which is why there is no `useSecretProposal`.
+ */
+export const approveSecretProposal = (companyId: string, proposalId: string, value: string | undefined): Promise<unknown> =>
+  apiFetch(`/companies/${companyId}/secret-proposals/${proposalId}/approve`, { method: "POST", body: value === undefined ? {} : { value } });
+
+export const rejectSecretProposal = (companyId: string, proposalId: string): Promise<unknown> => apiFetch(`/companies/${companyId}/secret-proposals/${proposalId}/reject`, { method: "POST", body: {} });
+
+export function useAnswerSecretProposal(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ proposalId, value }: { proposalId: string; value?: string | undefined }) => approveSecretProposal(companyId, proposalId, value),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+  });
+}
+
+export function useDeclineSecretProposal(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (proposalId: string) => rejectSecretProposal(companyId, proposalId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+  });
 }
