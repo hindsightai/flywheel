@@ -1127,7 +1127,7 @@ feat(shared): tool-access contracts, the pure policy decision, and the vault's v
 - **Modify, because this commit changes a list it asserts by exact equality:** the `EXPECTED_TABLES` array at `packages/db/src/migrate.test.ts:9-11`
 - Test: `packages/db/src/migrate.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 **First, the assertion that otherwise turns this package red with no mention of P5a anywhere in the failure.** `packages/db/src/migrate.test.ts` exports `EXPECTED_TABLES` (lines 9-11) and asserts it at line 40 with `expect(rows.map((r) => r.table_name)).toEqual(EXPECTED_TABLES)` — **exact ordered equality** against `order by table_name`. Twenty-two new tables means twenty-two new entries, in sorted position. Replace the array with this (37 existing + 22 new = **59**, sorted with `LC_ALL=C sort`, which is what the database's `order by table_name` gives for these names):
 
@@ -1238,7 +1238,7 @@ describe("0008 secrets and tool access", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```bash
 pnpm --filter @hindsight-os/db test
@@ -1246,7 +1246,7 @@ pnpm --filter @hindsight-os/db test
 
 Expected: the `EXPECTED_TABLES` equality fails with 22 names on one side only, and the new block fails with 22 missing names.
 
-- [ ] **Step 3: The enums and the secrets tables**
+- [x] **Step 3: The enums and the secrets tables**
 
 In `packages/db/src/schema.ts`, after the P3 enum block, add:
 
@@ -1461,7 +1461,7 @@ export const userSecretDefinitions = hos.table(
 );
 ```
 
-- [ ] **Step 4: The tool-access tables**
+- [x] **Step 4: The tool-access tables**
 
 Sixteen more, in the order a reader needs them (the last of them, `tool_access_audit_events`, is the table whose Drizzle export is named `toolAuditEvents` — mind the mismatch when you add it to the barrel). Only the columns that differ from the obvious are commented.
 
@@ -1877,7 +1877,7 @@ export const toolAuditEvents = hos.table(
 );
 ```
 
-- [ ] **Step 5: Generate the migration and add the backfill by hand**
+- [x] **Step 5: Generate the migration and add the backfill by hand**
 
 ```bash
 pnpm db:generate --name secrets_and_tool_access
@@ -1901,7 +1901,7 @@ Then run the migration against the test database and the dev database:
 pnpm db:up && pnpm db:migrate
 ```
 
-- [ ] **Step 6: Export and run green**
+- [x] **Step 6: Export and run green**
 
 Add all twenty-two new tables and all six new enums to `packages/db/src/index.ts`'s re-export list beside the P3 tables, then:
 
@@ -1911,7 +1911,7 @@ pnpm --filter @hindsight-os/db test && pnpm --filter @hindsight-os/db typecheck
 
 Expected: db **baseline + 6** (the existing `EXPECTED_TABLES` test stays one test and goes green with the new array; the six new `it` blocks are the ones above). If `EXPECTED_TABLES` is still red here, the array in Step 1 and the tables in Steps 3 and 4 disagree — read the diff, do not edit the assertion to match whatever shipped.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(db): the secrets vault's versions, bindings and proposals, and the tool-access tables
