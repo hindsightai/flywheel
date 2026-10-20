@@ -212,7 +212,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     let session: McpSession | null = null;
     let result: unknown;
     try {
-      session = await withDeadline(deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values), CALL_TIMEOUT_MS);
+      // The caller travels with the session because a local connection's session is a child process started
+      // with credentials on its environment, and a reviewed agent's boundary has to be the fence there too.
+      session = await withDeadline(
+        deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values, { agentId: t.agentId, runId: t.runId, taskId: t.taskId }),
+        CALL_TIMEOUT_MS,
+      );
       result = await withDeadline(session.callTool(t.upstreamToolName, args), CALL_TIMEOUT_MS);
     } catch (error) {
       const timedOut = error instanceof DeadlineExceeded;

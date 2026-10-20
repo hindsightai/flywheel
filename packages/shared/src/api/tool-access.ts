@@ -176,11 +176,17 @@ export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().def
 export type ToolActionApprove = z.infer<typeof ToolActionApprove>;
 
 export const ToolRuntimeSlot = z.object({ id: Id, companyId: Id, connectionId: Id, connectionName: z.string(), slotKey: z.string(), status: z.enum(["starting", "running", "idle", "stopped", "failed"]), health: ToolConnectionHealth, healthMessage: z.string().nullable(), startedAt: z.iso.datetime().nullable(), lastUsedAt: z.iso.datetime().nullable(), idleExpiresAt: z.iso.datetime().nullable(), workspaceId: Id.nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolRuntimeSlot" });
+export type ToolRuntimeSlot = z.infer<typeof ToolRuntimeSlot>;
 export const ToolRuntimeSlotList = z.object({ items: z.array(ToolRuntimeSlot) }).meta({ id: "ToolRuntimeSlotList" });
 /** The command a local MCP server is started with. `envKeys` names vault keys; the values never reach `args`. */
 export const ToolStdioTemplate = z.object({ id: Id, companyId: Id, key: z.string(), name: Name, command: z.string(), args: z.array(z.string()), envKeys: z.array(SecretKey), status: z.enum(["active", "disabled"]), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolStdioTemplate" });
+export type ToolStdioTemplate = z.infer<typeof ToolStdioTemplate>;
 export const ToolStdioTemplateList = z.object({ items: z.array(ToolStdioTemplate) }).meta({ id: "ToolStdioTemplateList" });
 export const ToolStdioTemplateCreate = z.object({ key: z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/), name: Name, command: z.string().min(1).max(200), args: z.array(z.string().max(500)).max(50).default([]), envKeys: z.array(SecretKey).max(16).default([]) }).meta({ id: "ToolStdioTemplateCreate" });
+export type ToolStdioTemplateCreate = z.infer<typeof ToolStdioTemplateCreate>;
+/** No `key`: a template key is the first half of how a connection finds its command, and nothing renames it. */
+export const ToolStdioTemplatePatch = z.object({ name: Name.optional(), command: z.string().min(1).max(200).optional(), args: z.array(z.string().max(500)).max(50).optional(), envKeys: z.array(SecretKey).max(16).optional(), status: z.enum(["active", "disabled"]).optional() });
+export type ToolStdioTemplatePatch = z.infer<typeof ToolStdioTemplatePatch>;
 
 // ---- What an agent sees ----
 export const AgentTool = z.object({ name: z.string(), title: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema, connectionName: z.string() }).meta({ id: "AgentTool" });

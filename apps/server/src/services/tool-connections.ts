@@ -11,6 +11,7 @@ import * as applications from "../repos/tool-applications";
 import * as catalog from "../repos/tool-catalog-entries";
 import * as connections from "../repos/tool-connections";
 import type { SecretsService } from "./secrets";
+import type { SlotCaller, ToolRuntimeService } from "./tool-runtime";
 import type { TrustService } from "./trust";
 
 export interface ToolConnectionsDeps {
@@ -22,6 +23,11 @@ export interface ToolConnectionsDeps {
   trust: Pick<TrustService, "assertCanBindConnection">;
   /** The connector seam. The app chooses it once; the tests hand over an in-process fake. */
   connector: McpConnector;
+  /**
+   * Where a `local_stdio` connection's session comes from: a pooled child process, not a fresh spawn per call.
+   * Only a type import, so there is no runtime cycle with the service that imports `sanitizeFailure` from here.
+   */
+  runtime: Pick<ToolRuntimeService, "session">;
 }
 
 /** The key is not patchable: it is the first half of every tool name the catalog has already stored. */
@@ -46,6 +52,9 @@ export interface CallableCatalogItem {
 
 /** Long enough for a slow catalog, short enough that a hung connection does not hold a request open. */
 const SESSION_TIMEOUT_MS = 20_000;
+
+/** A refresh or a health check is the operator's doing: there is no agent whose boundary could narrow it. */
+const NO_CALLER: SlotCaller = { agentId: null, runId: null, taskId: null };
 
 /**
  * A URL can carry a token in its query string or its userinfo, and a failure message goes into the database, onto
@@ -173,7 +182,11 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
    * signature deliberately says nothing about connections, so the fake reads the id back off the config to know
    * which connection it is standing in for. `defaultConnector` reads only `config.url` and ignores it.
    */
-  async function openSession(row: connections.ToolConnectionRow, credentials: Record<string, string>): Promise<McpSession> {
+  async function openSession(row: connections.ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
+    // A local server is a child process, and a child process is a slot: it is started once, reused, and reaped.
+    // What comes back is a lease, so the `finally { session.close() }` every caller writes releases it rather
+    // than killing a process the next call would have reused.
+    if (row.transport === "local_stdio") return deps.runtime.session({ companyId: row.companyId, connection: row, credentials, caller });
     return deps.connector({
       transport: row.transport as ToolConnection["transport"],
       config: { ...row.config, __connectionId: row.id },
@@ -357,12 +370,13 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     /**
      * A session for one connection, with credentials the caller has already resolved. The one place `openSession`
      * is reachable from outside this service, so the `__connectionId` plumbing, the transport choice and the
-     * deadline stay in one function: Task 11 replaces its body for `local_stdio` (a reused runtime slot) and no
-     * call site moves.
+     * deadline stay in one function — which is what let `local_stdio` become a reused runtime slot without a
+     * single call site moving. `caller` travels with it because that slot is a child process holding credentials
+     * on its environment, and a reviewed agent's boundary is checked there too.
      */
-    async openCallSession(companyId: string, connectionId: string, credentials: Record<string, string>): Promise<McpSession> {
+    async openCallSession(companyId: string, connectionId: string, credentials: Record<string, string>, caller: SlotCaller = NO_CALLER): Promise<McpSession> {
       const connection = await requireConnection(companyId, connectionId);
-      return openSession(connection.row, credentials);
+      return openSession(connection.row, credentials, caller);
     },
 
     /** The operator's correction: the derived effect was wrong, or this tool should not be offered at all. */

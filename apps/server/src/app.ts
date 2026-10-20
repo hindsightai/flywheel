@@ -42,6 +42,7 @@ import { taskRoutes } from "./routes/tasks";
 import { toolApplicationRoutes } from "./routes/tool-applications";
 import { toolActionRequestRoutes } from "./routes/tool-action-requests";
 import { toolAuditRoutes } from "./routes/tool-audit";
+import { toolRuntimeRoutes } from "./routes/tool-runtime";
 import { toolConnectionRoutes } from "./routes/tool-connections";
 import { toolPolicyRoutes } from "./routes/tool-policies";
 import { toolProfileRoutes } from "./routes/tool-profiles";
@@ -78,6 +79,7 @@ import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
+import { createToolRuntimeService } from "./services/tool-runtime";
 import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
@@ -207,7 +209,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it.
-  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector: deps.mcp ?? defaultConnector });
+  const connector = deps.mcp ?? defaultConnector;
+  // Built before the connections service, which opens every local session through it: a connection whose
+  // transport is `local_stdio` is a child process, pooled per connection, and the credentials it needs reach it
+  // on its environment and never on its command line.
+  const toolRuntime = createToolRuntimeService({ db: deps.db, log: deps.log, connector, secrets, trust });
+  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
@@ -257,17 +264,20 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await toolActionRequests.expireDue(now);
     },
   });
+  // A local tool server nobody has used for ten minutes is not one anybody needs: stop it, and let the next call
+  // start a fresh one. Nothing this product spawns is allowed to be a resident.
+  runtime.registerPhase("tool-slot-reaper", { everyMs: 60_000, run: (now) => toolRuntime.reapIdle(now).then(() => undefined) });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -320,6 +330,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", toolPolicyRoutes({ toolPolicies, currentActor }));
   app.route("/", toolAuditRoutes({ toolInvocations }));
+  app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
@@ -333,7 +344,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.onError((err, c) => toErrorResponse(err, c));
 
   // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
-  return Object.assign(app, { runtime });
+  // `toolRuntime` rides along for one reason: shutdown has to stop the children this process started.
+  return Object.assign(app, { runtime, toolRuntime });
 }
 
 export type App = ReturnType<typeof createApp>;

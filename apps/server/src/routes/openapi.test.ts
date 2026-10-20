@@ -159,6 +159,11 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tool-profiles/{id}/entries/{entryId}",
       "/api/v1/companies/{companyId}/tool-profiles/{id}/new-tools",
       "/api/v1/companies/{companyId}/tool-profiles/{id}/new-tools/review",
+      "/api/v1/companies/{companyId}/tool-runtime-slots",
+      "/api/v1/companies/{companyId}/tool-runtime-slots/{id}/restart",
+      "/api/v1/companies/{companyId}/tool-runtime-slots/{id}/stop",
+      "/api/v1/companies/{companyId}/tool-stdio-templates",
+      "/api/v1/companies/{companyId}/tool-stdio-templates/{id}",
       "/api/v1/companies/{companyId}/user-secrets",
       "/api/v1/companies/{companyId}/user-secrets/{key}",
       "/api/v1/companies/{companyId}/user-secrets/{key}/value",
@@ -409,6 +414,12 @@ describe("OpenAPI document", () => {
       "ToolInvocationDetail",
       "ToolAuditEvent",
       "ToolAuditEventList",
+      // P5a Task 11: the local children, and the commands they are started from.
+      "ToolRuntimeSlot",
+      "ToolRuntimeSlotList",
+      "ToolStdioTemplate",
+      "ToolStdioTemplateList",
+      "ToolStdioTemplateCreate",
     ];
     // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
     // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.

@@ -74,6 +74,11 @@ export interface AConnectionOptions {
   grantTo?: "organization" | "agent" | null;
   /** Also create a project and a task assigned to the agent (Task 9's executor-env test needs a run to start). */
   withTask?: boolean;
+  /**
+   * Use this company instead of making one. The only way a fixture that needs rows in place *before* the
+   * connection exists — a stdio command template, say — can share a company with one that makes its own.
+   */
+  companyId?: string;
 }
 
 /**
@@ -85,7 +90,9 @@ export interface AConnectionOptions {
  * tests already cover. The two inserts say what the fixture means.
  */
 export async function aConnection(ctx: TestContext, over: AConnectionOptions = {}) {
-  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  const company = over.companyId
+    ? ((await (await ctx.request("GET", `/api/v1/companies/${over.companyId}`)).json()) as { id: string; slug: string })
+    : ((await createCompany(ctx)) as { id: string; slug: string });
   const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "CTO" })) as { id: string; name: string; apiKey: { token: string } };
   const otherAgent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; name: string; apiKey: { token: string } };
   const applicationKey = over.applicationKey ?? "notion";
@@ -315,4 +322,45 @@ export async function onlyInvocation(ctx: TestContext, companyId: string): Promi
   const body = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-invocations`)).json()) as { items: Record<string, unknown>[] };
   if (body.items.length !== 1) throw new Error(`onlyInvocation: expected 1 invocation, found ${body.items.length}`);
   return body.items[0]!;
+}
+
+// ---- P5a Task 11: a connection that is a local child process ----
+
+/**
+ * A granted, refreshed `local_stdio` connection whose template is real, so a call reaches the runtime slot path.
+ * Order matters and is the whole reason this is a fixture: the check constraint
+ * `tool_connections_stdio_needs_template` refuses a local connection with no template, and the template route
+ * refuses `envKeys` naming a secret the company has not got. So: the company, then its secrets, then the
+ * template, then the catalog over that same company.
+ *
+ * The last two lines are the other reason. `aCatalog` refreshes the catalog, and a refresh of a local connection
+ * has to start the child to ask it what it can do — so by the time this returns, one child is already running and
+ * `ctx.fakeMcp.opened` already has an entry. Every test below counts the children *its own calls* start, so the
+ * fixture stops the slot it opened and forgets the record of it.
+ */
+export async function aStdioConnection(ctx: TestContext, toolNames: string[], over: { credentialKeys?: string[] } = {}) {
+  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  for (const key of over.credentialKeys ?? []) await ctx.services.secrets.put(company.id, key, `${key.toLowerCase()}-value`);
+  const template = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-stdio-templates`, {
+    key: "files",
+    name: "Local files",
+    command: "npx",
+    args: ["-y", "@example/files-mcp"],
+    envKeys: over.credentialKeys ?? [],
+  });
+  if (template.status !== 201) throw new Error(`aStdioConnection: template answered ${template.status}: ${await template.text()}`);
+  const built = await aGrantedCatalog(ctx, toolNames, {
+    companyId: company.id,
+    applicationKey: "files",
+    applicationType: "mcp_stdio",
+    connectionName: "Local files",
+    transport: "local_stdio",
+    stdioTemplateKey: "files",
+    credentialKeys: over.credentialKeys ?? [],
+    include: toolNames[0]!,
+    withRun: true,
+  });
+  await ctx.services.toolRuntime.stopAll(company.id);
+  ctx.fakeMcp.opened.length = 0;
+  return built;
 }

@@ -4170,7 +4170,7 @@ A connection whose transport is `local_stdio` runs a child MCP server. One per c
 - Test: `apps/server/src/services/tool-runtime.test.ts` (new)
 - Reuses, does not redefine: `aGrantedCatalog` (Task 9 Step 0)
 
-- [ ] **Step 0: `aStdioConnection`**
+- [x] **Step 0: `aStdioConnection`**
 
 One fixture, used only by this task, in `apps/server/src/test/fixtures.ts`:
 
@@ -4200,7 +4200,7 @@ export async function aStdioConnection(ctx: TestContext, toolNames: string[], ov
 
 That means **`AConnectionOptions` gains one more field, `companyId?: string`** ("use this company instead of making one"), threaded through `aCatalog` and `aGrantedCatalog`. Add it to `aConnection` in Task 4 Step 0's file when you get here; it is two lines and it is the only way a fixture that needs rows in place *before* the connection can share a company with one that makes its own.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("local tool servers", () => {
@@ -4268,9 +4268,9 @@ describe("local tool servers", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/tool-runtime.ts` holds an in-memory `Map<slotKey, { session: McpSession; slotId: string }>` beside the rows, because a session is a live process and a row is only a record of one.
 
@@ -4292,7 +4292,7 @@ Every successful call bumps `lastUsedAt` and pushes `idleExpiresAt` out. `reapId
 
 `workspaceId` and `workspaceScope` are written as null by every path in P5a. The roadmap's Sequencing note says so; one comment on the insert says so too, naming P4.
 
-- [ ] **Step 4: The routes**
+- [x] **Step 4: The routes**
 
 | Method | Path |
 |---|---|
@@ -4306,7 +4306,7 @@ All operator-only. A template whose `envKeys` name a secret the company has not 
 
 **`doc.paths` grows by 5**: `/tool-runtime-slots`, `…/{id}/stop`, `…/{id}/restart`, `/tool-stdio-templates`, `/tool-stdio-templates/{id}`. The components are `ToolRuntimeSlot`, `ToolRuntimeSlotList`, `ToolStdioTemplate`, `ToolStdioTemplateList`, `ToolStdioTemplateCreate`. Update both lists in `apps/server/src/routes/openapi.test.ts` in this step.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -4314,7 +4314,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --fil
 
 Expected: server **+6**, `openapi.test.ts` green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 feat(server): tool runtime slots for local MCP servers, with stdio command templates

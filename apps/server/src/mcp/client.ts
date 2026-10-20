@@ -1,5 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 /** One tool, exactly as a connection advertises it. `annotations` is the server's own claim about its effect. */
@@ -35,7 +35,14 @@ export const defaultConnector: McpConnector = async (input) => {
   if (input.transport === "local_stdio") {
     if (!input.command) throw new Error("A local tool server needs a command template");
     // Values on `env`, never on `args`: a command line is readable by every process on the machine.
-    await client.connect(new StdioClientTransport({ command: input.command.command, args: input.command.args, env: { ...input.credentials } }));
+    //
+    // Two things are deliberate here. The child starts from the SDK's default environment — a short allowlist
+    // (PATH, HOME and friends) — and never from this process's own, which holds the key every secret in the
+    // vault is sealed with and the database URL. And only `env.*` credentials are passed: a `headers.*` path
+    // belongs to an HTTP connection and has no business on a child's environment.
+    const env: Record<string, string> = { ...getDefaultEnvironment() };
+    for (const [path, value] of Object.entries(input.credentials)) if (path.startsWith("env.")) env[path.slice("env.".length)] = value;
+    await client.connect(new StdioClientTransport({ command: input.command.command, args: input.command.args, env }));
   } else {
     const url = new URL(String(input.config.url ?? ""));
     const headers: Record<string, string> = {};

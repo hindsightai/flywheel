@@ -217,6 +217,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     async reset() {
       await settle();
       fakeAdapter.behave({});
+      // Before the tables go: a slot the last test started is a live child in the service's map, and the row it
+      // points at is about to be truncated. Nothing this suite starts is allowed to outlive the test that did.
+      await services.toolRuntime.stopAll();
       fakeMcp.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
@@ -227,6 +230,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     },
     async close() {
       services.runtime.stop();
+      await services.toolRuntime.stopAll();
       await settle();
       await t.close();
     },
