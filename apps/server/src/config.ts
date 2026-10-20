@@ -20,7 +20,11 @@ const EnvSchema = z.object({
   HOS_RUNTIME: z.enum(["on", "off"]).default("on"),
   /** Scheduler interval; Paperclip's default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
   HOS_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
-  /** `1` registers the fake harness and makes it the recommendation (CI and the Playwright flow). */
+  /**
+   * `1` registers the fake harness and makes it the recommendation (CI and the Playwright flow). It also
+   * registers the fake **sandbox provider**, because the Playwright flow needs both and a second flag would be
+   * a second thing to remember.
+   */
   HOS_FAKE_ADAPTER: z.enum(["0", "1"]).default("0"),
   /** `1` serves every tool connection from the in-process stub connector (the Playwright flow only; never production). */
   HOS_STUB_MCP: z.enum(["0", "1"]).default("0"),

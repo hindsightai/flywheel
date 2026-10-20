@@ -1,7 +1,7 @@
 import { DEFAULT_AGENT_PERMISSIONS } from "@hindsight-os/shared";
 import { createTrustService } from "./trust";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
-import { createCompany, createProject, createTask, hireAgent } from "../test/fixtures";
+import { aConnection, aSandboxEnvironment, createCompany, createProject, createTask, hireAgent } from "../test/fixtures";
 
 let ctx: TestContext;
 let trust: ReturnType<typeof createTrustService>;
@@ -84,5 +84,45 @@ describe("trust", () => {
     });
     await trust.patch(company.id, guard.id, { assignment: { mode: "company_default", blockAssignment: false } });
     await expect(trust.assertCanAssign(ctx.db, company.id, { kind: "agent", id: guard.id })).resolves.toBeUndefined();
+  });
+
+  /**
+   * P5a refuses to bind a write connection to a reviewed agent, with one sentence, because nothing contains the
+   * write. P4a adds sandboxes, and the obvious-looking next move is to let a sandboxed agent through. It is wrong:
+   * a tool call runs in the server process, so the write leaves from the server with the server's network and the
+   * server's credential, and the agent's sandbox is not on that path at all. The containment that would make this
+   * safe is the workspace and the in-sandbox bridge, which are P4b.
+   *
+   * This test exists so that change fails loudly rather than reading as an improvement.
+   *
+   * It says "configured", not "working": nothing below probes the environment or runs anything in it. The point
+   * being made is about the *path a write takes*, which the sandbox is not on whether or not it answers — and a
+   * title claiming a working sandbox would be a claim the test does not check.
+   *
+   * The shape is copied from `apps/server/src/routes/tool-connections.test.ts`'s own refusal test, with only the
+   * environment added. It is deliberately not built on `aGrantedCatalog`: `assertCanBindConnection` reads the
+   * catalog entry's **derived** `riskLevel`, which comes from the tool the connector served, so serving a tool
+   * named like a write is the whole mechanism and there is no option that could force it.
+   */
+  it("a reviewed agent configured to run in a sandbox is still refused a write connection", async () => {
+    const { company, connection, agent } = await aConnection(ctx, { applicationKey: "notion" });
+    // The derived risk level comes from the served catalog, so the tool has to look like a write.
+    ctx.fakeMcp.serve(connection.id, [{ name: "create_page", description: "", inputSchema: {} }]);
+    await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
+
+    // The only lines P4a adds to the P5a shape: this agent now has a sandbox to run in.
+    const env = await aSandboxEnvironment(ctx, company.id);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}`, { harness: { kind: "process", config: { command: "true" } } })).status).toBe(200);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}`, { environmentId: env.id })).status).toBe(200);
+
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+      preset: "low_trust_review",
+      boundary: { projectIds: [], taskIds: [], allowedToolClasses: [], allowedSecretBindings: [] },
+    });
+
+    // `{ kind: "agent", agentId }` is the grant body the route takes; `{ agentId }` alone is a 400, not a 403.
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id });
+    expect(res.status, "a sandbox is not on the path a tool write takes: this refusal must survive P4a — see the comment above this test").toBe(403);
+    expect((await res.json()).error.code).toBe("low_trust_write_tool");
   });
 });

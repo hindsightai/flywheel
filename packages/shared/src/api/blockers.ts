@@ -36,6 +36,12 @@ export const BLOCKED_REASON_CODES = [
   "no_harness",
   "setup_invalid",
   "upstream_error",
+  /**
+   * P4a: the environment the run was given would not give it a place to work. Deliberately not in `NEEDS_YOU_CODES`:
+   * the run retries and the sentence says when, and a stall sentence is a promise. Once the chain is spent,
+   * `retry_exhausted` takes over and that one is the operator's.
+   */
+  "environment_unavailable",
   "stopped_inactive",
   /** P1: the agent is a hire waiting in the operator's inbox, so nothing can run for it yet. */
   "hire_pending_approval",
@@ -73,7 +79,7 @@ export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<str
 }
 export type BlockedReasonCode = z.infer<typeof BlockedReasonCode>;
 
-/** Params are the sentence's placeholders: agent, task, blocker, count, detail, minutes, attempt, max, retryAt, other, harness, title, scope, window, days. */
+/** Params are the sentence's placeholders: agent, task, blocker, count, detail, minutes, attempt, max, retryAt, other, harness, environment, title, scope, window, days. */
 export const BlockedReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
 export type BlockedReasonParams = z.infer<typeof BlockedReasonParams>;
 

@@ -29,7 +29,8 @@
     "activity": "Activity",
     "costs": "Costs",
     "tools": "Tools",
-    "secrets": "Secrets",
+    "environments": "Environments",
+  "secrets": "Secrets",
     "settings": "Settings",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
@@ -220,6 +221,7 @@
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "setup_invalid": "{agent}'s coding tool refused its setup: {detail}. Change its setup on the agent page, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
+    "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
     "hire_pending_approval": "{agent} is waiting for your approval before it can start.",
     "approval_pending": "{agent} is waiting for you to approve: {title}.",
@@ -236,7 +238,7 @@
     "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
+  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "environment": "The place it runs", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",
@@ -878,6 +880,78 @@
     "declined": "The call was not made.",
     "answered": "{key} is stored."
   },
+  "environments": {
+    "title": "Environments",
+    "subtitle": "Where this company's work runs.",
+    "list": "Environments",
+    "empty": "Your agents run on this machine.",
+    "emptyHint": "Add an environment to run them somewhere else.",
+    "add": "Add environment",
+    "default": "Default \u2014 agents with no environment of their own run here",
+    "driver": { "local": "Local", "ssh": "SSH", "sandbox": "Sandbox" },
+    "status": { "active": "Active", "disabled": "Disabled" },
+    "agentsHere": "Agents pointed here: {count}",
+    "openLeases": "Open leases: {count}",
+    "probe": {
+      "ok": "{environment} answered in {durationMs} ms.",
+      "failed": "{provider} could not start a sandbox with this configuration.",
+      "invalidConfig": "{provider} refused this configuration.",
+      "action": "Test connection",
+      "testing": "Asking\u2026",
+      "answered": "Answered",
+      "didNotAnswer": "Did not answer",
+      "never": "Not tested yet",
+      "at": "Last tested {when}",
+      "providerSaid": "What the provider said"
+    },
+    "detail": {
+      "configuration": "Configuration",
+      "noConfiguration": "There is nothing to configure: this is the machine the server runs on.",
+      "nothingStored": "Nothing is stored for this one.",
+      "unset": "Not set",
+      "makeDefault": "Make this the default",
+      "madeDefault": "Work with no environment of its own now runs in {name}.",
+      "delete": "Delete"
+    },
+    "config": {
+      "pasteNew": "Paste a new one",
+      "newValue": "New value for {label}",
+      "pick": "Choose one",
+      "listHint": "One per line."
+    },
+    "create": {
+      "heading": "Add environment",
+      "description": "Somewhere else for this company's work to run. Nothing is stored until you choose Create.",
+      "name": "Name",
+      "driver": "Driver",
+      "provider": "Provider",
+      "cancel": "Cancel",
+      "submit": "Create",
+      "submitting": "Creating\u2026",
+      "created": "{name} is ready."
+    },
+    "delete": {
+      "heading": "Delete {name}?",
+      "description": "Agents that run here go back to the company default. Nothing else changes.",
+      "agents": "These agents run here: {names}.",
+      "noAgents": "No agents run here.",
+      "leasesHint": "Deleting does not tear an open lease down. It stays on the lease list until the provider confirms.",
+      "confirm": "Delete environment",
+      "cancel": "Cancel",
+      "deleted": "{name} is gone."
+    },
+    "leases": {
+      "heading": "Leases",
+      "hint": "What has been held here, newest first. A lease that could not be cleaned up stays until somebody ends it.",
+      "empty": "Nothing has run here yet.",
+      "columns": { "status": "Status", "providerId": "The provider's id", "taken": "Taken", "action": "End it" },
+      "status": { "pending": "Starting", "active": "Active", "released": "Released", "failed": "Failed", "pending_cleanup": "Cleaning up" },
+      "release": "End it",
+      "releasing": "Ending\u2026",
+      "released": "That lease is closed.",
+      "none": "none"
+    }
+  },
   "secrets": {
     "title": "Secrets",
     "subtitle": "Credentials your agents' tools use. Values are never shown again after you save them.",
@@ -1060,6 +1134,14 @@
       "saving": "Saving…",
       "saved": "Harness saved",
       "checks": "Setup checks"
+    },
+    "whereItRuns": {
+      "heading": "Where it runs",
+      "subtitle": "The place this agent's work happens.",
+      "companyDefault": "Company default ({name})",
+      "companyDefaultUnknown": "Company default",
+      "localOnly": "{harness} runs on this machine for now.",
+      "saved": "Where it runs is saved"
     },
     "controls": {
       "wake": "Wake",

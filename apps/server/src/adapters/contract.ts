@@ -1,4 +1,5 @@
-import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentTest, HarnessConfigField, RunUsage } from "@hindsight-os/shared";
+import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage } from "@hindsight-os/shared";
+import type { ExecutionBackend } from "../environments/backend";
 
 /** What the server hands an adapter for one run. Nothing here is persisted by the adapter. */
 export interface AdapterExecutionContext {
@@ -17,6 +18,8 @@ export interface AdapterExecutionContext {
   /** A previous session on this (agent, task), when the harness supports resuming. */
   session: { id: string; cwd: string | null } | null;
   forceFreshSession: boolean;
+  /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
+  exec: ExecutionBackend;
   signal: AbortSignal;
   onLog(stream: "stdout" | "stderr", chunk: string): Promise<void>;
   onEvent(kind: "assistant" | "tool_use" | "tool_result" | "system" | "usage" | "adapter", data: Record<string, unknown>): Promise<void>;
@@ -24,7 +27,16 @@ export interface AdapterExecutionContext {
   onSession(sessionId: string, model: string | null): Promise<void>;
 }
 
-export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
+/**
+ * What an adapter can report, plus one the executor reports on an adapter's behalf: `environment_unavailable`
+ * is raised before `adapter.execute` is ever called, when the place the run was given will not answer. It is
+ * here because `failed()` is the only way to build a `FinalizeResult`, and building that literal by hand at the
+ * one call site would be a second shape of the same thing.
+ *
+ * This union is narrower than the shared `FailureCode`: `deadline`, `orphaned` and `watchdog_killed` are the
+ * runtime's own verdicts and are never an adapter's.
+ */
+export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
 
 export interface AdapterExecutionResult {
   exitCode: number | null;
@@ -73,6 +85,13 @@ export interface AdapterModule {
   kind: DetectedHarnessKind;
   label: string;
   description: string;
+  /**
+   * The drivers this harness can run under. `claude_local` and `codex_local` are `["local"]` until the
+   * agent-runtime images put their CLI on a sandbox's PATH (P4b); `http` is `["local"]` because an environment is
+   * a claim about where work is contained and an http harness's work is never here in the first place, so
+   * offering it a sandbox would read as containment and be none; `process` runs anywhere there is a shell.
+   */
+  drivers: readonly EnvironmentDriver[];
   /** What the binary probe says; harnesses with nothing to probe answer ready. */
   binary: string | null;
   install: string | null;

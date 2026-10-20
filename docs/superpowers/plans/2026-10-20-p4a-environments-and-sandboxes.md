@@ -1,6 +1,10 @@
 # P4a: Environments, the provider capability model, and two sandbox providers — Implementation Plan
 
-**Status: not started.** Cut from `main` at `ebdac7b`, after P5a merged.
+**Status: Complete.** All thirteen tasks are done on branch `p4a-environments` (worktree `.worktrees/p4a`), cut from `main` at `3c21b8c`. Task 1 Step 7's typecheck sweep ran against that branch point and its thirteen findings are recorded under Task 1 and were applied inline to the tasks that own them.
+
+**What shipped.** An agent stopped being something that can only run as a child process on the operator's laptop. A company has **environments** — named places work runs — on three drivers behind one `ExecutionBackend` whose local implementation *is* `spawnWithStreams`, so the refactor that put the `process` adapter behind the seam changed no behaviour and the adapter no longer imports `node:child_process`. Every company gets a `Local` environment in its create transaction, marked default, with no field added to any form: an operator who never opens the Environments page sees no change at all. An agent carries an optional `environmentId`, settable on the agent page's "Where it runs" and nowhere else, filtered by what its harness actually declares and refused at both doors with `422 environment_unsupported_driver` when it is not. A run resolves its place, takes a lease, works, and releases it in the same `finally` as the key revoke; a provider that will not give one stops the run before the adapter is reached, with `environment_unavailable`, two retries thirty seconds apart, and one sentence naming the place and the agent. A lease is a row before it is a sandbox, and it snapshots the environment's name, provider and config at acquire time so the `environment-lease-reaper` can still tear down a sandbox whose environment has since been deleted. Two providers ship behind a capability model whose eight declarations are the only thing the operator's forms are generated from: **`kubernetes`**, the reference implementation, which needs no vendor account, and **`modal`**, with a live test against a real account skipped unless `HOS_LIVE_MODAL=1`. A credential is a vault key everywhere it is stored and a resolved value only in the provider call; `HARNESS_SECRET_KEYS` is still six keys long.
+
+**Left to P4b on purpose:** the eleven remaining harness adapters, the Docker agent-runtime image family and the agent shim (which is why `claude_local` and `codex_local` declare `local` only, and the adapter matrix is inverted relative to Paperclip's), the other six sandbox providers, custom image templates and setup sessions, the login terminal, workspaces and git worktrees, and network containment — `blockNetwork`, CIDR allowlists and `NetworkPolicy` are all controls over the in-sandbox bridge, which is P4b, and a control over a boundary that does not exist is a green probe over a dead run. **Not built, deliberately:** reusable leases on either real provider (neither SDK offers a liveness check a `resume` could honour, and a declared capability a provider cannot deliver fails at the point of working rather than at the point of choosing), and the low-trust sandbox gate, which stays exactly where P5a left it because a tool call runs in the server process and the sandbox is not on the path a write takes. `apps/server/src/services/trust.test.ts` carries the regression test that says so.
 
 **Goal.** An agent stops being something that can only run as a child process on the operator's laptop. A company gets **environments**: named places work runs. Three drivers — `local` (what happens today), `ssh` (a machine the operator already has), and `sandbox` (a provider that makes one on demand) — behind one execution seam, so an adapter asks for a command to be run and does not know or care where it lands. Two sandbox providers ship: **`kubernetes`**, the reference implementation, which needs no vendor account and is expressed by exactly the same model as a hosted service, and **`modal`**, which the operator can point at a real account and watch work. A provider declares what it supports rather than being assumed equivalent to every other provider, and the operator's surface shows only what the chosen provider can actually do.
 
@@ -38,6 +42,8 @@ Each of these is named so a reviewer checks it against the inventory rather than
 
 Measured on `main` at `ebdac7b`: **shared 122**, **db 22**, **hindsight-client 32 (+1 skipped)**, **server 557 (+3 skipped)**, **ui 16**, **web 268**, **agent-mcp 22**, **cli 79**, **scripts 10**. Every expected count below is written as `baseline + k` against these numbers. **Task 1 Step 0 re-measures them on the branch point** and the implementer keeps the deltas, not the absolutes.
 
+**Re-measured on `p4a-environments` at `3c21b8c` (Task 1 Step 0): every one of the nine is unchanged.** After Task 1: shared **135**, web 268 (unchanged — `blocked-reason.test.ts` went red and back to green on its existing nine), server 557 (+3 skipped), everything else unchanged.
+
 ## Traps encoded in the tests below
 
 - **The migrator applies every file in one transaction**, so a new enum value cannot be used by data or by a column default in the file that adds it. Migrations run to `0008_secrets_and_tool_access.sql`, so P4a's first is `0009`. P4a adds **no** Postgres enum value at all: `environments.driver`, `environments.status`, `environment_leases.status` and `environment_leases.lease_policy` are `text` with `check` constraints, exactly as the P5a tool tables do it, so `migrate.test.ts:276` (the three labels `0008` added) stays untouched and nothing in `0009` is ordering-sensitive.
@@ -54,7 +60,7 @@ Measured on `main` at `ebdac7b`: **shared 122**, **db 22**, **hindsight-client 3
 
 ## The exact-equality assertions on `main`, and who updates each
 
-Every row below compares a **whole list** or a **literal count** with `toEqual`/`toHaveLength`. Adding one entry to the thing it watches turns that package red, and the failure lands in a file the adding task never opened. **A task that adds to one of these updates the assertion in its own step and lists the file in its own Files block** — not the next task, not a clean-up at the end. Verified by grep on `main` at `ebdac7b`; **re-grep in Task 1 Step 0 before trusting it**, because these numbers moved between P5a and now.
+Every row below compares a **whole list** or a **literal count** with `toEqual`/`toHaveLength`. Adding one entry to the thing it watches turns that package red, and the failure lands in a file the adding task never opened. **A task that adds to one of these updates the assertion in its own step and lists the file in its own Files block** — not the next task, not a clean-up at the end. Verified by grep on `main` at `ebdac7b`; **re-grep in Task 1 Step 0 before trusting it**, because these numbers moved between P5a and now. **Re-verified on `p4a-environments` at `3c21b8c`: every value in this table is correct as written** — 59 tables, 165 paths, 220 components, 43 blocked codes, 7 `{detail}` codes, 27 claims, 34 catalogue tools, 14 nav ids, 6 `HARNESS_SECRET_KEYS`. Task 1 has taken the two rows marked **Task 1** (blocked codes → 44, `en.json` `blocked.*` → 44).
 
 | File:line | Asserts over | Current value | Changed by |
 |---|---|---|---|
@@ -186,7 +192,7 @@ export function expectOneGradientButton(container: HTMLElement, label: string): 
 export async function selectOption(label: string, option: string): Promise<void>;
 ```
 
-**`apps/web` runs Jest, not Vitest** (`apps/web/package.json`: `"test": "jest"`). Every web test below uses `jest.fn()`; `vi.fn()` is a `ReferenceError` there. Server, shared and db run Vitest, where `vi` is right and `afterEach` must be imported from `vitest` like every other global.
+**`apps/web` runs Jest, not Vitest** (`apps/web/package.json`: `"test": "jest"`). Every web test below uses `jest.fn()`; `vi.fn()` is a `ReferenceError` there. Server, shared and db run Vitest, where `vi` is right — and where **nothing is imported from `"vitest"`**: both packages set `globals: true` and both tsconfigs include `vitest/globals`, and all 119 existing test files use the bare globals (verified on the branch point; Task 1 Step 7, finding 12). An `import { describe, expect, it } from "vitest"` compiles but is not the house style, and the blocks below that show one are wrong about this repo.
 
 ---
 
@@ -315,7 +321,6 @@ Write the nine package counts and the five list sizes at the top of your working
 `packages/shared/src/domain/environments.test.ts`:
 
 ```ts
-import { describe, expect, it } from "vitest";
 import {
   ENVIRONMENT_DRIVERS,
   SANDBOX_PROVIDER_KEYS,
@@ -399,7 +404,6 @@ describe("getEnvironmentCapabilities", () => {
 `packages/shared/src/api/environments.test.ts`:
 
 ```ts
-import { describe, expect, it } from "vitest";
 import { EnvironmentConfigValue, EnvironmentCreate, EnvironmentPatch, SecretRef } from "./environments";
 
 describe("EnvironmentCreate", () => {
@@ -556,8 +560,11 @@ The Zod surface. Every schema that a route returns carries `.meta({ id })`; the 
 import { z } from "zod";
 import { ENVIRONMENT_DRIVERS, SANDBOX_PROVIDER_KEYS } from "../domain/environments";
 
-export const EnvironmentDriver = z.enum(ENVIRONMENT_DRIVERS);
-export const SandboxProviderKey = z.enum(SANDBOX_PROVIDER_KEYS);
+// The four `Schema` suffixes are not decoration: `domain/environments.ts` exports a *type* of each unsuffixed
+// name and the barrel star-exports both modules, which is TS2308 even when one side is a type (Step 7, finding 1).
+// Same move as `ToolRiskLevelSchema` beside `ToolRiskLevel`. The OpenAPI component ids stay unsuffixed.
+export const EnvironmentDriverSchema = z.enum(ENVIRONMENT_DRIVERS);
+export const SandboxProviderKeySchema = z.enum(SANDBOX_PROVIDER_KEYS);
 export const EnvironmentStatus = z.enum(["active", "disabled"]);
 
 /**
@@ -571,18 +578,22 @@ export type SecretRef = z.infer<typeof SecretRef>;
 export const EnvironmentConfigValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), SecretRef]);
 export const EnvironmentConfig = z.record(z.string(), EnvironmentConfigValue);
 
+const EnvironmentName = z.string().min(2).max(120);
+const EnvironmentDescription = z.string().max(2000);
+const EnvironmentVars = z.record(z.string(), z.string());
+
 const base = {
-  name: z.string().min(2).max(120),
-  description: z.string().max(2000).default(""),
-  driver: EnvironmentDriver,
-  provider: SandboxProviderKey.nullable().default(null),
+  name: EnvironmentName,
+  description: EnvironmentDescription.default(""),
+  driver: EnvironmentDriverSchema,
+  provider: SandboxProviderKeySchema.nullable().default(null),
   config: EnvironmentConfig.default({}),
   /** Extra environment variables every command in this environment gets. Never a credential; those are config. */
-  envVars: z.record(z.string(), z.string()).default({}),
+  envVars: EnvironmentVars.default({}),
 };
 
 /** A sandbox needs a provider and nothing else may carry one — the same rule the database's check constraint states. */
-const providerMatchesDriver = <T extends { driver: string; provider: string | null }>(v: T, ctx: z.RefinementCtx) => {
+const providerMatchesDriver = (v: { driver: string; provider: string | null }, ctx: z.RefinementCtx): void => {
   if (v.driver === "sandbox" && v.provider === null) ctx.addIssue({ code: "custom", path: ["provider"], message: "A sandbox environment needs a provider." });
   if (v.driver !== "sandbox" && v.provider !== null) ctx.addIssue({ code: "custom", path: ["provider"], message: "Only a sandbox environment has a provider." });
 };
@@ -590,8 +601,13 @@ const providerMatchesDriver = <T extends { driver: string; provider: string | nu
 export const EnvironmentCreate = z.object(base).superRefine(providerMatchesDriver).meta({ id: "EnvironmentCreate" });
 export type EnvironmentCreate = z.infer<typeof EnvironmentCreate>;
 
+/**
+ * Every member is spelled **without** its default. `.partial()` makes a key optional but leaves a `ZodDefault`
+ * underneath, so `base.description` here would turn `{ name }` into a patch that also blanks the description —
+ * and would fail this task's own "a patch carries only what was sent" test (Step 7, finding 2).
+ */
 export const EnvironmentPatch = z
-  .object({ name: base.name, description: base.description, status: EnvironmentStatus, config: EnvironmentConfig, envVars: base.envVars, isDefault: z.boolean() })
+  .object({ name: EnvironmentName, description: EnvironmentDescription, status: EnvironmentStatus, config: EnvironmentConfig, envVars: EnvironmentVars, isDefault: z.boolean() })
   .partial()
   .meta({ id: "EnvironmentPatch" });
 export type EnvironmentPatch = z.infer<typeof EnvironmentPatch>;
@@ -616,8 +632,8 @@ export const Environment = z
     companyId: z.uuid(),
     name: z.string(),
     description: z.string(),
-    driver: EnvironmentDriver,
-    provider: SandboxProviderKey.nullable(),
+    driver: EnvironmentDriverSchema,
+    provider: SandboxProviderKeySchema.nullable(),
     status: EnvironmentStatus,
     isDefault: z.boolean(),
     config: EnvironmentConfig,
@@ -639,7 +655,7 @@ export const EnvironmentDeleteImpact = z
   .meta({ id: "EnvironmentDeleteImpact" });
 
 export const EnvironmentProbeConfig = z
-  .object({ name: z.string().max(120).optional(), driver: EnvironmentDriver, provider: SandboxProviderKey.nullable().default(null), config: EnvironmentConfig.default({}) })
+  .object({ name: z.string().max(120).optional(), driver: EnvironmentDriverSchema, provider: SandboxProviderKeySchema.nullable().default(null), config: EnvironmentConfig.default({}) })
   .superRefine(providerMatchesDriver)
   .meta({ id: "EnvironmentProbeConfig" });
 
@@ -655,7 +671,7 @@ export const EnvironmentLease = z
     runId: z.uuid().nullable(),
     status: EnvironmentLeaseStatus,
     leasePolicy: z.enum(["ephemeral", "reusable"]),
-    provider: SandboxProviderKey.nullable(),
+    provider: SandboxProviderKeySchema.nullable(),
     /** The provider's own id for the thing it made: a Modal sandbox id, a Kubernetes Job name. Not a secret. */
     providerLeaseId: z.string().nullable(),
     failureReason: z.string().nullable(),
@@ -687,15 +703,15 @@ const ConfigField = z
   })
   .meta({ id: "EnvironmentConfigField" });
 
-export const SandboxProviderDeclaration = z
-  .object({ key: SandboxProviderKey, displayName: z.string(), description: z.string(), capabilities: ProviderCapabilities, configFields: z.array(ConfigField) })
+export const SandboxProviderDeclarationSchema = z
+  .object({ key: SandboxProviderKeySchema, displayName: z.string(), description: z.string(), capabilities: ProviderCapabilities, configFields: z.array(ConfigField) })
   .meta({ id: "SandboxProviderDeclaration" });
 
-export const EnvironmentCapabilities = z
+export const EnvironmentCapabilitiesSchema = z
   .object({
-    drivers: z.array(EnvironmentDriver),
-    harnesses: z.array(z.object({ kind: z.string(), drivers: z.record(EnvironmentDriver, z.enum(["supported", "unsupported"])) })),
-    providers: z.array(SandboxProviderDeclaration),
+    drivers: z.array(EnvironmentDriverSchema),
+    harnesses: z.array(z.object({ kind: z.string(), drivers: z.record(EnvironmentDriverSchema, z.enum(["supported", "unsupported"])) })),
+    providers: z.array(SandboxProviderDeclarationSchema),
   })
   .meta({ id: "EnvironmentCapabilities" });
 ```
@@ -786,6 +802,24 @@ The seven questions to answer explicitly, each of which was a real defect:
 7. Is every Zod schema a test sends a key to one that **keeps** the key? `AgentHire` is not `.strict()` and silently strips; `AgentPatch` is `.strict()` and 400s.
 
 Fix the plan, not the code, when a block is wrong: the next twelve tasks are written from this file.
+
+#### What the sweep found (run on `p4a-environments` at `3c21b8c`, every block above typechecked against the real modules)
+
+Thirteen findings. Each one is corrected **in the task that owns it** as well as listed here; this list is the record, the inline edit is the instruction. Everything not listed compiled unchanged — including `describe.each` over `as const` tuples, `expect(value, message)`, `(r as { errors: string[] })` narrowing out of the `validateConfig` union, `KubeFetch` as the recorded transport, `{ ...ctx(), environmentId: null }` as a `ProviderContext`, and every fixture call against `Record<string, unknown>` option bags.
+
+1. **Four names collided across the barrel, and TS2308 does not care that one side is a type (Task 1, fixed).** `domain/environments.ts` exports the *types* `EnvironmentDriver`, `SandboxProviderKey`, `SandboxProviderDeclaration` and `EnvironmentCapabilities`; `api/environments.ts` exported *values* of the same four names; `index.ts` star-exports both. Verified against `tsc`: `export * from "./a"; export * from "./b"` with a type `Foo` in one and a `const Foo` in the other is `TS2308`. The four Zod schemas therefore carry a `Schema` suffix — `EnvironmentDriverSchema`, `SandboxProviderKeySchema`, `SandboxProviderDeclarationSchema`, `EnvironmentCapabilitiesSchema` — which is the move this repo already made for `ToolRiskLevelSchema` beside `ToolRiskLevel` (see the comment in `api/tool-access.ts`). **The OpenAPI component ids are unchanged** (`.meta({ id: "EnvironmentCapabilities" })`), so Task 6's component list is exactly as written, and every *type* usage downstream (`import type { EnvironmentDriver }` at Task 4, `as EnvironmentCapabilities` at Tasks 6 and 11, `EnvironmentConfigField` at Tasks 3 and 6) is unchanged. Only route registration changes: use `EnvironmentCapabilitiesSchema` where a Zod value is wanted.
+2. **`EnvironmentPatch` built from `base` would have failed its own test (Task 1, fixed).** `base.description` and `base.envVars` carry `.default(…)`, and `.partial()` makes a key optional **without removing the default underneath** — verified: `z.object({ name, description: z.string().default("") }).partial().parse({ name: "x" })` is `{ name: "x", description: "" }`. A rename patch would have silently blanked the description. The patch members are now spelled without defaults.
+3. **`ProviderRegistry` is referenced three times and declared nowhere (Task 6).** `createProviderRegistry(options): ProviderRegistry` and `AppDeps.providers?: ProviderRegistry` both name it, and without the declaration the returned literal's `get: (key) =>` is `TS7006: Parameter 'key' implicitly has an 'any' type` (verified). Task 6 declares it in `registry.ts` beside `ProviderRegistryOptions`: `{ get(key: SandboxProviderKey): SandboxProviderModule | null; list(): SandboxProviderModule[]; declarations(): SandboxProviderDeclaration[] }`.
+4. **Both test doubles lose every steering knob to a spread (Tasks 6 and 8).** `createFakeProvider()` ends `return { ...state, module, reset }` and `fakeModal()` ends `return { ...state, transport }`. The closures read `state`; the caller holds a **copy**. Verified at runtime: after `m.throwOnCreate = new Error("boom")` the create does not throw, and `m.closed` stays `0` while `state.closed` goes to `1`. Arrays survive (the reference is shared, so `acquired`/`released`/`execs` pushes do show), which is what makes this so quiet — half the assertions work. Both must return the state object itself: `return Object.assign(state, { module, reset })` / `return Object.assign(state, { transport })`. Every `ctx.fakeProvider.probeOk = …`, `.validateErrors = …`, `.failAcquire = …`, `.partialLeaseId = …`, `.capabilities.reusableLeases = …` and every `m.answer = …`, `m.throwOn* = …`, `expect(m.closed)` depends on it.
+5. **Task 6 cannot register the two real providers, and two of its own assertions assume it does.** The Step 4 registry block opens with `const modules = [createKubernetesProvider(), createModalProvider()]`, but those are written in Tasks 7 and 8 — and Task 6's own "Expected" says `providers.test.ts` contributes **8**, which is one provider. In Task 6 the line is `const modules: SandboxProviderModule[] = []`, Task 7 adds `createKubernetesProvider()` and Task 8 adds `createModalProvider()` (one line each, as both tasks' Files blocks already say). Consequently, in `environments-capabilities.test.ts`: the key assertion is `expect(body.providers.map((p) => p.key)).toEqual(["fake"])`, and the second test — the one that reads `modal.configFields` for `image` and `tokenId` — **moves to Task 8**, where the provider it asserts on exists. Task 6's `environments-capabilities.test.ts` is then **3** tests and the task's total is **+18**, not +19; Task 8 becomes **+24**.
+6. **`SpawnOptions.graceMs` (Task 4) — confirmed, with the error code corrected.** `exec: (r) => spawnWithStreams(r)` is `TS2379`, not TS2375, and the message is "Argument of type 'ExecRequest' is not assignable to parameter of type 'SpawnOptions' with 'exactOptionalPropertyTypes: true'". Adding `| undefined` to `graceMs` was verified to be both necessary and sufficient: with it the package typechecks clean, and `timeoutMs` being an extra field is **not** a problem, because `r` is a parameter and excess-property checking only applies to fresh object literals.
+7. **`Agent.environmentId` breaks a file Task 3 does not list.** `apps/web/src/test/fixtures.ts:144` builds a complete `Agent`, so a new required (nullable) member is a compile error in `apps/web`, not in the package that changed it. Task 3's Files block gains `apps/web/src/test/fixtures.ts` (`agent()` gains `environmentId: null`). `apps/server/src/repos/agents.ts:34`'s `toAgent` is the server half and is already listed.
+8. **`renderBlockedSentence` cannot be called from a server test (Task 10).** It lives in `apps/web/src/lib/blocked-reason.ts` and reads `@/messages/en.json`; nothing in `apps/server` can import it. The "the sentence is a promise" test splits: the `expect(NEEDS_YOU_CODES).not.toContain("environment_unavailable")` half stays in the server suite, and the rendering half moves to `apps/web/src/lib/blocked-reason.test.ts` as one added assertion inside its existing retry-time test — which also keeps Task 10's `pnpm --filter @hindsight-os/web test -- blocked-reason` step honest. Server for Task 10 is then **+12**, web **+0** (the assertion joins an existing `it`).
+9. **The wake route is `/wakeup`, singular (Task 10).** Four of Task 10's tests `POST …/agents/{id}/wakeups`; the route is `POST /api/v1/companies/{companyId}/agents/{id}/wakeup` (`apps/server/src/routes/agents.ts:160`), it answers **202** with a `WakeupResult`, and its body is `WakeupCreate` (`reason` defaults to `"manual"`, so `{}` is enough). `executor.test.ts:172` is the pattern to copy.
+10. **`behave({ sleep: true })` does not compile (Task 10).** `FakeBehaviour` (`apps/server/src/adapters/fake.ts:4`) is `{ failWith?, failMessage?, sleepMs?, silent?, markDone?, noComment?, sessionId? }` — an interface, so `sleep` is an excess property and a hard error. The cancelled-run test uses `ctx.fakeAdapter.behave({ sleepMs: 60_000 })`, and `releaseAll()` returns a promise and is **awaited** (`scheduler.test.ts:32,38` is the pattern).
+11. **`anAgent(…)` does not exist in the web fixtures (Task 12).** `apps/web/src/test/fixtures.ts:144` exports `agent(overrides: Partial<Agent>)`; `anAgent` is the **server** fixture family's naming. Task 12's `where-it-runs.test.tsx` uses `agent({ harness: { kind: "claude_local", config: {} } })`.
+12. **No test file in this repo imports from `"vitest"` (Tasks 1, 4, 5).** `packages/shared/vitest.config.ts` and `apps/server`'s both set `globals: true` and both tsconfigs include `vitest/globals`; all 23 shared and 96 server test files use the bare globals. The Conventions block's "`afterEach` must be imported from `vitest` like every other global" is wrong about this repo — it compiles either way, and the house style is no import. Task 1's files follow the house style.
+13. **Two small ones, recorded so they are not rediscovered.** `silentLog` is exported from `apps/server/src/test/harness.ts:19` and is what Tasks 7 and 8's `ctx()` fixtures mean (importing it pulls the database harness module in; a local `const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} }` in each provider test file is cheaper and is what `app.test.ts:34` does). And Task 11's `selectOption("Token ID", "__paste__")` names a *value* where `selectOption` matches the option's **visible text** (`helpers.tsx:46` does `findByRole("option", { name: option })`) — it is `"Paste a new one"`, which is what Task 13's e2e already uses.
 
 - [ ] **Step 8: Commit**
 
@@ -1073,6 +1107,7 @@ CRUD over environments, with `local` and `ssh` drivers only — the provider reg
 - Modify: `apps/server/src/app.ts` (service, routes, and the boot call), `apps/server/src/services/companies.ts` (the create transaction), `apps/server/src/test/fixtures.ts` (Step 0)
 - **Modify, because this task's own tests hire with `{ environmentId }`:** `packages/shared/src/api/agents.ts` (`Agent.environmentId`, `AgentHire.environmentId`, `AgentPatch.environmentId`), `apps/server/src/repos/agents.ts`, `apps/server/src/services/agents.ts` — see Step 3a. Task 12 keeps only the 422 driver check and the operator's control.
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
+- **Modify, because `Agent` gains a required (nullable) member and a *web* file builds a whole one:** `apps/web/src/test/fixtures.ts` — `agent()` at `:144` gains `environmentId: null`. The break lands in `apps/web`'s `tsc`, not in the package that changed, which is why it is listed here (Task 1 Step 7, finding 7).
 - **Do not modify:** `packages/shared/src/api/agents.test.ts:5`. `environmentId` is `.optional()` with no default, so `AgentHire.parse({})` still equals `{ role: "general", status: "active" }`.
 - Test: `apps/server/src/routes/environments.test.ts` (new), `apps/server/src/services/environments.test.ts` (new)
 
@@ -1350,7 +1385,6 @@ A refactor with no behaviour change, done first and alone so that when the ssh a
 `apps/server/src/environments/shell.test.ts` — the quoting the ssh and sandbox backends both depend on:
 
 ```ts
-import { describe, expect, it } from "vitest";
 import { buildRemoteScript, shellQuote } from "./shell";
 
 describe("shellQuote", () => {
@@ -1458,7 +1492,8 @@ import type { EnvironmentDriver } from "@hindsight-os/shared";
  *
  * Two things had to be true for `exec: (r) => spawnWithStreams(r)` to compile, and both are done in this task:
  * `SpawnOptions.graceMs` is `?: number` on `main` with no `| undefined`, so under `exactOptionalPropertyTypes` the
- * assignment is TS2375 — `spawn.ts` gains the `| undefined` (`abortSignalName` already has it); and `timeoutMs`
+ * assignment is **TS2379** (verified; the plan first said TS2375) — `spawn.ts` gains the `| undefined`
+ * (`abortSignalName` already has it), which was checked to be both necessary and sufficient. `timeoutMs`
  * has no counterpart in `SpawnOptions`, so the local backend drops it, which is honest because the local backend
  * has no way to enforce a ceiling the caller's AbortSignal is not already enforcing.
  */
@@ -1734,7 +1769,11 @@ export function createFakeProvider() {
   // `module` is the SandboxProviderModule the registry registers; the object above is the test's handle on it.
   // `resume` is present unconditionally and the module's `capabilities.reusableLeases` is read from `state`, so a
   // test can flip the capability and watch the service stop calling it — which is the capability model's own test.
-  return { ...state, module: /* built from state */ ({} as SandboxProviderModule), reset(): void {} };
+  // `Object.assign(state, …)`, never `{ ...state, … }`: the module's closures read `state`, and a spread hands the
+  // caller a copy, so `ctx.fakeProvider.probeOk = false` / `.validateErrors = [...]` / `.failAcquire = …` /
+  // `.capabilities.reusableLeases = …` would steer nothing. Arrays survive a spread (shared reference), which is
+  // exactly what makes the bug quiet — half the assertions keep working. See Task 1 Step 7, finding 4.
+  return Object.assign(state, { module: /* built from state */ ({} as SandboxProviderModule), reset(): void {} });
 }
 ```
 
@@ -1829,15 +1868,9 @@ it("reports the drivers, the per-harness matrix and each provider's own declarat
   expect(body.drivers).toEqual(["local", "ssh", "sandbox"]);
   expect(body.harnesses.find((h) => h.kind === "process")?.drivers).toEqual({ local: "supported", ssh: "supported", sandbox: "supported" });
   expect(body.harnesses.find((h) => h.kind === "claude_local")?.drivers).toEqual({ local: "supported", ssh: "unsupported", sandbox: "unsupported" });
-  expect(body.providers.map((p) => p.key).sort()).toEqual(["fake", "kubernetes", "modal"]); // `fake` only because the test registry includes it
-});
-
-it("a provider's config fields reach the operator with their labels and hints, so the form is the provider's", async () => {
-  const company = (await createCompany(ctx)) as { id: string };
-  const body = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/environments/capabilities`)).json()) as EnvironmentCapabilities;
-  const modal = body.providers.find((p) => p.key === "modal")!;
-  expect(modal.configFields.map((f) => f.key)).toContain("image");
-  expect(modal.configFields.find((f) => f.key === "tokenId")).toMatchObject({ kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" });
+  // Only the fake is registered in this task; Tasks 7 and 8 each add a provider and extend this list in their own
+  // step, exactly as they extend `createProviderRegistry`. See Task 1 Step 7, finding 5.
+  expect(body.providers.map((p) => p.key)).toEqual(["fake"]);
 });
 
 it("no config field anywhere declares a default that is a credential", async () => {
@@ -2014,8 +2047,18 @@ export interface ProviderRegistryOptions {
   fake?: SandboxProviderModule | undefined;
 }
 
+/** Declared here, not assumed: without it `get: (key) =>` is TS7006 (Task 1 Step 7, finding 3). */
+export interface ProviderRegistry {
+  get(key: SandboxProviderKey): SandboxProviderModule | null;
+  list(): SandboxProviderModule[];
+  declarations(): SandboxProviderDeclaration[];
+}
+
 export function createProviderRegistry(options: ProviderRegistryOptions): ProviderRegistry {
-  const modules = [createKubernetesProvider(), createModalProvider()];
+  // Empty in Task 6: `createKubernetesProvider` is written in Task 7 and `createModalProvider` in Task 8, and each
+  // of those tasks adds its own line here — which is also what makes `providers.test.ts` contribute 8 per
+  // registered provider (8 in Task 6, 16 after Task 7, 24 after Task 8). See Task 1 Step 7, finding 5.
+  const modules: SandboxProviderModule[] = [];
   if (options.includeFake) modules.push(options.fake ?? createFakeProviderModule());
   return { get: (key) => modules.find((m) => m.key === key) ?? null, list: () => [...modules], declarations: () => modules.map(toDeclaration) };
 }
@@ -2087,7 +2130,7 @@ it("a config the provider refuses renders our sentence and puts the provider's w
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+19**, `openapi.test.ts` green at **171 paths**. The breakdown, so a wrong number says which file: `providers.test.ts` **8** (it is parameterised over the registry and only the fake is registered in this task), `environments-capabilities.test.ts` **4** (three above plus the one asserting `…/environments/capabilities` is not matched as an `{id}`), `environments-probe.test.ts` **7** (six above plus the `invalidConfig` params test). Tasks 7 and 8 each add **8** more to `providers.test.ts` for free; their "Expected" lines account for it.
+Expected: server **+18**, `openapi.test.ts` green at **171 paths**. The breakdown, so a wrong number says which file: `providers.test.ts` **8** (it is parameterised over the registry and only the fake is registered in this task), `environments-capabilities.test.ts` **3** (the two above plus the one asserting `…/environments/capabilities` is not matched as an `{id}`), `environments-probe.test.ts` **7** (six above plus the `invalidConfig` params test). Tasks 7 and 8 each add **8** more to `providers.test.ts` for free, and Task 8 brings the provider-declaration test that moved out of `environments-capabilities.test.ts`; their "Expected" lines account for it.
 
 - [ ] **Step 8: Commit**
 
@@ -2103,7 +2146,7 @@ The provider that needs no vendor account: an operator with any cluster — kind
 
 **Files:**
 - Create: `apps/server/src/environments/providers/kubernetes.ts`, `apps/server/src/environments/providers/kubernetes.test.ts`, `docs/environments/kubernetes.md`
-- Modify: `apps/server/src/environments/registry.ts` (one line)
+- Modify: `apps/server/src/environments/registry.ts` (one line: `modules.push(createKubernetesProvider())`), `apps/server/src/routes/environments-capabilities.test.ts` (its key assertion becomes `["fake", "kubernetes"]`)
 - Test: `apps/server/src/environments/providers/kubernetes.test.ts`, and `providers.test.ts` from Task 6 picks it up with no edit
 
 - [ ] **Step 0: `recordedKube(answers)`**
@@ -2478,7 +2521,10 @@ function fakeModal() {
       };
     },
   };
-  return { ...state, transport };
+  // `Object.assign`, never a spread: the transport's closures read `state`, and a spread hands the test a copy, so
+  // `m.answer = …`, `m.throwOnCreate = …`, `m.throwOnTerminate = …` and `expect(m.closed)` would all be about an
+  // object nothing writes to. The arrays work either way, which is what hides it. Task 1 Step 7, finding 4.
+  return Object.assign(state, { transport });
 }
 ```
 
@@ -2740,7 +2786,19 @@ pnpm install
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+23** (15 here, 8 from `providers.test.ts` picking up a third provider).
+Expected: server **+24** (15 here, 8 from `providers.test.ts` picking up a third provider, and 1 moved from Task 6 — see below).
+
+**One test moves here from Task 6**, because it asserts on a provider that does not exist until this task (Task 1 Step 7, finding 5). Add it to `environments-capabilities.test.ts`, and extend that file's key assertion to `["fake", "kubernetes", "modal"]` at the same time (Task 7 extends it to `["fake", "kubernetes"]`):
+
+```ts
+it("a provider's config fields reach the operator with their labels and hints, so the form is the provider's", async () => {
+  const company = (await createCompany(ctx)) as { id: string };
+  const body = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/environments/capabilities`)).json()) as EnvironmentCapabilities;
+  const modal = body.providers.find((p) => p.key === "modal")!;
+  expect(modal.configFields.map((f) => f.key)).toContain("image");
+  expect(modal.configFields.find((f) => f.key === "tokenId")).toMatchObject({ kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" });
+});
+```
 
 - [ ] **Step 7: Commit**
 
@@ -2964,7 +3022,7 @@ describe("a run's place to work", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const env = await aSandboxEnvironment(ctx, company.id);
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
-    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeups`, { reason: "manual" });
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     expect(ctx.fakeProvider.acquired).toHaveLength(1);
@@ -2975,7 +3033,7 @@ describe("a run's place to work", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const env = await aSandboxEnvironment(ctx, company.id);
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
-    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeups`, { reason: "manual" });
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     expect(ctx.fakeProvider.acquired[0]!.credentials).toMatchObject({ FAKE_TOKEN: "fake-token-value" });
@@ -3085,7 +3143,7 @@ describe("a run's place to work", () => {
     const env = await aSandboxEnvironment(ctx, company.id, { config: { token: { secretKey: "FAKE_TOKEN" }, reuseLease: true } });
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
     for (const _ of [1, 2]) {
-      await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeups`, { reason: "manual" });
+      await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
       await ctx.runtime.tick();
       await ctx.runtime.drain();
     }
@@ -3099,7 +3157,7 @@ describe("a run's place to work", () => {
     const env = await aSandboxEnvironment(ctx, company.id, { config: { token: { secretKey: "FAKE_TOKEN" }, reuseLease: true } });
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
     for (const _ of [1, 2]) {
-      await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeups`, { reason: "manual" });
+      await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
       await ctx.runtime.tick();
       await ctx.runtime.drain();
     }
@@ -3107,9 +3165,13 @@ describe("a run's place to work", () => {
     expect(ctx.fakeProvider.acquired).toHaveLength(2);
   });
 
-  it("the sentence is a promise: environment_unavailable is not in the inbox while the run still retries", async () => {
+  // `renderBlockedSentence` lives in `apps/web/src/lib/blocked-reason.ts` and reads `@/messages/en.json`; nothing
+  // in `apps/server` can import it (Task 1 Step 7, finding 8). The server half asserts the promise; the rendering
+  // half is one added assertion inside the existing retry-time test in `apps/web/src/lib/blocked-reason.test.ts`:
+  //   expect(renderBlockedSentence({ code: "environment_unavailable", params: { agent: "Runner", environment: "Cloud", retryAt: "2026-10-19T16:04:56.361Z" }, since: at })).toContain("retries at Oct 19");
+  // which keeps this task's `pnpm --filter @hindsight-os/web test -- blocked-reason` step honest and adds no `it`.
+  it("the sentence is a promise: environment_unavailable is not in the inbox while the run still retries", () => {
     expect(NEEDS_YOU_CODES).not.toContain("environment_unavailable");
-    expect(renderBlockedSentence({ code: "environment_unavailable", params: { agent: "Runner", environment: "Cloud", retryAt: "2026-10-20T09:00:00.000Z" }, since: "2026-10-20T08:00:00.000Z" })).toContain("retries");
   });
 
   it("an exhausted chain hands over to retry_exhausted, which is a question", async () => {
@@ -3120,12 +3182,14 @@ describe("a run's place to work", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const env = await aSandboxEnvironment(ctx, company.id);
     const agent = await anAgentInEnvironment(ctx, company.id, env.id);
-    ctx.fakeAdapter.behave({ sleep: true });
-    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeups`, { reason: "manual" });
+    // `sleepMs`, not `sleep`: `FakeBehaviour` is an interface, so an invented key is a hard excess-property error
+    // (Task 1 Step 7, finding 10). `scheduler.test.ts:32,38` is the pattern, `releaseAll()` included.
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual" });
     await ctx.runtime.tick();
     const run = await lastRun(ctx, company.id);
     await ctx.request("POST", `/api/v1/companies/${company.id}/runs/${run.id}/cancel`, {});
-    ctx.fakeAdapter.releaseAll();
+    await ctx.fakeAdapter.releaseAll();
     await ctx.runtime.drain();
     expect(ctx.fakeProvider.released).toHaveLength(1);
   });
@@ -3276,7 +3340,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --fil
 pnpm --filter @hindsight-os/web test -- blocked-reason
 ```
 
-Expected: server **+13**, `openapi.test.ts` green at **174 paths**, and `runs.test.ts`, `executor.test.ts`, `scheduler.test.ts` and `retries.test.ts` all green with no edit.
+Expected: server **+12** (the rendering assertion moved into an existing web `it`), `openapi.test.ts` green at **174 paths**, and `runs.test.ts`, `executor.test.ts`, `scheduler.test.ts` and `retries.test.ts` all green with no edit.
 
 - [ ] **Step 7: Commit**
 
@@ -3597,7 +3661,9 @@ Web, `where-it-runs.test.tsx`:
 
 ```ts
 it("offers the environments this agent's coding tool can actually use, and says why the others are not there", async () => {
-  render(<WhereItRuns agent={anAgent({ harness: { kind: "claude_local", config: {} } })} />);
+  // `agent(…)` from `apps/web/src/test/fixtures.ts:144`; there is no `anAgent` in the web fixtures — that is the
+  // server family's naming (Task 1 Step 7, finding 11).
+  render(<WhereItRuns agent={agent({ harness: { kind: "claude_local", config: {} } })} />);
   await userEvent.click(await screen.findByLabelText("Where it runs"));
   expect(screen.getByRole("option", { name: /Local/ })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /Cloud/ })).not.toBeInTheDocument();
@@ -3607,7 +3673,7 @@ it("offers the environments this agent's coding tool can actually use, and says 
 it("a process agent is offered every environment", async () => { /* … */ });
 
 it("the default option names the company default rather than saying `none`", async () => {
-  render(<WhereItRuns agent={anAgent()} />);
+  render(<WhereItRuns agent={agent()} />);
   expect(await screen.findByText("Company default (Local)")).toBeInTheDocument();
 });
 
@@ -3764,7 +3830,7 @@ Expected totals, as deltas on the Task 1 Step 0 baseline:
 |---|---|---|
 | shared | **+13** | Task 1 |
 | db | **+2** | Task 2 |
-| server | **+110 (+4 skipped)** | 12 + 9 + 5 + 19 + 25 + 23 + 13 + 4 across Tasks 3, 4, 5, 6, 7, 8, 10, 12, and Task 9's four skipped (so the baseline's `(+3 skipped)` becomes `(+7 skipped)`) |
+| server | **+109 (+4 skipped)** | 12 + 9 + 5 + 18 + 25 + 24 + 12 + 4 across Tasks 3, 4, 5, 6, 7, 8, 10, 12, and Task 9's four skipped (so the baseline's `(+3 skipped)` becomes `(+7 skipped)`). The per-task numbers moved slightly against the first draft: Task 1 Step 7 moved one capabilities test from Task 6 to Task 8 and one rendering assertion from Task 10 into an existing web `it`. |
 | web | **+23** | Tasks 11 (+18), 12 (+5) |
 | ui, cli, scripts, agent-mcp, hindsight-client | **0** | nothing in P4a touches them |
 

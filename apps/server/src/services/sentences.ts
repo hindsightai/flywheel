@@ -24,6 +24,12 @@ export const sentences = {
   toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
   toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
+  /** 422 from PATCH /agents/{id}: the operator picked an environment this agent's coding tool cannot run in. */
+  harnessCannotUseDriver: (harness: string, driver: string) => `${harness} cannot run in a ${driver} environment yet.`,
+  /** 422 from create/patch/probe-config: the provider itself said the configuration will not work. */
+  environmentConfigInvalid: (provider: string, problems: string) => `${provider} cannot use this configuration: ${problems}`,
+  /** 502: the provider was reachable or not, and either way there is no place for the work to run. */
+  environmentLeaseUnavailable: (environment: string) => `${environment} could not give this run a place to work.`,
 };
 
 /** One verb per claim, used by `notAllowed`. A claim with no verb reads as its own name, which is a bug worth seeing. */

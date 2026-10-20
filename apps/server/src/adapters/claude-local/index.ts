@@ -72,6 +72,8 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     kind: "claude_local",
     label: "Claude Code",
     description: "Runs the claude CLI on this machine with your existing login.",
+    /** Local only until the agent-runtime images put the claude CLI on a sandbox's PATH (P4b). */
+    drivers: ["local"],
     binary: "claude",
     install: "npm install -g @anthropic-ai/claude-code",
     apiKeyEnv: "ANTHROPIC_API_KEY",

@@ -4,6 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
+import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
@@ -26,6 +27,7 @@ import { budgetRoutes } from "./routes/budgets";
 import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
+import { environmentRoutes } from "./routes/environments";
 import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
@@ -63,6 +65,7 @@ import { createCostService } from "./services/costs";
 import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
+import { createEnvironmentService } from "./services/environments";
 import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
@@ -101,6 +104,8 @@ export type AppDeps = HealthDeps & {
   currentUser: CurrentUserResolver;
   /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
   registry?: AdapterRegistry | undefined;
+  /** Same shape, same reason, for sandbox providers: a test hands in its own fake so it can assert what the provider was asked to do. */
+  providers?: ProviderRegistry | undefined;
   /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
   harnessProbes?: HarnessProbeDeps | undefined;
   /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
@@ -115,12 +120,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
   const principal = createPrincipalResolver(deps.db, deps.currentUser);
   const currentActor = createActorResolver(principal);
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
   // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
   const trust = createTrustService({ db: deps.db, log: deps.log });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+  const providers = deps.providers ?? createProviderRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
   // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
   // instead of storing a value in the clear.
   const instanceKey = loadInstanceKey(config);
@@ -134,6 +139,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
   });
+  // Where work runs. Built before the company service, which creates every company's `Local` row inside the
+  // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
+  // opens the page.
+  const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets });
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.
@@ -253,7 +263,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
@@ -269,17 +279,22 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A local tool server nobody has used for ten minutes is not one anybody needs: stop it, and let the next call
   // start a fresh one. Nothing this product spawns is allowed to be a resident.
   runtime.registerPhase("tool-slot-reaper", { everyMs: 60_000, run: (now) => toolRuntime.reapIdle(now).then(() => undefined) });
+  // A lease is the record of a sandbox somebody is paying for, so the one sweep that cannot be skipped: it tears
+  // down holds past their expiry, holds whose run ended without releasing them, and every `pending_cleanup` row
+  // left by a provider that threw after creating something — including rows whose environment has been deleted,
+  // which is the only reason those rows are kept.
+  runtime.registerPhase("environment-lease-reaper", { everyMs: 60_000, run: (now) => environments.reapLeases(now).then(() => undefined) });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -319,6 +334,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
+  app.route("/", environmentRoutes({ environments }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));

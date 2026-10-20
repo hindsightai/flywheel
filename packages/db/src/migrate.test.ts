@@ -15,7 +15,8 @@ export const EXPECTED_TABLES = [
   "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "approval_comments", "approvals",
   "budget_incidents", "budget_policies", "budget_reservations", "companies", "company_members", "company_onboarding",
   "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
-  "connection_grant_delegations", "connection_grants", "cost_events", "document_revisions", "documents", "goals",
+  "connection_grant_delegations", "connection_grants", "cost_events", "document_revisions", "documents",
+  "environment_leases", "environments", "goals",
   "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_usage_receipts",
   "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs", "supervisor_actions",
   "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals",
@@ -283,5 +284,26 @@ describe("0008 secrets and tool access", () => {
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0009 environments and sandboxes", () => {
+  it("0009 gives every company exactly one local environment slot and one default slot", async () => {
+    const indexes = await t.sql<{ indexname: string }[]>`
+      select indexname from pg_indexes where schemaname = 'hindsight_os' and tablename = 'environments' order by indexname
+    `;
+    expect(indexes.map((r) => r.indexname)).toEqual(
+      expect.arrayContaining(["environments_company_default_uq", "environments_company_local_uq", "environments_company_name_uq"]),
+    );
+  });
+
+  it("0009 keeps a lease row when its environment is deleted, because the row is the teardown reference", async () => {
+    const [column] = await t.sql<{ delete_rule: string }[]>`
+      select rc.delete_rule
+      from information_schema.referential_constraints rc
+      join information_schema.key_column_usage kcu on kcu.constraint_name = rc.constraint_name
+      where kcu.table_schema = 'hindsight_os' and kcu.table_name = 'environment_leases' and kcu.column_name = 'environment_id'
+    `;
+    expect(column?.delete_rule).toBe("SET NULL");
   });
 });

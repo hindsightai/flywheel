@@ -26,11 +26,12 @@ import {
 } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
+import { findEnvironment } from "../repos/environments";
 import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
@@ -38,6 +39,7 @@ import type { AgentKeyService } from "./agent-keys";
 import type { ApprovalSeam } from "./approvals";
 import type { BlockerService } from "./blockers";
 import { bankIdFor, bankUrl } from "./companies";
+import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
 export interface AgentServiceDeps {
@@ -160,6 +162,32 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (!(await lockCompanyRow(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
 
+  /**
+   * P4a: an agent may be pointed at an environment of its own company, and only at one its harness can actually
+   * run under. Both doors check it — a hire can name an environment up front — so the refusal lands at the point
+   * of choosing rather than being discovered by a run that cannot start.
+   *
+   * The matrix has one home, `AdapterModule.drivers`, which is also what `GET …/environments/capabilities`
+   * reports and what the agent page's selector filters on. This reads the registry rather than a copy, so P4b
+   * widens one array per adapter instead of finding a second list.
+   *
+   * A null `environmentId` is not checked, and that is not a hole: null means the company's default environment,
+   * which is the `local` row every company is created with, and every adapter declares `local`.
+   */
+  async function requireEnvironment(tx: Executor, companyId: string, environmentId: string, harness: AgentHarness | null): Promise<void> {
+    const environment = await findEnvironment(tx, companyId, environmentId);
+    if (!environment) throw new NotFoundError("Environment not found in this company", { field: "environmentId", environmentId });
+    const adapter = harness ? deps.registry.get(harness.kind) : null;
+    // The label is what the operator recognises ("Claude Code", "Command"); the kind is ours.
+    if (adapter && !(adapter.drivers as readonly string[]).includes(environment.driver)) {
+      throw new DomainError("environment_unsupported_driver", 422, sentences.harnessCannotUseDriver(adapter.label, environment.driver), {
+        field: "environmentId",
+        environmentId,
+        driver: environment.driver,
+      });
+    }
+  }
+
   /** Spec §5: a manager must be an agent in the same company; retired agents lead nobody; no cycles. Call under lockCompany. */
   async function validateManager(tx: Executor, companyId: string, agentId: string | null, managerId: string): Promise<void> {
     if (managerId === agentId) throw new ConflictError("An agent cannot report to itself", { field: "reportsToAgentId" });
@@ -193,6 +221,9 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (taken.has(identity.slug)) throw slugTaken(identity.slug);
     const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
+    // Resolved before the environment check, because what runs decides where it may run.
+    const harness = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
+    if (input.environmentId) await requireEnvironment(tx, companyId, input.environmentId, harness);
     const id = newId();
     let row: repo.AgentRow;
     try {
@@ -207,7 +238,9 @@ export function createAgentService(deps: AgentServiceDeps) {
         status: actor.kind === "agent" ? "pending_approval" : input.status,
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
-        harness: input.harness ? validateHarness(input.harness) : await deps.defaultHarness(),
+        harness,
+        // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
+        ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         avatarSeed: id,
       });
     } catch (err) {
@@ -329,6 +362,14 @@ export function createAgentService(deps: AgentServiceDeps) {
           changes.heartbeat = parsed.data;
         }
         if (patch.harness !== undefined) changes.harness = validateHarness(patch.harness);
+        if (patch.environmentId !== undefined) changes.environmentId = patch.environmentId;
+        // Where it runs and what runs there are checked as a pair, because either one of them can be what moved:
+        // pointing an agent at a place its harness cannot use and giving it a harness that cannot use the place it
+        // is already in are the same mistake, and both are refused here rather than at the first run.
+        const environmentId = patch.environmentId !== undefined ? patch.environmentId : current.environmentId;
+        if (environmentId !== null && (patch.environmentId !== undefined || patch.harness !== undefined)) {
+          await requireEnvironment(tx, companyId, environmentId, changes.harness ?? current.harness);
+        }
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
         return updated;

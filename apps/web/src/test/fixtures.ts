@@ -21,6 +21,12 @@ import type {
   DocumentRevision,
   DocumentRevisionSummary,
   Document as DocumentRow,
+  Environment,
+  EnvironmentCapabilities,
+  EnvironmentDeleteImpact,
+  EnvironmentLease,
+  EnvironmentList,
+  EnvironmentProbeResult,
   EnvironmentTest,
   Goal,
   GoalDetail,
@@ -114,6 +120,12 @@ export const ids = {
   invocation2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1c",
   proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1d",
   actionRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1e",
+  // P4a: the places work runs, and the leases taken on them. Every one of these is parsed by `z.uuid()` on the
+  // way back in through `apiFetch`, so a readable-but-invalid id like `e1111111-…` is not an option.
+  environment: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f20",
+  environment2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f21",
+  lease: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f22",
+  lease2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f23",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -155,6 +167,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     reportsToAgentId: null,
     hiredByAgentId: null,
     harness: null,
+    environmentId: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
     avatarSeed: ids.cmo,
@@ -972,3 +985,138 @@ export function toolActionApproval(overrides: Partial<Approval> = {}): Approval 
 /** The tool approval three tests below all want: the CTO asking to create a page on Notion. */
 export const toolApprovalDecision = (): InboxDecision =>
   inboxDecision({ kind: "tool_approval", sentence: "tool_approval", params: { agent: "CTO", tool: "notion__create_page", connection: "Notion (team)" }, actions: ["approve", "decline"], approval: toolActionApproval(), tasks: [] });
+
+// ---------------------------------------------------------------------------
+// P4a Task 11: the places work runs, what a provider declares about itself, and the leases taken on them.
+// ---------------------------------------------------------------------------
+
+/** The `Local` row every company has and nobody made. Override `driver`/`provider` for the ones they did make. */
+export const environment = (over: Partial<Environment> = {}): Environment => ({
+  id: ids.environment,
+  companyId: ids.company,
+  name: "Local",
+  description: "",
+  driver: "local",
+  provider: null,
+  status: "active",
+  isDefault: true,
+  config: {},
+  envVars: {},
+  lastProbe: null,
+  activeLeases: 0,
+  agentCount: 0,
+  createdAt: at,
+  updatedAt: at,
+  ...over,
+});
+
+export const environmentList = (items: Environment[] = [environment()]): EnvironmentList => ({ items });
+
+/**
+ * What `GET …/environments/capabilities` answers on a server with both P4a providers registered: the drivers, the
+ * per-harness matrix, and each provider's **own** declaration — which is the only thing the create form is
+ * generated from.
+ *
+ * `reusableLeases: false` and no `reuseLease` field: this mirrors what `createModalProvider()` actually declares
+ * in P4a, and a fixture that declared more would make the page's tests pass for a page the server can never feed.
+ */
+export const environmentCapabilities = (): EnvironmentCapabilities => ({
+  drivers: ["local", "ssh", "sandbox"],
+  harnesses: [
+    { kind: "process", drivers: { local: "supported", ssh: "supported", sandbox: "supported" } },
+    { kind: "claude_local", drivers: { local: "supported", ssh: "unsupported", sandbox: "unsupported" } },
+  ],
+  providers: [
+    {
+      key: "kubernetes",
+      displayName: "Kubernetes",
+      description: "Runs each command as a Job.",
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false },
+      configFields: [
+        { key: "apiServerUrl", label: "API server", kind: "text", required: true },
+        { key: "namespace", label: "Namespace", kind: "text", required: true },
+        { key: "token", label: "Service account token", kind: "secret", required: true, derivedSecretKey: "K8S_API_TOKEN" },
+        { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
+      ],
+    },
+    {
+      key: "modal",
+      displayName: "Modal",
+      description: "Starts a Modal sandbox.",
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false },
+      configFields: [
+        { key: "appName", label: "App", kind: "text", required: true, default: "hindsight-os" },
+        { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
+        { key: "tokenId", label: "Token ID", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" },
+        { key: "tokenSecret", label: "Token secret", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_SECRET" },
+      ],
+    },
+  ],
+});
+
+/** The `{code, params}` pair the server answers a probe with. The words are in `en.json`; this is the data. */
+export const probeResult = (over: Partial<EnvironmentProbeResult> = {}): EnvironmentProbeResult => ({
+  ok: true,
+  code: "environments.probe.ok",
+  params: { provider: "Modal" },
+  providerMessage: null,
+  durationMs: 1200,
+  at,
+  ...over,
+});
+
+/** One lease. A `failed` one carries the provider's last words and the id of whatever is still out there. */
+export const environmentLease = (over: Partial<EnvironmentLease> = {}): EnvironmentLease => ({
+  id: ids.lease,
+  environmentId: ids.environment2,
+  environmentName: "Cloud",
+  agentId: null,
+  taskId: null,
+  runId: null,
+  status: "active",
+  leasePolicy: "ephemeral",
+  provider: "modal",
+  providerLeaseId: "sb-1",
+  failureReason: null,
+  acquiredAt: at,
+  lastUsedAt: at,
+  expiresAt: null,
+  releasedAt: null,
+  ...over,
+});
+
+/** What deleting one would take with it, so the confirmation names agents instead of warning about them. */
+export const environmentDeleteImpact = (over: Partial<EnvironmentDeleteImpact> = {}): EnvironmentDeleteImpact => ({
+  agents: [],
+  activeLeases: 0,
+  isDefault: false,
+  ...over,
+});
+
+/**
+ * The Environments page's routes, with a store behind them, as a `MockRoute[]` — the same shape `statefulSecrets`
+ * has and for the same reason: the list has to answer differently after the create dialog has closed.
+ *
+ * The vault is deliberately not here: a test that pastes a value composes `...statefulSecrets()` beside this, and
+ * two helpers both answering `GET …/secrets` would make which one wins depend on argument order.
+ */
+export function statefulEnvironments(initial: Environment[] = [environment()]): MockRoute[] {
+  const store = [...initial];
+  const base = api(`/companies/${ids.company}/environments`);
+  return [
+    { path: base, body: () => ({ items: store }) },
+    { path: `${base}/capabilities`, body: environmentCapabilities() },
+    {
+      method: "POST",
+      path: base,
+      status: 201,
+      body: (requested: unknown) => {
+        const input = (requested ?? {}) as Partial<Environment>;
+        const made = environment({ ...input, id: ids.environment2, isDefault: false, lastProbe: null, activeLeases: 0, agentCount: 0 });
+        store.push(made);
+        return made;
+      },
+    },
+    { path: new RegExp(`/companies/${ids.company}/environments/[^/]+/leases$`), body: { items: [] } },
+  ];
+}

@@ -178,6 +178,8 @@ export const agents = hos.table(
     /** P1: set when the hiring actor was an agent, which is also what makes the hire `pending_approval`. */
     hiredByAgentId: uuid("hired_by_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
+    /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
+    environmentId: uuid("environment_id").references((): AnyPgColumn => environments.id, { onDelete: "set null" }),
     /** P3 trust: the preset, the extras and revocations on top of it, the low-trust boundary, and the assignment rule. */
     permissions: jsonb("permissions")
       .$type<AgentPermissions>()
@@ -1525,5 +1527,112 @@ export const toolAuditEvents = hos.table(
     index("tool_access_audit_events_company_created_idx").on(t.companyId, t.createdAt),
     index("tool_access_audit_events_connection_idx").on(t.companyId, t.connectionId, t.createdAt),
     actorPair("tool_access_audit_events_actor_pair", t.actorKind, t.actorId),
+  ],
+);
+
+// ---- P4a environments and sandboxes ----
+// Every status is `text` with a `check`, matching the P5a convention: the migrator runs one file in one
+// transaction, so a Postgres enum label cannot be used by data or by a column default in the file that adds it.
+// 0009 therefore adds no enum label at all.
+
+/**
+ * A named place work runs. Company-scoped, unlike Paperclip's instance-level `environments`, because instance
+ * admins need real users (P6) and company-scoping now means P6 adds a nullable column rather than re-parenting.
+ */
+export const environments = hos.table(
+  "environments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    driver: text("driver").notNull().default("local"),
+    /** Null for `local` and `ssh`; the provider key for `sandbox`. The check below is the real rule. */
+    provider: text("provider"),
+    status: text("status").notNull().default("active"),
+    /** Exactly one per company, enforced by a partial unique index. An agent with no environment runs here. */
+    isDefault: boolean("is_default").notNull().default(false),
+    /**
+     * Provider configuration. A credential field is stored as `{"secretKey":"MODAL_TOKEN_ID"}` and never as a
+     * value: the service refuses anything else with `environment_invalid_config`, so a pasted token cannot come
+     * to rest here even if a future form forgets to store it in the vault first.
+     */
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    envVars: jsonb("env_vars").$type<Record<string, string>>().notNull().default({}),
+    lastProbeAt: tz("last_probe_at"),
+    lastProbeOk: boolean("last_probe_ok"),
+    /** The `{code, params}` pair the web renders, plus the provider's verbatim message. Never a credential. */
+    lastProbe: jsonb("last_probe").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("environments_driver", sql`${t.driver} in ('local', 'ssh', 'sandbox')`),
+    check("environments_status", sql`${t.status} in ('active', 'disabled')`),
+    /** A sandbox has a provider and nothing else may: the same rule `EnvironmentCreate.superRefine` states. */
+    check("environments_provider_matches_driver", sql`(${t.driver} = 'sandbox') = (${t.provider} is not null)`),
+    /** Every key in `SANDBOX_PROVIDER_KEYS`, `fake` included: the fake provider's environments are rows like any other. */
+    check("environments_provider_known", sql`${t.provider} is null or ${t.provider} in ('kubernetes', 'modal', 'fake')`),
+    uniqueIndex("environments_company_name_uq").on(t.companyId, t.name),
+    uniqueIndex("environments_company_default_uq").on(t.companyId).where(sql`${t.isDefault}`),
+    /** One `Local` per company, created with the company; a second would be two names for the same machine. */
+    uniqueIndex("environments_company_local_uq").on(t.companyId).where(sql`${t.driver} = 'local'`),
+    index("environments_company_driver_idx").on(t.companyId, t.driver),
+  ],
+);
+
+/**
+ * One row per place a run was given. `environment_id` is `set null` on delete, deliberately: a lease the provider
+ * half-made is recorded `pending_cleanup`, and that row is the only durable reference the reaper has to a sandbox
+ * the operator is paying for. Deleting the environment must not delete the teardown instruction.
+ *
+ * Which is why `provider`, `environment_name` and `provider_config` are **snapshots taken at acquire time** and not
+ * joins: after `set null` there is no environment row left to join to, and a reaper that cannot build a
+ * `ProviderContext` is a reaper that watches the bill it exists to stop. The snapshot is safe to take because a
+ * stored config holds keys and scalars only — a credential is `{"secretKey":"…"}` and never a value — and the
+ * vault entry behind the key is company-scoped, so it outlives the environment and the reaper re-resolves it.
+ *
+ * There is no workspace column. P4b adds one when there is a table to point at.
+ */
+export const environmentLeases = hos.table(
+  "environment_leases",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    environmentId: uuid("environment_id").references(() => environments.id, { onDelete: "set null" }),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("pending"),
+    leasePolicy: text("lease_policy").notNull().default("ephemeral"),
+    /** Copied from the environment at acquire time so a deleted environment still says what to tear down. */
+    provider: text("provider"),
+    /** Copied with it: `ProviderContext.name`, and the only name the lease list can show once the row is gone. */
+    environmentName: text("environment_name").notNull().default(""),
+    /**
+     * Copied with it: the environment's stored config, which is `ProviderContext.config`. Keys and scalars only —
+     * a credential is `{"secretKey":"…"}`, enforced by `normalizeConfig` before anything is stored — so the reaper
+     * re-resolves credentials from the vault at teardown time exactly as `acquire` did. **Never a value.**
+     */
+    providerConfig: jsonb("provider_config").$type<Record<string, unknown>>().notNull().default({}),
+    providerLeaseId: text("provider_lease_id"),
+    /** Immutable provider metadata the reaper needs: namespace, job name, app name. Never a credential. */
+    providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().notNull().default({}),
+    failureReason: text("failure_reason"),
+    cleanupAttempts: integer("cleanup_attempts").notNull().default(0),
+    acquiredAt: tz("acquired_at").notNull().defaultNow(),
+    lastUsedAt: tz("last_used_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at"),
+    releasedAt: tz("released_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("environment_leases_status", sql`${t.status} in ('pending', 'active', 'released', 'failed', 'pending_cleanup')`),
+    check("environment_leases_policy", sql`${t.leasePolicy} in ('ephemeral', 'reusable')`),
+    index("environment_leases_company_environment_status_idx").on(t.companyId, t.environmentId, t.status),
+    index("environment_leases_run_idx").on(t.runId),
+    index("environment_leases_company_expires_idx").on(t.companyId, t.expiresAt),
+    index("environment_leases_cleanup_idx").on(t.status, t.cleanupAttempts),
   ],
 );

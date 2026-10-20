@@ -129,8 +129,15 @@ export function createTrustService(deps: TrustServiceDeps) {
     },
 
     /**
-     * Roadmap P5 item 2: while no sandbox exists, a reviewed agent is not given a tool that can change the world.
-     * When P4 lands, the body of this function becomes the sandbox gate and every call site stays where it is.
+     * Roadmap P5 item 2: while nothing contains a write, a reviewed agent is not given a tool that can make one.
+     *
+     * P4a added environments and sandboxes and this gate did not move, deliberately. A tool call runs in the
+     * server process — the agent asks over the API and the server resolves the credential and calls upstream —
+     * so a sandbox around the agent is not on the path the write takes. What would make this safe is the
+     * workspace and the in-sandbox HTTP bridge, which are P4b: at that point the condition becomes "the agent's
+     * environment is a sandbox *and* its side effects go through the bridge", and every call site still stays
+     * where it is. `apps/server/src/services/trust.test.ts` has a test that a reviewed agent configured to
+     * run in a sandbox is still refused, so this reasoning fails loudly rather than being quietly reversed.
      *
      * It reads the derived `riskLevel` of the connection's active catalog entries, never an entered field, so a
      * connection whose catalog has never been refreshed offers nothing that writes and is allowed — which is the

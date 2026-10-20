@@ -364,3 +364,67 @@ export async function aStdioConnection(ctx: TestContext, toolNames: string[], ov
   ctx.fakeMcp.opened.length = 0;
   return built;
 }
+
+// ---- P4a Task 3: the places work runs ----
+
+/** An environment of whatever driver the test needs; defaults to an ssh one, because `local` already exists. */
+export async function anEnvironment(ctx: TestContext, companyId: string, over: Record<string, unknown> = {}) {
+  return (await created(ctx, `/api/v1/companies/${companyId}/environments`, {
+    name: "Build box",
+    driver: "ssh",
+    config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" } },
+    ...over,
+  })) as { id: string; name: string; driver: string; provider: string | null; isDefault: boolean };
+}
+
+/**
+ * The `Local` row company creation made. Every company has exactly one and it is the default, so a test that needs
+ * "where a run goes when nobody chose" asks for this rather than making another one — `environments_company_local_uq`
+ * would refuse a second anyway.
+ */
+export async function theLocalEnvironment(ctx: TestContext, companyId: string) {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/environments`);
+  const body = (await res.json()) as { items: Array<{ id: string; driver: string; isDefault: boolean; name: string }> };
+  const local = body.items.find((e) => e.driver === "local");
+  if (!local) throw new Error("theLocalEnvironment: the company has no local environment; ensureLocalEnvironment did not run");
+  return local;
+}
+
+// ---- P4a Task 6: a place the fake provider opens ----
+
+/** A sandbox environment on the fake provider, with its one credential already in the vault. */
+export async function aSandboxEnvironment(ctx: TestContext, companyId: string, over: Record<string, unknown> = {}) {
+  await ctx.services.secrets.put(companyId, "FAKE_TOKEN", "fake-token-value");
+  return (await created(ctx, `/api/v1/companies/${companyId}/environments`, {
+    name: "Cloud",
+    driver: "sandbox",
+    provider: "fake",
+    config: { token: { secretKey: "FAKE_TOKEN" } },
+    ...over,
+  })) as { id: string; name: string; provider: string };
+}
+
+// ---- P4a Task 10: an agent with a place to work, and the run a tick just made ----
+
+/** An agent on the fake harness, pointed at an environment, ready to be woken by a tick. */
+export async function anAgentInEnvironment(ctx: TestContext, companyId: string, environmentId: string | null) {
+  return (await hireAgent(ctx, companyId, { role: "engineer", name: "Runner", ...(environmentId ? { environmentId } : {}) })) as { id: string; name: string };
+}
+
+/**
+ * The most recent run in a company, however it was started. Every lease test drives the runtime with
+ * `tick()`/`drain()` rather than `startRun`, so there is no id to hold on to and the run has to be read back.
+ * `GET /api/v1/companies/{companyId}/runs` is already "Runs, newest first" and `RunListQuery.limit` is a coerced
+ * integer, so one query is the whole helper. It throws rather than returning undefined: a test asserting on
+ * `run.status` of `undefined` fails three lines later with a message about a property of undefined, which is the
+ * wrong message. `Run` is the shared API shape, so `failureCode` is `FailureCode | null` and `status` is
+ * `RunStatus` — both of which the assertions rely on.
+ */
+export async function lastRun(ctx: TestContext, companyId: string): Promise<Run> {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/runs?limit=1`);
+  if (res.status !== 200) throw new Error(`lastRun: GET /runs answered ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { items: Run[]; nextCursor: string | null };
+  const run = body.items[0];
+  if (!run) throw new Error(`lastRun: company ${companyId} has no runs; did the tick drain?`);
+  return run;
+}

@@ -2,7 +2,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
-import { childEnvironment, spawnWithStreams } from "./spawn";
+import { childEnvironment } from "./spawn";
 
 export function resolveOnPath(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
   if (isAbsolute(command) || command.includes("/")) return exists(command) ? command : null;
@@ -29,6 +29,8 @@ export function createProcessAdapter(): AdapterModule {
     kind: "process",
     label: "Command",
     description: "Runs a command of your choice. The task goes to its standard input; what it prints is its reply.",
+    /** A command is a command anywhere there is a shell, and this adapter runs everything through `ctx.exec`. */
+    drivers: ["local", "ssh", "sandbox"],
     binary: null,
     install: null,
     apiKeyEnv: null,
@@ -52,10 +54,16 @@ export function createProcessAdapter(): AdapterModule {
     async execute(ctx) {
       const command = typeof ctx.config.command === "string" ? ctx.config.command : "";
       if (!command) return failed("configuration", "No command configured");
-      const resolved = resolveOnPath(command);
+      // Only this machine's PATH is ours to read. On a remote backend the command goes through unresolved: the
+      // remote PATH is the remote owner's business, and a binary missing there comes back as a non-zero exit
+      // with the shell's own message on stderr, which is already the `adapter_failed` path below.
+      const local = ctx.exec.kind === "local";
+      const resolved = local ? resolveOnPath(command) : command;
       if (!resolved) return failed("configuration", `Command not found: ${command}`);
       const args = typeof ctx.config.args === "string" ? ctx.config.args.split(/\s+/).filter(Boolean) : asStrings(ctx.config.args);
-      const cwd = typeof ctx.config.cwd === "string" && ctx.config.cwd ? ctx.config.cwd : process.cwd();
+      // A backend that owns its working directory wins: a local path means nothing where it runs.
+      const configuredCwd = typeof ctx.config.cwd === "string" && ctx.config.cwd ? ctx.config.cwd : null;
+      const cwd = ctx.exec.cwd ?? configuredCwd ?? process.cwd();
       const timeoutSec = typeof ctx.config.timeoutSec === "number" ? ctx.config.timeoutSec : 0;
       const controller = new AbortController();
       const onAbort = () => controller.abort();
@@ -63,12 +71,14 @@ export function createProcessAdapter(): AdapterModule {
       const timer = timeoutSec > 0 ? setTimeout(() => controller.abort(), timeoutSec * 1000) : null;
       let stdout = "";
       try {
-        const r = await spawnWithStreams({
+        const r = await ctx.exec.exec({
           command: resolved,
           args,
           stdin: ctx.prompt,
           cwd,
-          env: childEnvironment(ctx.env),
+          // The allowlist decides what a child of *this* process inherits; a remote shell inherits nothing of
+          // ours, so it gets the run's own identity and whatever the backend merges on top.
+          env: local ? childEnvironment(ctx.env) : ctx.env,
           signal: controller.signal,
           onStdout: async (c) => {
             stdout += c;

@@ -19,6 +19,9 @@ describe("blocked reason sentences", () => {
       expect(sentence).toContain("Oct 19, 2026, 4:04 PM");
       expect(sentence).not.toContain("T16:04");
     }
+    // P4a: the place a run was given would not start. The executor writes this code only in the branch that
+    // scheduled a retry, and it names the place because the environment is resolved before the acquire that failed.
+    expect(renderBlockedSentence({ code: "environment_unavailable", params: { agent: "Runner", environment: "Cloud", retryAt: "2026-10-19T16:04:56.361Z" }, since: at })).toContain("retries at Oct 19");
   });
   it("fills placeholders and falls back to the agent's generic name", () => {
     expect(renderBlockedSentence({ code: "dependency", params: { blocker: "ACME-9" }, since: "2026-10-19T00:00:00.000Z" })).toBe("Blocked by ACME-9 until it is done.");

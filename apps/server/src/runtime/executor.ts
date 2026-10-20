@@ -22,6 +22,7 @@ import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
+import type { EnvironmentService, Placement } from "../services/environments";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
@@ -57,6 +58,12 @@ export interface ExecutorDeps {
   agentApi: Pick<AgentApiService, "deliverQueued">;
   /** The company's own provider credentials, decrypted for the child that needs them (never logged, never in a run's record). */
   secrets: Pick<SecretsService, "readValue">;
+  /**
+   * Where a run runs. `resolveEnvironment` is read **before** the acquire so the stall sentence can name the place
+   * even when the acquire is what failed; `releaseForRun` is called in the same `finally` as the key revoke and
+   * never throws, so a teardown that fails cannot turn a completed run into a failed one.
+   */
+  environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
@@ -106,7 +113,7 @@ export function decideOutcome(effects: RunEffects, taskStatus: string | null, fa
 }
 
 /** The sentence each retryable failure gets while it waits for its retry. */
-const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { orphaned: "orphaned", provider_quota: "provider_quota", deadline: "deadline", transient_upstream: "upstream_error", watchdog_killed: "stopped_inactive", adapter_failed: "adapter_failed" };
+const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { orphaned: "orphaned", provider_quota: "provider_quota", deadline: "deadline", transient_upstream: "upstream_error", watchdog_killed: "stopped_inactive", adapter_failed: "adapter_failed", environment_unavailable: "environment_unavailable" };
 
 const terminal = (code: "configuration", message: string) => ({ status: "failed" as const, exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: "failed" as const, effects: null, failureCode: code, failureMessage: message, result: {} });
 
@@ -133,6 +140,13 @@ export function createExecutor(deps: ExecutorDeps) {
     const controller = new AbortController();
     let producedOutput = false;
     let key: { id: string; token: string } | null = null;
+    // The lease on the place this run works in, released in the `finally` beside the key revoke. One shape for
+    // all three drivers, so there is no branch on the driver here.
+    let placement: Placement | null = null;
+    // Set by the resolve below and held out here so the `catch` can name the place too. The sentence
+    // `environment_unavailable` renders is `"{environment} did not start for {agent}"`; where the name is not
+    // known yet, the key is left out and `blockedFallback` owns the words, which is better than an empty slot.
+    let environmentName: string | null = null;
     const cancelPoll = setInterval(() => {
       void findRunById(db, runId)
         .then((current) => {
@@ -158,6 +172,19 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_WAKE_REASON: run.invocationSource,
         ...(built.wakeCommentId ? { HOS_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
       };
+      // Resolved immediately before the acquire, and separately from it: `resolveEnvironment` is one read that
+      // cannot refuse for a provider reason, so the sentence can name the place even when the acquire is what
+      // failed — and on that one path the placement is null by construction. It is read here rather than at the
+      // top of the run because `buildContext` delivers queued comments, and nothing may move relative to that.
+      const environment = await deps.environments.resolveEnvironment(run.companyId, agent.id);
+      environmentName = environment.name;
+      try {
+        placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
+      } catch (err) {
+        // The adapter is never reached: a place that will not answer is not a run that half happened.
+        await finalize(runId, failed("environment_unavailable", err instanceof Error ? err.message : String(err)), producedOutput, false, environmentName);
+        return;
+      }
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       const result = await adapter.execute({
         runId,
@@ -171,6 +198,7 @@ export function createExecutor(deps: ExecutorDeps) {
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
         forceFreshSession: run.forceFreshSession,
+        exec: placement.backend,
         signal: controller.signal,
         onLog: async (stream, chunk) => {
           producedOutput = true;
@@ -185,14 +213,17 @@ export function createExecutor(deps: ExecutorDeps) {
       });
       // Paperclip: executionControlDeadlineAt = now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
-      await finalize(runId, result, producedOutput, controller.signal.aborted);
+      await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
-      await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted).catch((inner) =>
+      await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted, environmentName).catch((inner) =>
         log.error("run finalization failed", { runId, error: inner instanceof Error ? inner.message : String(inner) }),
       );
     } finally {
       clearInterval(cancelPoll);
+      // Before the key, because a lease is the thing somebody is paying for. `releaseForRun` never throws; the
+      // `catch` is the belt beside the braces, and a release that still fails leaves a row the reaper picks up.
+      if (placement) await deps.environments.releaseForRun(placement.lease).catch(() => undefined);
       if (key) await deps.keys.revoke(run.companyId, agent.id, key.id).catch(() => undefined);
     }
   }
@@ -290,7 +321,7 @@ export function createExecutor(deps: ExecutorDeps) {
     return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }
 
-  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean): Promise<void> {
+  async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
     const run = await findRunById(db, runId);
     if (!run || run.status !== "running") return;
     const agent = await findAgent(db, run.companyId, run.agentId);
@@ -312,7 +343,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const base = { exitCode: result.exitCode, signal: result.signal, usage: result.usage, costCents: result.costCents, summary: result.summary, effects, failureMessage: result.failureMessage, result: result.result, sessionId: result.sessionId };
 
     try {
-      await settle(run, agent, task, failureCode, outcome, base, producedOutput, result);
+      await settle(run, agent, task, failureCode, outcome, base, producedOutput, result, environmentName);
     } catch (err) {
       // The deadline sweep (or a cancel) finalized the row between the status check above and finish(): its outcome stands.
       if (err instanceof ConflictError) {
@@ -327,7 +358,7 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   /** The status-specific writes of finalize; finish() is first in every branch, so a lost race writes nothing else. */
-  async function settle(run: RunRow, agent: AgentRow, task: TaskRow | null, failureCode: FailureCode | null, outcome: RunOutcome, base: Omit<Parameters<RunService["finish"]>[1], "status" | "outcome" | "failureCode" | "retryAt">, producedOutput: boolean, result: FinalizeResult): Promise<void> {
+  async function settle(run: RunRow, agent: AgentRow, task: TaskRow | null, failureCode: FailureCode | null, outcome: RunOutcome, base: Omit<Parameters<RunService["finish"]>[1], "status" | "outcome" | "failureCode" | "retryAt">, producedOutput: boolean, result: FinalizeResult, environmentName: string | null): Promise<void> {
     const runId = run.id;
     if (failureCode === null) {
       await deps.runs.finish(runId, { ...base, status: "completed", outcome, failureCode: null });
@@ -344,7 +375,7 @@ export function createExecutor(deps: ExecutorDeps) {
       const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput });
       if (plan.retry) {
         await deps.runs.finish(runId, { ...base, status: "scheduled_retry", outcome: "failed", failureCode, retryAt: plan.at });
-        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...(environmentName ? { environment: environmentName } : {}), ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
       } else {
         await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
         // No retry was scheduled, so no sentence here may promise one. `setup_invalid` keeps its own through an exhausted chain

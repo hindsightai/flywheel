@@ -25,6 +25,30 @@ export interface FakeCall {
 }
 
 /**
+ * One pending sleep: the promise a run waits on, plus the two ways it can end. Built as one object so both
+ * handles exist the moment the sleep does — a `let resolve` assigned inside a promise executor is not something
+ * TypeScript's control flow can see, and the point of this shape is that `release` is handed out immediately.
+ */
+function sleeper(ms: number): { done: Promise<boolean>; release(): void; abort(): void } {
+  let settle: (aborted: boolean) => void = () => {};
+  const done = new Promise<boolean>((resolve) => {
+    settle = resolve;
+  });
+  const timer = setTimeout(() => settle(false), ms);
+  return {
+    done,
+    release: () => {
+      clearTimeout(timer);
+      settle(false);
+    },
+    abort: () => {
+      clearTimeout(timer);
+      settle(true);
+    },
+  };
+}
+
+/**
  * A real adapter that happens to be deterministic: it calls the agent API over HTTP with the key it was given
  * (so the key, the run binding, attribution, and the activity feed are all proven by the CI flow), and lets
  * tests induce every stall through `behave()`.
@@ -37,6 +61,10 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     kind: "fake",
     label: "Fake (testing)",
     description: "Echoes the task back as a comment. For tests and demos only.",
+    /** Every driver: this adapter calls the agent API in-process and never uses `ctx.exec`, so where it "runs" is
+     *  not a fact about it. It is registered only under HOS_FAKE_ADAPTER=1, so no operator is being promised
+     *  anything; what this does is let the lease seam be tested end to end without a real CLI. */
+    drivers: ["local", "ssh", "sandbox"],
     binary: null,
     install: null,
     apiKeyEnv: null,
@@ -64,21 +92,21 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
       // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
       const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
+      /**
+       * Registered **synchronously, before the first await**, and not where the sleep is awaited. A suite does
+       * `tick()` → a few assertions → `releaseAll()`, and `tick()` resolves the moment the run is `running` — so
+       * between those two lines this adapter is still writing its first log line. A releaser pushed at the sleep
+       * itself would land *after* the suite had already asked every sleeping run to finish; the sleep would then
+       * run its full minute and the suite's `drain()` would wait it out. Registering here makes the handshake
+       * independent of how much work the executor does between starting the run and calling this.
+       */
+      const sleeping = b.sleepMs ? sleeper(b.sleepMs) : null;
+      if (sleeping) releases.push(sleeping.release);
       await ctx.onProcessStarted(null);
       if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);
-      if (b.sleepMs) {
-        const aborted = await new Promise<boolean>((resolve) => {
-          const t = setTimeout(() => resolve(false), b.sleepMs);
-          releases.push(() => {
-            clearTimeout(t);
-            resolve(false);
-          });
-          ctx.signal.addEventListener("abort", () => {
-            clearTimeout(t);
-            resolve(true);
-          }, { once: true });
-        });
-        if (aborted) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
+      if (sleeping) {
+        ctx.signal.addEventListener("abort", sleeping.abort, { once: true });
+        if (await sleeping.done) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
       }
       if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };

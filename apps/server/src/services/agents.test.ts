@@ -16,6 +16,7 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     reportsToAgentId,
     hiredByAgentId: null,
     harness: null,
+    environmentId: null,
     permissions: { ...DEFAULT_AGENT_PERMISSIONS },
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     pausedAt: null,
