@@ -111,6 +111,28 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await expect(page.getByText("Writer is asking you to approve")).toHaveCount(0);
     });
 
+    /**
+     * Allowed enhancement 2 again, for the subject an operator sees most: a hire. The charter is markdown, and it
+     * used to be dropped into a paragraph — every heading and bullet run together into one wall. This is the only
+     * place that can prove it is parsed: jest maps react-markdown to a stub that renders its source as text, so the
+     * unit test can only prove the renderer is reached. Here the real one runs.
+     */
+    await test.step("a hire's charter is rendered as the document it is", async () => {
+      const charter = "# Chief Marketing Officer\n\nYou are the CMO of this company.\n\n## What you own\n\n- Positioning and messaging\n- Channels and campaigns\n";
+      const asked = await request.post(`${apiUrl}/api/v1/agents/me/approvals`, {
+        headers: asAgent,
+        data: { title: "Hire a Chief Marketing Officer", subject: { kind: "hire", name: "Casey Lin", role: "marketing", title: "Chief Marketing Officer", charter } },
+      });
+      expect(asked.status()).toBe(201);
+
+      await page.goto(`/c/${company.slug}/approvals`);
+      await expect(page.getByRole("heading", { name: "What you own" })).toBeVisible();
+      await expect(page.getByRole("listitem").filter({ hasText: "Positioning and messaging" }).first()).toBeVisible();
+      // The giveaway of the old rendering: the markup itself, on screen.
+      await expect(page.getByText("## What you own")).toHaveCount(0);
+      await expect(page.getByText("Casey Lin")).toBeVisible();
+    });
+
     await test.step("the agent asks a question on the task and the operator answers it on the card", async () => {
       const asked = await request.post(`${apiUrl}/api/v1/agents/me/tasks/${task.id}/interactions`, {
         headers: asAgent,

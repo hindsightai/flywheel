@@ -19,6 +19,23 @@ describe("ApprovalSubject", () => {
     expect(screen.getByTestId("approval-subject-diff")).toHaveTextContent("Two");
   });
 
+  /**
+   * A charter is markdown and is the whole of what the operator is approving. Rendered into a paragraph it became
+   * one wall — "# Chief Marketing Officer You are the ... ## What you own - Positioning and messaging:" — which is
+   * what an operator was looking at when they asked for this.
+   *
+   * What this can check is that the charter goes through the markdown renderer rather than a bare paragraph, which
+   * is exactly the regression. It cannot check that the markdown is *parsed*: jest maps react-markdown to a stub
+   * that renders its source as text, because the real package is ESM-only. The parsed output is asserted in
+   * `e2e/governance.spec.ts`, where the real renderer runs in a real browser.
+   */
+  it("sends a hire's charter through the markdown renderer, not a paragraph", () => {
+    const charter = "# Chief Marketing Officer\n\nYou are the CMO.\n\n## What you own\n\n- Positioning and messaging\n";
+    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "hire", name: "Casey", role: "marketing", title: "Chief Marketing Officer", charter } })} />);
+    const rendered = screen.getAllByTestId("markdown");
+    expect(rendered.some((node) => node.textContent === charter)).toBe(true);
+  });
+
   it("renders a task action as one sentence with its target, a hire, and a budget override", () => {
     const { unmount } = renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "task_action", action: "Publish the launch post", taskIdentifier: "OPS-12", taskTitle: "Launch", taskId: null } })} />);
     expect(screen.getByText("Publish the launch post")).toBeInTheDocument();
