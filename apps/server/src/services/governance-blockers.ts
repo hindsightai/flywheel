@@ -14,13 +14,32 @@ export interface GovernanceCause {
 export type GovernanceProvider = (tx: Executor, companyId: string, taskId: string) => Promise<GovernanceCause | null>;
 
 /** Every code the recompute may own. `release` only clears one of these, so a watchdog or dependency sentence is never stolen. */
-export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
+export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = [
+  "approval_pending",
+  "question_pending",
+  "confirmation_pending",
+  "budget_hard_stop",
+  "budget_would_exceed",
+  "budget_unpriced",
+  // P5a: both are the operator's, both are set by a provider, both must be clearable by the recompute. A code left
+  // out of here can never be set by us at all, because `recompute` refuses to overwrite a sentence it does not own.
+  "tool_approval_pending",
+  "secret_proposal_pending",
+];
 
 /**
  * The operator's own open questions. A wake being admitted and a run getting work done say the machine moved; neither
  * is an answer to an approval or a question, so these are never cleared by the run path.
  */
-const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending"];
+const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = [
+  "approval_pending",
+  "question_pending",
+  "confirmation_pending",
+  // P5a: left out of here, each would fall into RUN_RESOLVED_CODES below, and the next wake admission or run advance
+  // would clear a sentence while the row is still pending — the exact opposite of "a stall sentence is a promise".
+  "tool_approval_pending",
+  "secret_proposal_pending",
+];
 
 /**
  * What the run path resolves: every cause except the operator's own open questions. The three budget codes are in

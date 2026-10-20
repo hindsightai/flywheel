@@ -20,6 +20,7 @@ import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import type { ApprovalService } from "./approvals";
 import type { BudgetService } from "./budgets";
+import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
 
 export interface InboxServiceDeps {
@@ -28,6 +29,8 @@ export interface InboxServiceDeps {
   approvals: Pick<ApprovalService, "list" | "get">;
   budgets: Pick<BudgetService, "overview">;
   trust: Pick<TrustService, "promotions">;
+  /** P5a: an agent asking for a credential it has not got, one row with one sentence and two buttons. */
+  secretProposals: Pick<SecretProposalService, "pending">;
 }
 
 const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, assigned_to_you: 2, waiting: 3 };
@@ -123,6 +126,20 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
       actions: ["publish", "keep_hidden"],
       promotion,
       task: task ? toTaskSummary(task) : null,
+    });
+  }
+
+  for (const proposal of await deps.secretProposals.pending(companyId)) {
+    const agent = await findAgent(db, companyId, proposal.proposedByAgentId);
+    decisions.push({
+      kind: "secret_proposal",
+      sentence: "secret_proposal",
+      // Answer, not Approve: a `secret` proposal needs the value the operator types, and the value goes straight
+      // into the vault from the form. Never the key's value in a param — these are the sentence's placeholders.
+      params: { agent: agent?.name ?? "An agent", key: proposal.key, title: proposal.name },
+      since: proposal.createdAt,
+      actions: ["answer", "decline"],
+      proposal,
     });
   }
 

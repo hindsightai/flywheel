@@ -5,7 +5,8 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project", "list_goals", "get_goal",
-      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "get_approval_context", "api_request",
+      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "get_approval_context",
+      "request_credential", "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
     for (const t of CATALOG) {
@@ -72,6 +73,28 @@ describe("tool catalog", () => {
         },
       },
     ]);
+  });
+
+  it("request_credential is live, asks at the governance door for the bound task, and needs tools:request", async () => {
+    const ask = CATALOG.find((t) => t.name === "request_credential")!;
+    expect(ask.stub).toBeUndefined();
+    expect(liveTools().map((t) => t.name)).toContain("request_credential");
+    expect(ask.claims).toEqual(["tools:request"]);
+    // There is no `value` field to send and no sibling tool that reads one: a credential is asked for, never seen.
+    expect(Object.keys(ask.input)).not.toContain("value");
+    expect(CATALOG.map((t) => t.name)).not.toContain("read_secret_value");
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "pr1", status: "pending" };
+    }) as Parameters<typeof ask.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await ask.call(z.object(ask.input).parse({ key: "FIGMA_TOKEN", name: "Figma token", justification: "The mock-up needs the file." }), api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/secret-proposals", body: { kind: "secret", key: "FIGMA_TOKEN", name: "Figma token", justification: "The mock-up needs the file.", taskId: "t1" } },
+    ]);
+    // A lower-case key is not an environment-variable name, so the model is told before the server has to be.
+    expect(z.object(ask.input).safeParse({ key: "figma_token", justification: "x" }).success).toBe(false);
   });
 
   it("request_approval asks on the bound task and no tool decides an approval", async () => {

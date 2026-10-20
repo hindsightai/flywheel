@@ -127,7 +127,7 @@ export async function aConnection(ctx: TestContext, over: AConnectionOptions = {
   let project: { id: string } | undefined;
   let task: { id: string } | undefined;
   if (over.withTask) {
-    project = (await createProject(ctx, company.id, { name: "Platform" })) as { id: string };
+    project = (await createProject(ctx, company.id, { key: "PLAT", name: "Platform" })) as { id: string };
     task = (await createTask(ctx, company.id, { title: "Research the workspace", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
   }
   return { company, application, connection, agent, otherAgent, project, task };
@@ -138,4 +138,43 @@ export async function bind(ctx: TestContext, companyId: string, input: Record<st
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/secret-bindings`, input);
   if (res.status !== 201) throw new Error(`bind: expected 201, got ${res.status}: ${await res.text()}`);
   return (await res.json()) as { id: string };
+}
+
+// ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
+
+export interface AnAgentOnATaskOptions {
+  /** Applied first, in one `PATCH …/trust`: `{ revoked: ["tools:request"] }` is `revokedClaims: ["tools:request"]`. */
+  claims?: { extra?: string[]; revoked?: string[] } | undefined;
+}
+
+/**
+ * A company, an agent that may ask for a credential, a project, a task assigned to it, and a started run bound to
+ * the key. `tools:request` is granted per agent (Task 1 keeps it out of every preset), so it is an explicit extra
+ * claim here and `opts.claims.revoked` takes it away again.
+ */
+export async function anAgentOnATask(ctx: TestContext, opts: AnAgentOnATaskOptions = {}) {
+  const company = (await createCompany(ctx)) as { id: string; slug: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "designer", name: "Designer" })) as { id: string; name: string; apiKey: { token: string } };
+  // `secrets:metadata:read` rides along because an agent that may ask for a credential has to be able to see which
+  // ones already exist — otherwise asking is the probe. It is granted to nobody by default; this is one agent.
+  const extraClaims = ["tools:read", "tools:use", "tools:request", "secrets:metadata:read", ...(opts.claims?.extra ?? [])].filter((claim) => !(opts.claims?.revoked ?? []).includes(claim));
+  const patch = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims,
+    ...(opts.claims?.revoked ? { revokedClaims: opts.claims.revoked } : {}),
+  });
+  if (patch.status !== 200) throw new Error(`anAgentOnATask: trust patch failed with ${patch.status}: ${await patch.text()}`);
+  const project = (await createProject(ctx, company.id, { key: "BRAND", name: "Brand" })) as { id: string };
+  const task = (await createTask(ctx, company.id, { title: "Draw the mock-up", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  return { company, agent, project, task, run, key: boundAgent(agent.apiKey.token, run.id) };
+}
+
+/** `aConnection` with a task, plus the same started run and bound key, for a `binding` proposal that names a connection. */
+export async function aConnectionAndAgent(ctx: TestContext) {
+  const base = await aConnection(ctx, { withTask: true });
+  const extraClaims = ["tools:read", "tools:use", "tools:request", "secrets:metadata:read"];
+  const patch = await ctx.request("PATCH", `/api/v1/companies/${base.company.id}/agents/${base.agent.id}/trust`, { extraClaims });
+  if (patch.status !== 200) throw new Error(`aConnectionAndAgent: trust patch failed with ${patch.status}: ${await patch.text()}`);
+  const run = await startRun(ctx, base.company.id, base.agent.id, base.task!.id);
+  return { company: base.company, application: base.application, connection: base.connection, agent: base.agent, task: base.task!, run, key: boundAgent(base.agent.apiKey.token, run.id) };
 }

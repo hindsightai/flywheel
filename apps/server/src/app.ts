@@ -33,6 +33,7 @@ import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
+import { secretProposalRoutes } from "./routes/secret-proposals";
 import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
@@ -61,6 +62,7 @@ import { createOnboardingService } from "./services/onboarding";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
+import { createSecretProposalService } from "./services/secret-proposals";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
@@ -183,8 +185,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // that decides which sentence a task shows.
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
-  // Built after approvals, budgets, and trust: the decisions list reads all three, and the overview's awaiting figure reads it.
-  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust });
+  // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
+  // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
+  const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
+  // Built after approvals, budgets, trust, and the proposals: the decisions list reads all four, and the overview's awaiting figure reads it.
+  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
@@ -194,17 +199,20 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
+  // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request
+  // sweep to this same phase, because both are the same kind of deadline.
+  runtime.registerPhase("tool-request-expiry", { everyMs: 60_000, run: (now) => secretProposals.expireDue(now).then(() => undefined) });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -235,7 +243,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
-  app.route("/", agentGovernanceRoutes({ principal, approvals, interactions, agents, trust }));
+  app.route("/", agentGovernanceRoutes({ principal, approvals, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
@@ -251,6 +259,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
+  app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {

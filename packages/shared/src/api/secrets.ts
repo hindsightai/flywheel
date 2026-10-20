@@ -69,7 +69,9 @@ export const UserSecretDefinitionList = z.object({ items: z.array(UserSecretDefi
 export type UserSecretDefinitionList = z.infer<typeof UserSecretDefinitionList>;
 
 export const SecretProposalKind = z.enum(["secret", "binding"]);
+export type SecretProposalKind = z.infer<typeof SecretProposalKind>;
 export const SecretProposalStatus = z.enum(["pending", "approved", "rejected", "expired"]);
+export type SecretProposalStatus = z.infer<typeof SecretProposalStatus>;
 /**
  * What an agent may ask for. `.strip()` is the default and is load-bearing here: an agent that puts a `value` in
  * the body has it dropped, because the operator types the value and it goes straight into the vault.
@@ -84,3 +86,16 @@ export type CompanySecretProposal = z.infer<typeof CompanySecretProposal>;
 export const CompanySecretProposalList = z.object({ items: z.array(CompanySecretProposal) }).meta({ id: "CompanySecretProposalList" });
 /** Approving a `secret` proposal carries the value the operator typed; approving a `binding` carries nothing. */
 export const CompanySecretProposalApprove = z.object({ value: SecretValue.optional() }).meta({ id: "CompanySecretProposalApprove" });
+export type CompanySecretProposalCreate = z.infer<typeof CompanySecretProposalCreate>;
+export type CompanySecretProposalList = z.infer<typeof CompanySecretProposalList>;
+export type CompanySecretProposalApprove = z.infer<typeof CompanySecretProposalApprove>;
+
+/**
+ * What an agent is told its company has: the key, what a person calls it, and what it is for. Its own shape rather
+ * than `CompanySecretDetail`, because an agent must not see a fingerprint, a version number or a rotation date —
+ * and there is no field here, and no sibling route, that can carry a value.
+ */
+export const AgentSecret = z.object({ key: SecretKey, name: z.string(), usageGuidance: z.string() }).meta({ id: "AgentSecret" });
+export type AgentSecret = z.infer<typeof AgentSecret>;
+export const AgentSecretList = z.object({ items: z.array(AgentSecret) }).meta({ id: "AgentSecretList" });
+export type AgentSecretList = z.infer<typeof AgentSecretList>;
