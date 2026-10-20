@@ -95,6 +95,24 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
       );
       break;
     }
+    // P3 and P5a: each of these carries one thing worth naming, and each is already on the row.
+    case "approval_requested":
+    case "question_asked": {
+      const title = asString(activity.data.title);
+      detail = title ? <span className="text-foreground">{title}</span> : null;
+      break;
+    }
+    case "tool_call": {
+      const tool = asString(activity.data.toolName);
+      detail = tool ? <span className="font-mono text-foreground">{tool}</span> : null;
+      break;
+    }
+    case "secret_proposal": {
+      // The key's name, never a value: the vault never gives one back and this row is read by anyone on the task.
+      const key = asString(activity.data.key);
+      detail = key ? <span className="font-mono text-foreground">{key}</span> : null;
+      break;
+    }
     default:
       detail = null;
   }
