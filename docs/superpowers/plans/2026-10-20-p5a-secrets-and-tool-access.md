@@ -2497,7 +2497,7 @@ An agent that needs a credential it has not got raises a proposal. It becomes on
 - **Modify, because this commit registers routes and adds a catalog entry:** `apps/server/src/routes/openapi.test.ts`, **`packages/agent-mcp/src/catalog.test.ts`**
 - Test: `apps/server/src/services/secret-proposals.test.ts` (new), `apps/server/src/routes/agent-secret-proposals.test.ts` (new), `apps/server/src/auth/agent-surface.test.ts` (unchanged, but must stay green)
 
-- [ ] **Step 0: Two fixtures, used only by this task**
+- [x] **Step 0: Two fixtures, used only by this task**
 
 In `apps/server/src/test/fixtures.ts`, beside `aConnection`:
 
@@ -2506,7 +2506,7 @@ In `apps/server/src/test/fixtures.ts`, beside `aConnection`:
 
 Both exist because "a run-bound agent key" is four lines nobody should retype, and because `tools:request` is granted per agent (Task 1), so an agent that may raise a proposal needs an explicit `extraClaims: ["tools:request"]` — `anAgentOnATask` adds it by default and `opts.claims.revoked` takes it away again.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/server/src/routes/agent-secret-proposals.test.ts`:
 
@@ -2608,13 +2608,13 @@ describe("the operator decides", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test src/routes/agent-secret-proposals.test.ts
 ```
 
-- [ ] **Step 3: The service**
+- [x] **Step 3: The service**
 
 `apps/server/src/services/secret-proposals.ts`, built like `createInteractionService` (P3) and taking the same seams:
 
@@ -2689,7 +2689,7 @@ it("a run advancing does not clear a pending credential question", async () => {
   "tools:request": "ask for a credential",
 ```
 
-- [ ] **Step 4: The routes and the agent door**
+- [x] **Step 4: The routes and the agent door**
 
 Agent-facing, in `apps/server/src/routes/agent-governance.ts` beside the P3 governance routes (an agent key, no run required — the Playwright flow drives it from outside a run, exactly as P3's approvals do):
 
@@ -2707,7 +2707,7 @@ Operator-facing, in a new `apps/server/src/routes/secret-proposals.ts`:
 
 **`doc.paths` grows by 5**: `/api/v1/agents/me/secret-proposals` (GET and POST share it), `/api/v1/agents/me/secrets`, `/api/v1/companies/{companyId}/secret-proposals`, `…/secret-proposals/{id}/approve`, `…/secret-proposals/{id}/reject`. The components are `CompanySecretProposal`, `CompanySecretProposalCreate`, `CompanySecretProposalList`, `CompanySecretProposalApprove`, plus whatever shape `GET /agents/me/secrets` answers with — give it its own `.meta({ id: "AgentSecretList" })` in `packages/shared/src/api/secrets.ts` rather than reusing `CompanySecretDetailList`, because an agent sees key, name and usage guidance and must not see a fingerprint or a rotation date. Update both lists in `apps/server/src/routes/openapi.test.ts`.
 
-- [ ] **Step 5: The MCP tool**
+- [x] **Step 5: The MCP tool**
 
 One descriptor in `packages/agent-mcp/src/catalog.ts`, written in the same shape as `request_approval`:
 
@@ -2731,7 +2731,7 @@ Insert `define({ name: "request_credential", … })` **immediately before** the 
 
 That keeps `api_request` last, keeps `liveTools().toHaveLength(CATALOG.length)` true (the new tool is live, not a stub), and puts the new tool beside the other two things an agent asks the operator for. Then one new `it` block asserts the tool exists, is live, and carries exactly `["tools:request"]` as its claims.
 
-- [ ] **Step 6: Run green**
+- [x] **Step 6: Run green**
 
 ```bash
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a pnpm --filter @hindsight-os/server test
@@ -2740,7 +2740,7 @@ pnpm --filter @hindsight-os/agent-mcp test
 
 Expected: server **+11** (10 proposal tests plus the release test in Step 3) and `openapi.test.ts` green; agent-mcp **+1**, with the two existing catalog tests green rather than merely still present — if "lists the P2 tool set" or "keeps the generic request last" is red, the insertion point was wrong.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```
 feat(server): agent-raised secret proposals with approve and reject in the inbox
