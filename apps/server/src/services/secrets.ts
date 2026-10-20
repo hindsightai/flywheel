@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { companySecrets, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { CompanySecretSummary } from "@hindsight-os/shared";
 import type { SecretBox } from "../crypto/secret-box";
@@ -44,7 +44,9 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       await tx
         .insert(companySecrets)
         .values({ id: newId(), companyId, key, ciphertext })
-        .onConflictDoUpdate({ target: [companySecrets.companyId, companySecrets.key], set: { ciphertext, updatedAt: new Date() } });
+        // `targetWhere` is not decoration: migration 0008 replaced the `(company_id, key)` table constraint with two
+        // partial unique indexes, and Postgres cannot pick a partial index for ON CONFLICT without the same predicate.
+        .onConflictDoUpdate({ target: [companySecrets.companyId, companySecrets.key], targetWhere: sql`${companySecrets.scope} = 'company'`, set: { ciphertext, updatedAt: new Date() } });
       deps.onChanged?.(key);
     },
     async remove(companyId: string, key: string): Promise<void> {

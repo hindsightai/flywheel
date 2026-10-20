@@ -60,6 +60,11 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   "budget_incident",
   "supervisor_action",
   "promoted",
+  // ---- P5a secrets and tool access ----
+  // Both labels are added by 0008 and first written by application code (Task 9, Task 5): the migrator runs one
+  // transaction, so a label cannot be used by data or a default in the file that adds it.
+  "tool_call",
+  "secret_proposal",
 ]);
 export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "goal", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
@@ -82,7 +87,8 @@ export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", 
 export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded"]);
 
 // ---- P3 governance and money ----
-export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic"]);
+/** `tool_action` is P5a's: an approval-gated tool call. Added by 0008 and first written by application code (Task 10). */
+export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic", "tool_action"]);
 export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
 export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
 export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn"]);
@@ -97,6 +103,14 @@ export const incidentResolution = hos.enum("incident_resolution", ["keep_paused"
 export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced"]);
 export const pauseReason = hos.enum("pause_reason", ["manual", "budget"]);
 export const supervisorActionKind = hos.enum("supervisor_action_kind", ["retried", "reconciled", "released_and_rewoke", "waited_and_rewoke"]);
+
+// ---- P5a secrets and tool access ----
+export const secretScope = hos.enum("secret_scope", ["company", "user"]);
+export const secretVersionStatus = hos.enum("secret_version_status", ["current", "superseded", "revoked"]);
+export const secretProposalStatus = hos.enum("secret_proposal_status", ["pending", "approved", "rejected", "expired"]);
+export const toolRiskLevel = hos.enum("tool_risk_level", ["read", "write", "destructive"]);
+export const toolPolicyType = hos.enum("tool_policy_type", ["allow", "block", "require_approval", "rate_limit", "trust_rule"]);
+export const toolInvocationStatus = hos.enum("tool_invocation_status", ["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -903,10 +917,36 @@ export const companySecrets = hos.table(
     key: text("key").notNull(),
     /** `v1:<iv>:<tag>:<ciphertext>`, bound to this company and key by the cipher's associated data. */
     ciphertext: text("ciphertext").notNull(),
+    // ---- P5a ----
+    /** What a person calls it. Defaults to the key for every row 0008 migrates, so nothing is blank on screen. */
+    name: text("name").notNull().default(""),
+    description: text("description").notNull().default(""),
+    scope: secretScope("scope").notNull().default("company"),
+    /** Set only for a `user`-scoped value; the company-scoped row is the fallback when no user value exists. */
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "cascade" }),
+    userSecretDefinitionId: uuid("user_secret_definition_id").references((): AnyPgColumn => userSecretDefinitions.id, { onDelete: "set null" }),
+    provider: text("provider").notNull().default("local_encrypted"),
+    /** Always equals the `current` version's number; the invariant is asserted by a service test, not a trigger. */
+    latestVersion: integer("latest_version").notNull().default(1),
+    /** First 8 hex of sha256(value). Enough to tell two versions apart, useless for recovering either. */
+    fingerprint: text("fingerprint").notNull().default(""),
+    lastRotatedAt: tz("last_rotated_at"),
+    lastUsedAt: tz("last_used_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [unique("company_secrets_company_key_unique").on(t.companyId, t.key), check("company_secrets_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9_]{1,63}$'`)],
+  (t) => [
+    /**
+     * The P1 constraint was `unique("company_secrets_company_key_unique").on(t.companyId, t.key)` — a table
+     * constraint. It cannot stay: a `user`-scoped row shares its key with the `company`-scoped fallback, so one
+     * uniqueness rule has to become two partial ones. The name is kept on the company-scoped index because
+     * `secrets.put`'s ON CONFLICT target resolves against it.
+     */
+    uniqueIndex("company_secrets_company_key_unique").on(t.companyId, t.key).where(sql`${t.scope} = 'company'`),
+    uniqueIndex("company_secrets_user_key_unique").on(t.companyId, t.key, t.ownerUserId).where(sql`${t.scope} = 'user'`),
+    check("company_secrets_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9_]{1,63}$'`),
+    check("company_secrets_scope_shape", sql`(${t.scope} = 'company' and ${t.ownerUserId} is null) or (${t.scope} = 'user' and ${t.ownerUserId} is not null)`),
+  ],
 );
 
 /** One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids. */
@@ -923,3 +963,567 @@ export const companyOnboarding = hos.table("company_onboarding", {
   harnessKind: text("harness_kind").notNull(),
   completedAt: tz("completed_at").notNull().defaultNow(),
 });
+
+// ---- P5a: the secrets vault's versions, bindings and proposals ----
+
+export const companySecretVersions = hos.table(
+  "company_secret_versions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    secretId: uuid("secret_id")
+      .notNull()
+      .references(() => companySecrets.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    /** sha256(value) in full; the API only ever returns its first 8 characters. */
+    fingerprintSha256: text("fingerprint_sha256").notNull(),
+    status: secretVersionStatus("status").notNull().default("current"),
+    createdBy: uuid("created_by"),
+    createdByKind: actorKind("created_by_kind"),
+    createdAt: createdAt(),
+    revokedAt: tz("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("company_secret_versions_secret_version_uq").on(t.secretId, t.version),
+    uniqueIndex("company_secret_versions_one_current_uq").on(t.secretId).where(sql`${t.status} = 'current'`),
+    index("company_secret_versions_secret_idx").on(t.secretId, t.createdAt),
+    actorPair("company_secret_versions_actor_pair", t.createdByKind, t.createdBy),
+  ],
+);
+
+export const companySecretBindings = hos.table(
+  "company_secret_bindings",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    scope: secretScope("scope").notNull().default("company"),
+    targetType: text("target_type").notNull(),
+    targetId: uuid("target_id").notNull(),
+    /** Where in the connection's request the value goes (`headers.Authorization`, `env.NOTION_TOKEN`). */
+    configPath: text("config_path").notNull(),
+    /** `latest`, or a pinned version number as text. No other value is accepted by the service. */
+    versionSelector: text("version_selector").notNull().default("latest"),
+    required: boolean("required").notNull().default(true),
+    label: text("label"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("company_secret_bindings_target_type", sql`${t.targetType} in ('tool_connection', 'agent')`),
+    check("company_secret_bindings_version_selector", sql`${t.versionSelector} = 'latest' or ${t.versionSelector} ~ '^[1-9][0-9]*$'`),
+    uniqueIndex("company_secret_bindings_target_path_uq").on(t.companyId, t.targetType, t.targetId, t.configPath),
+    index("company_secret_bindings_key_idx").on(t.companyId, t.key),
+  ],
+);
+
+export const companySecretProposals = hos.table(
+  "company_secret_proposals",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    kind: text("kind").notNull(),
+    status: secretProposalStatus("status").notNull().default("pending"),
+    key: text("key").notNull(),
+    name: text("name").notNull().default(""),
+    description: text("description").notNull().default(""),
+    justification: text("justification").notNull(),
+    targetConnectionId: uuid("target_connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "cascade" }),
+    proposedByAgentId: uuid("proposed_by_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    expiresAt: tz("expires_at").notNull(),
+    resolvedAt: tz("resolved_at"),
+    resolvedBy: uuid("resolved_by"),
+    resolvedByKind: actorKind("resolved_by_kind"),
+    createdSecretId: uuid("created_secret_id").references(() => companySecrets.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("company_secret_proposals_kind", sql`${t.kind} in ('secret', 'binding')`),
+    check("company_secret_proposals_shape", sql`(${t.kind} = 'secret' and ${t.targetConnectionId} is null) or (${t.kind} = 'binding' and ${t.targetConnectionId} is not null)`),
+    index("company_secret_proposals_company_status_idx").on(t.companyId, t.status),
+    index("company_secret_proposals_expiry_idx").on(t.status, t.expiresAt),
+    /** One open proposal per key per agent: an agent that asks twice is asking the same question twice. */
+    uniqueIndex("company_secret_proposals_open_uq").on(t.companyId, t.proposedByAgentId, t.key).where(sql`${t.status} = 'pending'`),
+    actorPair("company_secret_proposals_resolver_pair", t.resolvedByKind, t.resolvedBy),
+  ],
+);
+
+export const secretAccessEvents = hos.table(
+  "secret_access_events",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    version: integer("version"),
+    actorKind: actorKind("actor_kind"),
+    actorId: uuid("actor_id"),
+    /** What asked for it: `tool_connection:<id>`, `runtime_slot:<id>`, `executor`. Never a value, never a path. */
+    consumer: text("consumer").notNull(),
+    connectionId: uuid("connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "set null" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    outcome: text("outcome").notNull(),
+    errorCode: text("error_code"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("secret_access_events_outcome", sql`${t.outcome} in ('resolved', 'missing', 'not_bound', 'refused')`),
+    index("secret_access_events_company_created_idx").on(t.companyId, t.createdAt),
+    index("secret_access_events_key_idx").on(t.companyId, t.key, t.createdAt),
+    actorPair("secret_access_events_actor_pair", t.actorKind, t.actorId),
+  ],
+);
+
+export const secretProviderConfigs = hos.table(
+  "secret_provider_configs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull().default("local_encrypted"),
+    displayName: text("display_name").notNull(),
+    status: text("status").notNull().default("ready"),
+    isDefault: boolean("is_default").notNull().default(true),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    health: text("health").notNull().default("healthy"),
+    healthMessage: text("health_message"),
+    healthCheckedAt: tz("health_checked_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("secret_provider_configs_company_provider_uq").on(t.companyId, t.provider)],
+);
+
+export const userSecretDefinitions = hos.table(
+  "user_secret_definitions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    usageGuidance: text("usage_guidance").notNull().default(""),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("user_secret_definitions_company_key_uq").on(t.companyId, t.key), check("user_secret_definitions_status", sql`${t.status} in ('active', 'archived')`)],
+);
+
+// ---- P5a: the tool-access model ----
+
+export const toolApplications = hos.table(
+  "tool_applications",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    type: text("type").notNull(),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_applications_type", sql`${t.type} in ('mcp_stdio', 'mcp_http', 'rest_api')`),
+    check("tool_applications_status", sql`${t.status} in ('active', 'disabled', 'archived')`),
+    check("tool_applications_key_format", sql`${t.key} ~ '^[a-z][a-z0-9_-]{1,39}$'`),
+    uniqueIndex("tool_applications_company_key_uq").on(t.companyId, t.key),
+  ],
+);
+
+export const toolConnections = hos.table(
+  "tool_connections",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    /**
+     * `restrict`, so the database itself refuses to delete an application that still has connections. Paperclip
+     * uses `no action` to let a company cascade past it; our `companies` cascade reaches both tables in one
+     * statement too, and `restrict` is checked per row — so the application delete route deletes the connections
+     * first, inside its own transaction, and the constraint is the backstop rather than the mechanism.
+     */
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => toolApplications.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    transport: text("transport").notNull(),
+    authKind: text("auth_kind").notNull().default("api_key"),
+    credentialPolicy: text("credential_policy").notNull().default("shared"),
+    status: text("status").notNull().default("draft"),
+    enabled: boolean("enabled").notNull().default(false),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    /** Vault keys, never values. The resolver turns these into a credential at call time and nowhere else. */
+    credentialKeys: jsonb("credential_keys").$type<string[]>().notNull().default([]),
+    stdioTemplateKey: text("stdio_template_key"),
+    health: text("health").notNull().default("unchecked"),
+    healthMessage: text("health_message"),
+    healthCheckedAt: tz("health_checked_at"),
+    catalogRefreshedAt: tz("catalog_refreshed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_connections_transport", sql`${t.transport} in ('mcp_http', 'local_stdio', 'rest_api')`),
+    check("tool_connections_auth_kind", sql`${t.authKind} in ('none', 'api_key')`),
+    check("tool_connections_credential_policy", sql`${t.credentialPolicy} in ('shared', 'per_agent')`),
+    check("tool_connections_status", sql`${t.status} in ('draft', 'active', 'disabled')`),
+    check("tool_connections_health", sql`${t.health} in ('unchecked', 'healthy', 'degraded', 'failed', 'missing_secret')`),
+    /** A local stdio connection has nowhere to start from without one. */
+    check("tool_connections_stdio_needs_template", sql`${t.transport} <> 'local_stdio' or ${t.stdioTemplateKey} is not null`),
+    uniqueIndex("tool_connections_company_name_uq").on(t.companyId, t.name),
+    index("tool_connections_company_enabled_idx").on(t.companyId, t.enabled),
+  ],
+);
+
+export const toolCatalogEntries = hos.table(
+  "tool_catalog_entries",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    /** The name the harness sees: `<applicationKey>__<toolName>`, unique in the company. */
+    name: text("name").notNull(),
+    /** The name upstream answers to. */
+    toolName: text("tool_name").notNull(),
+    title: text("title"),
+    description: text("description").notNull().default(""),
+    inputSchema: jsonb("input_schema").$type<Record<string, unknown>>().notNull().default({}),
+    riskLevel: toolRiskLevel("risk_level").notNull().default("read"),
+    status: text("status").notNull().default("active"),
+    /** sha256 over name + description + input schema. A trust rule pins it; a change re-asks. */
+    versionHash: text("version_hash").notNull(),
+    firstSeenAt: createdAt(),
+    lastSeenAt: tz("last_seen_at").notNull().defaultNow(),
+    reviewedAt: tz("reviewed_at"),
+    quarantineReason: text("quarantine_reason"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_catalog_entries_status", sql`${t.status} in ('active', 'disabled', 'quarantined', 'removed')`),
+    uniqueIndex("tool_catalog_entries_connection_tool_uq").on(t.connectionId, t.toolName),
+    uniqueIndex("tool_catalog_entries_company_name_uq").on(t.companyId, t.name),
+    index("tool_catalog_entries_company_status_idx").on(t.companyId, t.status),
+  ],
+);
+
+export const toolProfiles = hos.table(
+  "tool_profiles",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status").notNull().default("active"),
+    defaultAction: text("default_action").notNull().default("deny"),
+    newToolsReviewedAt: tz("new_tools_reviewed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_profiles_default_action", sql`${t.defaultAction} in ('allow', 'deny')`),
+    check("tool_profiles_status", sql`${t.status} in ('active', 'disabled')`),
+    uniqueIndex("tool_profiles_company_key_uq").on(t.companyId, t.key),
+  ],
+);
+
+export const toolProfileEntries = hos.table(
+  "tool_profile_entries",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => toolProfiles.id, { onDelete: "cascade" }),
+    effect: text("effect").notNull().default("include"),
+    /** Exactly one key, enforced by the service's schema; stored as json so the selector shape can grow. */
+    selector: jsonb("selector").$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("tool_profile_entries_effect", sql`${t.effect} in ('include', 'exclude')`), index("tool_profile_entries_profile_idx").on(t.companyId, t.profileId)],
+);
+
+export const toolProfileBindings = hos.table(
+  "tool_profile_bindings",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => toolProfiles.id, { onDelete: "cascade" }),
+    targetType: text("target_type").notNull(),
+    /** Null for the company binding; an agent id or a project id otherwise. */
+    targetId: uuid("target_id"),
+    priority: integer("priority").notNull().default(100),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("tool_profile_bindings_target", sql`(${t.targetType} = 'company' and ${t.targetId} is null) or (${t.targetType} in ('agent', 'project') and ${t.targetId} is not null)`),
+    uniqueIndex("tool_profile_bindings_target_profile_uq").on(t.companyId, t.targetType, t.targetId, t.profileId),
+    index("tool_profile_bindings_target_idx").on(t.companyId, t.targetType, t.targetId),
+  ],
+);
+
+export const toolPolicies = hos.table(
+  "tool_policies",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    policyType: toolPolicyType("policy_type").notNull(),
+    priority: integer("priority").notNull().default(100),
+    enabled: boolean("enabled").notNull().default(true),
+    selector: jsonb("selector").$type<Record<string, unknown>>().notNull().default({}),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    /** Set only on a `trust_rule`: which approval remembered it, so revoking is traceable. */
+    sourceActionRequestId: uuid("source_action_request_id"),
+    createdBy: uuid("created_by"),
+    createdByKind: actorKind("created_by_kind"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("tool_policies_company_name_uq").on(t.companyId, t.name),
+    index("tool_policies_company_enabled_idx").on(t.companyId, t.enabled, t.priority),
+    actorPair("tool_policies_actor_pair", t.createdByKind, t.createdBy),
+  ],
+);
+
+export const connectionGrants = hos.table(
+  "connection_grants",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("active"),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("connection_grants_kind", sql`(${t.kind} = 'organization' and ${t.agentId} is null) or (${t.kind} = 'agent' and ${t.agentId} is not null)`),
+    check("connection_grants_status", sql`${t.status} in ('active', 'revoked')`),
+    uniqueIndex("connection_grants_connection_agent_uq").on(t.connectionId, t.agentId),
+    uniqueIndex("connection_grants_connection_org_uq").on(t.connectionId).where(sql`${t.kind} = 'organization'`),
+  ],
+);
+
+export const connectionGrantDelegations = hos.table(
+  "connection_grant_delegations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => connectionGrants.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("connection_grant_delegations_grant_agent_uq").on(t.grantId, t.agentId), index("connection_grant_delegations_agent_idx").on(t.companyId, t.agentId)],
+);
+
+export const toolInvocations = hos.table(
+  "tool_invocations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id").references(() => toolConnections.id, { onDelete: "set null" }),
+    catalogEntryId: uuid("catalog_entry_id").references(() => toolCatalogEntries.id, { onDelete: "set null" }),
+    toolName: text("tool_name").notNull(),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    status: toolInvocationStatus("status").notNull().default("pending"),
+    decision: text("decision"),
+    reason: text("reason"),
+    policyIds: jsonb("policy_ids").$type<string[]>().notNull().default([]),
+    profileIds: jsonb("profile_ids").$type<string[]>().notNull().default([]),
+    /** The canonical hash the approval signs over; also the idempotency anchor for a retried call. */
+    argumentsHash: text("arguments_hash").notNull(),
+    /** Keys and byte count. The arguments themselves are never stored. */
+    argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number }>(),
+    catalogVersionHash: text("catalog_version_hash"),
+    resultBytes: integer("result_bytes"),
+    errorCode: text("error_code"),
+    latencyMs: integer("latency_ms"),
+    startedAt: tz("started_at"),
+    completedAt: tz("completed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("tool_invocations_company_created_idx").on(t.companyId, t.createdAt),
+    index("tool_invocations_run_idx").on(t.companyId, t.runId),
+    index("tool_invocations_connection_idx").on(t.companyId, t.connectionId, t.createdAt),
+  ],
+);
+
+export const toolCallEvents = hos.table(
+  "tool_call_events",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    invocationId: uuid("invocation_id")
+      .notNull()
+      .references(() => toolInvocations.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("tool_call_events_invocation_seq_uq").on(t.invocationId, t.seq), check("tool_call_events_kind", sql`${t.kind} in ('decided', 'credential_resolved', 'upstream_started', 'upstream_finished', 'denied', 'failed')`)],
+);
+
+export const toolActionRequests = hos.table(
+  "tool_action_requests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    invocationId: uuid("invocation_id")
+      .notNull()
+      .references(() => toolInvocations.id, { onDelete: "cascade" }),
+    approvalId: uuid("approval_id").references(() => approvals.id, { onDelete: "set null" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("pending"),
+    canonicalArgumentsHash: text("canonical_arguments_hash").notNull(),
+    /** What the operator read, truncated per value; the whole point of the signature is that this is what goes out. */
+    argumentsPreview: jsonb("arguments_preview").$type<Array<{ key: string; value: string }>>().notNull().default([]),
+    /**
+     * The arguments themselves, sealed with the same `SecretBox` the vault uses under associated data
+     * `action_request:<id>`. They cannot be re-sent by the agent (its run may be over) and must not sit in the clear
+     * beside a table the operator browses. Opened once at execution and set back to null the moment the request
+     * reaches `executed`, `rejected` or `expired`: an approved call's arguments do not outlive the call.
+     * Task 10 needs this column and cannot add it without a second migration, so it ships in 0008.
+     * Paperclip calls its equivalent `signedArguments`; ours is literally the sealed arguments, and the signature
+     * is the separate `signature` column below.
+     */
+    sealedArguments: text("sealed_arguments"),
+    /** HMAC over the canonical hash with the instance key, written at approval and verified before the call. */
+    signature: text("signature"),
+    expiresAt: tz("expires_at").notNull(),
+    decidedAt: tz("decided_at"),
+    executedAt: tz("executed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_action_requests_status", sql`${t.status} in ('pending', 'approved', 'rejected', 'expired', 'executed', 'failed')`),
+    uniqueIndex("tool_action_requests_invocation_uq").on(t.invocationId),
+    index("tool_action_requests_company_status_idx").on(t.companyId, t.status),
+    index("tool_action_requests_expiry_idx").on(t.status, t.expiresAt),
+  ],
+);
+
+export const toolRateLimitCounters = hos.table(
+  "tool_rate_limit_counters",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    policyId: uuid("policy_id")
+      .notNull()
+      .references(() => toolPolicies.id, { onDelete: "cascade" }),
+    counterKey: text("counter_key").notNull(),
+    windowKind: text("window_kind").notNull(),
+    windowStartAt: tz("window_start_at").notNull(),
+    count: integer("count").notNull().default(0),
+    resetAt: tz("reset_at").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_rate_limit_counters_window_kind", sql`${t.windowKind} in ('minute', 'hour', 'day')`),
+    uniqueIndex("tool_rate_limit_counters_window_uq").on(t.companyId, t.policyId, t.counterKey, t.windowKind, t.windowStartAt),
+    index("tool_rate_limit_counters_reset_idx").on(t.resetAt),
+  ],
+);
+
+export const toolRuntimeSlots = hos.table(
+  "tool_runtime_slots",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    slotKey: text("slot_key").notNull(),
+    status: text("status").notNull().default("stopped"),
+    processId: integer("process_id"),
+    health: text("health").notNull().default("unchecked"),
+    healthMessage: text("health_message"),
+    /** P4 fills these; until then a slot is connection-scoped and both are null (roadmap Sequencing note). */
+    workspaceId: uuid("workspace_id"),
+    workspaceScope: text("workspace_scope"),
+    startedAt: tz("started_at"),
+    stoppedAt: tz("stopped_at"),
+    lastUsedAt: tz("last_used_at"),
+    idleExpiresAt: tz("idle_expires_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_runtime_slots_status", sql`${t.status} in ('starting', 'running', 'idle', 'stopped', 'failed')`),
+    uniqueIndex("tool_runtime_slots_slot_key_uq").on(t.companyId, t.slotKey),
+    index("tool_runtime_slots_idle_idx").on(t.status, t.idleExpiresAt),
+  ],
+);
+
+export const toolStdioTemplates = hos.table(
+  "tool_stdio_templates",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    command: text("command").notNull(),
+    args: jsonb("args").$type<string[]>().notNull().default([]),
+    /** Vault keys handed to the child on `env`. A value never reaches `args` — a command line is world-readable. */
+    envKeys: jsonb("env_keys").$type<string[]>().notNull().default([]),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("tool_stdio_templates_company_key_uq").on(t.companyId, t.key), check("tool_stdio_templates_status", sql`${t.status} in ('active', 'disabled')`)],
+);
+
+/** Mind the mismatch: the table is `tool_access_audit_events` and the export is `toolAuditEvents`. */
+export const toolAuditEvents = hos.table(
+  "tool_access_audit_events",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    type: text("type").notNull(),
+    outcome: text("outcome").notNull().default("pending"),
+    actorKind: actorKind("actor_kind"),
+    actorId: uuid("actor_id"),
+    connectionId: uuid("connection_id").references(() => toolConnections.id, { onDelete: "set null" }),
+    toolName: text("tool_name"),
+    invocationId: uuid("invocation_id").references(() => toolInvocations.id, { onDelete: "set null" }),
+    reasonCode: text("reason_code"),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("tool_access_audit_events_outcome", sql`${t.outcome} in ('pending', 'success', 'failure', 'denied')`),
+    index("tool_access_audit_events_company_created_idx").on(t.companyId, t.createdAt),
+    index("tool_access_audit_events_connection_idx").on(t.companyId, t.connectionId, t.createdAt),
+    actorPair("tool_access_audit_events_actor_pair", t.actorKind, t.actorId),
+  ],
+);

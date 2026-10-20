@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
@@ -7,8 +12,66 @@ import { newId } from "./ids";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
-  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "approval_comments", "approvals", "budget_incidents", "budget_policies", "budget_reservations", "companies", "company_members", "company_onboarding", "company_secrets", "cost_events", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_usage_receipts", "run_watchdog_decisions", "runs", "supervisor_actions", "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_interactions", "task_read_states", "task_relations", "tasks", "users",
+  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "approval_comments", "approvals",
+  "budget_incidents", "budget_policies", "budget_reservations", "companies", "company_members", "company_onboarding",
+  "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
+  "connection_grant_delegations", "connection_grants", "cost_events", "document_revisions", "documents", "goals",
+  "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_usage_receipts",
+  "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs", "supervisor_actions",
+  "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals",
+  "task_interactions", "task_read_states", "task_relations", "tasks", "tool_access_audit_events",
+  "tool_action_requests", "tool_applications", "tool_call_events", "tool_catalog_entries", "tool_connections",
+  "tool_invocations", "tool_policies", "tool_profile_bindings", "tool_profile_entries", "tool_profiles",
+  "tool_rate_limit_counters", "tool_runtime_slots", "tool_stdio_templates", "user_secret_definitions", "users",
 ];
+
+const tableNames = async (): Promise<string[]> =>
+  (
+    await t.sql<{ table_name: string }[]>`
+    select table_name from information_schema.tables
+    where table_schema = 'hindsight_os' and table_type = 'BASE TABLE' order by table_name`
+  ).map((r) => r.table_name);
+
+const columnNames = async (table: string): Promise<string[]> =>
+  (
+    await t.sql<{ column_name: string }[]>`
+    select column_name from information_schema.columns
+    where table_schema = 'hindsight_os' and table_name = ${table} order by column_name`
+  ).map((r) => r.column_name);
+
+const indexNames = async (): Promise<string[]> =>
+  (await t.sql<{ indexname: string }[]>`select indexname from pg_indexes where schemaname = 'hindsight_os' order by indexname`).map((r) => r.indexname);
+
+/**
+ * No drift: ask drizzle-kit to generate into a throwaway directory and assert it emitted nothing.
+ *
+ * Three things the CLI forces, each the reason for a line below:
+ * - The directory is seeded with the package's `migrations/meta` first. drizzle-kit diffs the schema against the
+ *   newest snapshot it finds there, so an empty output directory would make it re-emit the whole schema and the probe
+ *   would prove nothing.
+ * - `--out` on the command line puts the CLI into "params only" mode, where `dialect` and `schema` are suddenly
+ *   missing and `schemaFilter` cannot be given at all (there is no flag for it) — so the override goes through a
+ *   throwaway config file instead, which is also the only way to keep `schemaFilter: ["hindsight_os"]`.
+ * - That config's `out` must be relative: the CLI prefixes `./` to whatever it is handed.
+ *
+ * `--name` is required by the CLI even when nothing is produced; the temp dir is removed either way.
+ */
+const noPendingMigrations = async (): Promise<boolean> => {
+  const out = await mkdtemp(join(tmpdir(), "hos-drizzle-"));
+  const cwd = fileURLToPath(new URL("..", import.meta.url));
+  try {
+    await cp(join(cwd, "migrations", "meta"), join(out, "meta"), { recursive: true });
+    const config = join(out, "drift.config.ts");
+    await writeFile(
+      config,
+      `import { defineConfig } from "drizzle-kit";\nexport default defineConfig({ dialect: "postgresql", schema: ${JSON.stringify(join(cwd, "src", "schema.ts"))}, out: ${JSON.stringify(relative(cwd, out))}, schemaFilter: ["hindsight_os"] });\n`,
+    );
+    execFileSync("pnpm", ["exec", "drizzle-kit", "generate", "--config", config, "--name", "drift_probe"], { cwd, stdio: "pipe" });
+    return (await readdir(out)).filter((f) => f.endsWith(".sql")).length === 0;
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+};
 
 function pgCode(err: unknown): string | undefined {
   let cursor: unknown = err;
@@ -162,5 +225,63 @@ describe("constraints", () => {
     await t.db.insert(agents).values({ id: newId(), companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" });
     await t.db.delete(companies).where(raw`${companies.id} = ${c.id}`);
     expect(await t.db.select().from(agents)).toHaveLength(0);
+  });
+});
+
+describe("0008 secrets and tool access", () => {
+  it("creates every P5a table in the hindsight_os schema", async () => {
+    // Belt and braces: EXPECTED_TABLES above already asserts the whole list by equality, so this one exists to
+    // name P5a's twenty-two in the failure message when the equality diff is 59 names long and unreadable.
+    expect(await tableNames()).toEqual(
+      expect.arrayContaining([
+        "company_secret_versions", "company_secret_bindings", "company_secret_proposals", "secret_access_events",
+        "secret_provider_configs", "user_secret_definitions",
+        "tool_applications", "tool_connections", "tool_catalog_entries", "tool_profiles", "tool_profile_entries",
+        "tool_profile_bindings", "tool_policies", "connection_grants", "connection_grant_delegations",
+        "tool_invocations", "tool_call_events", "tool_action_requests", "tool_rate_limit_counters",
+        "tool_runtime_slots", "tool_stdio_templates", "tool_access_audit_events",
+      ]),
+    );
+  });
+
+  it("keeps the current ciphertext on company_secrets and adds the columns a version history needs", async () => {
+    const columns = await columnNames("company_secrets");
+    expect(columns).toEqual(expect.arrayContaining(["ciphertext", "name", "description", "scope", "provider", "latest_version", "fingerprint", "last_rotated_at", "last_used_at", "owner_user_id", "user_secret_definition_id"]));
+  });
+
+  it("an approval-gated call has somewhere to keep its sealed arguments", async () => {
+    // Task 10 needs this column and cannot add it without a second migration; it ships in 0008 or not at all.
+    expect(await columnNames("tool_action_requests")).toEqual(expect.arrayContaining(["canonical_arguments_hash", "sealed_arguments", "signature", "arguments_preview", "expires_at"]));
+  });
+
+  it("gives every existing secret a version 1 row, so the vault is never half-migrated", async () => {
+    // 0008 backfills; this asserts the backfill statement is in the file rather than trusting it ran.
+    // `import.meta.url` is .../packages/db/src/migrate.test.ts, so one level up is the package root.
+    const sql = await readFile(new URL("../migrations/0008_secrets_and_tool_access.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/insert into "hindsight_os"\."company_secret_versions"/i);
+    // The trap: the migrator runs one transaction, so a label added by `ALTER TYPE ... ADD VALUE` cannot be used by
+    // any later statement in the same file. Split on the breakpoint and check statement by statement — a regex with
+    // `[\s\S]*` would span statements and match a correctly written file, because this file both adds labels at the
+    // top and inserts into company_secret_versions further down.
+    const statements = sql.split("--> statement-breakpoint");
+    const added: string[] = [];
+    for (const statement of statements) {
+      const label = /ALTER TYPE[\s\S]*?ADD VALUE\s*'([^']+)'/i.exec(statement)?.[1];
+      if (label) {
+        added.push(label);
+        continue;
+      }
+      for (const used of added) expect(statement, `0008 uses the enum label '${used}' in the same transaction that adds it`).not.toMatch(new RegExp(`'${used}'`));
+    }
+    expect(added.sort()).toEqual(["secret_proposal", "tool_action", "tool_call"]);
+  });
+
+  it("refuses two active secrets with the same key in a company, and two connections with the same name", async () => {
+    const indexes = await indexNames();
+    expect(indexes).toEqual(expect.arrayContaining(["company_secrets_company_key_unique", "company_secrets_user_key_unique", "tool_connections_company_name_uq", "tool_applications_company_key_uq", "tool_rate_limit_counters_window_uq"]));
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });

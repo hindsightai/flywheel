@@ -57,6 +57,13 @@
       "when": 1792457194297,
       "tag": "0007_approval_subject",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792472775797,
+      "tag": "0008_secrets_and_tool_access",
+      "breakpoints": true
     }
   ]
 }
