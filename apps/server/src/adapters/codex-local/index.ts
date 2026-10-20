@@ -16,6 +16,42 @@ export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, 
   return childEnvironment(runEnv, parent);
 }
 
+
+/**
+ * Is codex signed in? `codex login status` answers in about a tenth of a second and costs nothing.
+ *
+ * `detect()` used to answer this by sending a real turn to the model — the same `helloProbe` the Test setup button
+ * uses. Measured on a real machine that cost 3.3 seconds and 14,211 input tokens, *per detection*, and the wizard
+ * detects twice: once when it opens and once on the Connect a model step. Four model calls across the two adapters
+ * before the operator's CEO had done anything. What that looked like was a blank card that sat there long enough to
+ * read as broken, and then a first run refused with "exceeded retry limit, last status: 429 Too Many Requests" by an
+ * account its owner had barely used.
+ *
+ * Asking whether a tool is installed and signed in should not spend the operator's quota. The Test setup button still
+ * sends a real turn, because there the operator is asking whether a real run works, and that is worth a call.
+ */
+async function codexLoginStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
+  try {
+    const res = await run(path, ["login", "status"], { timeout: timeoutMs });
+    // Both streams, joined by a newline rather than concatenated. codex 0.145 writes "Logged in using ChatGPT" to
+    // **stderr**, so reading stdout alone reports a signed-in machine as signed out — which is what a tidier first
+    // version of this did, and only a run against the real CLI showed it. The newline matters for the opposite
+    // reason: without it the two streams run together and the account picks up whatever followed.
+    const text = [String(res.stdout), String(res.stderr)].filter((part) => part.trim()).join("\n");
+    if (!/logged in/i.test(text)) return { state: "needs_login", account: null, detail: text.trim() || null };
+    // "Logged in using ChatGPT" / "Logged in using an API key". The method is worth showing; nothing else here is.
+    const line = text.split(/\r?\n/).find((l) => /logged in/i.test(l)) ?? "";
+    return { state: "ready", account: line.match(/logged in using ([^\n.]+)/i)?.[1]?.trim() ?? null, detail: null };
+  } catch (err) {
+    const e = err as { killed?: boolean; signal?: string | null; stdout?: string; stderr?: string };
+    // A command that was killed tells us nothing, and "not signed in" is not a safe thing to guess: it sends the
+    // operator to fix something that may not be broken. Unknown is the honest answer, and it is never `ready`.
+    if (e.killed || e.signal) return { state: "unknown", account: null, detail: null };
+    const text = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim();
+    return text ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
+  }
+}
+
 async function helloProbe(path: string, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -84,10 +120,10 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       } catch {
         version = null;
       }
-      const probe = await helloProbe(path, probeTimeoutMs);
-      if (probe.timedOut) return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
-      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
-      return { status: "ready", path, version, account: null, detail: null };
+      const login = await codexLoginStatus(path, probeTimeoutMs);
+      if (login.state === "unknown") return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
+      if (login.state === "needs_login") return { status: "needs_login", path, version, account: null, detail: login.detail };
+      return { status: "ready", path, version, account: login.account, detail: null };
     },
     isConfigured(config) {
       return binary(config as CodexConfig) !== null;

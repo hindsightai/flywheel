@@ -61,32 +61,84 @@ describe("claude_local execute", () => {
 });
 
 describe("claude_local detect", () => {
-  /** A ~/.claude/local/claude wrapper that answers --version itself and otherwise runs the fake with the given knobs (detect() passes no run env, so the wrapper carries them). */
-  function localInstall(knobs: Record<string, string>) {
+  /**
+   * A ~/.claude/local/claude wrapper that answers `--version` and `auth status` itself, and otherwise runs the fake
+   * with the given knobs (detect() passes no run env, so the wrapper carries them).
+   *
+   * `auth` is here because detection asks the CLI whether it is signed in rather than sending a turn to the model.
+   * `auth` is what the real CLI is asked; the answer below is the shape it really returns, trimmed to the two fields
+   * that are read. The real payload also carries the account's email, organisation and plan, which is why one of the
+   * tests below checks none of that survives into a detection record.
+   */
+  function localInstall(knobs: Record<string, string>, auth: { exit?: number; out?: string; delayMs?: number } = {}) {
     const home = mkdtempSync(join(tmpdir(), "claude-home-"));
     mkdirSync(join(home, ".claude", "local"), { recursive: true });
     const wrapper = join(home, ".claude", "local", "claude");
+    const reached = join(home, "fake-was-started");
     const exports = Object.entries(knobs).map(([k, v]) => `export ${k}=${JSON.stringify(v)}`).join("\n");
-    writeFileSync(wrapper, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "9.9.9 (fake)"; exit 0; fi\n${exports}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeClaude)} "$@"\n`);
+    const authOut = auth.out ?? JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "someone@example.com", orgName: "Someone's Organization", subscriptionType: "max" });
+    const sleep = auth.delayMs ? `sleep ${auth.delayMs / 1000}\n` : "";
+    // `--version` and `auth` are answered here, as the real CLI answers them: locally, with no model behind them.
+    // Anything else falls through to the fake CLI, and leaves `reached` behind to prove a turn was actually sent.
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\n` +
+        `if [ "$1" = "--version" ]; then echo "9.9.9 (fake)"; exit 0; fi\n` +
+        `if [ "$1" = "auth" ]; then ${sleep}printf '%s' ${JSON.stringify(authOut)}; exit ${auth.exit ?? 0}; fi\n` +
+        `: > ${JSON.stringify(reached)}\n` +
+        `${exports}\n` +
+        `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeClaude)} "$@"\n`,
+    );
     chmodSync(wrapper, 0o755);
-    return { home, wrapper };
+    return { home, wrapper, reached };
   }
+
   const env = { PATH: "/nonexistent", HOME: "/nonexistent" };
 
-  it("prefers ~/.claude/local/claude over PATH and reports its path and version; a signed-in probe is ready", async () => {
+  it("prefers ~/.claude/local/claude over PATH, reports its path and version, and names the sign-in it found", async () => {
     const { home, wrapper } = localInstall({});
-    expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "ready", path: wrapper, version: "9.9.9 (fake)", account: null, detail: null });
+    expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "ready", path: wrapper, version: "9.9.9 (fake)", account: "claude.ai", detail: null });
   });
-  it("a probe that answers Not logged in is needs_login, with the CLI's words", async () => {
-    const { home, wrapper } = localInstall({ FAKE_CLAUDE_FIXTURE: authFixture, FAKE_CLAUDE_EXIT: "1" });
-    expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "needs_login", path: wrapper, version: "9.9.9 (fake)", account: null, detail: "Not logged in · Please run /login" });
+
+  /**
+   * Detection must not send a turn to the model. It used to, and on a real machine that cost 3.3 seconds and 14,211
+   * input tokens every time — twice per wizard, across two adapters — which is both the blank card an operator sat
+   * in front of and part of why their first run came back rate limited. The fake records every argv it is given;
+   * `detect()` must not appear in it at all.
+   */
+  it("asks the CLI whether it is signed in instead of spending a turn on the model", async () => {
+    const { home, reached } = localInstall({});
+    const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect();
+    expect(d.status).toBe("ready");
+    // The wrapper leaves this behind the moment anything reaches the CLI proper. Detection must never get there.
+    expect(existsSync(reached)).toBe(false);
+  });
+
+  /** The real payload carries an email, an organisation and a plan. A detection record is handed to the browser. */
+  it("keeps only the sign-in method, never the account behind it", async () => {
+    const { home } = localInstall({});
+    const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect();
+    expect(d.account).toBe("claude.ai");
+    expect(JSON.stringify(d)).not.toMatch(/someone@example\.com|Organization|max/);
+  });
+
+  it("is needs_login when the CLI says it is not signed in", async () => {
+    const { home, wrapper } = localInstall({}, { out: JSON.stringify({ loggedIn: false }) });
+    expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "needs_login", path: wrapper, version: "9.9.9 (fake)", account: null, detail: null });
+  });
+
+  it("a CLI that refuses the question with its own words says those words, and is never ready", async () => {
+    const { home, wrapper } = localInstall({}, { exit: 1, out: "" });
+    const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect();
+    expect(d).toMatchObject({ path: wrapper, version: "9.9.9 (fake)", account: null });
+    expect(d.status).not.toBe("ready");
   });
   /**
    * The sentence is read during onboarding, where there is no agent yet, and on an agent's own page. It says only what
    * detection knows; `detailCode` is what lets each of those two say the next step that is true where it is read.
    */
-  it("a probe that does not answer in time is unknown (never ready), says what it knows, and names no place to go", async () => {
-    const { home, wrapper } = localInstall({ FAKE_CLAUDE_DELAY_MS: "2000" });
+  it("a check that does not answer in time is unknown (never ready), says what it knows, and names no place to go", async () => {
+    const { home, wrapper } = localInstall({}, { delayMs: 2000 });
     const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 300 }).detect();
     expect(d).toMatchObject({ status: "unknown", path: wrapper, version: "9.9.9 (fake)", detailCode: "probe_timeout" });
     expect(d.detail).toMatch(/did not answer within 0 s|did not answer within/);

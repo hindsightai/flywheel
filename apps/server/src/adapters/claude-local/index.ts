@@ -20,6 +20,34 @@ export interface ClaudeLocalOptions extends ClaudeBinaryOptions {
  * One short print-mode turn with no tools; shared by detect() (login state) and testEnvironment(). --strict-mcp-config
  * with no --mcp-config keeps the user's own MCP servers from loading (the trial run spent 20 s on them, 0 ms on the API).
  */
+/**
+ * Is Claude Code signed in? `claude auth status --json` answers in about a tenth of a second and costs nothing.
+ *
+ * Same reason as the codex adapter's: `detect()` used to answer this by sending a real turn to the model, which the
+ * wizard does twice, across two adapters, before the operator's CEO has done anything. Detection should not spend
+ * somebody's quota. `testEnvironment()` still sends a real turn, because that is the operator asking whether a real
+ * run works.
+ *
+ * Only the sign-in method is kept. That payload also carries the account's email, organisation and plan, and none of
+ * those belong in a detection record that is handed to the browser and written into onboarding state.
+ */
+async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
+  try {
+    const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs });
+    const parsed = JSON.parse(res.stdout) as { loggedIn?: unknown; authMethod?: unknown };
+    if (parsed.loggedIn !== true) return { state: "needs_login", account: null, detail: null };
+    const method = typeof parsed.authMethod === "string" && parsed.authMethod ? parsed.authMethod : null;
+    return { state: "ready", account: method, detail: null };
+  } catch (err) {
+    const e = err as { killed?: boolean; signal?: string | null; stdout?: string; stderr?: string };
+    // Killed, or output that is not the JSON this asked for (an older CLI without the subcommand). Neither says the
+    // operator is signed out, so neither may claim it; unknown is never `ready` either.
+    if (e.killed || e.signal) return { state: "unknown", account: null, detail: null };
+    const text = `${e.stderr ?? ""}`.trim();
+    return text && !text.trimStart().startsWith("{") ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
+  }
+}
+
 async function helloProbe(path: string, config: ClaudeConfig, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -92,10 +120,10 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       } catch {
         version = null;
       }
-      const probe = await helloProbe(path, {}, probeTimeoutMs);
-      if (probe.timedOut) return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
-      if (probe.failureCode === "auth_required") return { status: "needs_login", path, version, account: null, detail: probe.failureMessage };
-      return { status: "ready", path, version, account: probe.apiKeySource && probe.apiKeySource !== "none" ? probe.apiKeySource : null, detail: null };
+      const login = await claudeAuthStatus(path, probeTimeoutMs);
+      if (login.state === "unknown") return { status: "unknown", path, version, account: null, ...probeTimedOut(probeTimeoutMs) };
+      if (login.state === "needs_login") return { status: "needs_login", path, version, account: null, detail: login.detail };
+      return { status: "ready", path, version, account: login.account, detail: null };
     },
     isConfigured(config) {
       return binary(config as ClaudeConfig) !== null;
