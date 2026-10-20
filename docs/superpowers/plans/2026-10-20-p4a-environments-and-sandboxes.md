@@ -19,6 +19,7 @@ Each of these is named so a reviewer checks it against the inventory rather than
 | Custom image templates, image setup sessions, template capture and delete, the login terminal | P4b | The capability model P4a ships **declares** all four so the operator surface can hide them, and both P4a providers declare them `false`. The code behind a `true` arrives with the images. |
 | The Daytona runner image, the untrusted-review sandbox image, compose stacks, quadlet units | P4b | Packaging, not model. |
 | Outbound workspace synchronization and the in-sandbox HTTP bridge (Paperclip's two boundary surfaces) | P4b | Both are workspace mechanisms. P4a's sandbox runs a command and reads its output; nothing writes a host file from inside a sandbox and nothing inside a sandbox calls the HOS API. This is the honest reason the low-trust gate stays where it is — see Decisions. |
+| Network containment: Modal's `blockNetwork` and `outboundCidrAllowlist`, and Kubernetes `NetworkPolicy` | P4b | Both are controls over a boundary that does not exist yet, and both can be set to a value that silently kills every run while the probe still answers green. See the decision "Network containment is not a checkbox we can honour in P4a". |
 
 ## Conventions for every task
 
@@ -30,6 +31,7 @@ Each of these is named so a reviewer checks it against the inventory rather than
 - No memory-system wording in UI copy (no bank, scope tag, retain, reflect, disposition, or "Hindsight" except as the product name). `pnpm lint:tokens` must pass: no raw hex, no `font-bold`, no `border-gray-*`, no Tailwind palette colours, no emoji. One gradient button per view. Status and severity through the `Badge` tone system. Every page must work at phone width.
 - `exactOptionalPropertyTypes`, `verbatimModuleSyntax` and `consistent-type-imports` are on: optional props as `?: X | undefined`, `import type` for types, patch objects built by conditional assignment.
 - Every operator-facing sentence lives in `apps/web/src/messages/en.json` and is rendered from a `{code, params}` pair. The server composes nothing the operator reads except the handful of `sentences.ts` strings that are 4xx bodies with no renderer on the other side.
+- **One declared exemption, and its reasoning, so a reviewer checks it rather than discovering it.** A provider's **own declaration** — `displayName`, `description`, and each config field's `label`, `hint` and `placeholder` — and the strings `validateConfig` returns live in the provider module, not in `en.json`. Three reasons, and the exemption is exactly as wide as they are. (1) The convention exists so the operator never reads a sentence the *product* composed **about their situation**; a provider's field vocabulary ("Namespace", "Service account token", "Leave empty to use the key the server already has") is about the provider's own configuration and is the same category as the verbatim `providerMessage` disclosure this plan already renders unparsed. (2) It is what makes P4b's six providers a server change with no web commit: the create dialog is generated entirely from the declaration, and moving labels into `en.json` would mean six web commits for forms the web never sees. (3) It is bounded, and the bound is testable: **no provider string ever names a run, a task, an agent, a company, a time or anything the operator did** — `providers.test.ts` asserts it with a regex over every declared string. Everything else keeps the rule. In particular, **a provider string never travels through a params slot into a rendered sentence**: `environments.probe.invalidConfig` renders *"{provider} refused this configuration."* and the problems go to `providerMessage`, the same disclosure the real provider message uses. `sentences.harnessCannotUseDriver`, `environmentConfigInvalid` and `environmentLeaseUnavailable` are 4xx bodies with no renderer and are covered by the existing exemption above.
 - `pnpm check` green before each commit.
 
 ## Test-count baseline
@@ -82,7 +84,7 @@ Every row below compares a **whole list** or a **literal count** with `toEqual`/
 | `apps/server/src/runtime/retries.test.ts:6` | `RETRY_DELAYS_MS` is `[30_000, 30_000]` | 2 | unchanged — Task 10 adds a retryable failure code, not a new delay |
 | `apps/server/src/runtime/runs.test.ts:31` | exact activity sequence `["created","run_started","status_changed","run_finished"]` | 4 | **unchanged** — Task 10 writes no task activity |
 | `apps/server/src/runtime/executor.test.ts:52` | exact run `invocationSource` sequence | — | unchanged |
-| `packages/shared/src/api/agents.test.ts:5` | `AgentHire.parse({})` equals `{ role: "general", status: "active" }` | — | **unchanged, and this is a trap** — Task 12 adds `environmentId` to `AgentHire` and `AgentPatch` as `.optional()` with **no default**, so an absent key stays absent from the parse output |
+| `packages/shared/src/api/agents.test.ts:5` | `AgentHire.parse({})` equals `{ role: "general", status: "active" }` | — | **unchanged, and this is a trap** — **Task 3** adds `environmentId` to `AgentHire` and `AgentPatch` as `.optional()` with **no default**, so an absent key stays absent from the parse output. It is Task 3 and not Task 12 because Task 3's own tests hire with `{ environmentId }`, and `AgentHire` is **not** `.strict()` (verified on `main`), so an unknown key is silently stripped and the test would assert `[agent.id]` against `[]` with no error anywhere. `AgentPatch` **is** `.strict()`, so a patch with an unknown `environmentId` is a 400 rather than a silent strip — louder, but still the wrong task. |
 | `packages/shared/src/api/secrets.test.ts:14` | the secret list item's keys, exact | `["key","createdAt","updatedAt"]` | unchanged — Task 3's "paste a value" path calls the existing `secrets.put`, and changes no shape |
 
 **Two notes an implementer needs at 3am.**
@@ -95,11 +97,11 @@ Every row below compares a **whole list** or a **literal count** with `toEqual`/
 ## What P4a adds to the existing seams (each item names the task that writes the code)
 
 1. **Blocked reason codes.** `BLOCKED_REASON_CODES` gains exactly one: `environment_unavailable`. It is **not** in `NEEDS_YOU_CODES` — the run retries, and a stall sentence that says "retries at …" is a promise the system keeps, so nothing is owed by the operator until the chain is exhausted and `retry_exhausted` (already in `NEEDS_YOU_CODES`) takes over. `BlockedReasonParams`' doc comment gains `environment` to its list of placeholders (Task 1, Task 10).
-2. **Failure codes.** `FailureCode` gains `environment_unavailable`, and `planRetry` treats it as retryable alongside `provider_quota` and `transient_upstream`. `RETRY_CAUSE` in `executor.ts` maps it to the blocked code of the same name (Task 1, Task 10).
+2. **Failure codes, in two places and not one.** `FailureCode` (`packages/shared/src/api/runtime.ts`) gains `environment_unavailable`, **and so does `AdapterFailureCode` (`apps/server/src/adapters/contract.ts:27`)**. The second is not optional: `failed()` at `contract.ts:97` takes `AdapterFailureCode`, which on `main` is exactly `adapter_failed | auth_required | provider_quota | transient_upstream | configuration | setup_invalid | max_turns | cancelled`, so Task 10's `failed("environment_unavailable", …)` is a compile error without it. `planRetry` treats the code as retryable alongside `provider_quota` and `transient_upstream`, and `RETRY_CAUSE` in `executor.ts` maps it to the blocked code of the same name (Task 1, Task 10).
 3. **Error codes.** `ApiErrorCode` gains `environment_invalid_config` (422 from a provider's `validateConfig`), `environment_unsupported_driver` (422 when an agent is pointed at an environment its harness cannot use) and `environment_lease_unavailable` (502 when a provider will not give a lease to a probe or a run) (Task 1).
-4. **The adapter contract.** `AdapterModule` gains `drivers: readonly EnvironmentDriver[]` — what this harness can run under. `AdapterExecutionContext` gains `exec: ExecutionBackend`. `claude_local`, `codex_local`, `http` and `fake` declare `["local"]`; `process` declares `["local", "ssh", "sandbox"]`. `AdapterRegistry` gains nothing (Task 4).
-5. **The execution seam.** `apps/server/src/environments/backend.ts` defines `ExecutionBackend`, whose `ExecOutcome` is `SpawnResult` field for field, so the local backend is `spawnWithStreams` with no adaptation at all and the refactor in Task 4 is provably behaviour-preserving (Tasks 4, 5, 6).
-6. **The agent.** `agents.environmentId` (nullable), surfaced as `Agent.environmentId` and settable on `AgentHire` and `AgentPatch`. Null means "wherever the company's default environment is", which for every company that exists today is the `Local` row Task 3 creates (Tasks 2, 12).
+4. **The adapter contract.** `AdapterModule` gains `drivers: readonly EnvironmentDriver[]` — what this harness can run under. `AdapterExecutionContext` gains `exec: ExecutionBackend`. `claude_local`, `codex_local` and `http` declare `["local"]`; `process` and `fake` declare `["local", "ssh", "sandbox"]`. `AdapterRegistry` gains nothing (Task 4).
+5. **The execution seam.** `apps/server/src/environments/backend.ts` defines `ExecutionBackend`, whose `ExecOutcome` is `SpawnResult` **field for field**, so the local backend is `spawnWithStreams` with no adaptation at all and the refactor in Task 4 is provably behaviour-preserving. `ExecRequest` is `SpawnOptions` plus one field — `timeoutMs`, which `SpawnOptions` has no counterpart for and which only a remote backend enforces — and `SpawnOptions.graceMs` gains `| undefined` so the two are assignable under `exactOptionalPropertyTypes` (Tasks 4, 5, 6).
+6. **The agent.** `agents.environmentId` (nullable), surfaced as `Agent.environmentId` and settable on `AgentHire` and `AgentPatch`. Null means "wherever the company's default environment is", which for every company that exists today is the `Local` row Task 3 creates (Tasks 2, 3 — the schema and the service read; Task 12 adds only the 422 driver check and the operator's control).
 7. **The company.** Every company gets exactly one `local` environment named `Local` the moment it is created, marked `isDefault`. There is no field to fill and no decision to make; an operator who never opens the Environments page sees no change in behaviour (Task 3).
 8. **Runtime phases.** `runtime.registerPhase(name, { everyMs, run })` gets one more: `environment-lease-reaper`, which releases leases past `expiresAt` and retries the teardown of rows left in `pending_cleanup` (Task 10).
 9. **The executor.** `createExecutor` gains an `environments` dep. Between `buildContext` and `adapter.execute` it acquires a lease and builds a backend; in the `finally` beside the key revoke it releases the lease. A failure to acquire finalizes the run with `environment_unavailable` instead of reaching the adapter at all (Task 10).
@@ -116,8 +118,8 @@ Standing rule 1 makes Paperclip's *behaviour* the spec; the shape underneath is 
 | `environments` is **instance-level** (no `company_id`), listed under `/companies/:companyId/environments` and read by instance admins | company-scoped, like every other table in `hindsight_os` | An instance-level resource needs instance admins, which need real users, which are P6. Company-scoping now means the P6 "share this environment across companies" story is a nullable `company_id`, not a re-parenting migration. The operator sees the same page either way. |
 | Sandbox providers are **plugins**, loaded into worker child processes through `@paperclipai/plugin-sdk`, declared by a `PaperclipPluginManifestV1` with `environmentDrivers[]` | first-party modules in `apps/server/src/environments/providers/`, registered in one list | The plugin system — SDK, scaffolder, lifecycle, worker manager, 13 tables — is P6. Building it to hold two first-party providers would be the tail wagging the dog. The *capability declaration* survives verbatim: our `SandboxProviderModule.capabilities` is Paperclip's `SandboxProviderCapabilities` with the same keys, so P6's plugin loader fills in the same record. |
 | `EnvironmentDriver` includes a fourth value, `plugin` | three drivers: `local`, `ssh`, `sandbox` | Same reason. Paperclip's own `getEnvironmentCapabilities` reports `plugin: "unsupported"` on every adapter. A value nothing produces is a branch nothing tests. |
-| A built-in `fake` sandbox provider, always present in the capability list and always `unsupported` | a `fake` provider registered only when the registry is built with `includeFake` | Exactly the pattern `createAdapterRegistry` already uses for the fake harness. A provider that is always listed and never usable is a thing the operator has to learn to ignore. |
-| `REMOTE_MANAGED_ADAPTERS`: the CLI harnesses (`claude_local`, `codex_local`, `cursor`, `gemini_local`, …) support `local`/`ssh`/`sandbox`; `process` and `http` support `local` only | inverted for now: `process` supports all three; `claude_local`, `codex_local`, `http` and `fake` support `local` only | Paperclip's matrix is true **because its sandbox images ship the agent CLIs**. Ours do not exist yet (P4b), so claiming `claude_local` runs in a Modal sandbox would be a capability the product does not have. `process` is the honest one: it runs a command, and a command is a command anywhere there is a shell. **P4b flips this** by shipping the image family and widening the two CLI adapters' `drivers`; the declaration is one array per adapter and no call site moves. |
+| A built-in `fake` sandbox provider, always present in the capability list and always `unsupported` | a `fake` provider **named in `SANDBOX_PROVIDER_KEYS`** but registered only when the registry is built with `includeFake` | Exactly the pattern `createAdapterRegistry` already uses for the fake harness, down to the key list: `DetectedHarnessKind` (`packages/shared/src/api/instance.ts:9`) contains `"fake"` and `harnesses.test.ts:30` asserts it. The key has to be in the list because the create schema, the `environments_provider_known` check constraint, `SandboxProviderModule.key`, the capabilities response and the lease response all narrow to it, and the fake is a provider in every one of those. What `includeFake` controls is whether anything answers to the key: without it, `fieldsFor` finds no module and a create is `422 environment_invalid_config`, which is the same refusal an unregistered real provider gets. A provider that is always listed and never usable is a thing the operator has to learn to ignore; a key that cannot be typed is a compile error. |
+| `REMOTE_MANAGED_ADAPTERS`: the CLI harnesses (`claude_local`, `codex_local`, `cursor`, `gemini_local`, …) support `local`/`ssh`/`sandbox`; `process` and `http` support `local` only | inverted for now: `process` supports all three (and so does the test-only `fake`, which uses no backend at all); `claude_local`, `codex_local` and `http` support `local` only | Paperclip's matrix is true **because its sandbox images ship the agent CLIs**. Ours do not exist yet (P4b), so claiming `claude_local` runs in a Modal sandbox would be a capability the product does not have. `process` is the honest one: it runs a command, and a command is a command anywhere there is a shell. **P4b flips this** by shipping the image family and widening the two CLI adapters' `drivers`; the declaration is one array per adapter and no call site moves. |
 | An environment config field of `format: "secret-ref"` accepts **either** a pasted value **or** an existing secret reference, and a pasted value is written to the vault on save | identical behaviour, with the stored shape pinned: a `secret-ref` field always persists as `{ "secretKey": "MODAL_TOKEN_ID" }` and never as a value | The behaviour is Paperclip's and it removes a step (no trip to the Secrets page first), which is the only kind of addition standing rule 2 allows. The *key* is derived from the provider and the field (`MODAL_TOKEN_ID`, `K8S_API_TOKEN`), never typed, so it is derived identity and not a name the operator invents. What P4a refuses is Paperclip's looser contract where a config value might be either thing at rest. |
 | `environments.name` is globally unique | unique per company | Follows from company scoping. |
 | `environment_leases` references `execution_workspace_id` and `heartbeat_run_id` | references `run_id`, `task_id` and `agent_id`; **no workspace column at all** | A nullable FK to a table that does not exist is not a column, it is a comment. P4b adds `execution_workspace_id` when there is something to point at. Paperclip's `on delete set null` on `environment_id` is kept exactly, and for its stated reason: a `pending_cleanup` row is the only durable teardown reference the sweep has. |
@@ -126,7 +128,8 @@ Standing rule 1 makes Paperclip's *behaviour* the spec; the shape underneath is 
 | The `kubernetes` provider also does per-tenant namespaces with quotas, NetworkPolicy and CiliumNetworkPolicy egress, IRSA annotations, image allowlists, per-run Secrets and a RuntimeClass | namespace, image, image pull secrets, CPU/memory, TTL and an activity deadline | The rest is cluster policy the cluster owner sets, and `SANDBOX-REQUIREMENTS.md` is explicit that the provider and the operator own isolation, not the orchestrator. Shipping half of a NetworkPolicy story would read as a boundary control and not be one. |
 | The `modal` provider wraps `sandbox.exec` in a script that sources `/etc/profile`, `~/.profile`, `~/.bash_profile`, `~/.bashrc` and `~/.zprofile` before running the command | `sh -c` with no profile sourcing; `env` and `workdir` go to `SandboxExecParams` directly | `modal@0.11.1`'s `SandboxExecParams` takes `env` and `workdir`, so the wrapper exists only to repair PATH mutations that a login profile would make — and `SANDBOX-REQUIREMENTS.md`'s own firm rule is that the sandbox owner supplies a ready PATH and the runtime never sources a profile. Paperclip's wrapper contradicts Paperclip's contract. We keep the contract. |
 | `modal` tags are applied with a second `setTags` call after create, because "the create RPC does not take tags directly" | tags are passed in `SandboxCreateParams.tags` | True in the SDK version Paperclip pinned; not true in `modal@0.11.1`, which has `tags` on create (verified below). One round trip fewer and no window where an untagged sandbox exists. |
-| `cidrAllowlist` | `outboundCidrAllowlist` | The parameter was renamed in the SDK. Paperclip's name no longer compiles against `0.11.1`. |
+| `cidrAllowlist`, and a `blockNetwork` toggle beside it | **neither field in P4a** | The rename is real (`0.11.1` calls it `outboundCidrAllowlist`; Paperclip's name no longer compiles) and it is recorded here for P4b, but P4a ships neither field. They are containment controls for a boundary that does not exist yet, and an operator who sets them gets a green probe and a dead run. See the decision below. |
+| `supportsReusableLeases: true` for Modal, with `resume` restoring a sandbox by id | **`reusableLeases: false` for both P4a providers**; `resume` exists in the contract and only the fake provider implements it | `modal@0.11.1`'s `client.sandboxes.fromId(id)` is `async fromId(id) { return new Sandbox2(this.#client, id); }` — a local handle constructor with no network call and no error path (`dist/index.js:77255`). There is therefore no verified way in this SDK version to ask "is this sandbox still alive", so a `resume` built on it can never answer null, and a sandbox that hit its timeout or was terminated in the dashboard would be resumed into a dead handle that fails every later run. See the decision below. |
 | `supportsReusableLeases` as a legacy flag folded into a nested `sandboxCapabilities.reusableLeases` by `resolveDeclaredSandboxCapabilities` | one field, `capabilities.reusableLeases` | There is no legacy to be compatible with. The compatibility shim is 20 lines of Paperclip answering a question we do not have. |
 | Presentation intersects the declaration with "the live worker verified these methods exist" | the declaration is the only source, and a test asserts that a provider declaring `reusableLeases: true` implements `resume` | Our providers are modules in the same process, not workers behind an RPC, so "does this method exist" is a type error, not a runtime fact. The test turns it into a compile-time-adjacent guarantee. |
 | `GET /environments/:id/secret-refs` | folded into `GET …/environments/{id}`, whose `config` already shows each `secret-ref` field as `{ secretKey }` | A separate endpoint to list the keys a config already shows is a round trip with no new information. |
@@ -141,12 +144,13 @@ Standing rule 1 makes Paperclip's *behaviour* the spec; the shape underneath is 
   - `new ModalClient(params?: ModalClientParams)` where `ModalClientParams` has `tokenId?`, `tokenSecret?`, `environment?`, `endpoint?`, `timeoutMs?`, `maxRetries?`, `logger?`. `client.close(): void`.
   - `client.apps.fromName(name, { environment?, createIfMissing? }): Promise<App>`.
   - `client.images.fromRegistry(tag, secret?): Image` (synchronous, returns `Image`, not a promise).
-  - `client.sandboxes.create(app, image, params?: SandboxCreateParams): Promise<Sandbox>`; `client.sandboxes.fromId(sandboxId): Promise<Sandbox>` (throws `NotFoundError`).
-  - `SandboxCreateParams` relevant keys: `timeoutMs`, `idleTimeoutMs`, `workdir`, `command`, `env`, `blockNetwork`, **`outboundCidrAllowlist`** (Paperclip's `cidrAllowlist` is gone), `cpu`, `memoryMiB`, `name`, **`tags`**, `verbose`.
+  - `client.sandboxes.create(app, image, params?: SandboxCreateParams): Promise<Sandbox>`.
+  - **`client.sandboxes.fromId(sandboxId): Promise<Sandbox>` makes no network call.** Read from `dist/index.js:77255`: `async fromId(id) { return new Sandbox2(this.#client, id); }` — a local handle constructor, with no request and no error path. It does **not** throw `NotFoundError`, and it cannot be used to decide whether a sandbox still exists. Everything that needs that fact is out of P4a (see the `reusableLeases` decision); nothing in the plan may contain an `instanceof NotFoundError` guard around a `fromId` call, because that branch is unreachable and would read as liveness checking that is not happening.
+  - `SandboxCreateParams` relevant keys: `timeoutMs`, `idleTimeoutMs`, `workdir`, `command`, `env`, `blockNetwork`, **`outboundCidrAllowlist`** (Paperclip's `cidrAllowlist` is gone), `cpu`, `memoryMiB`, `name`, **`tags`**, `verbose`. P4a passes `workdir`, `timeoutMs`, `idleTimeoutMs` and `tags` and nothing else; the two network keys are verified to exist and are deliberately not used (see the decision below).
   - `Sandbox`: `sandboxId: string`, `exec(command: string[], params?: SandboxExecParams & { mode?: "text" }): Promise<ContainerProcess<string>>`, `terminate(): Promise<void>`, `detach(): void`, `wait(): Promise<number>`, `setTags`, `getTags`, `filesystem`.
   - `SandboxExecParams`: `mode`, `stdout`, `stderr`, **`workdir`**, `timeoutMs`, **`env`**, `secrets`, `pty`.
   - `ContainerProcess<string>`: `stdin: ModalWriteStream<string>`, `stdout: ModalReadStream<string>`, `stderr: ModalReadStream<string>`, `wait(): Promise<number>`. `ModalReadStream` extends `ReadableStream` and adds `readText(): Promise<string>`.
-  - Exported error classes used below: `NotFoundError`, `TimeoutError`, `SandboxTimeoutError`.
+  - Exported error classes used below: `TimeoutError` and `SandboxTimeoutError`, both read by `isModalTimeout`. `NotFoundError` is exported too and **P4a imports it nowhere**: the only place it was reached for was around `fromId`, where it is unreachable.
 - **No Kubernetes client library is added.** The `kubernetes` provider speaks the Kubernetes REST API over `fetch`: `POST /apis/batch/v1/namespaces/{ns}/jobs`, `GET /apis/batch/v1/namespaces/{ns}/jobs/{name}`, `GET /api/v1/namespaces/{ns}/pods?labelSelector=job-name%3D{name}`, `GET /api/v1/namespaces/{ns}/pods/{pod}/log`, `DELETE /apis/batch/v1/namespaces/{ns}/jobs/{name}?propagationPolicy=Background`. Authentication is `Authorization: Bearer <ServiceAccount token>`; a custom CA goes to an `undici` `Agent` only when one is configured, and the default path uses global `fetch` with no agent at all. `@kubernetes/client-node@2.0.1` exists and was considered: it is rejected because the only thing it would buy is pod `exec` over a websocket, which the Job backend does not use.
 - **`undici`** is already a transitive dependency of Node 24's global `fetch`; the provider imports nothing from it. A custom CA bundle is therefore **not supported in P4a** and the config field says so — an operator with a private CA sets `NODE_EXTRA_CA_CERTS`, which `CHILD_ENV_ALLOWLIST` already passes through and which the server process reads natively.
 - **`node:crypto`** is used by nothing new. Provider credentials are read from the existing vault (`apps/server/src/services/secrets.ts`) and handed to the provider in memory.
@@ -166,10 +170,23 @@ Nothing in this list exists on `main`. Each one is written **in full, in the tas
 | `aSandboxEnvironment(ctx, companyId, over?)` | `apps/server/src/test/fixtures.ts` | **Task 6 Step 0** (in full) | Tasks 10, 12 |
 | `recordedKube(answers)` | `apps/server/src/environments/providers/kubernetes.test.ts` (module scope) | Task 7 Step 0 | — |
 | `fakeModal()` (the `ModalTransport` double) | `apps/server/src/environments/providers/modal.test.ts` (module scope) | Task 8 Step 0 | — |
-| `anAgentInEnvironment(ctx, companyId, environmentId)` | `apps/server/src/test/fixtures.ts` | **Task 10 Step 0** (in full) | Tasks 12, 13 |
+| `anAgentInEnvironment(ctx, companyId, environmentId)` | `apps/server/src/test/fixtures.ts` | **Task 10 Step 0** (in full) | Task 12 |
+| `lastRun(ctx, companyId)` | `apps/server/src/test/fixtures.ts` | **Task 10 Step 0** (in full) | — |
 | `environment`, `environmentList`, `environmentCapabilities`, `environmentLease`, `probeResult`, `statefulEnvironments` | `apps/web/src/test/fixtures.ts` | **Task 11 Step 0** (in full) | Task 12 |
 
-`expectNoHorizontalOverflow`, `expectOneGradientButton` and `selectOption` already exist in `apps/web/src/test/helpers.tsx` (P5a Task 13). Do not redefine them.
+`expectNoHorizontalOverflow`, `expectOneGradientButton` and `selectOption` already exist in `apps/web/src/test/helpers.tsx` (P5a Task 13). Do not redefine them, and **call them with the signatures they actually have**, verified on `main`:
+
+```ts
+// helpers.tsx:13 — takes the element to RENDER (not a container), renders it itself, and must be awaited.
+export async function expectNoHorizontalOverflow(ui: ReactElement, opts: { company?: Company | undefined; width?: number; settled?: string }): Promise<void>;
+// helpers.tsx:40 — the label names which action is the primary one; it is not optional.
+export function expectOneGradientButton(container: HTMLElement, label: string): void;
+// helpers.tsx:46 — clicks the labelled trigger, then the option. This is the jsdom helper for `packages/ui`'s
+// Radix `Select`; it is NOT Playwright's `selectOption`, which only drives a native <select>. See Task 13.
+export async function selectOption(label: string, option: string): Promise<void>;
+```
+
+**`apps/web` runs Jest, not Vitest** (`apps/web/package.json`: `"test": "jest"`). Every web test below uses `jest.fn()`; `vi.fn()` is a `ReferenceError` there. Server, shared and db run Vitest, where `vi` is right and `afterEach` must be imported from `vitest` like every other global.
 
 ---
 
@@ -177,11 +194,21 @@ Nothing in this list exists on `main`. Each one is written **in full, in the tas
 
 **An environment is a place, and the adapter does not know which place it is.** The whole seam is one interface, `ExecutionBackend`, whose `exec` takes exactly the arguments `spawnWithStreams` takes and returns exactly what it returns. The `local` backend *is* `spawnWithStreams`. The `ssh` backend builds a script and runs `ssh` through `spawnWithStreams`. The `sandbox` backend hands the same script to a provider. An adapter that wants to run something calls `ctx.exec.exec(...)`; it never imports `node:child_process`. This is the design, and everything else in P4a is either the record of a place or the operator's way of making one.
 
-**Only `process` runs off-local in P4a, and that is the honest matrix.** `claude_local` and `codex_local` need their CLI on the PATH of wherever they run, and nothing in P4a puts it there — that is the agent-runtime image family, which is P4b. Declaring them sandbox-capable would be a capability the product does not have, which is the exact failure mode this slice exists to avoid. `http` executes nothing locally, so an environment would change nothing about it. The matrix lives in one place, `AdapterModule.drivers`, is reported by `GET …/environments/capabilities`, and is what the agent-page selector filters on; P4b widens two arrays.
+**Only `process` runs off-local in P4a, and that is the honest matrix.** `claude_local` and `codex_local` need their CLI on the PATH of wherever they run, and nothing in P4a puts it there — that is the agent-runtime image family, which is P4b. Declaring them sandbox-capable would be a capability the product does not have, which is the exact failure mode this slice exists to avoid. `http` executes nothing locally, so an environment would change nothing about it and offering one would read as containment while being none. The matrix lives in one place, `AdapterModule.drivers`, is reported by `GET …/environments/capabilities`, and is what the agent-page selector filters on; P4b widens two arrays. The one adapter that is not a product claim is `fake`, which declares all three because it calls the agent API in-process and never touches `ctx.exec` — see Task 4 Step 4 for why that is the honest declaration and not a convenience.
 
-**A provider declares what it supports, and the operator never sees a button for something it cannot do.** `SandboxProviderModule.capabilities` has eight booleans — `savedProbe`, `unsavedProbe`, `runExecution`, `reusableLeases`, `interactiveSetup`, `templateCapture`, `templateDelete`, `loginTerminal` — plus `configSchema()`. `GET /api/v1/companies/{companyId}/environments/capabilities` composes the driver list, the per-adapter driver support, and one `SandboxProviderCapability` record per registered provider. Four of the eight are `false` for both P4a providers and exist so the UI hides the four P4b surfaces rather than offering them. **A declaration is a promise with a test behind it**: `providers.test.ts` asserts that every provider declaring `reusableLeases: true` implements `resume`, and that every provider declaring `runExecution: true` implements `exec`.
+**A provider declares what it supports, and the operator never sees a button for something it cannot do.** `SandboxProviderModule.capabilities` has eight booleans — `savedProbe`, `unsavedProbe`, `runExecution`, `reusableLeases`, `interactiveSetup`, `templateCapture`, `templateDelete`, `loginTerminal` — plus `configSchema()`. `GET /api/v1/companies/{companyId}/environments/capabilities` composes the driver list, the per-adapter driver support, and one `SandboxProviderCapability` record per registered provider. Four of the eight are `false` for both P4a providers and exist so the UI hides the four P4b surfaces rather than offering them. **A declaration is a promise with a test behind it**: `providers.test.ts` asserts that every provider declaring `reusableLeases: true` implements `resume`, and that every provider declaring `runExecution: true` implements `exec`. The limit of that test is worth stating, because a review found it: it checks a method **exists**, which a `resume` that can never answer null and a `destroy` that throws on something already gone would both pass. So two things sit beside it. The declaration is only made when the code behind it can keep it — which is why both P4a providers declare `reusableLeases: false` — and `destroyOnMissing` makes the one behaviour the reaper branches on a declared value with a per-provider test against a faked transport, rather than an assumption shared by three files.
 
-**A lease is a row first and a sandbox second.** The row is written `pending` before the provider is called, updated to `active` with the provider's lease id, and set `released` on a clean release. If the provider throws *after* creating something, the row is set `pending_cleanup` with whatever provider metadata the call did return, and the `environment-lease-reaper` phase retries the teardown from that row. This is Paperclip's reason for `on delete set null` on `environment_id` and it is kept verbatim: a `pending_cleanup` row is the only durable reference to a sandbox the operator is paying for, so deleting the environment must not delete it.
+**A lease is a row first and a sandbox second — and the row carries everything the teardown needs.** The row is written `pending` before the provider is called, updated to `active` with the provider's lease id, and set `released` on a clean release. If the provider throws *after* creating something, the row is set `pending_cleanup` with whatever provider metadata the call did return, and the `environment-lease-reaper` phase retries the teardown from that row. This is Paperclip's reason for `on delete set null` on `environment_id` and it is kept verbatim: a `pending_cleanup` row is the only durable reference to a sandbox the operator is paying for, so deleting the environment must not delete it.
+
+**And "the row survives" is not enough, which is the part Paperclip's model leaves implicit and this plan makes explicit.** A reaper needs a `ProviderContext`, and a `ProviderContext` needs the provider key, the environment's **name**, its **config** and the **credentials** resolved from that config. All four live on the environment row, and after `on delete set null` the `environment_id` is null and three of them are gone — so the reaper would hold a lease it exists to tear down and have nothing to call the provider with. The row therefore **snapshots them at acquire time**: `provider` (already planned), plus two new columns, `environment_name` and `provider_config`. The snapshot is safe to take because a stored config is already **keys and scalars only** — a `secret` field is `{"secretKey":"MODAL_TOKEN_ID"}` and never a value, enforced by `normalizeConfig` and by the create route's 422 — and a vault entry is company-scoped and outlives the environment, so the reaper re-resolves the credential from the key at teardown time exactly as `acquire` did. `ProviderContext.environmentId` becomes `string | null` for the same reason: a reaper context for a deleted environment has no id, and nothing a provider does at teardown needs one (labels and tags are set at create). The test that proves it is the one that **deletes and then reaps in the same test** — the two existing tests each did only half, and between them they hid this.
+
+**Both P4a providers declare `reusableLeases: false`, including Modal, because this SDK version gives us no way to tell a live sandbox from a dead one.** Modal sandboxes do outlive a single command, so `reusableLeases: true` is the obviously right declaration — and it is the wrong one to make here. `resume(ctx, id)`'s contract is "returns null when the thing is gone", and the only handle the SDK offers is `client.sandboxes.fromId(id)`, which at `0.11.1` is `async fromId(id) { return new Sandbox2(this.#client, id); }`: a local constructor, no request, no error path (verified in Library facts). Built on that, `resume` can never return null, the fall-through to `acquire` is unreachable, and a sandbox that hit its `sandboxTimeoutMs` or was terminated in the dashboard is "resumed" into a dead handle whose every `exec` comes back `startFailure`, run after run, with nothing that recovers. The test that looked like it proved otherwise passed only because the fake transport has a `missing` set the real one has no equivalent of — a double proving a behaviour the thing it doubles does not have, which is the worst kind of green.
+
+The alternatives were weighed and rejected for P4a. Racing `fromId(id).wait()` against a short timeout does distinguish the two states (a finished sandbox resolves with an exit code; a running one never does), but it is a subtle inversion no fake can prove and it costs the timeout on every happy-path resume. A tag-filtered `client.sandboxes.list(...)` would be the clean answer, but it is **not** in the facts verified against `dist/index.d.ts`, and this plan does not write code against an API it has not read.
+
+So: `modal.capabilities.reusableLeases` is `false`, the module has **no `resume`**, `release` always terminates, and `ModalTransport` loses `findSandbox` and `detach` because nothing calls them. The `reuseLease` config field goes with them — a toggle for a capability the provider does not declare is a field that does nothing. What this costs is one sandbox start per run, which is declared in `docs/environments/modal.md` next to what it would have saved. What it keeps is the thing this slice exists for: **a provider that declares a capability it cannot deliver is worse than one that declares none**, because the second disappoints at the point of choosing and the first fails at the point of working. The capability model stays load-bearing and stays tested: the **fake** provider's `reusableLeases` is mutable, Task 10 flips it and asserts that `resume` starts and stops being called, and `providers.test.ts` still asserts `typeof provider.resume === "function"` if and only if the provider declares it. P4b, which brings the workspace that makes a reused sandbox worth having, is also where the liveness question gets answered — and Task 9's live test is where the fact needed to answer it is recorded, by proving that a released sandbox really is gone.
+
+**Network containment is not a checkbox we can honour in P4a, so it is not a checkbox.** Modal's `blockNetwork` and `outboundCidrAllowlist` are both real and both verified, and neither ships. The reason is the one the plan already gives for refusing half a Kubernetes `NetworkPolicy` story: a control that *looks* like a boundary and is not one is worse than no control. Concretely, the two fields are validated only against each other — the plan's own test was "refuses an allowlist combined with a block" and nothing else — so an operator can set either one to a value that kills every run while the probe, which is `sh -c 'printf hos-probe'` and makes no outbound call, still answers green. Making the probe honest would mean giving it an outbound call to `config.publicUrl`, which asserts a boundary P4a has not built: **nothing inside a P4a sandbox calls the HOS API** (see Deliberately out of scope), so there is no egress requirement to state and no allowlist entry to tell the operator to add. The honest sequence is that egress controls arrive in P4b beside the in-sandbox bridge, when there is traffic to allow, a CIDR worth naming, and a probe that can fail when the allowlist is wrong. Until then the sandbox's network is the provider's default and the account owner's business, which is exactly what `SANDBOX-REQUIREMENTS.md` says isolation is.
 
 **A failed lease is a retry, not a question.** The run finalizes with `FailureCode.environment_unavailable`, `planRetry` treats it like `transient_upstream` (two retries, 30 s apart), and the task's sentence says so: *"{environment} did not start for {agent}; the run retries at {retryAt}."* It is deliberately not in `NEEDS_YOU_CODES`: the system is still trying, and standing rule "a stall sentence is a promise" means the inbox may not ask until it has stopped. When the chain is exhausted the existing `retry_exhausted` sentence takes over and that one *is* a question. The provider's actual error — an HTTP status, an errno, a Modal message — goes on `environment_leases.failureReason` and on the probe result, which is where an operator who wants it looks, exactly as P5a put a slot's errno on the slot row and not in the agent's sentence.
 
@@ -192,7 +219,7 @@ Nothing in this list exists on `main`. Each one is written **in full, in the tas
 **The low-trust sandbox gate stays exactly where P5a left it, and here is why.** P5a's `trust.assertCanBindConnection` refuses to bind a write or side-effect tool connection to a `low_trust_review` agent in one sentence, and the roadmap says "when P4 lands the sandbox gate replaces its body and no call site moves." **P4a is not that moment, and pretending it is would make the product less safe, not more.** The reason is structural: in this product a tool call runs **in the server process** — the agent asks over `POST /api/v1/agents/me/tools/{name}/call` and the server resolves the credential and makes the upstream call. Putting the *agent* in a Modal sandbox changes nothing about that path; the write still leaves from the server, with the server's network and the server's credential. A sandbox contains an agent's own process: its filesystem, its shell, its egress. Those are only an authority worth containing once the agent has a **workspace** to write into and a **bridge** to call back through — Paperclip's two boundary surfaces, both of which are P4b. So:
 
 - `trust.assertCanBindConnection` keeps its body, its sentence, and its comment, with the comment's "when P4 lands" corrected to "when P4b lands" and one line saying what the gate will actually read.
-- **Task 12 adds a regression test** that an agent on `low_trust_review` whose `environmentId` points at a working `sandbox` environment is **still** refused a write connection, with the same sentence and the same `403 low_trust_write_tool`. The test exists because the next person to read that comment will see environments on `main` and reach for the obvious change; the test tells them, in the only language that cannot be ignored, that the sandbox is not the thing that makes the write safe.
+- **Task 12 adds a regression test** that an agent on `low_trust_review` whose `environmentId` points at a `sandbox` environment is **still** refused a write connection, with the same sentence and the same `403 low_trust_write_tool`. Its title says **configured** and not "working", because it never probes the environment or runs anything in it — and that is the right scope, not a gap: the claim being tested is about the *path a write takes*, which the sandbox is not on whether or not it answers. A title promising a working sandbox would be a promise the test does not keep, which is the failure mode this whole slice is about. The test exists because the next person to read that comment will see environments on `main` and reach for the obvious change; the test tells them, in the only language that cannot be ignored, that the sandbox is not the thing that makes the write safe.
 - The genuine progress P4a makes toward it is that the gate now has something real to read: an agent has an environment, an environment has a driver, and a driver has a provider with declared capabilities. P4b writes the condition; P4a makes the condition expressible.
 
 **No agent can see an environment.** There is no claim, no MCP tool, and no entry in `AGENT_ALLOWLIST`. Where work runs is the operator's decision about the operator's machines and the operator's cloud account, and an agent that could read a Modal token id could put it in a comment. `agent-surface.test.ts`'s live-route sweep proves the new routes are closed without anyone adding a line.
@@ -218,7 +245,9 @@ packages/db/src/
   schema.ts                        + 2 tables, + agents.environment_id
   migrate.test.ts                  + 2 names in EXPECTED_TABLES
 packages/db/
-  migrations/0009_environments_and_sandboxes.sql
+  migrations/0009_environments_and_sandboxes.sql   generated by drizzle-kit, then hand-edited
+  migrations/meta/0009_snapshot.json               (new) generated with it — without this the drift probe fails
+  migrations/meta/_journal.json                    + the 0009 entry — without this the migrator never applies 0009
 apps/server/src/
   environments/backend.ts          (new) ExecutionBackend, ExecRequest, ExecOutcome
   environments/local.ts            (new) the local backend (spawnWithStreams)
@@ -235,9 +264,11 @@ apps/server/src/
   services/sentences.ts            + 3 messages
   repos/environments.ts, environment-leases.ts
   routes/environments.ts           (new)
-  adapters/contract.ts             + drivers, + ctx.exec
+  adapters/contract.ts             + drivers, + ctx.exec, + AdapterFailureCode.environment_unavailable
+  adapters/spawn.ts                SpawnOptions.graceMs gains `| undefined` (exactOptionalPropertyTypes)
   adapters/{claude-local,codex-local,http,fake,process}  + drivers
   adapters/process.ts              through ctx.exec
+  test/harness.ts                  + ctx.fakeProvider, + deps.providers wired like deps.registry
   runtime/executor.ts              + acquire/release + the new failure code
   runtime/retries.ts               + environment_unavailable retryable
   app.ts                           + the routes, the service, the phase
@@ -262,7 +293,7 @@ Everything the server, the web app and the tests agree on, in one commit, with n
 
 **Files:**
 - Create: `packages/shared/src/api/environments.ts`, `packages/shared/src/api/environments.test.ts`, `packages/shared/src/domain/environments.ts`, `packages/shared/src/domain/environments.test.ts`
-- Modify: `packages/shared/src/index.ts`, `packages/shared/src/api/blockers.ts`, `packages/shared/src/api/runtime.ts`, `packages/shared/src/api/errors.ts`, `apps/web/src/messages/en.json`, `apps/server/src/services/sentences.ts`
+- Modify: `packages/shared/src/index.ts`, `packages/shared/src/api/blockers.ts`, `packages/shared/src/api/runtime.ts`, `packages/shared/src/api/errors.ts`, `apps/web/src/messages/en.json`, `apps/server/src/services/sentences.ts`, `apps/server/src/adapters/contract.ts` (the `AdapterFailureCode` half of the failure code — see Step 5)
 - **Modify, because this commit adds a blocked reason code:** `packages/shared/src/api/blockers.test.ts` (the exact ordered list)
 - Test: the two new `.test.ts` files above, plus `apps/web/src/lib/blocked-reason.test.ts` (runs green only once `en.json` has the sentence)
 
@@ -316,8 +347,11 @@ describe("environment drivers", () => {
     expect(ENVIRONMENT_DRIVERS).toEqual(["local", "ssh", "sandbox"]);
   });
 
-  it("names exactly the two providers P4a ships", () => {
-    expect(SANDBOX_PROVIDER_KEYS).toEqual(["kubernetes", "modal"]);
+  it("names the two providers P4a ships plus the fake, exactly as the harness kinds do", () => {
+    // `fake` is a key like any other — the create schema, the check constraint, the capabilities response and the
+    // lease response all narrow to this list, and the fake appears in every one of them under HOS_FAKE_ADAPTER=1.
+    // `DetectedHarnessKind` does the same for harnesses and `harnesses.test.ts:30` asserts it.
+    expect(SANDBOX_PROVIDER_KEYS).toEqual(["kubernetes", "modal", "fake"]);
   });
 
   it("a harness supports a driver only when it says so", () => {
@@ -422,8 +456,16 @@ pnpm --filter @hindsight-os/shared test
 export const ENVIRONMENT_DRIVERS = ["local", "ssh", "sandbox"] as const;
 export type EnvironmentDriver = (typeof ENVIRONMENT_DRIVERS)[number];
 
-/** The providers P4a ships. P4b appends; nothing here is ordinal. */
-export const SANDBOX_PROVIDER_KEYS = ["kubernetes", "modal"] as const;
+/**
+ * Every provider key the system can name. P4b appends; nothing here is ordinal.
+ *
+ * `fake` is in the list for the same reason `"fake"` is in `DetectedHarnessKind`: the key is a type that the create
+ * schema, the `environments_provider_known` check constraint, `SandboxProviderModule.key`, the capabilities
+ * response and the lease response all narrow to, and the fake provider appears in all five under
+ * `HOS_FAKE_ADAPTER=1`. Being in this list is not being registered: `createProviderRegistry` adds the fake module
+ * only when asked, and a create naming a key with no registered module is `422 environment_invalid_config`.
+ */
+export const SANDBOX_PROVIDER_KEYS = ["kubernetes", "modal", "fake"] as const;
 export type SandboxProviderKey = (typeof SANDBOX_PROVIDER_KEYS)[number];
 
 /**
@@ -658,11 +700,24 @@ export const EnvironmentCapabilities = z
   .meta({ id: "EnvironmentCapabilities" });
 ```
 
-- [ ] **Step 5: The three existing enums, and the sentence**
+- [ ] **Step 5: The four existing enums, and the sentence**
 
 1. `packages/shared/src/api/blockers.ts`: add `"environment_unavailable"` to `BLOCKED_REASON_CODES` right after `"upstream_error"`. **Do not add it to `NEEDS_YOU_CODES`** — the run retries, and the sentence says so. Extend the `BlockedReasonParams` doc comment's placeholder list with `environment`.
 2. `packages/shared/src/api/runtime.ts`: add `"environment_unavailable"` to `FailureCode`, after `"transient_upstream"`.
-3. `packages/shared/src/api/errors.ts`: add three codes with the comment style the file already uses.
+3. **`apps/server/src/adapters/contract.ts:27`: add `"environment_unavailable"` to `AdapterFailureCode`, after `"transient_upstream"`.** This is the one line in this task that is not in `packages/shared`, and it is here rather than in Task 10 because leaving it out makes Task 10's very first edit a compile error that reads like a typo. `AdapterFailureCode` is a **different, narrower** union from the shared `FailureCode` — on `main` it is `adapter_failed | auth_required | provider_quota | transient_upstream | configuration | setup_invalid | max_turns | cancelled`, with no `deadline`, `orphaned` or `watchdog_killed`, because those three are the runtime's verdicts and never an adapter's. `failed()` at `contract.ts:97` takes this union, and Task 10 calls `failed("environment_unavailable", …)`.
+
+   The honesty question it raises is worth answering in the comment, because "the adapter never produced this" is true: the code goes in the adapter union not because an adapter raises it but because `failed()` is the only constructor for a `FinalizeResult` and the executor uses it for a failure that happened **instead of** reaching the adapter. Write that down:
+
+   ```ts
+   /**
+    * What an adapter can report, plus one the executor reports on an adapter's behalf: `environment_unavailable`
+    * is raised before `adapter.execute` is ever called, when the place the run was given will not answer. It is
+    * here because `failed()` is the only way to build a `FinalizeResult`, and building that literal by hand at the
+    * one call site would be a second shape of the same thing.
+    */
+   export type AdapterFailureCode = … | "environment_unavailable";
+   ```
+4. `packages/shared/src/api/errors.ts`: add three codes with the comment style the file already uses.
 
 ```ts
   // P4a. `DomainError`'s first parameter is this enum, so a code missing here is a compile error at the throw.
@@ -671,7 +726,7 @@ export const EnvironmentCapabilities = z
   "environment_lease_unavailable",  // 502: the provider would not give a lease to a probe or a run
 ```
 
-4. `apps/web/src/messages/en.json`, under `blocked`:
+5. `apps/web/src/messages/en.json`, under `blocked`:
 
 ```json
 "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}."
@@ -679,7 +734,7 @@ export const EnvironmentCapabilities = z
 
 **No `{detail}`.** `apps/web/src/lib/blocked-reason.test.ts:60` pins the exact ordered list of codes whose sentence contains it, and the provider's real message belongs on the lease row where an operator goes looking for an errno.
 
-5. `apps/server/src/services/sentences.ts` gains three, each of which is a 4xx body with a machine on the other end:
+6. `apps/server/src/services/sentences.ts` gains three, each of which is a 4xx body with a machine on the other end — the existing exemption in the Conventions block, not the new one:
 
 ```ts
   /** 422 from PATCH /agents/{id}: the operator picked an environment this agent's coding tool cannot run in. */
@@ -690,7 +745,7 @@ export const EnvironmentCapabilities = z
   environmentLeaseUnavailable: (environment: string) => `${environment} could not give this run a place to work.`,
 ```
 
-6. `packages/shared/src/index.ts` re-exports both new modules.
+7. `packages/shared/src/index.ts` re-exports both new modules.
 
 - [ ] **Step 6: Run green**
 
@@ -702,7 +757,37 @@ pnpm check
 
 Expected: shared **+13**, web unchanged (`blocked-reason.test.ts` keeps its count and goes from red to green).
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 7: Typecheck every code block in this plan against the branch point, before Task 2 starts**
+
+**This step exists because a review of this plan found ten compile-level defects in code that reads correctly, every one of them traceable to no block in this file ever having been handed to `tsc`.** A plan's code is not prose; a signature that does not exist, a union that is missing a member, a fixture option that excess-property checking rejects and an `exactOptionalPropertyTypes` mismatch all look exactly like working code on the page. Do this once, here, and the remaining twelve tasks are writing rather than debugging.
+
+```bash
+mkdir -p /tmp/p4a-typecheck
+```
+
+For each task below, in order, paste its TypeScript blocks into a scratch file beside the real module they will live in (`apps/server/src/environments/__scratch.ts`, and so on — never committed), import what they import, and run the package's own `tsc`:
+
+```bash
+pnpm --filter @hindsight-os/shared exec tsc --noEmit
+pnpm --filter @hindsight-os/server exec tsc --noEmit
+pnpm --filter @hindsight-os/web exec tsc --noEmit
+```
+
+A block that cannot be typechecked yet because the thing it calls does not exist (`createKubernetesProvider`, `acquireForRun`) is checked **against its declared signature in this plan**: write the signature as a `declare function` and typecheck the call sites. That is enough to catch every one of the ten, because all ten are call-site errors.
+
+The seven questions to answer explicitly, each of which was a real defect:
+
+1. Does every `failed(…)` and every `new DomainError(…)` name a code that is in the **right** union? There are two failure unions (`AdapterFailureCode` and `FailureCode`) and one error enum.
+2. Does every fixture call match the fixture's real option type? `AGrantedCatalogOptions`, `AConnectionOptions` and `AnAgentOnATaskOptions` are all interfaces, so excess-property checking rejects an option that does not exist, and a *wrong* option is not a weaker assertion but a red package.
+3. Does every helper called from a test actually exist in the file the plan names? `rg -n "export (async )?(function|const) <name>"` for each.
+4. Under `exactOptionalPropertyTypes`, is every `?: X` assignable to every `?: X | undefined` it is passed to, in both directions?
+5. Under `strictFunctionTypes`, is every function passed where `typeof fetch` is expected actually assignable to it? (`fetch`'s first parameter is `RequestInfo | URL`, not `string`.)
+6. Does every service read through `ctx.services.<name>` use the name `app.ts` returns? The object is destructured at `app.ts:281` and the names are not always the ones a reader would guess (`keys`, not `agentKeys`).
+7. Is every Zod schema a test sends a key to one that **keeps** the key? `AgentHire` is not `.strict()` and silently strips; `AgentPatch` is `.strict()` and 400s.
+
+Fix the plan, not the code, when a block is wrong: the next twelve tasks are written from this file.
+
+- [ ] **Step 8: Commit**
 
 ```
 feat(shared): the environment model — drivers, provider capabilities, and the schemas behind them
@@ -715,8 +800,8 @@ feat(shared): the environment model — drivers, provider capabilities, and the 
 Two tables and one column. No enum label is added, so nothing in this file is ordering-sensitive and the migrator's single transaction cannot bite.
 
 **Files:**
-- Create: `packages/db/migrations/0009_environments_and_sandboxes.sql`
-- Modify: `packages/db/src/schema.ts`
+- Create: `packages/db/migrations/0009_environments_and_sandboxes.sql` **and `packages/db/migrations/meta/0009_snapshot.json`** — both produced by `drizzle-kit generate`, see Step 4
+- Modify: `packages/db/src/schema.ts`, **`packages/db/migrations/meta/_journal.json`** (the `0009` entry, written by the generator)
 - **Modify, because this commit adds tables:** `packages/db/src/migrate.test.ts` (`EXPECTED_TABLES`, 59 → 61)
 - Test: `packages/db/src/migrate.test.ts`
 
@@ -794,7 +879,8 @@ export const environments = hos.table(
     check("environments_status", sql`${t.status} in ('active', 'disabled')`),
     /** A sandbox has a provider and nothing else may: the same rule `EnvironmentCreate.superRefine` states. */
     check("environments_provider_matches_driver", sql`(${t.driver} = 'sandbox') = (${t.provider} is not null)`),
-    check("environments_provider_known", sql`${t.provider} is null or ${t.provider} in ('kubernetes', 'modal')`),
+    /** Every key in `SANDBOX_PROVIDER_KEYS`, `fake` included: the fake provider's environments are rows like any other. */
+    check("environments_provider_known", sql`${t.provider} is null or ${t.provider} in ('kubernetes', 'modal', 'fake')`),
     uniqueIndex("environments_company_name_uq").on(t.companyId, t.name),
     uniqueIndex("environments_company_default_uq").on(t.companyId).where(sql`${t.isDefault}`),
     /** One `Local` per company, created with the company; a second would be two names for the same machine. */
@@ -807,6 +893,12 @@ export const environments = hos.table(
  * One row per place a run was given. `environment_id` is `set null` on delete, deliberately: a lease the provider
  * half-made is recorded `pending_cleanup`, and that row is the only durable reference the reaper has to a sandbox
  * the operator is paying for. Deleting the environment must not delete the teardown instruction.
+ *
+ * Which is why `provider`, `environment_name` and `provider_config` are **snapshots taken at acquire time** and not
+ * joins: after `set null` there is no environment row left to join to, and a reaper that cannot build a
+ * `ProviderContext` is a reaper that watches the bill it exists to stop. The snapshot is safe to take because a
+ * stored config holds keys and scalars only — a credential is `{"secretKey":"…"}` and never a value — and the
+ * vault entry behind the key is company-scoped, so it outlives the environment and the reaper re-resolves it.
  *
  * There is no workspace column. P4b adds one when there is a table to point at.
  */
@@ -823,6 +915,14 @@ export const environmentLeases = hos.table(
     leasePolicy: text("lease_policy").notNull().default("ephemeral"),
     /** Copied from the environment at acquire time so a deleted environment still says what to tear down. */
     provider: text("provider"),
+    /** Copied with it: `ProviderContext.name`, and the only name the lease list can show once the row is gone. */
+    environmentName: text("environment_name").notNull().default(""),
+    /**
+     * Copied with it: the environment's stored config, which is `ProviderContext.config`. Keys and scalars only —
+     * a credential is `{"secretKey":"…"}`, enforced by `normalizeConfig` before anything is stored — so the reaper
+     * re-resolves credentials from the vault at teardown time exactly as `acquire` did. **Never a value.**
+     */
+    providerConfig: jsonb("provider_config").$type<Record<string, unknown>>().notNull().default({}),
     providerLeaseId: text("provider_lease_id"),
     /** Immutable provider metadata the reaper needs: namespace, job name, app name. Never a credential. */
     providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().notNull().default({}),
@@ -856,9 +956,21 @@ And one column on `agents`, placed beside `harness` because it answers the neigh
 
 Because `agents` is declared before `environments` in the file, the reference needs the `AnyPgColumn` form the table already uses for `reportsToAgentId`.
 
-- [ ] **Step 4: `packages/db/migrations/0009_environments_and_sandboxes.sql`**
+- [ ] **Step 4: `packages/db/migrations/0009_environments_and_sandboxes.sql` — generated, then hand-edited**
 
-Hand-written to match, in the house style of `0008`. One transaction, no enum label, no DML that reads a value this file created.
+**Generate it. Do not hand-write it.** A hand-written file passes neither of the two gates this package has, and both failures are confusing rather than obvious:
+
+- **`_journal.json`.** `migrate()` is `drizzle-orm/postgres-js/migrator`, which reads `migrations/meta/_journal.json` to decide what to apply. A `.sql` file with no journal entry is **never applied at all**, so the suite fails with "59 live tables against 61 expected" and the file that is wrong is a JSON file nobody edited.
+- **`meta/0009_snapshot.json`.** `noPendingMigrations` (`packages/db/src/migrate.test.ts:59-74`) copies `migrations/meta` into a temp directory and runs `drizzle-kit generate` against `schema.ts`. With no `0009` snapshot it diffs against `0008`, emits a whole migration, and the drift probe at `:285` fails — correctly, because the committed metadata really does not describe the committed schema.
+- **`--> statement-breakpoint`.** `0008` carries them, `migrate.test.ts:266` splits on them, and the generator emits them. A file without them is a file the next enum-label migration's trap test cannot read.
+
+So:
+
+```bash
+pnpm --filter @hindsight-os/db exec drizzle-kit generate --name environments_and_sandboxes
+```
+
+Then hand-edit only the three things the generator cannot know, keeping every `--> statement-breakpoint` the generator wrote: the `set null` comment on `environment_id`, the partial-index `where` clauses if drizzle-kit renders them differently from the schema, and nothing else. Commit the `.sql`, `meta/0009_snapshot.json` and the `_journal.json` entry together — three files, one commit, or the suite is red in a way that points at the wrong one. What it should produce, modulo the generator's own formatting:
 
 ```sql
 -- P4a: environments, their leases, and the agent's place to run.
@@ -883,13 +995,17 @@ create table "hindsight_os"."environments" (
   constraint "environments_driver" check ("driver" in ('local', 'ssh', 'sandbox')),
   constraint "environments_status" check ("status" in ('active', 'disabled')),
   constraint "environments_provider_matches_driver" check (("driver" = 'sandbox') = ("provider" is not null)),
-  constraint "environments_provider_known" check ("provider" is null or "provider" in ('kubernetes', 'modal'))
+  constraint "environments_provider_known" check ("provider" is null or "provider" in ('kubernetes', 'modal', 'fake'))
 );
+--> statement-breakpoint
 create unique index "environments_company_name_uq" on "hindsight_os"."environments" ("company_id", "name");
+--> statement-breakpoint
 create unique index "environments_company_default_uq" on "hindsight_os"."environments" ("company_id") where "is_default";
+--> statement-breakpoint
 create unique index "environments_company_local_uq" on "hindsight_os"."environments" ("company_id") where "driver" = 'local';
+--> statement-breakpoint
 create index "environments_company_driver_idx" on "hindsight_os"."environments" ("company_id", "driver");
-
+--> statement-breakpoint
 create table "hindsight_os"."environment_leases" (
   "id" uuid primary key,
   "company_id" uuid not null references "hindsight_os"."companies"("id") on delete cascade,
@@ -900,7 +1016,10 @@ create table "hindsight_os"."environment_leases" (
   "run_id" uuid references "hindsight_os"."runs"("id") on delete set null,
   "status" text not null default 'pending',
   "lease_policy" text not null default 'ephemeral',
+  -- snapshots taken at acquire time, so the reaper can build a ProviderContext after the environment is gone
   "provider" text,
+  "environment_name" text not null default '',
+  "provider_config" jsonb not null default '{}'::jsonb,
   "provider_lease_id" text,
   "provider_metadata" jsonb not null default '{}'::jsonb,
   "failure_reason" text,
@@ -914,11 +1033,15 @@ create table "hindsight_os"."environment_leases" (
   constraint "environment_leases_status" check ("status" in ('pending', 'active', 'released', 'failed', 'pending_cleanup')),
   constraint "environment_leases_policy" check ("lease_policy" in ('ephemeral', 'reusable'))
 );
+--> statement-breakpoint
 create index "environment_leases_company_environment_status_idx" on "hindsight_os"."environment_leases" ("company_id", "environment_id", "status");
+--> statement-breakpoint
 create index "environment_leases_run_idx" on "hindsight_os"."environment_leases" ("run_id");
+--> statement-breakpoint
 create index "environment_leases_company_expires_idx" on "hindsight_os"."environment_leases" ("company_id", "expires_at");
+--> statement-breakpoint
 create index "environment_leases_cleanup_idx" on "hindsight_os"."environment_leases" ("status", "cleanup_attempts");
-
+--> statement-breakpoint
 alter table "hindsight_os"."agents"
   add column "environment_id" uuid references "hindsight_os"."environments"("id") on delete set null;
 ```
@@ -948,7 +1071,9 @@ CRUD over environments, with `local` and `ssh` drivers only — the provider reg
 **Files:**
 - Create: `apps/server/src/repos/environments.ts`, `apps/server/src/services/environments.ts`, `apps/server/src/routes/environments.ts`
 - Modify: `apps/server/src/app.ts` (service, routes, and the boot call), `apps/server/src/services/companies.ts` (the create transaction), `apps/server/src/test/fixtures.ts` (Step 0)
+- **Modify, because this task's own tests hire with `{ environmentId }`:** `packages/shared/src/api/agents.ts` (`Agent.environmentId`, `AgentHire.environmentId`, `AgentPatch.environmentId`), `apps/server/src/repos/agents.ts`, `apps/server/src/services/agents.ts` — see Step 3a. Task 12 keeps only the 422 driver check and the operator's control.
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
+- **Do not modify:** `packages/shared/src/api/agents.test.ts:5`. `environmentId` is `.optional()` with no default, so `AgentHire.parse({})` still equals `{ role: "general", status: "active" }`.
 - Test: `apps/server/src/routes/environments.test.ts` (new), `apps/server/src/services/environments.test.ts` (new)
 
 - [ ] **Step 0: Two fixtures**
@@ -1073,7 +1198,8 @@ describe("environments", () => {
   it("an agent key cannot see an environment at all", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer" })) as { id: string };
-    const key = await ctx.services.agentKeys.issueForAgent(company.id, agent.id, "test", "standing");
+    // `keys`, not `agentKeys`: that is the name the services object returns at `apps/server/src/app.ts:281`.
+    const key = await ctx.services.keys.issueForAgent(company.id, agent.id, "test", "standing");
     const res = await ctx.request("GET", `/api/v1/companies/${company.id}/environments`, undefined, asAgent(key.token));
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("operator_only");
@@ -1084,6 +1210,26 @@ describe("environments", () => {
 The last one needs no change to `AGENT_ALLOWLIST`; it passes because the default-deny guard already refuses everything not on the list. It is here as the record that the refusal is intentional, not accidental.
 
 - [ ] **Step 2: Run them and watch them fail**
+
+Two of the tests above fail in a way worth naming before you see it, because the first instinct is to blame the route. The delete-impact test (`expect(impact.agents.map(a => a.id)).toEqual([agent.id])`) and the fall-back-to-default test will both report an **empty** list rather than an error: `hireAgent(…, { environmentId })` sends a key that `AgentHire` does not have, and `AgentHire` is not `.strict()` (verified on `main`), so Zod strips it silently, the agent is hired into no environment, and the assertion fails with no clue where the value went. Step 3a is what makes them fail for the right reason.
+
+- [ ] **Step 3a: The agent's environment — the schema, the repo, and the read**
+
+This is not Task 12's. Task 12 owns the **422 driver check** and the operator's **"Where it runs"** control; the column, the schema field and the read have to be here, because two of this task's own tests hire into an environment. Three small changes:
+
+1. `packages/shared/src/api/agents.ts`:
+   - `Agent` gains `environmentId: z.uuid().nullable()`.
+   - `AgentHire` and `AgentPatch` each gain `environmentId: Id.nullable().optional()` — **optional, with no default**, so `AgentHire.parse({})` is unchanged and `packages/shared/src/api/agents.test.ts:5` stays green. `AgentPatch` is `.strict()`, so this is also what lets Task 12's `PATCH …/agents/{id}` body through at all; without it the patch is a 400 and not the 422 the test wants.
+2. `apps/server/src/repos/agents.ts`: select and write `environmentId` like any other nullable column. The column arrived in Task 2.
+3. `apps/server/src/services/agents.ts`, on hire and on patch: when `environmentId` is present and non-null, **load the environment in the agent's company and 404 if it is not there**. That is the whole validation in this task — the driver check is Task 12's, and until it lands an agent can be pointed at an environment its harness cannot use. That is deliberate and it is safe: no run reads `agents.environmentId` until Task 10.
+
+Built by conditional assignment, because `exactOptionalPropertyTypes` is on:
+
+```ts
+const patch: AgentPatchRow = { …,
+  ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
+};
+```
 
 - [ ] **Step 3: The repo and the service**
 
@@ -1195,7 +1341,7 @@ A refactor with no behaviour change, done first and alone so that when the ssh a
 
 **Files:**
 - Create: `apps/server/src/environments/backend.ts`, `apps/server/src/environments/local.ts`, `apps/server/src/environments/shell.ts`, `apps/server/src/environments/shell.test.ts`
-- Modify: `apps/server/src/adapters/contract.ts` (`drivers`, `ctx.exec`), `apps/server/src/adapters/process.ts`, `apps/server/src/adapters/{claude-local/index,codex-local/index,http,fake}.ts` (one line each), `apps/server/src/adapters/test-support.ts`, `apps/server/src/runtime/executor.ts` (pass a local backend for now)
+- Modify: `apps/server/src/adapters/contract.ts` (`drivers`, `ctx.exec`), **`apps/server/src/adapters/spawn.ts` (one character — see Step 3)**, `apps/server/src/adapters/process.ts`, `apps/server/src/adapters/{claude-local/index,codex-local/index,http,fake}.ts` (one line each), `apps/server/src/adapters/test-support.ts`, `apps/server/src/runtime/executor.ts` (pass a local backend for now)
 - **Do not modify:** `apps/server/src/routes/harnesses.test.ts:31` and `apps/server/src/adapters/process.test.ts:42`. The process adapter gains no config field and no preflight check. Where it runs is a property of the agent, not of its harness config; if you find yourself adding `environment` to `getConfigSchema()`, stop — that is the field Task 12 puts on the agent page instead.
 - Test: `apps/server/src/environments/local.test.ts` (new), `apps/server/src/environments/shell.test.ts` (new), and `apps/server/src/adapters/process.test.ts` (existing, must stay green unchanged)
 
@@ -1220,8 +1366,27 @@ describe("buildRemoteScript", () => {
     );
   });
 
-  it("redirects a staged stdin file rather than racing a writer", () => {
-    expect(buildRemoteScript({ command: "cat", args: [], stdinPath: "/tmp/in" })).toBe(`exec 'cat' < '/tmp/in'`);
+  it("carries stdin in the script as a quoted here-document, because no backend has a path to stage into", () => {
+    // Task 8's modal test and Task 7's kubernetes one both assert the prompt is in the argv. There is no staging
+    // step anywhere in P4a: a provider gets one call with one script, and `ProviderExecRequest` has no file API.
+    const script = buildRemoteScript({ command: "cat", args: [], stdin: "the prompt" });
+    expect(script).toContain("the prompt");
+    // Quoted delimiter: the shell must not expand $PATH or a backtick inside an agent's prompt.
+    expect(script).toMatch(/<< *'HOS_STDIN_[A-Z0-9]+'/);
+    expect(script).toMatch(/\nHOS_STDIN_[A-Z0-9]+\n?$/);
+  });
+
+  it("picks a delimiter the payload does not contain, so a prompt about here-documents still runs", () => {
+    const script = buildRemoteScript({ command: "cat", args: [], stdin: "HOS_STDIN_A\nHOS_STDIN_AB\n" });
+    const delimiter = /<< *'(HOS_STDIN_[A-Z0-9]+)'/.exec(script)![1]!;
+    expect(script.split(`\n${delimiter}\n`)).toHaveLength(2); // the terminator appears exactly once
+  });
+
+  it("creates the working directory when the caller owns it, and does not when the caller does not", () => {
+    // Kubernetes starts a fresh container per command and `/workspace` is not in `node:24`; ssh and modal run
+    // somewhere the operator or the SDK already arranged, and `mkdir -p` there would be us making a decision.
+    expect(buildRemoteScript({ command: "x", args: [], cwd: "/workspace", ensureCwd: true })).toBe(`mkdir -p '/workspace' && cd '/workspace' && exec 'x'`);
+    expect(buildRemoteScript({ command: "x", args: [], cwd: "/workspace" })).toBe(`cd '/workspace' && exec 'x'`);
   });
 
   it("refuses an environment variable name a shell would not accept, rather than emitting it", () => {
@@ -1233,6 +1398,23 @@ describe("buildRemoteScript", () => {
   });
 });
 ```
+
+`buildRemoteScript`'s input is therefore:
+
+```ts
+export interface RemoteScript {
+  command: string;
+  args: string[];
+  cwd?: string | undefined;
+  env?: Record<string, string> | undefined;
+  /** Carried in the script as a quoted here-document. There is no staging path anywhere in P4a. */
+  stdin?: string | undefined;
+  /** `mkdir -p` the cwd first. Kubernetes passes true (a fresh container per command); ssh and modal do not. */
+  ensureCwd?: boolean | undefined;
+}
+```
+
+The ssh backend does **not** use `stdin`: it has a real pipe and passes the string through `SpawnOptions.stdin`, which is what its own test asserts. The here-document is for the two providers, whose `ProviderExecRequest` is one call with one script and no second channel.
 
 `apps/server/src/environments/local.test.ts`:
 
@@ -1269,9 +1451,16 @@ describe("the local backend", () => {
 import type { EnvironmentDriver } from "@hindsight-os/shared";
 
 /**
- * One command, run somewhere. The argument list and the result are `spawnWithStreams`'s, unchanged, which is what
- * makes the local backend a wrapper rather than a translation — and what makes this refactor provably behaviour
- * preserving. An adapter that wants to run something calls this; it never imports node:child_process.
+ * One command, run somewhere. The result is `SpawnResult` **field for field**, and the request is `SpawnOptions`
+ * plus exactly one field (`timeoutMs`), which is what makes the local backend a wrapper rather than a translation
+ * — and what makes this refactor provably behaviour preserving. An adapter that wants to run something calls this;
+ * it never imports node:child_process.
+ *
+ * Two things had to be true for `exec: (r) => spawnWithStreams(r)` to compile, and both are done in this task:
+ * `SpawnOptions.graceMs` is `?: number` on `main` with no `| undefined`, so under `exactOptionalPropertyTypes` the
+ * assignment is TS2375 — `spawn.ts` gains the `| undefined` (`abortSignalName` already has it); and `timeoutMs`
+ * has no counterpart in `SpawnOptions`, so the local backend drops it, which is honest because the local backend
+ * has no way to enforce a ceiling the caller's AbortSignal is not already enforcing.
  */
 export interface ExecRequest {
   command: string;
@@ -1329,13 +1518,25 @@ export interface ExecutionBackend {
 ```ts
   /**
    * The drivers this harness can run under. `claude_local` and `codex_local` are `["local"]` until the
-   * agent-runtime images put their CLI on a sandbox's PATH (P4b); `http` is `["local"]` because it executes
-   * nothing locally and an environment would change nothing about it; `process` runs anywhere there is a shell.
+   * agent-runtime images put their CLI on a sandbox's PATH (P4b); `http` is `["local"]` because an environment is
+   * a claim about where work is contained and an http harness's work is never here in the first place, so
+   * offering it a sandbox would read as containment and be none; `process` runs anywhere there is a shell.
    */
   drivers: readonly EnvironmentDriver[];
 ```
 
-Four adapters get `drivers: ["local"]`. The process adapter gets `drivers: ["local", "ssh", "sandbox"]`.
+**Three** adapters get `drivers: ["local"]`: `claude_local`, `codex_local` and `http`. **Two** get `drivers: ["local", "ssh", "sandbox"]`: `process`, and `fake`.
+
+The fake is the one that needs its reason written down, because `http` gets the opposite answer for a reason that looks like it should apply here too. The difference is who is being told something. `http` is a harness an operator can choose from the hire dialog, and a driver list is a promise to that operator about where their agent's work lands; `fake` is registered only under `HOS_FAKE_ADAPTER=1` and no operator ever picks it. What it does is call the agent API in-process over HTTP — it **never touches `ctx.exec` at all** — so no driver changes its behaviour by a single byte, and declaring all three is simply true. It is also load-bearing: the test harness's `defaultHarness` is `() => ({ kind: "fake", config: {} })` whenever `config.fakeAdapter` is on, which it is by default (`apps/server/src/test/harness.ts:175`, `:121`). With `drivers: ["local"]` the fake harness refuses every ssh and sandbox environment, and **every lease test in Task 10 throws `environment_unsupported_driver` before it reaches the provider** — six tests failing on a declaration that was never about them. Pinning `process` instead is not the fix either: `process` really does spawn, so Task 10's `ctx.fakeAdapter.calls[0]` has nothing in it.
+
+Write the comment on the fake adapter itself:
+
+```ts
+  /** Every driver: this adapter calls the agent API in-process and never uses `ctx.exec`, so where it "runs" is
+   *  not a fact about it. It is registered only under HOS_FAKE_ADAPTER=1, so no operator is being promised
+   *  anything; what this does is let the lease seam be tested end to end without a real CLI. */
+  drivers: ["local", "ssh", "sandbox"],
+```
 
 - [ ] **Step 5: `process` through the seam**
 
@@ -1357,7 +1558,7 @@ Three changes, and no fourth:
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+7** (four `shell` tests, three `local` ones) and **every existing adapter test green with no edit** — in particular `process.test.ts`, `claude-local/execute.test.ts`, `codex-local/execute.test.ts` and `harnesses.test.ts`. If one of them needed changing, the seam is not behaviour-preserving and the change is in the wrong place.
+Expected: server **+9** (one `shellQuote`, five `buildRemoteScript`, three `local`) and **every existing adapter test green with no edit** — in particular `process.test.ts`, `claude-local/execute.test.ts`, `codex-local/execute.test.ts` and `harnesses.test.ts`. If one of them needed changing, the seam is not behaviour-preserving and the change is in the wrong place.
 
 - [ ] **Step 8: Commit**
 
@@ -1490,7 +1691,7 @@ The third backend arm and the capability endpoint. No real provider yet — this
 
 **Files:**
 - Create: `apps/server/src/environments/contract.ts`, `apps/server/src/environments/registry.ts`, `apps/server/src/environments/sandbox.ts`, `apps/server/src/environments/providers/fake.ts`, `apps/server/src/environments/providers.test.ts`, `apps/server/src/test/fake-provider.ts`
-- Modify: `apps/server/src/services/environments.ts` (`fieldsFor`, `backendFor`, `probe`, `probeConfig`), `apps/server/src/routes/environments.ts`, `apps/server/src/app.ts`, `apps/server/src/config.ts` (one flag), `apps/server/src/test/harness.ts` (`ctx.fakeProvider`), `apps/server/src/test/fixtures.ts` (Step 0)
+- Modify: `apps/server/src/services/environments.ts` (`fieldsFor`, `backendFor`, `probe`, `probeConfig`), `apps/server/src/routes/environments.ts`, `apps/server/src/app.ts` (**`AppDeps.providers`** and the `createServices` default — Step 4), `apps/server/src/config.ts` (one flag), `apps/server/src/test/harness.ts` (`ctx.fakeProvider`, and `providers` in `deps`), `apps/server/src/test/fixtures.ts` (Step 0)
 - **Modify, because this commit registers routes:** `apps/server/src/routes/openapi.test.ts`
 - Test: `apps/server/src/routes/environments-capabilities.test.ts` (new), `apps/server/src/routes/environments-probe.test.ts` (new), `apps/server/src/environments/providers.test.ts` (new)
 
@@ -1510,21 +1711,36 @@ The third backend arm and the capability endpoint. No real provider yet — this
 export function createFakeProvider() {
   const state = {
     capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false },
-    acquired: [] as Array<{ companyId: string; environmentId: string; runId: string | null; credentials: Record<string, string> }>,
+    acquired: [] as Array<{ companyId: string; environmentId: string | null; runId: string | null; credentials: Record<string, string> }>,
     released: [] as string[],
+    resumed: [] as string[],
     destroyed: [] as string[],
+    /**
+     * The context each `destroy` was called with. The reaper's whole job is to tear down leases whose environment
+     * may already be deleted, so "what did it have to call the provider with" is the assertion that matters, and
+     * `destroyed` (ids only) cannot make it.
+     */
+    destroyedWith: [] as Array<{ name: string; config: Record<string, unknown>; credentials: Record<string, string>; environmentId: string | null }>,
     execs: [] as Array<{ leaseId: string; command: string; args: string[]; env: Record<string, string>; cwd: string }>,
     probeOk: true,
     probeMessage: "fake sandbox answered",
+    /** Non-empty makes `validateConfig` refuse with exactly these strings, for the invalidConfig probe sentence. */
+    validateErrors: [] as string[],
     failAcquire: null as string | null,
+    /** Set with `failAcquire` to model a provider that made something and then threw: the pending_cleanup path. */
+    partialLeaseId: null as string | null,
     answer: { exitCode: 0, stdout: "", stderr: "" },
   };
   // `module` is the SandboxProviderModule the registry registers; the object above is the test's handle on it.
+  // `resume` is present unconditionally and the module's `capabilities.reusableLeases` is read from `state`, so a
+  // test can flip the capability and watch the service stop calling it — which is the capability model's own test.
   return { ...state, module: /* built from state */ ({} as SandboxProviderModule), reset(): void {} };
 }
 ```
 
-`apps/server/src/test/harness.ts` gains `fakeProvider: ReturnType<typeof createFakeProvider>`, built in `createTestContext` and cleared by `reset()`, exactly as `fakeMcp` is.
+The fake's `configFields` are two: `token` (`kind: "secret"`, required, `derivedSecretKey: "FAKE_TOKEN"`) and `reuseLease` (`kind: "boolean"`, not required). The second exists because `normalizeConfig` drops unknown keys, so without a declared field Task 10's two reusable-lease tests would set `reuseLease: true`, have it silently removed, and assert against a policy that was never applied — and those two tests are the only proof in P4a that the capability declaration actually drives behaviour, since both real providers declare `reusableLeases: false`.
+
+`apps/server/src/test/harness.ts` gains `fakeProvider: ReturnType<typeof createFakeProvider>`, built in `createTestContext`, **passed into `createProviderRegistry({ includeFake: true, fake: fakeProvider.module })` and from there into `deps.providers`** (Step 4), and cleared by `reset()`, exactly as `fakeMcp` is. Without the injection the handle is a handle on nothing: the app would build its own fake and every `ctx.fakeProvider.*` assertion below would read an untouched array.
 
 And in `apps/server/src/test/fixtures.ts`:
 
@@ -1577,8 +1793,32 @@ describe.each(providers.map((p) => [p.key, p] as const))("%s declares what it im
     expect(result.errors.length).toBeGreaterThan(0);
     for (const e of result.errors) expect(e).not.toMatch(/undefined|\[object/);
   });
+
+  /**
+   * The bound on the Conventions block's one declared exemption. A provider's strings live in the provider and
+   * not in `en.json`, which is what makes P4b's six providers a server change — and the price of that is that
+   * they may only ever talk about the provider's own configuration. The moment one of them says "run", "task",
+   * "agent" or "retries at", it is a sentence about the operator's situation and belongs in `en.json` like
+   * everything else. This is the test that notices.
+   */
+  it("says nothing about a run, a task, an agent or a time — the exemption is for field vocabulary only", () => {
+    const strings = [provider.displayName, provider.description, ...provider.configFields.flatMap((f) => [f.label, f.hint ?? "", f.placeholder ?? ""])];
+    const errors = provider.validateConfig({});
+    if (!errors.ok) strings.push(...errors.errors);
+    for (const s of strings) expect(s, `${provider.key}: "${s}"`).not.toMatch(/\b(run|runs|task|tasks|agent|agents|company|retry|retries|minute|hour|yesterday)\b/i);
+  });
+
+  it("documents what destroy does with something already gone, rather than leaving the reaper to find out", () => {
+    // The reaper calls `destroy` on every row it exists for, and whether a provider resolves or throws on a thing
+    // that is already gone decides whether that row ends `released` or spends five attempts ending `failed`. The
+    // behaviour differs honestly per provider, so what is asserted here is that each one says which — and the
+    // provider's own test file, where the transport is a fake and no call leaves the machine, proves it.
+    expect(provider.destroyOnMissing).toMatch(/^(resolves|throws)$/);
+  });
 });
 ```
+
+`destroyOnMissing: "resolves" | "throws"` is one declared field on `SandboxProviderModule`, next to `capabilities`, and it is not decoration: the reaper reads it to decide whether a throw means "retry this" or "this is as done as it gets", and `kubernetes.test.ts`, `modal.test.ts` and the fake each assert their own value against their own fake transport. **These tests do not live in `providers.test.ts`**, which is parameterised over the live registry and must never make a call: a `destroy` against a real `createKubernetesProvider()` with an empty config would reach `fetch`, and against a real `createModalProvider()` would open a gRPC client with empty credentials and could hang CI.
 
 `environments-capabilities.test.ts`:
 
@@ -1670,10 +1910,18 @@ it("a sandbox backend runs a command through its provider and tears the lease do
  * never sees a key, never reads `process.env`, and never puts a value on a command line. `config` is the stored
  * config with its `{ secretKey }` values still in place, because a provider sometimes needs to know *which* key
  * was used (for a log line that names the key and not the value).
+ *
+ * Every field here is available **from the lease row alone**, which is the property the reaper depends on: a
+ * `pending_cleanup` lease outlives its environment by design (`on delete set null`), so a context built by
+ * joining to `environments` would be unbuildable for exactly the rows the reaper exists for. `acquire` snapshots
+ * `name` and `config` onto the lease, the reaper re-resolves `credentials` from the snapshot's keys, and
+ * `environmentId` is nullable because after the delete there is no id and nothing a teardown does needs one —
+ * labels and tags are written at create time, not at destroy time.
  */
 export interface ProviderContext {
   companyId: string;
-  environmentId: string;
+  /** Null for a reaper context whose environment has been deleted. Nothing in `release`/`destroy` reads it. */
+  environmentId: string | null;
   name: string;
   config: Record<string, unknown>;
   credentials: Record<string, string>;
@@ -1711,15 +1959,37 @@ export interface SandboxProviderModule {
   description: string;
   capabilities: SandboxProviderCapabilities;
   configFields: EnvironmentConfigField[];
+  /**
+   * What `destroy` does when the thing is already gone, declared because the reaper branches on it and because
+   * the honest answer is not the same for every provider. `"resolves"`: the provider can tell (Kubernetes gets a
+   * 404) and the reaper marks the row `released` on the first attempt. `"throws"`: the provider cannot tell a
+   * missing sandbox from a failed call (Modal), so it does not guess and the reaper retries to `cleanupAttempts`.
+   * Not in the eight `capabilities` booleans: those are about what the operator can be offered, this is about
+   * how a teardown failure is read.
+   */
+  destroyOnMissing: "resolves" | "throws";
   /** Pure, synchronous, offline. Called on create, on patch and before every probe. */
   validateConfig(config: Record<string, unknown>): { ok: true } | { ok: false; errors: string[] };
   probe(ctx: ProviderContext): Promise<ProviderProbe>;
   acquire(ctx: ProviderContext, input: { runId: string | null; leasePolicy: "ephemeral" | "reusable" }): Promise<ProviderLease>;
-  /** Present if and only if `capabilities.reusableLeases`. Returns null when the thing is gone. */
+  /**
+   * Present if and only if `capabilities.reusableLeases`, and it must be able to **answer null** — not merely be
+   * callable. In P4a only the fake provider implements it: neither real provider can prove a sandbox is still
+   * alive with the APIs it has, and a `resume` that cannot return null hands every later run a dead handle.
+   * See the `reusableLeases` decision.
+   */
   resume?(ctx: ProviderContext, providerLeaseId: string): Promise<ProviderLease | null>;
   /** End of a run. A reusable lease is detached; an ephemeral one is destroyed. */
   release(ctx: ProviderContext, lease: { providerLeaseId: string; metadata: Record<string, unknown>; leasePolicy: "ephemeral" | "reusable" }): Promise<void>;
-  /** Unconditional teardown, used by the reaper and by a probe. Must be idempotent and must not throw on "gone". */
+  /**
+   * Unconditional teardown, used by the reaper and by a probe. **Idempotent**: calling it twice must never make
+   * things worse. Whether it *resolves* on something already gone is the provider's own honest answer and is
+   * documented per provider, because it is not the same answer twice: Kubernetes returns a 404 and resolves;
+   * Modal gives no documented way to tell "already terminated" from "the call failed", so it throws rather than
+   * guess, and `cleanupAttempts` is the backstop — five cheap calls, then a `failed` row carrying the provider's
+   * own words where the operator can read them. A provider that swallowed an error it could not classify would
+   * be reporting a sandbox as torn down while it was still billing.
+   */
   destroy(ctx: ProviderContext, lease: { providerLeaseId: string; metadata: Record<string, unknown> }): Promise<void>;
   exec(ctx: ProviderContext, lease: { providerLeaseId: string; metadata: Record<string, unknown> }, request: ProviderExecRequest): Promise<ProviderExecResult>;
 }
@@ -1730,15 +2000,50 @@ export interface SandboxProviderModule {
 - [ ] **Step 4: The registry and the sandbox backend**
 
 ```ts
-/** Static, like `createAdapterRegistry`. P4b appends; `includeFake` is the same escape hatch the adapters use. */
-export function createProviderRegistry(options: { includeFake: boolean }): ProviderRegistry {
+/**
+ * Static, like `createAdapterRegistry`, down to the injection seam: `fake` lets the caller hand in **its own**
+ * fake module, which is the only way a test can assert on what the provider was asked to do. The adapter registry
+ * has had exactly this since P2 (`RegistryOptions.fake?: AdapterModule` at `apps/server/src/adapters/registry.ts:18`,
+ * passed by `apps/server/src/test/harness.ts:156`), and without it `ctx.fakeProvider.acquired` / `.released` /
+ * `.destroyed` / `.resumed` / `.failAcquire` / `.probeOk` / `.capabilities` are a handle on an object the server
+ * never sees. P4b appends to `modules`.
+ */
+export interface ProviderRegistryOptions {
+  includeFake: boolean;
+  /** The test harness passes its own instance so a suite can steer it, exactly as it does for the fake harness. */
+  fake?: SandboxProviderModule | undefined;
+}
+
+export function createProviderRegistry(options: ProviderRegistryOptions): ProviderRegistry {
   const modules = [createKubernetesProvider(), createModalProvider()];
-  if (options.includeFake) modules.push(createFakeProviderModule());
+  if (options.includeFake) modules.push(options.fake ?? createFakeProviderModule());
   return { get: (key) => modules.find((m) => m.key === key) ?? null, list: () => [...modules], declarations: () => modules.map(toDeclaration) };
 }
 ```
 
 `includeFake` follows `config.fakeAdapter` — the same `HOS_FAKE_ADAPTER=1` the fake harness uses, because the Playwright flow needs both and a second flag would be a second thing to remember. Add one line to the `HOS_FAKE_ADAPTER` doc comment in `config.ts` saying so.
+
+**And the registry has to be injectable, not just its fake.** `AppDeps` (`apps/server/src/app.ts:97`) gains one optional field beside the one it already has for adapters, and `createServices` defaults it the same way:
+
+```ts
+  /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
+  registry?: AdapterRegistry | undefined;
+  /** Same shape, same reason, for sandbox providers. */
+  providers?: ProviderRegistry | undefined;
+```
+
+```ts
+  const providers = deps.providers ?? createProviderRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+```
+
+and in `apps/server/src/test/harness.ts`, beside `const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false })`:
+
+```ts
+  const fakeProvider = createFakeProvider();
+  const providers = createProviderRegistry({ includeFake: true, fake: fakeProvider.module });
+```
+
+with `providers` added to `deps`, `fakeProvider` added to `TestContext` beside `fakeAdapter` and `fakeMcp`, and `fakeProvider.reset()` called from `ctx.reset()` where `fakeMcp.reset()` already is.
 
 `apps/server/src/environments/sandbox.ts` turns a provider plus a lease into an `ExecutionBackend`: `kind: "sandbox"`, `cwd: lease.remoteCwd`, and an `exec` that builds the script with `buildRemoteScript`, calls `provider.exec`, replays `stdout`/`stderr` through the callbacks in that order, and maps `startFailure` to `spawnError`. `onSpawn` is called with `-1`: there is no local pid, and a backend that invented one would be lying to the watchdog.
 
@@ -1747,6 +2052,22 @@ export function createProviderRegistry(options: { includeFake: boolean }): Provi
 `probe(companyId, id)` and `probeConfig(companyId, draft)` share one function. For `local` it answers `{ ok: true, code: "environments.probe.ok" }` without touching anything. For `ssh` it runs `printf hos-probe` through the backend. For `sandbox` it calls `provider.validateConfig`, then `provider.probe`, and — because a probe that only checks credentials proves nothing about whether work can run — **acquires a lease, execs `sh -c 'printf hos-probe'`, and destroys the lease in a `finally`**. A probe never leaves a lease behind; the test above asserts the `destroy`.
 
 The result is `{ ok, code, params, providerMessage, durationMs, at }` and is written to `environments.lastProbe`, `lastProbeOk` and `lastProbeAt`. `code` is one of `environments.probe.ok`, `environments.probe.failed`, `environments.probe.invalidConfig` — three keys in `en.json`, rendered by the web, composed by nobody.
+
+**`params` carries only machine values** — a provider's `displayName`, a count, a duration, a timestamp — and never a provider string. When `validateConfig` refuses, its `errors` go into `providerMessage` and the rendered sentence is *"{provider} refused this configuration."*, full stop; the problems appear under the same "What the provider said" disclosure the real provider message uses. This is the line the Conventions block's declared exemption stops at: a provider may own the words on its own form, and it may not have its words spliced into a sentence the product renders, because then the exemption has quietly swallowed the rule. Add one test:
+
+```ts
+it("a config the provider refuses renders our sentence and puts the provider's words behind the disclosure", async () => {
+  const company = (await createCompany(ctx)) as { id: string };
+  const env = await aSandboxEnvironment(ctx, company.id);
+  // `validateErrors` is a steering knob on the fake, like `probeOk`: a stored config can stop validating when a
+  // provider tightens a rule, which is exactly when this sentence is read.
+  ctx.fakeProvider.validateErrors = ["The token does not look like one of ours."];
+  const probe = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/environments/${env.id}/probe`, {})).json()) as EnvironmentProbeResult;
+  expect(probe).toMatchObject({ ok: false, code: "environments.probe.invalidConfig" });
+  expect(Object.keys(probe.params)).toEqual(["provider"]);
+  expect(probe.providerMessage).toContain("does not look like one of ours");
+});
+```
 
 - [ ] **Step 6: The routes**
 
@@ -1766,7 +2087,7 @@ The result is `{ ok, code, params, providerMessage, durationMs, at }` and is wri
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+15** (6 × 3 parameterised provider tests once Tasks 7 and 8 land — in this task only the fake is registered, so `providers.test.ts` contributes 6, plus 3 capability and 6 probe tests), `openapi.test.ts` green at **171 paths**. Tasks 7 and 8 each add 6 more to `providers.test.ts` for free; their "Expected" lines account for it.
+Expected: server **+19**, `openapi.test.ts` green at **171 paths**. The breakdown, so a wrong number says which file: `providers.test.ts` **8** (it is parameterised over the registry and only the fake is registered in this task), `environments-capabilities.test.ts` **4** (three above plus the one asserting `…/environments/capabilities` is not matched as an `{id}`), `environments-probe.test.ts` **7** (six above plus the `invalidConfig` params test). Tasks 7 and 8 each add **8** more to `providers.test.ts` for free; their "Expected" lines account for it.
 
 - [ ] **Step 8: Commit**
 
@@ -1797,10 +2118,13 @@ Module-scope in the test file. The provider takes a `fetch`-shaped transport, so
  */
 function recordedKube(answers: Record<string, Array<{ status?: number; body?: unknown; text?: string }>>) {
   const calls: Array<{ method: string; url: string; body: unknown; headers: Record<string, string> }> = [];
-  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+  const fetchImpl: KubeFetch = async (url, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
     const key = `${method} ${new URL(url).pathname}`;
-    calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : null, headers: init.headers as Record<string, string> });
+    // Header keys are compared lowercase: the provider writes `authorization`, and a test that asserted
+    // `headers.Authorization` would pass or fail on a capital letter rather than on behaviour.
+    const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
+    calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : null, headers });
     const queue = answers[key];
     if (!queue || queue.length === 0) throw new Error(`recordedKube: no answer for ${key}`);
     const next = queue.length === 1 ? queue[0]! : queue.shift()!;
@@ -1808,7 +2132,21 @@ function recordedKube(answers: Record<string, Array<{ status?: number; body?: un
   };
   return { calls, fetchImpl };
 }
+```
 
+`KubeFetch` is declared on the provider, not borrowed from the global:
+
+```ts
+/**
+ * The shape of the one transport this provider uses. **Not `typeof fetch`**: `fetch`'s first parameter is
+ * `RequestInfo | URL`, so under `strictFunctionTypes` a `(url: string, init?: RequestInit) => …` is not
+ * assignable to it (parameters are contravariant) and `{ fetchImpl: k.fetchImpl }` is TS2322. Narrowing the dep
+ * instead of widening the test is the right direction: the provider only ever calls it with a string it built.
+ */
+export type KubeFetch = (url: string, init?: RequestInit) => Promise<Response>;
+```
+
+```ts
 const ctx = (over: Record<string, unknown> = {}) => ({
   companyId: "11111111-1111-7111-8111-111111111111",
   environmentId: "22222222-2222-7222-8222-222222222222",
@@ -1849,6 +2187,21 @@ describe("the kubernetes provider", () => {
     expect(lease.remoteCwd).toBe("/workspace");
   });
 
+  it("makes the working directory it promised, because `node:24` has no /workspace", async () => {
+    // `remoteCwd: "/workspace"` is a promise to the backend, and the default image does not keep it: without
+    // this, the very first command is `cd '/workspace'`, the shell answers `can't cd to /workspace`, and every
+    // run in a freshly configured cluster fails with a message about a directory nobody chose. Belt and braces:
+    // `workingDir` on the container (which the kubelet creates) and `mkdir -p` in the script (which does not
+    // depend on that being true of every runtime).
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }] });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
+    await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
+    const container = (k.calls[0]!.body as { spec: { template: { spec: { containers: Array<{ workingDir: string; args: string[] }> } } } }).spec.template.spec.containers[0]!;
+    expect(container.workingDir).toBe("/workspace");
+    expect(container.args[0]).toMatch(/^mkdir -p '\/workspace' && cd '\/workspace' && exec /);
+  });
+
   it("runs a command as a Job, waits for it, reads the pod log, and deletes the Job", async () => {
     const k = recordedKube({
       "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "hos-abc" } } }],
@@ -1864,7 +2217,12 @@ describe("the kubernetes provider", () => {
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     const r = await provider.exec(ctx(), lease, { command: "echo", args: ["hello"], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 60_000, signal: new AbortController().signal });
     expect(r).toMatchObject({ exitCode: 0, stdout: "hello\n", timedOut: false, startFailure: null });
-    expect(k.calls.map((c) => c.method)).toEqual(["POST", "GET", "GET", "GET", "GET", "DELETE"]);
+    // POST the Job, then per poll: the Job, then the pod (the pod read is what makes step 4's early bail-out
+    // possible; a pod that is Pending-and-waiting ends the call, a Succeeded one does not). Then the log, then
+    // the delete. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
+    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`)).toEqual([
+      "POST jobs", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc",
+    ]);
   });
 
   it("puts the Service Account token in the Authorization header and never in a manifest or an argument", async () => {
@@ -1887,14 +2245,54 @@ describe("the kubernetes provider", () => {
     expect(container.env).toEqual([]); // the script carries it, so nothing lands in the Job spec where kubectl describe would print it
   });
 
-  it("sets a TTL and an activeDeadlineSeconds so a forgotten Job is the cluster's problem for a bounded time", async () => {
+  it("gives the deadline a startup budget, because it is measured from Job start and not from container start", async () => {
+    // `activeDeadlineSeconds` runs from when the Job starts, so it covers scheduling, scale-up and the image
+    // pull. Setting it to ceil(timeoutMs/1000) reports a 60 s command behind a 90 s pull as a timeout, and the
+    // command never ran. The budget is declared (`startupBudgetSeconds`, default 120) rather than guessed.
     const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }] });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
     const spec = (k.calls[0]!.body as { spec: { ttlSecondsAfterFinished: number; activeDeadlineSeconds: number; backoffLimit: number } }).spec;
     expect(spec).toMatchObject({ ttlSecondsAfterFinished: 900, backoffLimit: 0 });
-    expect(spec.activeDeadlineSeconds).toBe(1); // ceil(timeoutMs / 1000)
+    expect(spec.activeDeadlineSeconds).toBe(121); // ceil(timeoutMs / 1000) + startupBudgetSeconds
+  });
+
+  it("an image that will not pull is a start failure in the cluster's own words, not a timeout", async () => {
+    // This is the exemplar message the probe panel and `docs/environments/kubernetes.md` both show. Without the
+    // poll reading the pod's waiting reason it is unreachable: `backoffLimit: 0` means an ImagePullBackOff pod
+    // never terminates and never fails the Job, so the only exit is DeadlineExceeded — minutes later, with the
+    // pods already garbage-collected, an empty pod list and no log. A provider whose own documentation shows a
+    // message it cannot produce is the defect this slice exists to catch.
+    const k = recordedKube({
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }],
+      "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ body: { status: { active: 1 } } }],
+      "GET /api/v1/namespaces/hos/pods": [
+        { body: { items: [{ metadata: { name: "j-1" }, status: { phase: "Pending", containerStatuses: [{ state: { waiting: { reason: "ImagePullBackOff", message: "manifest for node:24 not found" } } }] } }] } },
+      ],
+      "DELETE /apis/batch/v1/namespaces/hos/jobs/j": [{ body: {} }],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
+    const r = await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
+    expect(r.timedOut).toBe(false);
+    expect(r.startFailure).toContain("ImagePullBackOff");
+    expect(r.startFailure).toContain("manifest for node:24 not found");
+  });
+
+  it("a pod nothing will schedule says so too, rather than waiting out the deadline", async () => {
+    const k = recordedKube({
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }],
+      "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ body: { status: { active: 1 } } }],
+      "GET /api/v1/namespaces/hos/pods": [
+        { body: { items: [{ metadata: { name: "j-1" }, status: { phase: "Pending", conditions: [{ type: "PodScheduled", status: "False", reason: "Unschedulable", message: "0/3 nodes are available: insufficient cpu" }] } }] } },
+      ],
+      "DELETE /apis/batch/v1/namespaces/hos/jobs/j": [{ body: {} }],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
+    const r = await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
+    expect(r.startFailure).toContain("insufficient cpu");
   });
 
   it("labels every Job with the company and the environment, so an operator can find what we made", async () => {
@@ -1940,9 +2338,20 @@ describe("the kubernetes provider", () => {
     expect(await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).probe(ctx())).toMatchObject({ ok: true });
   });
 
-  it("destroy deletes the Job and treats a 404 as done", async () => {
+  it("destroy deletes the Job and treats a 404 as done, which is what it declares", async () => {
+    // `declaration is a promise` applied to teardown: the reaper calls this on every row it exists for, and a
+    // destroy that threw on a Job the TTL already collected would spend five attempts and end `failed`.
+    expect(createKubernetesProvider().destroyOnMissing).toBe("resolves");
     const k = recordedKube({ "DELETE /apis/batch/v1/namespaces/hos/jobs/gone": [{ status: 404, body: { message: "not found" } }] });
     await expect(createKubernetesProvider({ fetchImpl: k.fetchImpl }).destroy(ctx(), { providerLeaseId: "lease", metadata: { jobName: "gone", namespace: "hos" } })).resolves.toBeUndefined();
+  });
+
+  it("destroy still works for a lease whose environment has been deleted, because it reads only the lease", async () => {
+    // The reaper's context has `environmentId: null` and a config snapshotted at acquire time. Nothing in a
+    // teardown needs the id — labels are written at create — and this is the test that keeps it that way.
+    const k = recordedKube({ "DELETE /apis/batch/v1/namespaces/hos/jobs/orphan": [{ body: {} }] });
+    const reaped = { ...ctx(), environmentId: null };
+    await expect(createKubernetesProvider({ fetchImpl: k.fetchImpl }).destroy(reaped, { providerLeaseId: "lease", metadata: { jobName: "orphan", namespace: "hos" } })).resolves.toBeUndefined();
   });
 });
 ```
@@ -1965,7 +2374,7 @@ describe("the kubernetes provider", () => {
  * No Kubernetes client library is used. The five calls below are the whole surface, and a library would buy us
  * only the websocket exec this backend does not do.
  */
-export function createKubernetesProvider(deps: { fetchImpl?: typeof fetch; pollMs?: number } = {}): SandboxProviderModule;
+export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefined; pollMs?: number | undefined } = {}): SandboxProviderModule;
 ```
 
 Config fields:
@@ -1979,23 +2388,27 @@ Config fields:
 | `imagePullSecrets` | stringList | no | names of secrets that already exist in the namespace |
 | `cpu` / `memory` | text | no | Kubernetes quantity strings, defaults `500m` / `1Gi` |
 | `jobTtlSeconds` | number | no | default 900 |
+| `startupBudgetSeconds` | number | no | default 120; added to the command's own timeout to make `activeDeadlineSeconds`, because that clock starts at Job start and therefore includes scheduling, scale-up and the image pull |
 | `serviceAccountName` | text | no | the pod's identity, if the namespace wants one |
 
 `exec` is the whole provider:
 
-1. Build the script with `buildRemoteScript(request)` and a Job manifest whose container is `command: ["sh","-c"], args: [script]`. **Nothing goes in the container's `env`**: `kubectl describe pod` prints that, and a run's environment carries its own HOS API key. The script carries it instead, via `exec env K=V`, which lands in the pod's process table and nowhere durable.
-2. `stdin` is written into the script as a here-document when it is non-null, for the same reason.
+1. Build the script with `buildRemoteScript({ ...request, ensureCwd: true })` and a Job manifest whose container is `command: ["sh","-c"], args: [script], workingDir: request.cwd`. **Nothing goes in the container's `env`**: `kubectl describe pod` prints that, and a run's environment carries its own HOS API key. The script carries it instead, via `exec env K=V`, which lands in the pod's process table and nowhere durable. `ensureCwd` and `workingDir` are both set deliberately: the default image is `node:24`, which has no `/workspace`, and `remoteCwd` is a promise the provider made to the backend.
+2. `stdin` is carried in the script as a quoted here-document when it is non-null, for the same reason — and because `ProviderExecRequest` is one call with one script and there is no staging path anywhere in P4a.
 3. `POST /apis/batch/v1/namespaces/{ns}/jobs`. A non-2xx is `startFailure: "Kubernetes answered ${status}: ${sanitize(body.message)}"` and the call is over.
-4. Poll `GET …/jobs/{name}` every `pollMs` (default 1000, 0 in tests) until `succeeded`, `failed`, or the caller's `signal` aborts. `reason: "DeadlineExceeded"` is `timedOut: true`.
+4. Poll `GET …/jobs/{name}` every `pollMs` (default 1000, 0 in tests) until `succeeded`, `failed`, or the caller's `signal` aborts. **On every poll, also read the pod** (step 5's list call) and bail out early with a `startFailure` when it says the work will never begin: `state.waiting.reason` in `{ImagePullBackOff, ErrImagePull, InvalidImageName, CreateContainerConfigError, CreateContainerError}`, or a `PodScheduled` condition that is `False`. The message is `"${reason}: ${sanitize(message)}"`, verbatim from the cluster.
+
+   This step is not an optimisation, it is the only way the failure is ever reported truthfully. With `backoffLimit: 0` a pod stuck in `ImagePullBackOff` never terminates and never fails the Job, so without it the single exit is `DeadlineExceeded` — minutes later, after `activeDeadlineSeconds`, by which point Kubernetes has collected the pods and the provider has an empty pod list, no log, and nothing to say but "it timed out". A wrong image name would be reported as a slow command, run after run.
 5. `GET /api/v1/namespaces/{ns}/pods?labelSelector=job-name%3D{name}` for the pod, its `containerStatuses[0].state.terminated.exitCode` for the exit code, and `GET …/pods/{pod}/log` for the output.
-6. **Everything the Job printed comes back on `stdout`.** A pod log merges the two streams and nothing can separate them afterwards; `stderr` is always `""` and the doc file says so.
-7. `DELETE …/jobs/{name}?propagationPolicy=Background` in a `finally`. The TTL is the backstop for the delete that did not happen.
+6. `reason: "DeadlineExceeded"` on the Job is `timedOut: true` — and by step 4 it now means what it says, because every "it never started" case has already left with a `startFailure`.
+7. **Everything the Job printed comes back on `stdout`.** A pod log merges the two streams and nothing can separate them afterwards; `stderr` is always `""`. `docs/environments/kubernetes.md` repeats this in its own words, because an operator reading that file is the person who will otherwise file a bug about empty stderr.
+8. `DELETE …/jobs/{name}?propagationPolicy=Background` in a `finally`. The TTL is the backstop for the delete that did not happen.
 
 `sanitize(message)` strips anything that looks like a bearer token or a URL with credentials before the message is stored or returned. The token value is never in a message because it is never in a body — but a cluster that echoes a header would be the one exception, and the test above is what catches it.
 
 - [ ] **Step 4: `docs/environments/kubernetes.md`**
 
-Three screens, written for an operator who has a cluster and has never seen this product's internals: the Service Account, Role and RoleBinding YAML to apply (create/get/delete on `jobs`, get/list on `pods`, get on `pods/log`, in one namespace and no more), how to get the token (`kubectl create token hos --duration=8760h`), what the image must have on its PATH, and what this provider does **not** do — no namespace creation, no NetworkPolicy, no egress control, no persistent workspace. The last paragraph is the important one and it is the honest version of `SANDBOX-REQUIREMENTS.md`'s provider isolation assumption: isolating the sandbox from the cluster and the host is the cluster owner's job, and nothing here verifies it.
+Three screens, written for an operator who has a cluster and has never seen this product's internals: the Service Account, Role and RoleBinding YAML to apply (create/get/delete on `jobs`, get/list on `pods`, get on `pods/log`, in one namespace and no more), how to get the token (`kubectl create token hos --duration=8760h`), what the image must have on its PATH (`sh`, `mkdir`, and whatever the command itself needs — the provider creates its working directory, so the image need not ship one), **that stdout and stderr come back merged on `stdout` because a pod log merges them and nothing can separate them afterwards**, and what this provider does **not** do — no namespace creation, no NetworkPolicy, no egress control, no persistent workspace. The last paragraph is the important one and it is the honest version of `SANDBOX-REQUIREMENTS.md`'s provider isolation assumption: isolating the sandbox from the cluster and the host is the cluster owner's job, and nothing here verifies it.
 
 - [ ] **Step 5: Run green**
 
@@ -2003,7 +2416,7 @@ Three screens, written for an operator who has a cluster and has never seen this
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+18** (12 here, 6 from `providers.test.ts` picking up a second provider).
+Expected: server **+25** (17 here, 8 from `providers.test.ts` picking up a second provider).
 
 - [ ] **Step 6: Commit**
 
@@ -2036,12 +2449,12 @@ function fakeModal() {
   const state = {
     created: [] as Array<{ appName: string; image: string; params: Record<string, unknown> }>,
     terminated: [] as string[],
-    detached: [] as string[],
     execs: [] as Array<{ sandboxId: string; argv: string[]; params: Record<string, unknown> }>,
-    missing: new Set<string>(),
     answer: { exitCode: 0, stdout: "", stderr: "" } as { exitCode: number; stdout: string; stderr: string },
     throwOnCreate: null as Error | null,
     throwOnExec: null as Error | null,
+    /** What `terminate` throws, for the destroy path. Real Modal gives no "already gone" signal we can read. */
+    throwOnTerminate: null as Error | null,
     closed: 0,
   };
   const transport: ModalTransport = {
@@ -2052,14 +2465,15 @@ function fakeModal() {
           state.created.push({ appName, image, params });
           return { sandboxId: `sb-${state.created.length}` };
         },
-        async findSandbox(id) { return state.missing.has(id) ? null : { sandboxId: id }; },
         async exec(sandboxId, argv, params) {
           if (state.throwOnExec) throw state.throwOnExec;
           state.execs.push({ sandboxId, argv, params });
           return state.answer;
         },
-        async terminate(id) { state.terminated.push(id); },
-        detach(id) { state.detached.push(id); },
+        async terminate(id) {
+          if (state.throwOnTerminate) throw state.throwOnTerminate;
+          state.terminated.push(id);
+        },
         close() { state.closed += 1; },
       };
     },
@@ -2067,6 +2481,8 @@ function fakeModal() {
   return { ...state, transport };
 }
 ```
+
+**There is no `missing` set here, and that absence is the point.** The first draft of this plan had one, and a `findSandbox` that consulted it, and two tests that passed because of it — a fake answering a question the real transport has no way to ask. `client.sandboxes.fromId(id)` at `modal@0.11.1` makes no network call (Library facts), so nothing in the real path can distinguish a live sandbox from a terminated one, and a double that can is a double that proves the opposite of the truth. `findSandbox` and `detach` are gone from the transport with `resume`; `terminate` either works or throws, which is exactly what the SDK gives us.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2081,9 +2497,13 @@ const ctx = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("the modal provider", () => {
-  it("declares reusable leases, because a Modal sandbox outlives one command", () => {
-    expect(createModalProvider().capabilities).toMatchObject({ runExecution: true, reusableLeases: true, savedProbe: true, unsavedProbe: true });
-    expect(typeof createModalProvider().resume).toBe("function");
+  it("declares no reusable leases, because this SDK cannot tell a live sandbox from a dead one", () => {
+    // A Modal sandbox really does outlive one command, so `true` is the tempting declaration. The only handle
+    // the SDK offers is `fromId`, which at 0.11.1 is a local constructor with no request and no error path, so
+    // `resume` could never return null and a timed-out sandbox would be resumed into a dead handle that fails
+    // every later run. A capability declared and not delivered is worse than one not declared. See Decisions.
+    expect(createModalProvider().capabilities).toMatchObject({ runExecution: true, reusableLeases: false, savedProbe: true, unsavedProbe: true });
+    expect(createModalProvider().resume).toBeUndefined();
   });
 
   it("requires both halves of the token pair or neither, and says which is missing", () => {
@@ -2099,8 +2519,11 @@ describe("the modal provider", () => {
     expect(p.validateConfig({ appName: "a", image: "node:24", tokenId: { secretKey: "A" }, tokenSecret: { secretKey: "B" }, sandboxTimeoutMs: 3_600_000 }).ok).toBe(true);
   });
 
-  it("refuses an egress allowlist combined with a network block, because Modal refuses it too", () => {
-    expect(createModalProvider().validateConfig({ appName: "a", image: "node:24", tokenId: { secretKey: "A" }, tokenSecret: { secretKey: "B" }, blockNetwork: true, outboundCidrAllowlist: ["10.0.0.0/8"] }).ok).toBe(false);
+  it("offers no network-containment field at all, so no operator can green-probe their way into a dead run", () => {
+    // `blockNetwork` and `outboundCidrAllowlist` both exist in the SDK and neither ships in P4a: they are
+    // controls over a boundary P4a has not built, the probe makes no outbound call and so cannot fail when they
+    // are wrong, and the cost of a wrong one is every run. P4b, with the bridge. See Decisions.
+    expect(createModalProvider().configFields.map((f) => f.key)).not.toEqual(expect.arrayContaining(["blockNetwork", "outboundCidrAllowlist", "cidrAllowlist"]));
   });
 
   it("creates a sandbox with tags on the create call, not a second round trip", async () => {
@@ -2114,11 +2537,10 @@ describe("the modal provider", () => {
     });
   });
 
-  it("passes the egress allowlist under the name the SDK actually uses", async () => {
+  it("sends only the create parameters P4a decided on, and nothing it did not decide", async () => {
     const m = fakeModal();
-    await createModalProvider({ transport: m.transport }).acquire(ctx({ outboundCidrAllowlist: ["10.0.0.0/8"] }), { runId: null, leasePolicy: "ephemeral" });
-    expect(m.created[0]!.params).toMatchObject({ outboundCidrAllowlist: ["10.0.0.0/8"] });
-    expect(m.created[0]!.params).not.toHaveProperty("cidrAllowlist");
+    await createModalProvider({ transport: m.transport }).acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
+    expect(Object.keys(m.created[0]!.params).sort()).toEqual(["tags", "timeoutMs", "workdir"]);
   });
 
   it("execs through sh -c with workdir and env on the exec params, and sources no login profile", async () => {
@@ -2143,33 +2565,40 @@ describe("the modal provider", () => {
     expect(m.execs[0]!.params.timeoutMs).toBe(2000);
   });
 
-  it("stages stdin in the script rather than racing a stream writer", async () => {
+  it("carries stdin in the script as a here-document rather than racing a stream writer", async () => {
     const m = fakeModal();
     const provider = createModalProvider({ transport: m.transport });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "cat", args: [], stdin: "the prompt", cwd: "/w", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
     expect(m.execs[0]!.argv[2]).toContain("the prompt");
+    expect(m.execs[0]!.argv[2]).toMatch(/<< *'HOS_STDIN_/); // quoted delimiter: a prompt with $ or ` is not expanded
   });
 
-  it("an ephemeral lease is terminated on release and a reusable one is only detached", async () => {
+  it("every release terminates, because there is no reusable lease to detach for", async () => {
     const m = fakeModal();
     const provider = createModalProvider({ transport: m.transport });
     await provider.release(ctx(), { providerLeaseId: "sb-1", metadata: {}, leasePolicy: "ephemeral" });
+    // The service never asks for `reusable` from a provider declaring `reusableLeases: false`, and the provider
+    // does not branch on it either: one behaviour, and the bill ends when the run does.
     await provider.release(ctx(), { providerLeaseId: "sb-2", metadata: {}, leasePolicy: "reusable" });
-    expect(m.terminated).toEqual(["sb-1"]);
-    expect(m.detached).toEqual(["sb-2"]);
+    expect(m.terminated).toEqual(["sb-1", "sb-2"]);
   });
 
-  it("resume answers null for a sandbox Modal no longer has, so the caller makes a new one", async () => {
+  it("destroy declares that it throws on something already gone, and does, so the reaper retries", async () => {
+    // Modal gives no documented way to tell "already terminated" from "the call failed". A provider that
+    // swallowed the difference would mark a lease `released` while the sandbox was still billing, so this one
+    // does not guess: it throws, `cleanupAttempts` retries five times, and the row ends `failed` with Modal's
+    // own words on it where the operator reads them. Kubernetes answers `"resolves"` because it gets a 404.
+    expect(createModalProvider().destroyOnMissing).toBe("throws");
     const m = fakeModal();
-    m.missing.add("sb-gone");
-    expect(await createModalProvider({ transport: m.transport }).resume!(ctx(), "sb-gone")).toBeNull();
+    m.throwOnTerminate = new Error("sandbox sb-gone is not running");
+    await expect(createModalProvider({ transport: m.transport }).destroy(ctx(), { providerLeaseId: "sb-gone", metadata: {} })).rejects.toThrow(/not running/);
   });
 
-  it("destroy is idempotent and does not throw for a sandbox that is already gone", async () => {
+  it("destroy works for a lease whose environment has been deleted, because it reads only the lease", async () => {
     const m = fakeModal();
-    m.missing.add("sb-gone");
-    await expect(createModalProvider({ transport: m.transport }).destroy(ctx(), { providerLeaseId: "sb-gone", metadata: {} })).resolves.toBeUndefined();
+    await expect(createModalProvider({ transport: m.transport }).destroy({ ...ctx(), environmentId: null }, { providerLeaseId: "sb-orphan", metadata: {} })).resolves.toBeUndefined();
+    expect(m.terminated).toEqual(["sb-orphan"]);
   });
 
   it("a create that throws is a start failure with Modal's words and neither half of the token in it", async () => {
@@ -2208,12 +2637,18 @@ describe("the modal provider", () => {
  */
 export interface ModalSession {
   createSandbox(appName: string, image: string, params: Record<string, unknown>): Promise<{ sandboxId: string }>;
-  findSandbox(sandboxId: string): Promise<{ sandboxId: string } | null>;
   exec(sandboxId: string, argv: string[], params: Record<string, unknown>): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  /** Throws if Modal refuses. There is no "is it still there" to ask first — see `fromId` in Library facts. */
   terminate(sandboxId: string): Promise<void>;
-  detach(sandboxId: string): void;
   close(): void;
 }
+
+/**
+ * Deliberately **not** here: `findSandbox` and `detach`. Both existed only to serve `resume`, and `resume` is
+ * gone with `reusableLeases: false` — but the deeper reason is that `findSandbox` could not have been written
+ * honestly: `client.sandboxes.fromId(id)` constructs a local handle and makes no request, so it cannot answer
+ * "does this still exist". An interface method with no truthful implementation is a lie with a type signature.
+ */
 
 export interface ModalTransport {
   open(input: { tokenId: string; tokenSecret: string; environment: string | null }): Promise<ModalSession>;
@@ -2226,17 +2661,13 @@ The real one, verified against `modal@0.11.1`'s `dist/index.d.ts` (see Library f
 export function createModalTransport(): ModalTransport {
   return {
     async open({ tokenId, tokenSecret, environment }) {
-      const { ModalClient, NotFoundError, SandboxTimeoutError, TimeoutError } = await import("modal");
+      const { ModalClient } = await import("modal");
       const client = new ModalClient({ tokenId, tokenSecret, ...(environment ? { environment } : {}) });
       return {
         async createSandbox(appName, image, params) {
           const app = await client.apps.fromName(appName, { createIfMissing: true, ...(environment ? { environment } : {}) });
           const sandbox = await client.sandboxes.create(app, client.images.fromRegistry(image), params as never);
           return { sandboxId: sandbox.sandboxId };
-        },
-        async findSandbox(sandboxId) {
-          try { return { sandboxId: (await client.sandboxes.fromId(sandboxId)).sandboxId }; }
-          catch (error) { if (error instanceof NotFoundError) return null; throw error; }
         },
         async exec(sandboxId, argv, params) {
           const sandbox = await client.sandboxes.fromId(sandboxId);
@@ -2247,10 +2678,13 @@ export function createModalTransport(): ModalTransport {
           return { exitCode, stdout, stderr };
         },
         async terminate(sandboxId) {
-          try { await (await client.sandboxes.fromId(sandboxId)).terminate(); }
-          catch (error) { if (!(error instanceof NotFoundError)) throw error; }
+          // No `instanceof NotFoundError` guard, and no try/catch at all. `fromId` is a local constructor that
+          // never throws (Library facts), so the guard the first draft had was dead code around the one call
+          // that matters, and it read as "we handle a missing sandbox" while handling nothing. Whatever
+          // `terminate()` throws goes to the caller, which is `destroy`, which declares `destroyOnMissing:
+          // "throws"` and lets the reaper retry. Task 9's live test is where we learn what it actually says.
+          await (await client.sandboxes.fromId(sandboxId)).terminate();
         },
-        detach(sandboxId) { void client.sandboxes.fromId(sandboxId).then((s) => s.detach()).catch(() => undefined); },
         close() { client.close(); },
       };
     },
@@ -2281,19 +2715,23 @@ Config fields, each one Paperclip has and each one with a reason to exist:
 | `sandboxTimeoutMs` | number | no | 3 600 000 | positive multiple of 1000, ≤ 86 400 000 |
 | `idleTimeoutMs` | number | no | — | positive multiple of 1000 |
 | `execTimeoutMs` | number | no | 300 000 | used when the caller gives none |
-| `blockNetwork` | boolean | no | false | mutually exclusive with the allowlist |
-| `outboundCidrAllowlist` | stringList | no | — | the `0.11.1` name; Paperclip's `cidrAllowlist` is gone |
-| `reuseLease` | boolean | no | false | `true` makes `release` detach instead of terminate |
 
-`acquire` opens a session, creates the sandbox with `{ workdir, timeoutMs, idleTimeoutMs?, blockNetwork, outboundCidrAllowlist?, tags }`, and closes the session; the lease is `{ providerLeaseId: sandboxId, remoteCwd: workdir, expiresAt: now + sandboxTimeoutMs, metadata: { appName, image, reuseLease } }`. **No credential is in `metadata`** — the lease row is returned by a listing endpoint.
+**Three fields Paperclip has and this table does not**, each removed for a reason the plan can defend rather than left out by accident:
 
-`exec` builds the script with `buildRemoteScript` (including a here-document for `stdin`), opens a session, calls `exec(sandboxId, ["sh","-c",script], { workdir, env, timeoutMs: ceilToSecond(timeoutMs ?? execTimeoutMs) })`, and closes. `isModalTimeout(error)` becomes `{ timedOut: true, exitCode: null }`; anything else becomes `startFailure: sanitize(message)`.
+- `blockNetwork` and `outboundCidrAllowlist` — containment over a boundary P4a has not built, invisible to the probe, and able to kill every run while the page stays green. See the decision; they arrive in P4b with the bridge.
+- `reuseLease` — a toggle for `reusableLeases`, which this provider declares `false`. A control for a capability the module does not have is a field that does nothing and reads as though it does.
+
+`acquire` opens a session, creates the sandbox with `{ workdir, timeoutMs, idleTimeoutMs?, tags }`, and closes the session; the lease is `{ providerLeaseId: sandboxId, remoteCwd: workdir, expiresAt: now + sandboxTimeoutMs, metadata: { appName, image } }`. **No credential is in `metadata`** — the lease row is returned by a listing endpoint.
+
+`exec` builds the script with `buildRemoteScript` (a quoted here-document for `stdin`, and **no** `ensureCwd`: Modal honours `workdir` on `SandboxExecParams`, which Kubernetes has no equivalent of), opens a session, calls `exec(sandboxId, ["sh","-c",script], { workdir, env, timeoutMs: ceilToSecond(timeoutMs ?? execTimeoutMs) })`, and closes. `isModalTimeout(error)` becomes `{ timedOut: true, exitCode: null }`; anything else becomes `startFailure: sanitize(message)`.
+
+`release` terminates, whatever `leasePolicy` says, and `destroy` is the same call. There is no `resume` and no `detach`: see the `reusableLeases` decision, and `docs/environments/modal.md` says in the operator's own terms what that costs (one sandbox start per run, and no sandbox left running between them — which is also one fewer thing to be billed for).
 
 `sanitize` is the same one the kubernetes provider uses, and it additionally replaces every credential value the context holds with `***` before a message is stored or returned — which is what the "neither half of the token" test asserts.
 
 - [ ] **Step 5: `docs/environments/modal.md`**
 
-What an operator does in the morning, in order: create a Modal token (`modal token new`, or the dashboard's **Settings → API tokens**), copy the token id and secret, open **Environments → New → Sandbox → Modal**, paste both into the two credential fields (the page stores them as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` in the vault and never shows them again), press **Probe**, and read the sentence. Then: what the default image does and does not have, what `reuseLease` costs (the sandbox keeps running until its timeout, and Modal bills for it), and that nothing in P4a runs a coding CLI in a sandbox yet — a `process` agent can, and the CLI harnesses arrive with the agent-runtime images.
+What an operator does in the morning, in order: create a Modal token (`modal token new`, or the dashboard's **Settings → API tokens**), copy the token id and secret, open **Environments → New → Sandbox → Modal**, paste both into the two credential fields (the page stores them as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` in the vault and never shows them again), press **Probe**, and read the sentence. Then: what the default image does and does not have; **that every run starts its own sandbox and terminates it at the end**, because this SDK version gives the product no way to check whether a kept sandbox is still alive and resuming a dead one would fail every run afterwards — the cost is one start per run and the benefit is that nothing is left billing between them, and P4b revisits it with the workspace that makes a kept sandbox worth having; that the sandbox's network is Modal's default and this page offers no egress control, which is P4b's with the in-sandbox bridge; and that nothing in P4a runs a coding CLI in a sandbox yet — a `process` agent can, and the CLI harnesses arrive with the agent-runtime images.
 
 - [ ] **Step 6: Run green**
 
@@ -2302,7 +2740,7 @@ pnpm install
 HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --filter @hindsight-os/server test
 ```
 
-Expected: server **+21** (15 here, 6 from `providers.test.ts` picking up a third provider).
+Expected: server **+23** (15 here, 8 from `providers.test.ts` picking up a third provider).
 
 - [ ] **Step 7: Commit**
 
@@ -2346,7 +2784,9 @@ Without `HOS_LIVE_MODAL=1` the suite prints one line and skips, so CI, a fresh c
 - [ ] **Step 1: Write the file**
 
 ```ts
-import { describe, expect, it } from "vitest";
+// `afterEach` is imported, not global: this package's vitest config does not set `globals: true`, and the
+// `afterEach` below is the only thing standing between a failed run and a sandbox that keeps billing.
+import { afterEach, describe, expect, it } from "vitest";
 import { silentLog } from "../../test/harness";
 import { createModalTransport } from "./modal-transport";
 import { createModalProvider } from "./modal";
@@ -2415,11 +2855,24 @@ describe.skipIf(!enabled)("modal provider against a real account", () => {
     expect(r.stderr).toBe("oops");
   });
 
-  it("a released ephemeral lease is really gone, so resume finds nothing", { timeout: 120_000 }, async () => {
+  /**
+   * The test that earns `reusableLeases: false`, and the one that gives P4b the fact it needs to change it.
+   *
+   * There is no `resume` to check, deliberately: `fromId` makes no network call, so nothing in the fake suite
+   * can prove a sandbox is gone and nothing in the real one could be checked against it. What *can* be proved
+   * against a real account is that `release` actually releases — a command against a released sandbox must come
+   * back as a start failure and not as a quiet success. If it ever comes back as a success, release is a no-op
+   * and every "ephemeral" lease is a sandbox still running, which is a bill. And whatever Modal says when it
+   * refuses is the sentence P4b will classify to tell "already gone" from "the call failed", so it is asserted
+   * non-empty and printed.
+   */
+  it("a released sandbox is really released: a command against it is a start failure, not a silent success", { timeout: 120_000 }, async () => {
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.release(ctx(), { providerLeaseId: lease.providerLeaseId, metadata: {}, leasePolicy: "ephemeral" });
-    // Modal reports a terminated sandbox as gone; a `resume` that found one would mean release did nothing.
-    expect(await provider.resume!(ctx(), lease.providerLeaseId)).toBeNull();
+    const r = await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 30_000, signal: new AbortController().signal });
+    expect(r.startFailure, "a terminated sandbox answered a command, so `release` released nothing").not.toBeNull();
+    expect(r.startFailure).not.toBe("");
+    console.log(`modal says this about a released sandbox: ${r.startFailure}`);
   });
 });
 ```
@@ -2460,12 +2913,32 @@ The task that makes an environment do something. A run acquires a lease before t
 - **Do not modify:** `apps/server/src/runtime/runs.test.ts:31`, `apps/server/src/runtime/executor.test.ts:52`, `apps/server/src/runtime/retries.test.ts:6`. No task activity is written, no run source changes, no retry delay is added.
 - Test: `apps/server/src/services/environment-leases.test.ts` (new), `apps/server/src/runtime/executor-environment.test.ts` (new)
 
-- [ ] **Step 0: `anAgentInEnvironment`**
+- [ ] **Step 0: `anAgentInEnvironment` and `lastRun`**
+
+Both in `apps/server/src/test/fixtures.ts`, written in full because neither exists on `main` — `fixtures.ts` has `startRun`, `finishRun` and `wakesFor`, and nothing that reads back the run a tick just made.
 
 ```ts
 /** An agent on the fake harness, pointed at an environment, ready to be woken by a tick. */
 export async function anAgentInEnvironment(ctx: TestContext, companyId: string, environmentId: string | null) {
   return (await hireAgent(ctx, companyId, { role: "engineer", name: "Runner", ...(environmentId ? { environmentId } : {}) })) as { id: string; name: string };
+}
+
+/**
+ * The most recent run in a company, however it was started. Every test below drives the runtime with
+ * `tick()`/`drain()` rather than `startRun`, so there is no id to hold on to and the run has to be read back.
+ * `GET /api/v1/companies/{companyId}/runs` is already "Runs, newest first" (`apps/server/src/routes/runs.ts:17`) and
+ * `RunListQuery.limit` is a coerced integer, so one query is the whole helper. It throws rather than returning
+ * undefined: a test asserting on `run.status` of `undefined` fails three lines later with a message about a
+ * property of undefined, which is the wrong message. `Run` is the shared API shape, so `failureCode` is
+ * `FailureCode | null` and `status` is `RunStatus` — both of which the assertions below rely on.
+ */
+export async function lastRun(ctx: TestContext, companyId: string): Promise<Run> {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/runs?limit=1`);
+  if (res.status !== 200) throw new Error(`lastRun: GET /runs answered ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { items: Run[]; nextCursor: string | null };
+  const run = body.items[0];
+  if (!run) throw new Error(`lastRun: company ${companyId} has no runs; did the tick drain?`);
+  return run;
 }
 ```
 
@@ -2519,29 +2992,41 @@ describe("a run's place to work", () => {
     await ctx.runtime.tick();
     await ctx.runtime.drain();
     expect(ctx.fakeAdapter.calls).toHaveLength(0);
-    const run = (await lastRun(ctx, company.id)) as { status: string; failureCode: string };
+    const run = await lastRun(ctx, company.id); // typed `Run`; no cast, so a wrong field name is a compile error
     expect(run).toMatchObject({ status: "scheduled_retry", failureCode: "environment_unavailable" });
     const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()) as { blockedReason: { code: string; params: Record<string, string> } | null };
     expect(after.blockedReason).toMatchObject({ code: "environment_unavailable" });
     expect(after.blockedReason!.params).toMatchObject({ environment: "Cloud", agent: "Runner" });
   });
 
-  it("a half-made lease is recorded pending_cleanup with what the provider did return", async () => {
+  /**
+   * The next four call `acquireForRun` directly, and every one of them passes an **agent in the sandbox
+   * environment**. Passing `agentId: null` would resolve to the company's default, which is the `Local` row
+   * company creation made (`isDefault: true`) and which `aSandboxEnvironment` never takes the flag from — so the
+   * test would take a local lease, call no provider, and assert against a row that was never written. It fails,
+   * but it fails three assertions later and reads like the service is broken.
+   */
+  const inTheSandbox = async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const env = await aSandboxEnvironment(ctx, company.id);
+    const agent = await anAgentInEnvironment(ctx, company.id, env.id);
+    return { company, env, agent };
+  };
+
+  it("a half-made lease is recorded pending_cleanup with what the provider did return", async () => {
+    const { company, agent } = await inTheSandbox();
     ctx.fakeProvider.failAcquire = "exploded after creating sb-9";
     ctx.fakeProvider.partialLeaseId = "sb-9";
-    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: null, taskId: null, runId: null }).catch(() => undefined);
+    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: agent.id, taskId: null, runId: null }).catch(() => undefined);
     const rows = await ctx.db.select().from(environmentLeases).where(eq(environmentLeases.companyId, company.id));
     expect(rows[0]).toMatchObject({ status: "pending_cleanup", providerLeaseId: "sb-9" });
   });
 
   it("the reaper tears a pending_cleanup lease down and marks it released", async () => {
-    const company = (await createCompany(ctx)) as { id: string };
-    const env = await aSandboxEnvironment(ctx, company.id);
+    const { company, agent } = await inTheSandbox();
     ctx.fakeProvider.failAcquire = "exploded after creating sb-9";
     ctx.fakeProvider.partialLeaseId = "sb-9";
-    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: null, taskId: null, runId: null }).catch(() => undefined);
+    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: agent.id, taskId: null, runId: null }).catch(() => undefined);
     ctx.fakeProvider.failAcquire = null;
     await ctx.services.environments.reapLeases(new Date());
     expect(ctx.fakeProvider.destroyed).toEqual(["sb-9"]);
@@ -2550,16 +3035,50 @@ describe("a run's place to work", () => {
   });
 
   it("a pending_cleanup lease survives its environment being deleted, because the row is the teardown reference", async () => {
-    const company = (await createCompany(ctx)) as { id: string };
-    const env = await aSandboxEnvironment(ctx, company.id);
+    const { company, env, agent } = await inTheSandbox();
     ctx.fakeProvider.failAcquire = "exploded after creating sb-9";
     ctx.fakeProvider.partialLeaseId = "sb-9";
-    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: null, taskId: null, runId: null }).catch(() => undefined);
+    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: agent.id, taskId: null, runId: null }).catch(() => undefined);
     await ctx.request("DELETE", `/api/v1/companies/${company.id}/environments/${env.id}`);
     const rows = await ctx.db.select().from(environmentLeases).where(eq(environmentLeases.companyId, company.id));
     expect(rows[0]).toMatchObject({ status: "pending_cleanup", environmentId: null, provider: "fake", providerLeaseId: "sb-9" });
   });
 
+  /**
+   * **The test the two above were hiding between them.** One reaps without deleting; one deletes without
+   * reaping; neither does both, and the thing that is broken is only broken when both happen. A `pending_cleanup`
+   * row is kept precisely so a deleted environment's sandbox can still be torn down — and a teardown needs a
+   * `ProviderContext`, which needs the environment's name, config and credentials, all of which are on the row
+   * that was just set to null. Without the acquire-time snapshot the reaper holds the one row it exists for and
+   * has nothing to call the provider with, for as long as the operator keeps paying.
+   */
+  it("reaps a pending_cleanup lease whose environment has been deleted, which is the only reason the row is kept", async () => {
+    const { company, env, agent } = await inTheSandbox();
+    ctx.fakeProvider.failAcquire = "exploded after creating sb-9";
+    ctx.fakeProvider.partialLeaseId = "sb-9";
+    await ctx.services.environments.acquireForRun({ companyId: company.id, agentId: agent.id, taskId: null, runId: null }).catch(() => undefined);
+    expect((await ctx.request("DELETE", `/api/v1/companies/${company.id}/environments/${env.id}`)).status).toBe(204);
+
+    ctx.fakeProvider.failAcquire = null;
+    await ctx.services.environments.reapLeases(new Date());
+
+    expect(ctx.fakeProvider.destroyed).toEqual(["sb-9"]);
+    // And it was given a usable context: the name and config from the snapshot, the credential re-resolved from
+    // the vault (which is company-scoped and outlived the environment), and no environment id, because there
+    // is none and nothing a teardown does needs one.
+    expect(ctx.fakeProvider.destroyedWith[0]).toMatchObject({
+      name: "Cloud",
+      environmentId: null,
+      config: { token: { secretKey: "FAKE_TOKEN" } },
+      credentials: { FAKE_TOKEN: "fake-token-value" },
+    });
+    const rows = await ctx.db.select().from(environmentLeases).where(eq(environmentLeases.companyId, company.id));
+    expect(rows[0]!.status).toBe("released");
+  });
+
+  // The fake provider declares a `reuseLease` boolean config field, so `normalizeConfig` keeps the key below
+  // rather than dropping it as unknown — the two tests that follow are the capability model's own test, and
+  // they are the only place in P4a where `reusable` is ever reached, because both real providers declare false.
   it("an ephemeral provider gets release, a reusable one gets resume on the next run", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     ctx.fakeProvider.capabilities.reusableLeases = true;
@@ -2619,9 +3138,11 @@ describe("a run's place to work", () => {
 
 ```ts
 /**
- * Where this run happens. The agent's environment, else the company's default, else — for a company that somehow
- * has neither — the local one, created on the spot. A run is never refused for want of a place; it is refused
- * only when the place it was given will not answer.
+ * Which row this run happens in. The agent's environment, else the company's default, else — for a company that
+ * somehow has neither — the local one, created on the spot. **This never refuses**: it is one read, it is called
+ * before the try in the executor so the sentence can name the place even when the acquire fails, and every
+ * reason a run cannot have a place (disabled, wrong driver, a provider that will not answer) lives in
+ * `acquireForRun` below. A run is never refused for want of a place; only for a place that will not answer.
  */
 async function resolveEnvironment(companyId: string, agentId: string | null): Promise<EnvironmentRow>;
 
@@ -2630,41 +3151,83 @@ async function resolveEnvironment(companyId: string, agentId: string | null): Pr
  * making something, the row is already there to record what to tear down, and the reaper has an instruction
  * rather than a bill nobody can see.
  */
-async function acquireForRun(input: { companyId: string; agentId: string | null; taskId: string | null; runId: string | null }): Promise<{ environment: EnvironmentRow; lease: LeaseRow; backend: ExecutionBackend }>;
+async function acquireForRun(input: { companyId: string; agentId: string | null; taskId: string | null; runId: string | null; environment?: EnvironmentRow | undefined }): Promise<{ environment: EnvironmentRow; lease: LeaseRow; backend: ExecutionBackend }>;
 ```
 
 Its shape:
 
-1. `resolveEnvironment`. A `disabled` environment is treated as unavailable (`environment_lease_unavailable`): disabling is the operator saying stop.
+1. `input.environment ?? (await resolveEnvironment(…))` — the executor has already resolved it to name it in the sentence, and resolving twice would be two reads and two chances to disagree. A `disabled` environment is refused here (`environment_lease_unavailable`): disabling is the operator saying stop.
 2. **The harness check.** If the agent's harness does not declare the environment's driver, throw `environment_unsupported_driver` (422 as an API error, `environment_unavailable` as a run failure). The agent page refuses this at the point of choosing, so reaching it means the harness changed after the environment was picked — which is exactly when a defensive check earns its place.
-3. Insert the lease row `pending`, carrying `companyId`, `environmentId`, `agentId`, `taskId`, `runId`, `provider` copied from the environment, and `leasePolicy` from the provider's declared `reusableLeases` **and** the environment's `reuseLease` config — `reusable` only when both say so.
-4. `local` and `ssh`: no provider call. Set the row `active` with a null `providerLeaseId` and build the backend.
-5. `sandbox`: resolve credentials, and if the policy is `reusable`, look for this environment's newest `active` reusable lease and `provider.resume` it; a null answer falls through to `acquire`. On success set `active` with the provider lease id, metadata and `expiresAt`. On a throw, set the row `pending_cleanup` when the error carries a partial lease id and `failed` when it does not, record `failureReason`, and rethrow a `DomainError("environment_lease_unavailable", 502, …)`.
+3. Insert the lease row `pending`, carrying `companyId`, `environmentId`, `agentId`, `taskId`, `runId`, `leasePolicy`, **and the acquire-time snapshot**: `provider`, `environmentName` and `providerConfig`, all copied from the environment row. The snapshot is what lets the reaper build a `ProviderContext` after `on delete set null` has taken the environment away — see the decision; without it the `pending_cleanup` rows the schema goes out of its way to keep are rows nothing can act on. `providerConfig` is the stored config, which holds `{secretKey}` references and scalars and never a value, so nothing secret is being copied.
+4. `leasePolicy` is `reusable` only when the registered provider declares `reusableLeases` **and** the environment's config asks for it. In P4a both real providers declare `false`, so in practice only the fake takes this branch — which is the point of a declared capability: the behaviour is driven by the declaration and is tested by flipping it.
+5. `local` and `ssh`: no provider call. Set the row `active` with a null `providerLeaseId` and build the backend.
+6. `sandbox`: resolve credentials, and if the policy is `reusable`, look for this environment's newest `active` reusable lease and `provider.resume` it; a null answer falls through to `acquire`. On success set `active` with the provider lease id, metadata and `expiresAt`. On a throw, set the row `pending_cleanup` when the error carries a partial lease id and `failed` when it does not, record `failureReason`, and rethrow a `DomainError("environment_lease_unavailable", 502, …)`.
 
 `releaseForRun(lease)` calls `provider.release` for a sandbox lease, sets `released`/`releasedAt`, and never throws: a release failure sets `pending_cleanup` and leaves the reaper to it, because a failed teardown must not turn a completed run into a failed one.
 
-`reapLeases(now)` is the phase: every `active` lease past `expiresAt` is released, and every `pending_cleanup` row with `cleanupAttempts < 5` gets `provider.destroy` and is marked `released` on success or has its attempt count bumped on failure. Registered as:
+`reapLeases(now)` is the phase, and it builds its context **from the lease row alone**:
+
+```ts
+/**
+ * The row is the instruction. Nothing here joins to `environments`: the rows this exists for are exactly the
+ * ones whose environment may already be gone, so a join would return null for every one of them and the sweep
+ * would be a no-op that looks healthy. `environmentName` and `providerConfig` were snapshotted at acquire;
+ * credentials are re-resolved from the snapshot's keys, which still exist because the vault is company-scoped.
+ */
+function reaperContext(lease: LeaseRow, credentials: Record<string, string>): ProviderContext {
+  return { companyId: lease.companyId, environmentId: lease.environmentId, name: lease.environmentName, config: lease.providerConfig, credentials, log };
+}
+```
+
+Every `active` lease past `expiresAt` is released, and every `pending_cleanup` row with `cleanupAttempts < 5` gets `provider.destroy` and is marked `released` on success or has its attempt count bumped on failure. A row that exhausts its five attempts is set `failed` with the provider's last message on `failureReason`, which is what the environment page's lease table shows; it is never silently dropped, because a sandbox nobody is tracking is a bill nobody can see. A key the vault no longer has is the same case: the attempt fails, the reason says which key, and the operator can read it. Registered as:
 
 ```ts
 runtime.registerPhase("environment-lease-reaper", { everyMs: 60_000, run: (now) => environments.reapLeases(now).then(() => undefined) });
 ```
 
-- [ ] **Step 4: The executor**
+- [ ] **Step 4: The executor, and the one signature change this plan asks for**
 
-Three edits, each one line or close to it:
+**Read this step before writing it.** The obvious shape does not work, and it fails silently: the sentence renders `"{environment} did not start for Runner"` with `{environment}` empty, which is the one thing the whole blocked-reason mechanism exists to prevent. `placement` is a local of `execute()`; the params are built in `settle()` (`apps/server/src/runtime/executor.ts:347`), which is reached through `finalize(runId, result, producedOutput, aborted)` and has no access to it. And on the only path that produces this code, `placement` is `null` **by construction** — the acquire is what failed.
+
+So the environment is resolved **before** the try, and its name is threaded to `settle` as a fifth `finalize` parameter.
+
+First, split the service's resolve from its acquire, which is a better shape anyway: *which row* is a read that cannot fail for a provider reason, and *can it serve* is everything that can.
 
 ```ts
-// After buildContext, before adapter.execute. A failure here never reaches the adapter.
+/** Which row. One query, no provider, no refusal — a `disabled` environment resolves here and is refused below. */
+async function resolveEnvironment(companyId: string, agentId: string | null): Promise<EnvironmentRow>;
+```
+
+Then, in `execute`, beside `let producedOutput = false`:
+
+```ts
+// Resolved before the acquire, so the sentence can name the place even when the acquire is what failed.
+// `resolveEnvironment` reads one row; every reason a run cannot have a place lives in `acquireForRun`.
+const environment = await deps.environments.resolveEnvironment(run.companyId, agent.id);
 let placement: Placement | null = null;
+```
+
+and in place of Task 4's `createLocalBackend()`:
+
+```ts
 try {
-  placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId });
+  placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
 } catch (err) {
-  await finalize(runId, failed("environment_unavailable", err instanceof Error ? err.message : String(err)), producedOutput, false);
+  await finalize(runId, failed("environment_unavailable", err instanceof Error ? err.message : String(err)), producedOutput, false, environment.name);
   return;
 }
 ```
 
-`adapter.execute({ …, exec: placement.backend })` replaces Task 4's `createLocalBackend()`.
+`adapter.execute({ …, exec: placement.backend })`.
+
+The other two `finalize` call sites pass `environment.name` too — the success path and the `catch (err)` — so the name is there whatever the failure turns out to be. The signature change, which is small and is the only one P4a makes to this file:
+
+```ts
+async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void>
+async function settle(run: RunRow, agent: AgentRow, task: TaskRow | null, failureCode: FailureCode | null, outcome: RunOutcome, base: …, producedOutput: boolean, result: FinalizeResult, environmentName: string | null): Promise<void>
+```
+
+Defaulting to `null` keeps every existing call site compiling unchanged; it is passed explicitly from the three in `execute`.
 
 In the `finally`, beside the key revoke:
 
@@ -2672,13 +3235,25 @@ In the `finally`, beside the key revoke:
 if (placement) await deps.environments.releaseForRun(placement.lease).catch(() => undefined);
 ```
 
-And in `settle`, the sentence's params gain the environment name:
+In `settle`, one map entry and one param, in the **retry** branch (`executor.ts:347`) — not the exhausted branch at `:354`, whose sentence is `retry_exhausted` and takes no environment:
 
 ```ts
 const RETRY_CAUSE: Partial<Record<string, BlockedReasonCode>> = { …, environment_unavailable: "environment_unavailable" };
 ```
 
-with `params: { agent: agent.name, environment: placement?.environment.name ?? "", … }`. `retries.ts` adds `environment_unavailable` to the retryable set beside `transient_upstream`.
+```ts
+params: { agent: agent.name, ...(environmentName ? { environment: environmentName } : {}), ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS },
+```
+
+Conditional assignment because `exactOptionalPropertyTypes` is on, and because an absent key is better than an empty one: `blockedFallback` in `en.json` owns the words for a missing param, and `""` would render a sentence that begins with a space.
+
+`retries.ts` adds `environment_unavailable` to the retryable set beside `transient_upstream`.
+
+The params test at the top of this task is the one that catches all of this, and it asserts the rendered value and not merely the key:
+
+```ts
+expect(after.blockedReason!.params).toMatchObject({ environment: "Cloud", agent: "Runner" });
+```
 
 **Nothing is written to `task_activity`.** Four suites pin exact activity sequences and an environment is not a thing that happens to a task.
 
@@ -2701,7 +3276,7 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a pnpm --fil
 pnpm --filter @hindsight-os/web test -- blocked-reason
 ```
 
-Expected: server **+12**, `openapi.test.ts` green at **174 paths**, and `runs.test.ts`, `executor.test.ts`, `scheduler.test.ts` and `retries.test.ts` all green with no edit.
+Expected: server **+13**, `openapi.test.ts` green at **174 paths**, and `runs.test.ts`, `executor.test.ts`, `scheduler.test.ts` and `retries.test.ts` all green with no edit.
 
 - [ ] **Step 7: Commit**
 
@@ -2745,12 +3320,14 @@ export const environmentCapabilities = (): EnvironmentCapabilities => ({
       { key: "token", label: "Service account token", kind: "secret", required: true, derivedSecretKey: "K8S_API_TOKEN" },
       { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
     ] },
-    { key: "modal", displayName: "Modal", description: "Starts a Modal sandbox.", capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: true, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false }, configFields: [
+    // `reusableLeases: false` and no `reuseLease` field: this fixture mirrors what `createModalProvider()`
+    // actually declares in P4a, and a fixture that declared more would make the page's tests pass for a page
+    // the server can never feed. See the `reusableLeases` decision.
+    { key: "modal", displayName: "Modal", description: "Starts a Modal sandbox.", capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false }, configFields: [
       { key: "appName", label: "App", kind: "text", required: true, default: "hindsight-os" },
       { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },
       { key: "tokenId", label: "Token ID", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" },
       { key: "tokenSecret", label: "Token secret", kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_SECRET" },
-      { key: "reuseLease", label: "Keep the sandbox between runs", kind: "boolean", required: false },
     ] },
   ],
 });
@@ -2775,9 +3352,10 @@ export const statefulEnvironments = (initial: Environment[]) => { /* … */ };
 `environment-config-form.test.tsx` — the form is the provider's, and this is where the "no field the operator invents" rule is enforced in pixels:
 
 ```ts
-it("renders one control per declared field, labelled by the provider", async () => {
+it("renders one control per declared field, labelled by the provider, and nothing it did not declare", async () => {
   render(<EnvironmentConfigForm fields={modalFields} value={{}} onChange={noop} secretKeys={[]} />);
-  for (const label of ["App", "Image", "Token ID", "Token secret", "Keep the sandbox between runs"]) expect(screen.getByLabelText(label)).toBeInTheDocument();
+  for (const label of ["App", "Image", "Token ID", "Token secret"]) expect(screen.getByLabelText(label)).toBeInTheDocument();
+  expect(screen.getAllByRole("textbox").length + screen.getAllByRole("combobox").length).toBe(modalFields.length);
 });
 
 it("prefills a default so the common case is one click", () => {
@@ -2792,7 +3370,7 @@ it("a credential field offers the keys the vault already has, and `Paste a new o
 });
 
 it("pasting a value never puts it in the config the form emits", async () => {
-  const onChange = vi.fn();
+  const onChange = jest.fn(); // apps/web runs Jest; `vi` does not exist here
   render(<EnvironmentConfigForm fields={modalFields} value={{}} onChange={onChange} secretKeys={[]} />);
   await selectOption("Token ID", "__paste__");
   await userEvent.type(screen.getByLabelText("New value for Token ID"), "ak-live-secret");
@@ -2824,10 +3402,14 @@ it("marks the default and says what it means, so an agent with no environment is
 
 it("the create dialog offers a provider only after Sandbox is chosen", async () => { /* … */ });
 
-it("a provider with reusableLeases false never shows the reuse control", async () => {
-  // Kubernetes declares reusableLeases: false and its field list has no reuseLease; the form shows nothing extra.
-  await openCreate("sandbox", "Kubernetes");
-  expect(screen.queryByLabelText(/keep the sandbox between runs/i)).not.toBeInTheDocument();
+it("neither P4a provider offers a reuse control, because neither declares reusable leases", async () => {
+  // The page reads the declaration and renders nothing else. Both providers declare `reusableLeases: false` in
+  // P4a — Kubernetes because a Job backend holds nothing open, Modal because the SDK offers no liveness check —
+  // so there is no field, no toggle, and nothing for an operator to turn on that would not work.
+  for (const provider of ["Kubernetes", "Modal"]) {
+    await openCreate("sandbox", provider);
+    expect(screen.queryByLabelText(/keep the sandbox between runs/i)).not.toBeInTheDocument();
+  }
 });
 
 it("the four P4b surfaces are never offered, because every provider declares them false", async () => {
@@ -2859,11 +3441,17 @@ it("no credential value is anywhere on the page", async () => {
   expect(document.body.textContent).toContain("MODAL_TOKEN_ID");
 });
 
-it("has exactly one gradient button and does not scroll sideways at phone width", async () => {
+it("has exactly one gradient button, and it is the one that creates", async () => {
   const { container } = render(<EnvironmentsPage />);
   await screen.findByText("Local");
-  expectOneGradientButton(container);
-  expectNoHorizontalOverflow(container);
+  // The label is not optional: it says *which* action is primary, which is the thing being asserted.
+  expectOneGradientButton(container, "Add environment");
+});
+
+it("does not scroll sideways at phone width", async () => {
+  // This helper takes the element to RENDER, not a container — it renders it itself — and it is async.
+  // Passing a container is a type error; forgetting the await is a test that passes while asserting nothing.
+  await expectNoHorizontalOverflow(<EnvironmentsPage />, { settled: "Local" });
 });
 ```
 
@@ -2883,9 +3471,11 @@ Under a new `environments` key: the page title and empty state, the driver label
 "probe": {
   "ok": "{environment} answered in {durationMs} ms.",
   "failed": "{provider} could not start a sandbox with this configuration.",
-  "invalidConfig": "{provider} refused this configuration: {problems}"
+  "invalidConfig": "{provider} refused this configuration."
 }
 ```
+
+**`invalidConfig` takes no `{problems}`**, and that is the line the Conventions block's declared exemption stops at. A provider owns the words on its own form; it does not get its words spliced into a sentence the product renders, because the moment it does, the exemption has swallowed the rule and "every operator-facing sentence lives in `en.json`" means nothing. The problems arrive on `providerMessage` and render under the same **What the provider said** disclosure as a real provider error — one place an operator learns to look for the provider's voice, and one voice everywhere else.
 
 The empty state is one sentence and one button, and it says what the operator already has rather than what they lack: *"Your agents run on this machine. Add an environment to run them somewhere else."*
 
@@ -2904,7 +3494,7 @@ pnpm --filter @hindsight-os/web test
 pnpm lint:tokens
 ```
 
-Expected: web **+18**.
+Expected: web **+18** — `environment-config-form.test.tsx` **6**, `environments-page.test.tsx` **12** (the gradient-button and phone-width rules are two tests, because the two helpers have different shapes and one of them renders for itself).
 
 - [ ] **Step 7: Commit**
 
@@ -2920,7 +3510,8 @@ The second half of the operator's surface, and the one test that stops the next 
 
 **Files:**
 - Create: `apps/web/src/components/agents/where-it-runs.tsx`, `apps/web/src/components/agents/where-it-runs.test.tsx`
-- Modify: `packages/shared/src/api/agents.ts` (`Agent.environmentId`, `AgentHire.environmentId`, `AgentPatch.environmentId`), `apps/server/src/services/agents.ts` (the 422), `apps/server/src/repos/agents.ts`, `apps/web/src/components/agents/agent-detail.tsx`, `apps/web/src/messages/en.json`, `apps/server/src/services/trust.ts` (**the comment only**)
+- Modify: `apps/server/src/services/agents.ts` (**the 422 driver check, and nothing else**), `apps/web/src/components/agents/agent-detail.tsx`, `apps/web/src/messages/en.json`, `apps/server/src/services/trust.ts` (**the comment only**)
+- **Already done, in Task 3:** `packages/shared/src/api/agents.ts` (`Agent.environmentId`, `AgentHire.environmentId`, `AgentPatch.environmentId`), `apps/server/src/repos/agents.ts`, and the agent service's load-and-404. Task 3's own delete-impact test hires with `{ environmentId }`, and `AgentHire` is not `.strict()`, so leaving the schema until here means Zod strips the key and that test asserts `[agent.id]` against `[]` with no error anywhere. What is left here is the driver check and the operator's control.
 - **Do not modify:** `packages/shared/src/api/agents.test.ts:5`. `environmentId` is `.optional()` with no default, so `AgentHire.parse({})` still equals `{ role: "general", status: "active" }`.
 - **Do not modify:** `trust.assertCanBindConnection`'s body or `sentences.lowTrustWriteTool`. See Decisions.
 - Test: `apps/web/src/components/agents/where-it-runs.test.tsx` (new), `apps/server/src/routes/agents-environment.test.ts` (new), `apps/server/src/services/trust.test.ts` (one added test)
@@ -2967,14 +3558,36 @@ Server, added to `trust.test.ts` — **the guard**:
  * safe is the workspace and the in-sandbox bridge, which are P4b.
  *
  * This test exists so that change fails loudly rather than reading as an improvement.
+ *
+ * It says "configured", not "working": nothing below probes the environment or runs anything in it. The point
+ * being made is about the *path a write takes*, which the sandbox is not on whether or not it answers — and a
+ * title claiming a working sandbox would be a claim the test does not check.
+ *
+ * The shape is copied from `apps/server/src/routes/tool-connections.test.ts:62-75`, which is the one that
+ * works, with only the environment added. It is NOT built on `aGrantedCatalog`: `AGrantedCatalogOptions`
+ * (`fixtures.ts:215`) extends `AConnectionOptions` and has neither an `effect` nor a `grant` option, so both
+ * are excess properties and the call does not compile — and there is no way to force an entry's effect anyway,
+ * because `trust.assertCanBindConnection` reads the catalog entry's **derived** `riskLevel` (`trust.ts:139`),
+ * which comes from the tool the connector served. Serving a tool named like a write is the whole mechanism.
  */
-it("a reviewed agent in a working sandbox is still refused a write connection", async () => {
-  const company = (await createCompany(ctx)) as { id: string };
+it("a reviewed agent configured to run in a sandbox is still refused a write connection", async () => {
+  const { company, connection, agent } = await aConnection(ctx, { applicationKey: "notion" });
+  // The derived risk level comes from the served catalog, so the tool has to look like a write.
+  ctx.fakeMcp.serve(connection.id, [{ name: "create_page", description: "", inputSchema: {} }]);
+  await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
+
+  // The only line P4a adds to the P5a shape: this agent now has a sandbox to run in.
   const env = await aSandboxEnvironment(ctx, company.id);
-  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern", harness: { kind: "process", config: { command: "true" } }, environmentId: env.id })) as { id: string };
-  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { preset: "low_trust_review", boundary: { projectIds: [], taskIds: [], allowedToolClasses: [], allowedSecretBindings: [] } });
-  const { connection } = await aGrantedCatalog(ctx, ["write_page"], { companyId: company.id, effect: "write", grant: false });
-  const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { agentId: agent.id });
+  expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}`, { harness: { kind: "process", config: { command: "true" } } })).status).toBe(200);
+  expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}`, { environmentId: env.id })).status).toBe(200);
+
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    preset: "low_trust_review",
+    boundary: { projectIds: [], taskIds: [], allowedToolClasses: [], allowedSecretBindings: [] },
+  });
+
+  // `{ kind: "agent", agentId }` is the grant body the route takes; `{ agentId }` alone is a 400, not a 403.
+  const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id });
   expect(res.status).toBe(403);
   expect((await res.json()).error.code).toBe("low_trust_write_tool");
 });
@@ -3005,11 +3618,11 @@ it("does not scroll sideways at phone width and adds no gradient button", async 
 
 - [ ] **Step 2: Run them and watch them fail**
 
-- [ ] **Step 3: The shared schema and the server**
+- [ ] **Step 3: The driver check**
 
-`Agent` gains `environmentId: z.uuid().nullable()`; `AgentHire` and `AgentPatch` gain `environmentId: z.uuid().nullable().optional()` — **optional with no default**, so `AgentHire.parse({})` is unchanged and `packages/shared/src/api/agents.test.ts:5` stays green.
+The schema and the load-and-404 landed in Task 3 Step 3a. What this task adds is one condition, in the same place: after the environment is loaded, read the agent's harness kind and throw `new DomainError("environment_unsupported_driver", 422, sentences.harnessCannotUseDriver(adapter.label, environment.driver))` when `adapter.drivers` does not include `environment.driver`. The adapter's `label` — "Claude Code", "Command" — is what the operator recognises; the `kind` is ours.
 
-The agent service, on hire and on patch, when `environmentId` is present and non-null: load the environment in the agent's company (404 if it is not there), read the agent's harness kind, and throw `new DomainError("environment_unsupported_driver", 422, sentences.harnessCannotUseDriver(adapter.label, environment.driver))` when `adapter.drivers` does not include it. The adapter's `label` — "Claude Code", "Command" — is what the operator recognises; the `kind` is ours.
+Two notes an implementer needs. The check runs on **hire and on patch**, because an agent can be hired straight into an environment. And it reads `AdapterModule.drivers` from the registry rather than a copy, so the matrix has one home and P4b widens an array rather than finding a second list.
 
 - [ ] **Step 4: `WhereItRuns`**
 
@@ -3032,8 +3645,8 @@ The body does not change. The doc comment's second paragraph becomes:
      * so a sandbox around the agent is not on the path the write takes. What would make this safe is the
      * workspace and the in-sandbox HTTP bridge, which are P4b: at that point the condition becomes "the agent's
      * environment is a sandbox *and* its side effects go through the bridge", and every call site still stays
-     * where it is. `apps/server/src/services/trust.test.ts` has a test that a reviewed agent in a working
-     * sandbox is still refused, so this reasoning fails loudly rather than being quietly reversed.
+     * where it is. `apps/server/src/services/trust.test.ts` has a test that a reviewed agent configured to
+     * run in a sandbox is still refused, so this reasoning fails loudly rather than being quietly reversed.
      */
 ```
 
@@ -3069,13 +3682,29 @@ One Playwright flow that is the review, then the documents that say what is done
 
 The flow is the operator's morning, with the fake provider standing in for Modal so it runs on CI. `playwright.config.ts` sets `testDir: "./e2e"`; a spec under `src/` is never collected. The server under test runs with `HOS_FAKE_ADAPTER=1`, which registers both the fake harness and the fake provider.
 
+**Three things about this file that the four existing specs already decided, and that a draft gets wrong:**
+
+1. **`page.getByLabel(…).selectOption(…)` does not work here.** Playwright's `selectOption` drives a native `<select>`, and every picker in this product is `packages/ui`'s `Select`, which is `@radix-ui/react-select` — a button with `role="combobox"` and a listbox. The pattern in `foundation.spec.ts:35` and `runtime.spec.ts:63` is `await page.getByRole("combobox", { name }).click()` then `await page.getByRole("option", { name }).click()`, and it is the one to copy.
+2. **There is no shared e2e helper module.** `foundation`, `governance`, `runtime` and `tool-access` each define their own setup at the top of the file. `seedCompany`, `hireProcessAgent`, `createTask`, `assign` and `wake` are written inline here, the same way, or lifted from `runtime.spec.ts` which already has most of them.
+3. **The provider cannot be broken from the test.** Playwright drives a **separate server process**, so `ctx.fakeProvider` is unreachable and there is no endpoint that would make it reachable. The first draft of this spec called a `breakFakeProvider(request)` that cannot be written — and the fix is not to write the endpoint. A route whose only purpose is to make a provider fail is a product surface that exists for a test, guarded by a flag someone will one day set in the wrong place, and the thing it would prove is already proven three times over in cheaper places: `executor-environment.test.ts` asserts the `environment_unavailable` code, the retry, and `params: { environment: "Cloud", agent: "Runner" }` against a real executor; `blocked-reason.test.ts` asserts the sentence renders from those params; and `environments-page.test.tsx` asserts the provider's own words appear only behind the disclosure. **This spec covers the happy path and the credential rule**, which are the two things only a browser against a real server can prove, and says so in a comment rather than leaving a reader to wonder why the stall is missing.
+
 ```ts
 /**
  * One sitting: the operator opens Environments, sees the Local one they never made, adds a sandbox, tests it
- * before saving, saves it, points an agent at it, runs a task there, and reads the lease. Then they break the
- * provider and watch the stall explain itself in one sentence without anyone opening a log.
+ * before saving, saves it, points an agent at it, runs a task there, and reads the lease.
+ *
+ * What is deliberately not here: breaking the provider. That needs a switch inside the server process, and the
+ * only way to reach one from Playwright would be an endpoint that exists to make the product fail. The stall
+ * sentence is proven in `apps/server/src/runtime/executor-environment.test.ts` (the code, the retry and the
+ * params), `apps/web/src/lib/blocked-reason.test.ts` (the rendering) and
+ * `apps/web/src/components/environments/environments-page.test.tsx` (the disclosure).
  */
-test("an operator adds a sandbox, runs a task in it, and reads one sentence when it breaks", async ({ page, request }) => {
+const pick = async (page: Page, label: string, option: string | RegExp) => {
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option }).click();
+};
+
+test("an operator adds a sandbox, runs a task in it, and never sees the token again", async ({ page, request }) => {
   const { slug, companyId } = await seedCompany(request);
 
   await page.goto(`/en/c/${slug}/environments`);
@@ -3083,10 +3712,10 @@ test("an operator adds a sandbox, runs a task in it, and reads one sentence when
   await expect(page.getByText("Default — agents with no environment of their own run here")).toBeVisible();
 
   await page.getByRole("button", { name: "Add environment" }).click();
-  await page.getByLabel("Name").fill("Cloud");
-  await page.getByLabel("Driver").selectOption("sandbox");
-  await page.getByLabel("Provider").selectOption("fake");
-  await page.getByLabel("Token").selectOption("__paste__");
+  await page.getByLabel("Name", { exact: true }).fill("Cloud");
+  await pick(page, "Driver", "Sandbox");
+  await pick(page, "Provider", "Fake");
+  await pick(page, "Token", "Paste a new one");
   await page.getByLabel("New value for Token").fill("paste-me-once");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText(/answered in/)).toBeVisible();
@@ -3101,7 +3730,7 @@ test("an operator adds a sandbox, runs a task in it, and reads one sentence when
   // Point an agent at it and give it work.
   const agent = await hireProcessAgent(request, companyId);
   await page.goto(`/en/c/${slug}/agents/${agent.slug}`);
-  await page.getByLabel("Where it runs").selectOption({ label: "Cloud" });
+  await pick(page, "Where it runs", "Cloud");
   await expect(page.getByText("Saved")).toBeVisible();
 
   const task = await createTask(request, companyId, "Count to one");
@@ -3113,22 +3742,6 @@ test("an operator adds a sandbox, runs a task in it, and reads one sentence when
   await page.goto(`/en/c/${slug}/environments`);
   await page.getByText("Cloud").click();
   await expect(page.getByRole("row", { name: /Released/ })).toBeVisible();
-
-  // Break the provider and wake it again: one sentence on the task, and no log anywhere in it.
-  await breakFakeProvider(request);
-  await wake(request, companyId, agent.id);
-  await page.goto(`/en/c/${slug}/tasks/${task.identifier}`);
-  const sentence = page.getByTestId("blocked-reason");
-  await expect(sentence).toContainText("Cloud did not start for");
-  await expect(sentence).toContainText("retries at");
-  await expect(sentence).not.toContainText("Error");
-  await expect(sentence).not.toContainText("at Object.");
-
-  // And the operator can see what the provider actually said, if they want it — on the environment, not the task.
-  await page.goto(`/en/c/${slug}/environments`);
-  await page.getByText("Cloud").click();
-  await page.getByRole("button", { name: "What the provider said" }).click();
-  await expect(page.getByText(/the provider said no/)).toBeVisible();
 });
 
 test("the environments page works at phone width", async ({ page }) => {
@@ -3151,11 +3764,13 @@ Expected totals, as deltas on the Task 1 Step 0 baseline:
 |---|---|---|
 | shared | **+13** | Task 1 |
 | db | **+2** | Task 2 |
-| server | **+94 (+4 skipped)** | 12+7+5+15+18+21+12+4 across Tasks 3–12, and Task 9's four skipped |
-| web | **+23** | Tasks 11, 12 |
+| server | **+110 (+4 skipped)** | 12 + 9 + 5 + 19 + 25 + 23 + 13 + 4 across Tasks 3, 4, 5, 6, 7, 8, 10, 12, and Task 9's four skipped (so the baseline's `(+3 skipped)` becomes `(+7 skipped)`) |
+| web | **+23** | Tasks 11 (+18), 12 (+5) |
 | ui, cli, scripts, agent-mcp, hindsight-client | **0** | nothing in P4a touches them |
 
-If server is short, the likely culprit is `providers.test.ts`: it is parameterised over the registry, so it contributes 6 per registered provider and the fake counts.
+If server is short, the likely culprit is `providers.test.ts`: it is parameterised over the registry, so it contributes **8** per registered provider and the fake counts — 8 in Task 6, 16 after Task 7, 24 after Task 8.
+
+**These are arithmetic from the per-task counts above, not a measurement.** The instruction in the Test-count baseline stands and overrides this table: Task 1 Step 0 measures the real numbers and the implementer keeps the deltas. A count that comes out one or two different because a test was split or an `it.each` expanded is a count, not a defect; a count that comes out ten different is a task that did not do what it said.
 
 - [ ] **Step 3: The inventory**
 
@@ -3164,9 +3779,10 @@ In `docs/superpowers/research/2026-10-19-paperclip-inventory.md`, section **A5**
 | Row | New status |
 |---|---|
 | Environment drivers `local`, `ssh`, `sandbox` | **exists** — with the note that the adapter matrix is inverted relative to Paperclip's until the agent-runtime images land (P4b) |
-| Provider capability model | **exists** — eight declared capabilities, four of which are `false` for both providers because their surfaces are P4b |
+| Provider capability model | **exists** — eight declared capabilities, four of which are `false` for both providers because their surfaces are P4b, and a fifth (`reusableLeases`) `false` for both because neither SDK gives us a liveness check we can honour |
 | Environments API + leases | **partial** — environments and leases exist; custom images and setup sessions are P4b |
-| Sandbox providers (8) | **partial** — `kubernetes` and `modal`; the other six are P4b, named individually so nobody reads "partial" as "nearly all" |
+| Sandbox providers (8) | **partial** — `kubernetes` and `modal`; the other six are P4b, named individually so nobody reads "partial" as "nearly all". Both are ephemeral-lease only, and neither offers an egress control — both stated here so "exists" is not read as "complete" |
+| Sandbox network containment (`blockNetwork`, CIDR allowlists, NetworkPolicy) | **missing (P4b)** — deliberately, not by oversight: these are controls over the in-sandbox bridge, which is P4b, and P4a's probe cannot fail when one is set wrong |
 
 Everything else in A5 stays `missing`, each with `(P4b)` appended: the agent-runtime image family, the agent shim, the untrusted-review image, the Daytona runner, the quadlet units, and the whole workspaces row. In **A8**, the environments/workspaces cluster line gains `environments` and `environment_leases` as the two that exist, and the authoritative table count becomes **61**.
 
@@ -3201,9 +3817,10 @@ docs: P4a ships environments with kubernetes and modal, and P4 splits into P4a a
 
 ## What a reviewer should check first
 
-1. **Run a task in a sandbox.** `HOS_FAKE_ADAPTER=1`, add a `fake` sandbox environment, point a `process` agent at it, assign it a task. If the run completes and the lease shows `Released`, the seam works. Then break the provider and read the task: one sentence, naming the environment and the agent, promising a retry, with no stack trace and no code. That is allowed enhancement 1 holding for a new stall cause.
+1. **Run a task in a sandbox.** `HOS_FAKE_ADAPTER=1`, add a `fake` sandbox environment, point a `process` agent at it, assign it a task. If the run completes and the lease shows `Released`, the seam works. For the failure half, read `apps/server/src/runtime/executor-environment.test.ts`'s "a provider that will not give a lease" test rather than trying to break the provider by hand: it asserts the sentence's `{code, params}` against a real executor, and the only way to break a provider from outside the server process would be an endpoint that exists to make the product fail. One sentence, naming the environment and the agent, promising a retry, with no stack trace and no code. That is allowed enhancement 1 holding for a new stall cause.
 2. **Check the credential never lands anywhere.** Create a Modal environment by pasting a token. Then: `GET /environments/{id}` shows `MODAL_TOKEN_ID` and not the value; the Secrets page shows the key and a fingerprint; `environments.config` in the database holds `{"secretKey":"MODAL_TOKEN_ID"}`; `HARNESS_SECRET_KEYS` is still six; and `apps/server/src/runtime/executor-env.test.ts` still passes. Four places, one rule.
 3. **Check that nothing was added to a form.** Hire an agent: the dialog is the twelve roles, unchanged. Create a task: title and description, unchanged. Create a company: name, unchanged — and the company now has an environment nobody chose. The only new control anywhere is "Where it runs" on the agent page, and its default option names the company default rather than asking.
 4. **Check the capability model is load-bearing and not decorative.** Flip `reusableLeases` on the fake provider and watch `resume` start and stop being called, with no other change. Open the create dialog on Kubernetes and confirm there is no reuse control, no image capture, no setup session, no terminal — because the declaration says so and the page reads the declaration.
-5. **Check the low-trust gate.** `apps/server/src/services/trust.test.ts` has a test that a reviewed agent in a working sandbox is still refused a write connection. Read it, read the comment above `assertCanBindConnection`, and decide whether the reasoning holds. If it does not, that is a finding about P4b's design, not a line to delete.
-6. **Check what is honestly missing.** `claude_local` in a sandbox does not work and the UI says so in one sentence rather than failing a run. There are two providers, not eight. There is no workspace. The A5 inventory rows say `partial` with the six provider names spelled out. A reviewer who finds a claim of "done" that this list does not support has found the defect this slice exists to prevent.
+5. **Check the low-trust gate.** `apps/server/src/services/trust.test.ts` has a test that a reviewed agent configured to run in a sandbox is still refused a write connection. Read it, read the comment above `assertCanBindConnection`, and decide whether the reasoning holds. If it does not, that is a finding about P4b's design, not a line to delete.
+6. **Check every declared capability against the code that would deliver it.** This is the check that caught the worst defect in the first draft of this plan, so it is worth doing by hand rather than trusting the test. For each of the eight booleans on each provider, find the method it promises and read it to the end: does `resume` have a path that returns null, or only a path that returns a handle? Does `destroy` resolve on something gone, or does it only *say* it does? In P4a the honest answers are that **both real providers declare `reusableLeases: false`** — Modal because `fromId` makes no network call and so nothing can tell a live sandbox from a dead one, Kubernetes because a Job backend holds nothing open — and that `destroyOnMissing` is `"resolves"` for Kubernetes and `"throws"` for Modal. A provider that declares a capability it cannot deliver is worse than one that declares none: the second disappoints at the point of choosing, the first fails at the point of working, run after run.
+7. **Check what is honestly missing.** `claude_local` in a sandbox does not work and the UI says so in one sentence rather than failing a run. There are two providers, not eight, and neither keeps a sandbox between runs. There is no workspace, and therefore no egress control: `blockNetwork` and CIDR allowlists are not offered, because nothing in a P4a sandbox calls back to the HOS API and a control over a boundary that does not exist is a green probe over a dead run. The A5 inventory rows say `partial` with the six provider names spelled out. A reviewer who finds a claim of "done" that this list does not support has found the defect this slice exists to prevent.
