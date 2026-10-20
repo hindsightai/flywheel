@@ -151,7 +151,8 @@ These were learned while building P4a and still bear on the next phase. The prov
 4. ~~Merge P4a to `main`, run the gate, bring the dev stack up on it.~~ Done at `376d135`.
 5. **Keep walking the flows by hand.** Started 2026-10-20 and it paid for itself immediately: four defects in the first ninety seconds of a new user's path, none of which a test had caught (see above). What has now been walked is onboarding, hiring a CEO on Codex, and a first run. Still unwalked: everything on P5a's Task 15 Step 4, and all seven items of P4a's "What a reviewer should check first" — in particular the by-hand check that `environments.config` holds only a secret key, the Kubernetes create dialog having no reuse control, and each of the eight declared capability booleans against the code that would deliver it.
 6. Run the live Modal check with the operator's own account (the command is above). Until it runs, the `modal` provider is verified only against a faked transport.
-7. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6, P7 and P8.
+7. **P6a, live feedback** — newly split out of P6 and small. The operator cannot tell from any page but the Overview that work is moving, and answering a question gives no sign the answer landed. Found by walking the product; the handoff after an answer is the piece to do first.
+8. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6b, P7 and P8.
 
 ## Shipped
 

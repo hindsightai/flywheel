@@ -1,6 +1,6 @@
 # Paperclip parity roadmap
 
-**Status:** P0, P1, P2, P3, P5a and P4a are shipped. P4b, P5b, P6 and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
+**Status:** P0, P1, P2, P3, P5a and P4a are shipped. P4b, P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
 
@@ -63,7 +63,8 @@ After **P4a**, measured the same way: **174 OpenAPI paths carrying 219 operation
 | P4b | Every harness, the images, and workspaces | The remaining 11 adapters, adapter registry and config UI, the Docker agent-runtime image family and shim, the other six sandbox providers, custom image templates, workspaces and worktrees | A4, the rest of A5, A2 adapters/workspaces, A1 workspaces/instance adapters | P4a, and **P5a** for private repository credentials (see Sequencing note) |
 | P5a | Secrets, tool access and enforcement | A credential is stored once and never shown again; a tool is connected and what it can reach is listed; rules say what each agent may do with it; a call that writes stops and shows the operator the call itself | A6 tool-access model, stdio templates, runtime slots, rate limits, action requests and audit; A2 secrets rows; A1 connections and secrets pages | P3 |
 | P5b | Connectors and channels | The app gallery and connect wizard, the aggregators, the MCP gateways in and out, and the channels an agent reaches people through | A6 app catalog and aggregator rows, A2 webhooks, A1 apps gallery | P5a |
-| P6 | Skills, plugins, routines, pipelines, auth, remaining surfaces | Skill catalog and studio, plugin system, routines, cases and pipelines, decisions and status cards, board chat and artifacts, agent chat, timeline, inbox mechanics, company export/import, real auth with invites and roles, instance settings and backups | A7 skills/plugins/auth/instance, A2 plugins/skills/auth/instance/other resources, A1 remaining pages | P3, P5a |
+| P6a | Live feedback | The operator can tell, from wherever they are, that work is moving and that what they just did landed: toasts for tasks they are part of, a standing signal that something is running, and a visible answer-to-wake handoff | A7 live-feedback rows, B12 | P2 (runs), P3 (decisions) |
+| P6b | Skills, plugins, routines, pipelines, auth, remaining surfaces | Skill catalog and studio, plugin system, routines, cases and pipelines, decisions and status cards, board chat and artifacts, agent chat, timeline, inbox mechanics, company export/import, real auth with invites and roles, instance settings and backups | A7 skills/plugins/auth/instance, A2 plugins/skills/auth/instance/other resources, A1 remaining pages | P3, P5a |
 | P7 | The supervisor | Stuck work is detected, explained in one sentence, and resolved automatically where safe; the operator is asked one question when needed and the answer is remembered | the stuck-work table in the comparison document, every row | P2 (sentence), P3 (safe actions), P4a/P4b–P5 (coverage) |
 | P8 | Hindsight as the system of record | Task outputs live in Hindsight by design rather than by convention; agents improve from feedback and measured signals; retention costs what it should | no inventory row: this is past parity | P7 |
 
@@ -166,7 +167,19 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 - Everything here plugs into the seams P5a built: an aggregator is an application whose connections carry catalogue entries, a gateway adds its columns to `tool_invocations`, and a channel is a connection with a purpose. None of it needs a migration of what P5a shipped.
 - Review: connect one aggregator and one channel and have an agent use each from a task.
 
-## P6: skills, plugins, routines, pipelines, auth, remaining surfaces
+## P6a: live feedback
+
+Small, and ahead of the rest of P6 because an operator hits it in the first five minutes. Three things, all found by walking the product rather than by a test.
+
+- **Toasts for work the operator is part of.** Paperclip's rule is the valuable part and is worth copying exactly: a toast is personal, not a company feed. A task qualifies when the viewer created it, is its assignee, has commented on it, or is explicitly mentioned. The viewer's own actions stay quiet, the task already on screen stays quiet, a failed or cancelled run toasts and a successful one does not. Eligibility is a gate, not a promise that every event shows.
+- **A standing signal that something is running.** Today the live-run list exists on the Overview and nowhere else, and the sidebar carries one badge for the inbox. From any other page the product looks idle while agents work.
+- **The handoff after an answer.** Answering clears the decision and enqueues the wake, and then nothing says so. The operator is left asking the question this whole project exists to kill: is it my move? The answer is already in the data — the wake is queued — so this is a matter of showing it, not of computing it.
+
+The last one is the one to do first. It is the smallest, and it closes the gap the operator actually reported.
+
+**Not a toast for everything.** The reason to copy Paperclip's eligibility rules rather than announce all activity is that a feed of everything is the same as no feed: it gets ignored, and then a real one is missed. The same reasoning as the stall sentence — say it only when it is true and only to the person it is true for.
+
+## P6b: skills, plugins, routines, pipelines, auth, remaining surfaces
 
 - Skills: catalog with frontmatter contract, git-backed sources, studio with test inputs and runs, versions, stars, comments, company policy, team catalog installs, shipped first-party skills under Hindsight names.
 - Plugins: SDK, scaffolder, install and lifecycle, config, jobs and runs, logs, webhooks, pages, bridge streams, managed resources, database namespaces.
@@ -177,7 +190,7 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 ## P7: the supervisor
 
-The enhancement, grown across P2–P6 and completed here.
+The enhancement, grown across P2–P6b and completed here.
 
 - **Detect:** every stall cause in the comparison table, plus the ones only visible across runs (an agent that keeps producing empty turns, a task bouncing between two agents, a question nobody answered).
 - **Explain:** one sentence per stall, in the user's words, on the task, the board, the agent, and the inbox. Never a code, never a transcript.
