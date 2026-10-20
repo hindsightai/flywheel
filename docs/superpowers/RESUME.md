@@ -109,6 +109,32 @@ HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a \
 
 Expect four passing tests in roughly 60 to 90 seconds, plus two printed lines recording what Modal actually says when a sandbox is terminated twice. It leaves behind only an app named `hindsight-os-live-test`, which costs nothing while no sandbox runs. Note the trap: adding a bare `--` before the filter makes the runner hang.
 
+### Known and not fixed: a task gets more expensive every time it runs
+
+Measured on a real company, five runs on one onboarding task:
+
+| Run | Input tokens | Cached input |
+| --- | --- | --- |
+| 1 | 17,853 | 133,888 |
+| 2 | 24,541 | 256,896 |
+| 3 | 28,643 | 362,880 |
+| 4 | 31,571 | 440,192 |
+| 5 | 33,591 | 521,728 |
+
+Every run on a task resumes the same coding-tool session (`agent_task_sessions` holds one row per agent and task,
+and the adapter passes `resume <id>`), so each run replays the whole conversation. The cost of the next run is a
+function of everything that has happened on the task so far, and it only goes up. On a subscription account that
+shows up as `429 Too Many Requests` long before it shows up as money.
+
+Resuming is deliberate and Paperclip does the same — the agent remembering what it already did is the point. What is
+missing is any ceiling: nothing compacts the session, starts a fresh one when it grows past a threshold, or tells
+the operator that a task has become expensive to continue. **A long-lived task is currently unbounded.**
+
+The wake folding fixed alongside this note removes the multiplier, not the growth: three approvals in two seconds
+used to produce three runs of 363k, 440k and 522k cached tokens, and now produce one. The growth itself is still
+there and should be designed, not patched — it belongs with P8's retention work, which is already about not paying
+for more context than the work needs.
+
 ### Carry forward into P4b
 
 These were learned while building P4a and still bear on the next phase. The provider and lease notes are the ones P4b will trip over.

@@ -57,6 +57,41 @@ describe("wake enqueue", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason.code).toBe("deferred");
   });
 
+  /**
+   * Several things happening while a run is in flight must add up to one more run, not one each.
+   *
+   * A real company approved three hires within two seconds. The first wake started a run, the other two were
+   * deferred behind it, and the task then ran three times in twenty-six seconds. Every run resumes the same
+   * coding-tool session, so each one replayed the whole conversation — the cached input went 363k, 440k, 522k —
+   * and the next wake came back `429 Too Many Requests`. One run would have done the same work for the first of
+   * those three bills.
+   */
+  it("everything deferred behind a run comes back as one wake, not one each", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick(); // the assignment wake becomes a running (fake, sleeping) run
+    for (const body of ["First", "Second", "Third"]) {
+      await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body });
+    }
+    expect((await wakesFor(agent.id)).filter((w) => w.status === "deferred")).toHaveLength(3);
+
+    ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+
+    const after = await wakesFor(agent.id);
+    const pending = after.filter((w) => w.status === "pending");
+    const folded = after.filter((w) => w.status === "coalesced");
+    expect(pending).toHaveLength(1);
+    expect(folded).toHaveLength(2);
+    expect(folded.every((w) => w.coalescedIntoId === pending[0]?.id)).toBe(true);
+    // The oldest survives, so nothing that was waiting loses its place.
+    expect(pending[0]?.reason).toBe("commented");
+    expect(pending[0]?.coalescedCount).toBe(2);
+    // Every comment that waited is still named, so the run's prompt can show all three.
+    expect((pending[0]?.payload as { commentIds?: string[] }).commentIds).toHaveLength(3);
+  });
+
   it("a mention of a non-assignee is recorded and refused; a comment by the agent itself wakes nobody", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
