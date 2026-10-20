@@ -20,6 +20,10 @@ export const sentences = {
   lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this company.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
+  /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
+  toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
+  toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
+  argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
 };
 
 /** One verb per claim, used by `notAllowed`. A claim with no verb reads as its own name, which is a bug worth seeing. */

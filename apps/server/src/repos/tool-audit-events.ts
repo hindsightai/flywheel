@@ -12,9 +12,15 @@ export async function insertAuditEvent(tx: Executor, row: NewToolAuditEventRow):
 }
 
 /** Newest first, because the question a reader has is always "what just happened". */
-export async function listAuditEvents(db: Executor, companyId: string, filter: { connectionId?: string | undefined; limit?: number | undefined } = {}): Promise<ToolAuditEventRow[]> {
+export async function listAuditEvents(
+  db: Executor,
+  companyId: string,
+  filter: { connectionId?: string | undefined; type?: string | undefined; invocationId?: string | undefined; limit?: number | undefined } = {},
+): Promise<ToolAuditEventRow[]> {
   const where: SQL[] = [eq(toolAuditEvents.companyId, companyId)];
   if (filter.connectionId) where.push(eq(toolAuditEvents.connectionId, filter.connectionId));
+  if (filter.type) where.push(eq(toolAuditEvents.type, filter.type));
+  if (filter.invocationId) where.push(eq(toolAuditEvents.invocationId, filter.invocationId));
   return db
     .select()
     .from(toolAuditEvents)

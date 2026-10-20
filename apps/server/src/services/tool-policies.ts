@@ -1,10 +1,14 @@
 import { newId, type Database } from "@hindsight-os/db";
 import {
   decideToolAccess,
+  matchesSelector,
+  rateLimitCounter,
+  TOOL_RATE_WINDOW_KINDS,
   ToolRateLimitConfig,
   type Actor,
   type ToolAccessDecision,
   type ToolAccessSnapshot,
+  type ToolCallTarget,
   type ToolPolicy,
   type ToolPolicyCreate,
   type ToolPolicyTest,
@@ -19,7 +23,7 @@ import { findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import * as policies from "../repos/tool-policies";
-import { consumeCounter, rateWindow } from "../repos/tool-rate-limits";
+import { consumeCounter, rateWindow, readCounts } from "../repos/tool-rate-limits";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { TrustService } from "./trust";
 
@@ -44,6 +48,19 @@ export interface RateLimitVerdict {
   count: number;
   limited: boolean;
   resetAt: Date;
+}
+
+/**
+ * One rate-limit rule as it applies to one call: the counter it reads, the window it reads it in, and the key the
+ * decision's `counters` map holds it under. The invocation path reads these, decides, and only then spends them.
+ */
+export interface RateLimitTarget {
+  policyId: string;
+  counterKey: string;
+  windowKind: ToolRateWindowKind;
+  windowStartAt: Date;
+  resetAt: Date;
+  snapshotKey: string;
 }
 
 /** What a decision was made about, so the caller that asked for it does not load the row a second time. */
@@ -318,6 +335,32 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     },
 
     // ---- The counters ----
+
+    /**
+     * What every rate-limit rule that matches this call has already spent in its current window, in the shape
+     * `decideToolAccess` reads, plus the targets to spend if the decision comes back `allow`. The invocation path
+     * asks this *before* `decide` and spends nothing: a refusal must not cost the agent part of its allowance,
+     * which is only possible because reading and consuming are two steps.
+     *
+     * Which rules match is decided by `matchesSelector` and which counter each reads by `rateLimitCounter`, both
+     * imported from the same module the decision itself uses — so the counter this reads and the counter the
+     * decision looks up can never be two different strings.
+     */
+    async counters(companyId: string, call: ToolCallTarget, now: Date = new Date()): Promise<{ counters: Record<string, number>; targets: RateLimitTarget[] }> {
+      const enabled = await policies.listEnabledPolicyInputs(db, companyId);
+      const targets: RateLimitTarget[] = enabled
+        .filter((policy) => policy.type === "rate_limit" && policy.enabled && matchesSelector(policy.selector, call))
+        .map((policy) => {
+          const { counterKey, snapshotKey } = rateLimitCounter(policy, call);
+          const windowKind = (TOOL_RATE_WINDOW_KINDS as readonly string[]).includes(String(policy.config.windowKind)) ? (policy.config.windowKind as ToolRateWindowKind) : "day";
+          const { start, reset } = rateWindow(windowKind, now);
+          return { policyId: policy.id, counterKey, windowKind, windowStartAt: start, resetAt: reset, snapshotKey };
+        });
+      const counts = await readCounts(db, companyId, targets);
+      const counters: Record<string, number> = {};
+      for (const target of targets) counters[target.snapshotKey] = counts[`${target.policyId}:${target.counterKey}`] ?? 0;
+      return { counters, targets };
+    },
 
     /**
      * Spend one unit of this policy's window. The increment and the read are one statement (see `consumeCounter`),

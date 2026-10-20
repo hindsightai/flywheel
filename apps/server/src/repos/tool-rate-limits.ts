@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { newId, toolRateLimitCounters, type Executor } from "@hindsight-os/db";
 import { utcWindow, type ToolRateWindowKind } from "@hindsight-os/shared";
 
@@ -21,6 +21,40 @@ export async function consumeCounter(
     })
     .returning({ count: toolRateLimitCounters.count });
   return row?.count ?? 1;
+}
+
+/**
+ * What these windows have already spent, keyed `${policyId}:${counterKey}`. A read, never a write: the invocation
+ * path decides on these counts and only spends a window once the decision came back `allow`, which is why reading
+ * and consuming are two separate statements rather than one.
+ */
+export async function readCounts(
+  db: Executor,
+  companyId: string,
+  targets: ReadonlyArray<{ policyId: string; counterKey: string; windowKind: ToolRateWindowKind; windowStartAt: Date }>,
+): Promise<Record<string, number>> {
+  if (targets.length === 0) return {};
+  const rows = await db
+    .select({ policyId: toolRateLimitCounters.policyId, counterKey: toolRateLimitCounters.counterKey, count: toolRateLimitCounters.count })
+    .from(toolRateLimitCounters)
+    .where(
+      and(
+        eq(toolRateLimitCounters.companyId, companyId),
+        or(
+          ...targets.map((t) =>
+            and(
+              eq(toolRateLimitCounters.policyId, t.policyId),
+              eq(toolRateLimitCounters.counterKey, t.counterKey),
+              eq(toolRateLimitCounters.windowKind, t.windowKind),
+              eq(toolRateLimitCounters.windowStartAt, t.windowStartAt),
+            ),
+          ),
+        ),
+      ),
+    );
+  const counts: Record<string, number> = {};
+  for (const row of rows) counts[`${row.policyId}:${row.counterKey}`] = row.count;
+  return counts;
 }
 
 /**

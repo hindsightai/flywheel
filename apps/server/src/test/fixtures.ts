@@ -203,6 +203,52 @@ export async function aPolicy(ctx: TestContext, companyId: string, body: Record<
   return (await res.json()) as { id: string; name: string; priority: number; policyType: string };
 }
 
+// ---- P5a Task 9: everything the agent door needs, in one call ----
+
+export interface AGrantedCatalogOptions extends AConnectionOptions {
+  /** The upstream tool name an unbound default-deny profile includes. Omit for no include at all. */
+  include?: string;
+  /** "allow" makes the bound profile permit everything it does not exclude; the default is "deny". */
+  defaultAction?: "allow" | "deny";
+  /** Start a run and return a run-bound key. `false` returns a standing key with no run header. */
+  withRun?: boolean;
+  /** Claims to take away, for the "needs tools:read" test. */
+  revokeClaims?: string[];
+}
+
+/**
+ * Everything the agent door needs in one call: a refreshed catalog, an organization grant, a profile bound to the
+ * agent, the two tool claims, and (by default) a running run with a bound key.
+ *
+ * The claims are the part that is easy to get wrong. `effectiveClaims` is preset ∪ extras ∖ revocations and
+ * `PRESET_CLAIMS.low_trust_review` is `[]`, so a reviewed agent has no `tools:use` unless something grants it — and
+ * then `trust.requireClaims` answers `403 missing_claim` before `decideToolAccess` is ever called, no invocation row
+ * is written, and a test that meant to exercise the `allowedToolClasses` fence fails for the wrong reason. So both
+ * claims are granted as extras on every agent this makes, reviewed or not, and `opts.revokeClaims` takes one away.
+ */
+export async function aGrantedCatalog(ctx: TestContext, toolNames: string[], opts: AGrantedCatalogOptions = {}) {
+  const base = await aCatalog(ctx, toolNames, { ...opts, grantTo: "organization", withTask: true });
+  const { company, agent, task } = base;
+
+  const trust = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:read", "tools:use"],
+    ...(opts.revokeClaims ? { revokedClaims: opts.revokeClaims } : {}),
+  });
+  if (trust.status !== 200) throw new Error(`aGrantedCatalog: trust patch answered ${trust.status}: ${await trust.text()}`);
+
+  const profile = await aProfile(ctx, company.id, { key: "bound", name: "Bound", defaultAction: opts.defaultAction ?? "deny" }, { bindTo: agent.id });
+  if (opts.include) {
+    const entry = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { toolName: opts.include } });
+    if (entry.status !== 201) throw new Error(`aGrantedCatalog: profile entry answered ${entry.status}: ${await entry.text()}`);
+  }
+
+  // withRun defaults to true: `POST …/tools/{name}/call` goes through `requireRun`.
+  const wantsRun = opts.withRun !== false;
+  const run = wantsRun ? await startRun(ctx, company.id, agent.id, task!.id) : null;
+  const key = run ? boundAgent(agent.apiKey.token, run.id) : asAgent(agent.apiKey.token);
+  return { ...base, profile, run, key };
+}
+
 // ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
 
 export interface AnAgentOnATaskOptions {

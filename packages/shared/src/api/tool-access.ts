@@ -153,9 +153,19 @@ export const ToolInvocationSummary = z
   .meta({ id: "ToolInvocationSummary" });
 export type ToolInvocationSummary = z.infer<typeof ToolInvocationSummary>;
 export const ToolInvocationList = z.object({ items: z.array(ToolInvocationSummary) }).meta({ id: "ToolInvocationList" });
+/**
+ * One step of one call. Deliberately *not* a registered component: it exists only inside the detail below, and a
+ * second name in the schema list for a shape nobody fetches on its own is a name a reviewer has to place.
+ * `data` carries shapes and sizes — which key was resolved, how many bytes came back — and never a value.
+ */
+const ToolCallEventItem = z.object({ id: Id, invocationId: Id, seq: z.number().int().positive(), kind: z.string(), data: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime() });
+/** One call read back whole: what was decided, what happened, and in what order. */
+export const ToolInvocationDetail = z.object({ ...ToolInvocationSummary.shape, events: z.array(ToolCallEventItem) }).meta({ id: "ToolInvocationDetail" });
+export type ToolInvocationDetail = z.infer<typeof ToolInvocationDetail>;
 
 export const ToolAuditEventType = z.enum(["catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied", "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited", "runtime_started", "runtime_stopped", "connection_changed", "grant_changed"]);
 export const ToolAuditEvent = z.object({ id: Id, companyId: Id, type: ToolAuditEventType, outcome: z.enum(["pending", "success", "failure", "denied"]), actor: z.string().nullable(), connectionId: Id.nullable(), toolName: z.string().nullable(), invocationId: Id.nullable(), reasonCode: z.string().nullable(), details: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime() }).meta({ id: "ToolAuditEvent" });
+export type ToolAuditEvent = z.infer<typeof ToolAuditEvent>;
 export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).meta({ id: "ToolAuditEventList" });
 
 export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId: Id, approvalId: Id.nullable(), taskId: Id.nullable(), status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]), toolName: z.string(), connectionName: z.string(), argumentsPreview: z.array(z.object({ key: z.string(), value: z.string() })), riskLevel: ToolRiskLevelSchema, expiresAt: z.iso.datetime(), decidedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolActionRequest" });

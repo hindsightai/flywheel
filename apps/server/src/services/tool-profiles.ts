@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { newId, type Database } from "@hindsight-os/db";
 import {
   decideToolAccess,
@@ -354,10 +355,16 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
       return { items, since: since?.toISOString() ?? null };
     },
 
-    /** Accept what has arrived: the list is empty until the next thing does. */
+    /**
+     * Accept what has arrived: the list is empty until the next thing does.
+     *
+     * The stamp comes from the *database* clock, not this process's. `firstSeenAt` and `updatedAt` on a catalog row
+     * are Postgres defaults, and `newTools` compares them with this value — a `new Date()` here would compare two
+     * clocks, and a container a millisecond ahead of the host would leave a tool pending that was just reviewed.
+     */
     async reviewNewTools(companyId: string, profileId: string): Promise<ToolProfile> {
       await requireProfile(companyId, profileId);
-      const row = await profiles.updateProfile(db, companyId, profileId, { newToolsReviewedAt: new Date() });
+      const row = await profiles.updateProfile(db, companyId, profileId, { newToolsReviewedAt: sql`now()` as unknown as Date });
       if (!row) throw new NotFoundError("No such profile", { profileId });
       deps.log.info("tool profile new-tools reviewed", { companyId, profileId });
       return profileView(row);

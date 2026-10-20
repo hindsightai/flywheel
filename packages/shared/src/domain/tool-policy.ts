@@ -92,7 +92,22 @@ export function classifyRisk(tool: { name: string; annotations?: { readOnlyHint?
   return "read";
 }
 
-const matches = (selector: ToolSelector, s: ToolAccessSnapshot): boolean =>
+/**
+ * The part of a snapshot a selector and a counter key are computed from. `ToolAccessSnapshot` satisfies it
+ * structurally; the narrower type exists so the invocation path can ask "which rules match this call?" without
+ * having to invent a trust preset it does not need.
+ */
+export interface ToolCallTarget {
+  entry: Pick<ToolAccessSnapshot["entry"], "id" | "connectionId" | "applicationKey" | "toolName" | "riskLevel">;
+  agent: { id: string };
+}
+
+/**
+ * Whether one selector matches the call a snapshot describes. Exported because the invocation path has to know
+ * *which* rate-limit rules apply before it spends any of their windows, and a second implementation of "does this
+ * rule match?" would be a second answer to the question the decision below asks.
+ */
+export const matchesSelector = (selector: ToolSelector, s: ToolCallTarget): boolean =>
   (selector.applicationKey === undefined || selector.applicationKey === s.entry.applicationKey)
   && (selector.connectionId === undefined || selector.connectionId === s.entry.connectionId)
   && (selector.catalogEntryId === undefined || selector.catalogEntryId === s.entry.id)
@@ -100,11 +115,18 @@ const matches = (selector: ToolSelector, s: ToolAccessSnapshot): boolean =>
   && (selector.riskLevel === undefined || selector.riskLevel === s.entry.riskLevel)
   && (selector.agentId === undefined || selector.agentId === s.agent.id);
 
-const rateKey = (policy: ToolPolicyInput, s: ToolAccessSnapshot): string => {
+/**
+ * Which counter one rate-limit rule reads for this call. `counterKey` is what the stored row is keyed by and
+ * `snapshotKey` is what `ToolAccessSnapshot.counters` is keyed by — one function so the value the invocation path
+ * increments and the value the decision reads can never be two different strings.
+ */
+export function rateLimitCounter(policy: ToolPolicyInput, s: ToolCallTarget): { scope: string; scopeId: string; counterKey: string; snapshotKey: string } {
   const scope = String(policy.config.scope ?? "agent");
   const scopeId = scope === "agent" ? s.agent.id : scope === "connection" ? s.entry.connectionId : "company";
-  return `${policy.id}:${scope}:${scopeId}`;
-};
+  return { scope, scopeId, counterKey: `${scope}:${scopeId}`, snapshotKey: `${policy.id}:${scope}:${scopeId}` };
+}
+
+const rateKey = (policy: ToolPolicyInput, s: ToolAccessSnapshot): string => rateLimitCounter(policy, s).snapshotKey;
 
 const at = (decision: ToolPolicyDecision, reason: ToolDecisionReason, policyIds: string[], profileIds: string[]): ToolAccessDecision => ({ decision, reason, policyIds, profileIds });
 
@@ -124,7 +146,7 @@ export function decideToolAccess(s: ToolAccessSnapshot): ToolAccessDecision {
   }
 
   const profileIds = s.profiles.map((p) => p.id);
-  const ordered = [...s.policies].filter((p) => p.enabled && matches(p.selector, s)).sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1));
+  const ordered = [...s.policies].filter((p) => p.enabled && matchesSelector(p.selector, s)).sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1));
   const explicitBlock = ordered.find((p) => p.type === "block") ?? null;
 
   for (const policy of ordered) {
@@ -147,10 +169,10 @@ export function decideToolAccess(s: ToolAccessSnapshot): ToolAccessDecision {
   // An exclude always beats an include, and it does so across every profile bound to the agent — otherwise a
   // profile whose default is allow would quietly undo the one the operator wrote the exclusion into, and "deny this
   // tool to this agent" would depend on which profile happened to be consulted first.
-  const excluded = s.profiles.some((p) => p.entries.some((e) => e.effect === "exclude" && matches(e.selector, s)));
+  const excluded = s.profiles.some((p) => p.entries.some((e) => e.effect === "exclude" && matchesSelector(e.selector, s)));
   if (!excluded) {
     for (const profile of s.profiles) {
-      if (profile.defaultAction === "allow" || profile.entries.some((e) => e.effect === "include" && matches(e.selector, s))) return at("allow", "profile", [], [profile.id]);
+      if (profile.defaultAction === "allow" || profile.entries.some((e) => e.effect === "include" && matchesSelector(e.selector, s))) return at("allow", "profile", [], [profile.id]);
     }
   }
 

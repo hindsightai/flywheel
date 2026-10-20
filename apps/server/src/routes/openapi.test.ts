@@ -29,6 +29,8 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/tasks/{id}/release",
       "/api/v1/agents/me/tasks/{id}/request-review",
       "/api/v1/agents/me/tasks/{id}/schedule-wake",
+      "/api/v1/agents/me/tools",
+      "/api/v1/agents/me/tools/{name}/call",
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
       "/api/v1/companies/{companyId}/activity",
@@ -124,6 +126,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks/{id}/thread",
       "/api/v1/companies/{companyId}/tool-applications",
       "/api/v1/companies/{companyId}/tool-applications/{id}",
+      "/api/v1/companies/{companyId}/tool-audit",
       "/api/v1/companies/{companyId}/tool-connections",
       "/api/v1/companies/{companyId}/tool-connections/{id}",
       "/api/v1/companies/{companyId}/tool-connections/{id}/catalog",
@@ -134,6 +137,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations",
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations/{delegationId}",
       "/api/v1/companies/{companyId}/tool-connections/{id}/health-check",
+      "/api/v1/companies/{companyId}/tool-invocations",
+      "/api/v1/companies/{companyId}/tool-invocations/{id}",
       "/api/v1/companies/{companyId}/tool-policies",
       "/api/v1/companies/{companyId}/tool-policies/reorder",
       "/api/v1/companies/{companyId}/tool-policies/test",
@@ -387,6 +392,17 @@ describe("OpenAPI document", () => {
       "ToolPolicyReorder",
       "ToolPolicyTest",
       "ToolPolicyTestResult",
+      // P5a Task 9: the agent door, and the two things an operator reads a call back through.
+      "AgentTool",
+      "AgentToolList",
+      "AgentToolCall",
+      "AgentToolResult",
+      "ToolValueSummary",
+      "ToolInvocationSummary",
+      "ToolInvocationList",
+      "ToolInvocationDetail",
+      "ToolAuditEvent",
+      "ToolAuditEventList",
     ];
     // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
     // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.

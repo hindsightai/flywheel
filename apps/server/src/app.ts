@@ -19,6 +19,7 @@ import { activityRoutes } from "./routes/activity";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
+import { agentToolRoutes } from "./routes/agent-tools";
 import { approvalRoutes } from "./routes/approvals";
 import { budgetRoutes } from "./routes/budgets";
 import { companyRoutes } from "./routes/companies";
@@ -39,6 +40,7 @@ import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
 import { toolApplicationRoutes } from "./routes/tool-applications";
+import { toolAuditRoutes } from "./routes/tool-audit";
 import { toolConnectionRoutes } from "./routes/tool-connections";
 import { toolPolicyRoutes } from "./routes/tool-policies";
 import { toolProfileRoutes } from "./routes/tool-profiles";
@@ -72,6 +74,7 @@ import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
+import { createToolInvocationsService } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
@@ -204,6 +207,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // reads them; the profiles read the policies back through `repos/tool-policies.ts`, so there is one reader of the
   // enabled rules and no cycle between the two services.
   const toolPolicies = createToolPoliciesService({ db: deps.db, log: deps.log, toolProfiles, trust });
+  // The point of the whole phase: the one place a tool call happens. It decides through `toolPolicies.decide` —
+  // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
+  // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
+  const toolInvocations = createToolInvocationsService({ db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets });
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
@@ -226,12 +233,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -283,6 +290,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
   app.route("/", toolProfileRoutes({ toolProfiles }));
   app.route("/", toolPolicyRoutes({ toolPolicies, currentActor }));
+  app.route("/", toolAuditRoutes({ toolInvocations }));
+  app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {

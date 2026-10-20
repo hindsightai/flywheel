@@ -48,8 +48,14 @@ export interface CallableCatalogItem {
 const SESSION_TIMEOUT_MS = 20_000;
 
 /**
- * A URL can carry a token in its query string or its userinfo, and a failure message goes into the database and
- * onto a page. So every message a session failure produces passes through here first.
+ * A URL can carry a token in its query string or its userinfo, and a failure message goes into the database, onto
+ * a page, and back to the agent as the sentence it reads. So every message an upstream failure produces passes
+ * through here first — the health check (Task 6) and the invocation path (Task 9) both.
+ *
+ * Four passes, in order: every URL loses its userinfo and its query string; everything after the first newline
+ * goes, because a stack trace is not a sentence; the whole thing is capped; and any run of 32 or more opaque
+ * characters left over is replaced, because a long token in an upstream error is the most likely way a credential
+ * escapes and this is cheaper than hoping it does not.
  */
 export function sanitizeFailure(message: string): string {
   return message
@@ -61,7 +67,10 @@ export function sanitizeFailure(message: string): string {
         return "[url]";
       }
     })
-    .slice(0, 500);
+    .split("\n")[0]!
+    .trim()
+    .slice(0, 300)
+    .replace(/[A-Za-z0-9_-]{32,}/g, "***");
 }
 
 export function createToolConnectionsService(deps: ToolConnectionsDeps) {
@@ -332,6 +341,28 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
           connectionName: r.connectionName,
           updatedAt: r.row.updatedAt.toISOString(),
         }));
+    },
+
+    /**
+     * Every credential key this connection names that the vault has nothing behind. Exposed because the
+     * invocation path (Task 9) asks the same question before it opens anything: a call that would fail upstream
+     * for a missing credential should say so without reaching the connector at all, and the honest answer must be
+     * the same one the health check gives.
+     */
+    async missingCredentials(companyId: string, connectionId: string): Promise<string[]> {
+      const connection = await requireConnection(companyId, connectionId);
+      return missingCredentialKeys(companyId, connection.row);
+    },
+
+    /**
+     * A session for one connection, with credentials the caller has already resolved. The one place `openSession`
+     * is reachable from outside this service, so the `__connectionId` plumbing, the transport choice and the
+     * deadline stay in one function: Task 11 replaces its body for `local_stdio` (a reused runtime slot) and no
+     * call site moves.
+     */
+    async openCallSession(companyId: string, connectionId: string, credentials: Record<string, string>): Promise<McpSession> {
+      const connection = await requireConnection(companyId, connectionId);
+      return openSession(connection.row, credentials);
     },
 
     /** The operator's correction: the derived effect was wrong, or this tool should not be offered at all. */
