@@ -30,6 +30,7 @@ describe("BlockedReasonCode", () => {
       "admission_lock",
       "no_harness",
       "setup_invalid",
+      "setup_invalid_default",
       "upstream_error",
       "environment_unavailable",
       "stopped_inactive",

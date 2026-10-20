@@ -92,20 +92,41 @@ describe("result contract", () => {
     expect((await task(t.id)).blockedReason.code).toBe("auth_required");
   });
   it("a setup the coding tool refuses blocks once with setup_invalid, schedules no retry, and puts no machine output in the params", async () => {
-    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    // An agent that chose something of its own, so the agent page has a value on it to change.
+    const configured = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: { model: "gpt-5.5" } } })).id;
+    const t = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: configured }, status: "todo" });
     // What codex hands back for a model the account cannot use: the provider's envelope, already unwrapped by the adapter.
     ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." });
     await run();
     const failed = await latestRun(t.id);
     expect(failed).toMatchObject({ status: "failed", failureCode: "setup_invalid", attempt: 1, retryAt: null });
     const reason = (await task(t.id)).blockedReason;
-    expect(reason).toMatchObject({ code: "setup_invalid", params: { agent: "Writer", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" } });
-    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}`)).json();
+    expect(reason).toMatchObject({ code: "setup_invalid", params: { agent: "Editor", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" } });
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${configured}`)).json();
     expect(a.runtime.blockedReason.code).toBe("setup_invalid");
     expect(a.runtime.lastError).toBeNull(); // a setup problem is not an error to clear
     // Nothing more is queued: another tick must not start a second attempt.
     await run();
     expect((await latestRun(t.id)).id).toBe(failed.id);
+  });
+
+  /**
+   * The same refusal for an agent that set nothing of its own. This is what a newly hired CEO looks like, and it is
+   * the case that reached a real operator: the sentence sent them to an agent page whose fields were all empty, so
+   * "change its setup" named nothing they could see. The code differs so the sentence can say where the value came
+   * from; everything else about the stall is identical, including that it is theirs to clear.
+   */
+  it("the same refusal for an agent that set nothing of its own says so instead, and is still the operator's", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." });
+    await run();
+    expect(await latestRun(t.id)).toMatchObject({ status: "failed", failureCode: "setup_invalid", retryAt: null });
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "setup_invalid_default", params: { agent: "Writer", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" } });
+    expect(isNeedsYou(reason)).toBe(true);
+    // The agent card says it too: a setup the tool refuses applies to every task this agent holds.
+    const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agentId}`)).json();
+    expect(a.runtime.blockedReason.code).toBe("setup_invalid_default");
   });
   it("a run that failed before it produced anything is parked for a retry, and the sentence carries the time of it", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
@@ -147,7 +168,7 @@ describe("result contract", () => {
     ctx.fakeAdapter.behave({ failWith: "setup_invalid", failMessage: '{"type":"error","status":400}' });
     await run();
     const reason = (await task(t.id)).blockedReason;
-    expect(reason.code).toBe("setup_invalid");
+    expect(reason.code).toBe("setup_invalid_default"); // the fixture agent sets nothing of its own
     expect(reason.params.detail).toBeUndefined();
     expect(JSON.stringify(reason.params)).not.toContain("status");
   });

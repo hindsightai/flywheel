@@ -1,4 +1,4 @@
-import { BLOCKED_REASON_CODES } from "@hindsight-os/shared";
+import { BLOCKED_REASON_CODES, isNeedsYou } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
 import { renderBlockedSentence } from "./blocked-reason";
 
@@ -34,6 +34,24 @@ describe("blocked reason sentences", () => {
     );
     expect(renderBlockedSentence({ code: "setup_invalid", params: { agent: "Engineer" }, since: at })).toBe("Engineer's coding tool refused its setup: no reason was given. Change its setup on the agent page, then start it again.");
   });
+
+  /**
+   * The same refusal, for an agent that set nothing of its own. "Change its setup on the agent page" would send the
+   * operator to a page with an empty field and no explanation, which is what actually happened to one: a first run
+   * died on a model Hindsight OS had never chosen. This sentence says where the value came from instead.
+   */
+  it("says where a refused setting came from when the agent page has nothing on it to change", () => {
+    const at = "2026-10-19T00:00:00.000Z";
+    expect(renderBlockedSentence({ code: "setup_invalid_default", params: { agent: "CEO", detail: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account" }, since: at })).toBe(
+      "CEO's coding tool refused its setup: The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account. Nothing on its agent page chose this, so it came from the coding tool's own defaults. Set what it should use there, then start it again.",
+    );
+    const sentences = (messages as { blocked: Record<string, string> }).blocked;
+    // It must not tell the operator to change something, which is the whole difference between the two.
+    expect(sentences.setup_invalid_default).not.toMatch(/change its setup/i);
+    // Both are the operator's: no number of retries fixes a setup, so neither may wait for the system.
+    expect(sentences.setup_invalid_default).not.toMatch(/retr|automatic/i);
+    expect(isNeedsYou({ code: "setup_invalid_default", params: {} })).toBe(true);
+  });
   it("a failed run promises a retry only when it carries the time of one, and says what to do when it does not", () => {
     const at = "2026-10-19T00:00:00.000Z";
     const sentences = (messages as { blocked: Record<string, string> }).blocked;
@@ -60,7 +78,7 @@ describe("blocked reason sentences", () => {
   it("every sentence that shows `{detail}` still reads as one sentence when the server could not extract a message", () => {
     const sentences = (messages as { blocked: Record<string, string> }).blocked;
     const withDetail = BLOCKED_REASON_CODES.filter((code) => sentences[code]?.includes("{detail}"));
-    expect(withDetail).toEqual(["agent_error", "adapter_failed", "run_incomplete", "retry_exhausted", "agent_blocked", "setup_invalid", "supervisor_retried_failed"]);
+    expect(withDetail).toEqual(["agent_error", "adapter_failed", "run_incomplete", "retry_exhausted", "agent_blocked", "setup_invalid", "setup_invalid_default", "supervisor_retried_failed"]);
     // The server drops machine output rather than passing it as a param (apps/server/src/runtime/detail.ts), so every one of these renders without it.
     for (const code of withDetail) {
       const sentence = renderBlockedSentence({ code, params: { agent: "Engineer", attempts: 3 }, since: "2026-10-19T00:00:00.000Z" });
