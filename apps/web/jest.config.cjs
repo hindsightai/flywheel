@@ -1,3 +1,8 @@
+// Times render in the reader's own zone now (src/lib/format.ts), so a suite with expected strings like
+// "Oct 19, 2026, 4:04 PM" needs a fixed clock or it passes only in the zone it was written in. Set before the
+// environment is built so Intl picks it up.
+process.env.TZ = "UTC";
+
 const nextJest = require("next/jest");
 const createJestConfig = nextJest({ dir: "./" });
 
