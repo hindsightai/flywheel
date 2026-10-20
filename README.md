@@ -91,6 +91,23 @@ detected, lets you change it, and has a "Test setup" button that reports in sent
 Hindsight OS over its own API key and a small tool set, which is how its comments, status changes, documents, and
 subtasks arrive attributed to it.
 
+**Where an agent runs.** An *environment* is a named place work happens, and every company gets one called `Local`
+the moment it is created — the machine the server runs on, which is what happened before environments existed. Add
+another on `/c/<slug>/environments` and point an agent at it with "Where it runs" on the agent page; an agent with no
+environment of its own runs in the company's default, so nothing changes until you choose otherwise.
+
+There are three drivers. `local` runs the command here. `ssh` runs it on a machine you already have. `sandbox` asks a
+provider to make one on demand, and two providers ship: **Kubernetes** (`docs/environments/kubernetes.md`), which
+needs no vendor account, and **Modal** (`docs/environments/modal.md`), which you can point at your own account and
+watch work. A provider declares what it supports and the page offers only that, so there is never a button for
+something the provider cannot do. Credentials are stored in the company vault and an environment holds only the key:
+nothing anywhere returns the value behind one, and the provider is handed it server-side, never the agent.
+
+Today only the **Command** harness runs off this machine, because a coding-agent CLI has to be on the PATH of
+wherever it runs and nothing here puts it there yet; the agent page says so in one sentence rather than failing a
+run. A run takes a lease on its environment and gives it back when it ends — the environment page lists them, and a
+lease a provider refused to tear down stays on that list, with the provider's own words, until somebody ends it.
+
 **The sentence on a task.** When work is not moving, the task says why in one plain sentence — on the task, the board
 card, the agents table, and the Inbox. "Wren Ito is paused. Resume the agent to continue." is something only you can
 clear, and those group under **Needs you**. "Wren Ito is busy with another task; this one is queued behind it." is the
@@ -205,11 +222,14 @@ pnpm e2e                    # the spec §11 flow against a private server on :48
 HOS_HINDSIGHT_MODE=fake pnpm e2e   # the same flow with provisioning simulated (what CI runs)
 ```
 
-Two specs run: the P0 flow (company, agents, project, task, thread, documents, inbox) and the runtime flow (assign a
-task to an agent, watch its run and comment arrive, then pause the agent and read the sentence it leaves on the task
-and in the Inbox). The private server runs with `HOS_RUNTIME=on` and `HOS_FAKE_ADAPTER=1`, so agents run on the fake
-harness — it calls the agent API over HTTP exactly as a real one does, and no `claude` or `codex` on the machine is
-ever spawned.
+Five specs run, one per shipped sub-project: the P0 flow (company, agents, project, task, thread, documents, inbox),
+the runtime flow (assign a task to an agent, watch its run and comment arrive, then pause the agent and read the
+sentence it leaves on the task and in the Inbox), the governance flow (an approval, a question, a budget hard stop),
+the tool-access flow (a credential, a connection, the rules, an approval, a call), and the environments flow (add a
+sandbox, test it before saving, point an agent at it, and read the lease the run took and gave back). The private
+server runs with `HOS_RUNTIME=on` and `HOS_FAKE_ADAPTER=1`, so agents run on the fake harness — it calls the agent API
+over HTTP exactly as a real one does, and no `claude` or `codex` on the machine is ever spawned. The same flag
+registers a fake sandbox provider, so the environments flow opens no network connection to anybody.
 
 `pnpm e2e` needs Postgres (compose) and, in the default `real` mode, a reachable memory service at
 `HOS_HINDSIGHT_URL`. It migrates the development database, creates a company named `E2E <stamp>`, and deletes it at
