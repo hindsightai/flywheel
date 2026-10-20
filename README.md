@@ -187,6 +187,16 @@ task, and waits for the real CLI to comment back. It needs `claude` installed an
 HOS_LIVE_CLAUDE=1 pnpm --filter @hindsight-os/server exec vitest run src/routes/claude-live.test.ts
 ```
 
+And one beside it: the live Modal test, which makes a real sandbox on your own Modal account, runs a command in it,
+and terminates it. It needs both halves of a Modal token (`modal token new`, or **Settings → API tokens** in the
+dashboard) and costs a few sandbox starts. `MODAL_ENVIRONMENT` is only for an account whose workspace has a named
+environment that is not its profile default. `docs/environments/modal.md` §6 has the whole of it:
+
+```bash
+HOS_LIVE_MODAL=1 MODAL_TOKEN_ID=ak-... MODAL_TOKEN_SECRET=as-... \
+  pnpm --filter @hindsight-os/server exec vitest run src/environments/providers/modal-live.test.ts
+```
+
 ### End to end
 
 ```bash

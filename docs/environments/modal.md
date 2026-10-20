@@ -101,3 +101,44 @@ Tags are set on the create call itself, so there is no window in which an untagg
 A sandbox is terminated when the work that made it finishes. If the server is restarted mid-command, the lease
 row survives and a sweep retries the teardown; a teardown Modal keeps refusing ends up on the environment page
 with Modal's own words on it, and the sandbox lifetime above is the last backstop.
+
+## 6. Verify it yourself
+
+Three things, in this order, and nothing else.
+
+**1. Get a token.** `npx modal token new` writes one to `~/.modal.toml`, or **Settings → API tokens → New
+token** in the Modal dashboard. Two values: a token id beginning `ak-` and a token secret beginning `as-`.
+
+**2. Export them and run the one suite.**
+
+```bash
+export HOS_LIVE_MODAL=1
+export MODAL_TOKEN_ID=ak-...
+export MODAL_TOKEN_SECRET=as-...
+# optional, if the account uses a named environment other than the profile default:
+# export MODAL_ENVIRONMENT=main
+HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p4a \
+  pnpm --filter @hindsight-os/server test modal-live
+```
+
+(`test modal-live`, with no `--` before it: `pnpm … test -- modal-live` hands `vitest run` a bare `--` and it
+waits forever instead of running anything.)
+
+Four tests run against a real account in roughly 60–90 seconds — the first run can take longer, because Modal
+resolves the image once before the first sandbox starts. Nothing else is needed: the two token halves are the
+whole of it, and `MODAL_ENVIRONMENT` only matters for an account whose workspace has a named environment that is
+not its profile default. The only thing left behind is a Modal App named `hindsight-os-live-test`, which costs
+nothing when it has no running sandbox.
+
+The fourth test prints two lines rather than asserting them, because this product does not invent what Modal
+says: what a command against a released sandbox comes back with, and what `terminate` does to a sandbox that is
+already terminated. The second is the question behind **every command starts its own sandbox** above — the
+provider throws rather than guess, and that line is how a later release finds out whether it has to.
+
+**3. Then do it through the product**, which is the actual review: open **Environments → New → Sandbox →
+Modal**, paste the same two values, press **Probe**, and read the green sentence.
+
+Without `HOS_LIVE_MODAL=1` the four tests skip. Vitest's default reporter shows them only as
+`Tests 4 skipped (4)`; add `--reporter=verbose` to read the line that says which variables are missing. That is
+the same behaviour as the live `claude_local` test, and it means a fresh clone and CI stay green with no account
+at all.
