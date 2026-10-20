@@ -1,13 +1,15 @@
 import type { AgentHarness, BlockedReasonCode, BlockedReasonParams, HeartbeatPolicy, TaskStatus, WakeReason } from "@hindsight-os/shared";
 
 export interface AdmissionSnapshot {
-  agent: { id: string; name: string; status: string; pausedAt: Date | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
+  agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
   harnessConfigured: boolean;
   wake: { reason: WakeReason; taskId: string | null };
   runningRuns: number;
   runsToday: number;
   costTodayCents: number;
+  /** From `budgets.checkAdmission`: the first covering policy that refuses, or null. Loaded under the claim lock. */
+  budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams } | null;
   task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
   /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
   actionableTasks?: number | undefined;
@@ -42,7 +44,11 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (s.agent.status === "retired") return { kind: "drop", why: "agent_gone" };
   // A hire the operator has not answered yet: nothing runs for it, and the task says whose move it is.
   if (s.agent.status === "pending_approval") return { kind: "refuse", code: "hire_pending_approval", params: agentParams, keep: false, agentLevel: true };
-  if (s.agent.status === "paused" || s.agent.pausedAt) return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
+  if (s.agent.status === "paused" || s.agent.pausedAt) {
+    // A budget hard stop reads as a budget stop, with the two buttons the incident offers, not as "resume the agent".
+    if (s.agent.pauseReason === "budget") return { kind: "refuse", code: "budget_hard_stop", params: { ...agentParams, scope: s.agent.name, window: "month" }, keep: true, agentLevel: true };
+    return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
+  }
   if (s.agent.lastError) return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
   if (s.wake.reason === "timer" && !s.agent.heartbeat.enabled) return { kind: "refuse", code: "heartbeat_disabled", params: agentParams, keep: false, agentLevel: true };
 
@@ -67,6 +73,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   const policy = s.agent.heartbeat;
   if (policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: agentParams, keep: true, agentLevel: true };
   if (policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: agentParams, keep: true, agentLevel: true };
+  // The caps are the agent's own policy and are checked first, so their sentence wins when both apply.
+  if (s.budget) return { kind: "refuse", code: s.budget.code, params: { ...agentParams, ...s.budget.params }, keep: true, agentLevel: true };
 
   if (s.task && THROTTLED.includes(s.wake.reason) && s.noProgressStreak >= REWAKE_STREAK_THRESHOLD && s.lastRunFinishedAt) {
     const until = new Date(s.lastRunFinishedAt.getTime() + rewakeCooldownMs(s.noProgressStreak));

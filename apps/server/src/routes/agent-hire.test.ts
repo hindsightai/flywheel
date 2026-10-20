@@ -1,0 +1,48 @@
+import { asAgent, createCompany, hireAgent, wakesFor } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+afterAll(() => ctx.close());
+beforeEach(() => ctx.reset());
+
+describe("an agent hiring an agent", () => {
+  it("creates a pending agent and the approval that gates it, and never leaks the new key", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern", rationale: "We need a second pair of hands." }, asAgent(ceo.apiKey.token));
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { agent: { id: string; status: string; name: string }; approval: { id: string; kind: string; status: string; title: string } };
+    expect(body.agent).toMatchObject({ status: "pending_approval", name: "Intern" });
+    expect(body).not.toHaveProperty("agent.apiKey");
+    expect(JSON.stringify(body)).not.toContain("hos_");
+    expect(body.approval).toMatchObject({ kind: "hire_agent", status: "pending" });
+
+    const approve = await ctx.request("POST", `/api/v1/companies/${c.id}/agents/${body.agent.id}/approve`, {});
+    expect(approve.status).toBe(200);
+    expect((await approve.json()).status).toBe("active");
+    // P1's route resolved the approval, and the requester was woken.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/approvals/${body.approval.id}`)).json()).status).toBe("approved");
+    expect((await wakesFor(ctx, c.id, ceo.id)).some((w) => w.reason === "approval_approved")).toBe(true);
+  });
+
+  it("declining retires the pending agent and rejects the approval", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const body = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer" }, asAgent(ceo.apiKey.token))).json()) as { agent: { id: string }; approval: { id: string } };
+    expect((await ctx.request("POST", `/api/v1/companies/${c.id}/agents/${body.agent.id}/decline`, {})).status).toBe(200);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/approvals/${body.approval.id}`)).json()).status).toBe("rejected");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${body.agent.id}`)).json()).status).toBe("retired");
+  });
+
+  it("refuses the hire when the requester has no hiring claim", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${agent.id}/trust`, { revokedClaims: ["delegation:agents:create"] });
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer" }, asAgent(agent.apiKey.token));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Writer is not allowed to hire agents.");
+  });
+});

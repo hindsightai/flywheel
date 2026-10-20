@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useActivity } from "@/lib/api/activity";
+import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -42,7 +43,10 @@ export function ActivityPage() {
       <div className="grid gap-4 md:grid-cols-3">
         <StatTile label={t("runsToday")} value={data.today.runs} icon={<Play />} />
         <StatTile label={t("failedToday")} value={data.today.failed} icon={<AlertTriangle />} iconBadgeClassName="bg-danger/10 text-danger" />
-        <StatTile label={t("spentToday")} value={`$${(data.today.costCents / 100).toFixed(2)}`} icon={<Activity />} iconBadgeClassName="bg-info/10 text-info" />
+        {/* The tile answers "how much"; the Costs page answers "on what", which is the next thing anyone asks. */}
+        <Link href={`/c/${company.slug}/costs`} className="rounded-[16px] transition-opacity hover:opacity-90">
+          <StatTile label={t("spentToday")} value={formatMoney(data.today.costCents)} icon={<Activity />} iconBadgeClassName="bg-info/10 text-info" />
+        </Link>
       </div>
       <section className="flex flex-col gap-3">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("runs")}</h2>

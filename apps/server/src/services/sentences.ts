@@ -1,0 +1,46 @@
+/**
+ * The six 403 messages and the one 400 message the API answers with. Everything else the operator reads is
+ * an `en.json` key rendered from a code and params by the web (standing rule: the server never composes copy).
+ * These seven are the documented exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}`
+ * renderer on the other side, and the reader of a 403 here is an agent, which needs the sentence itself.
+ */
+export const sentences = {
+  /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
+  notAllowed: (agent: string, verb: string) => `${agent} is not allowed to ${verb}.`,
+  outsideBoundary: (agent: string) => `${agent} is only allowed to work on the tasks you listed for it.`,
+  /** The operator surface: an agent key reached a route that is not on its allowlist. The reader is a machine, so the sentence names exactly what was refused. */
+  operatorOnly: (method: string, path: string) => `${method} ${path} is the operator's: an agent key cannot call it.`,
+  assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
+  notRequester: () => "Only whoever asked for this can send it back for a decision.",
+  notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
+  /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
+  boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
+};
+
+/** One verb per claim, used by `notAllowed`. A claim with no verb reads as its own name, which is a bug worth seeing. */
+export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
+  "api:call": "call the API",
+  "api:discover": "browse the API",
+  "cases:read": "read cases",
+  "cases:write": "change cases",
+  "company:admin": "administer the company",
+  "delegation:agents:create": "hire agents",
+  "delegation:tasks:assign": "hand tasks to other agents",
+  "delegation:tasks:create": "create tasks",
+  "dependencies:write": "change what blocks a task",
+  "discovery:agents:read": "see the other agents",
+  "discovery:goals:read": "see the goals",
+  "discovery:projects:read": "see the projects",
+  "discovery:tasks:read": "see the tasks",
+  "governance:approvals:comment": "comment on an approval",
+  "governance:approvals:decide": "decide approvals",
+  "governance:approvals:read": "see approvals",
+  "governance:approvals:request": "ask for approval",
+  "portability:export": "export the company",
+  "routines:read": "see the routines",
+  "routines:write": "change the routines",
+  "secrets:metadata:read": "see which secrets exist",
+  "secrets:values:read": "read secret values",
+  "workspace:control": "control the workspace",
+  "workspace:read": "read the workspace",
+});

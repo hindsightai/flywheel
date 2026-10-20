@@ -23,6 +23,7 @@ export function toCompany(row: CompanyRow): Company {
     settings: row.settings,
     taskKey: row.taskKey,
     nextTaskNumber: row.nextTaskNumber,
+    pauseReason: row.pauseReason,
     hindsightBankId: row.hindsightBankId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -65,6 +66,12 @@ export async function updateCompany(db: Executor, id: string, changes: CompanyCh
     .set({ ...changes, updatedAt: sql`now()` })
     .where(eq(companies.id, id))
     .returning();
+  return row ?? null;
+}
+
+/** A budget is the only thing that pauses a company; `CompanyChanges` deliberately has no key for it. */
+export async function setCompanyPauseReason(db: Executor, id: string, reason: CompanyRow["pauseReason"]): Promise<CompanyRow | null> {
+  const [row] = await db.update(companies).set({ pauseReason: reason }).where(eq(companies.id, id)).returning();
   return row ?? null;
 }
 

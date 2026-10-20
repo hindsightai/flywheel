@@ -26,6 +26,7 @@ export function toProject(row: ProjectRow): Project {
     name: row.name,
     summary: row.summary,
     status: row.status,
+    pauseReason: row.pauseReason,
     goalId: row.goalId,
     lead: toActor(row.leadKind, row.leadId),
     startDate: row.startDate,
@@ -61,6 +62,19 @@ export async function updateProject(db: Executor, companyId: string, id: string,
   const [row] = await db
     .update(projects)
     .set({ ...changes, updatedAt: sql`now()` })
+    .where(and(eq(projects.companyId, companyId), eq(projects.id, id)))
+    .returning();
+  return row ?? null;
+}
+
+/**
+ * A budget is the only thing that pauses a project, so the column has its own setter rather than a `ProjectChanges`
+ * key the operator's patch could reach. Not a user-visible edit of the project, so `updated_at` is untouched.
+ */
+export async function setProjectPauseReason(db: Executor, companyId: string, id: string, reason: ProjectRow["pauseReason"]): Promise<ProjectRow | null> {
+  const [row] = await db
+    .update(projects)
+    .set({ pauseReason: reason })
     .where(and(eq(projects.companyId, companyId), eq(projects.id, id)))
     .returning();
   return row ?? null;

@@ -34,6 +34,8 @@ export function toRun(row: RunRow): Run {
     signal: row.signal,
     usage: row.usage,
     costCents: row.costCents,
+    // Task 6 fills this from the priced ledger; until then a run carries no billed figure.
+    billedCents: null,
     outcome: row.outcome as Run["outcome"],
     effects: row.effects,
     failureCode: row.failureCode as Run["failureCode"],
@@ -110,14 +112,6 @@ export async function countRunsStartedInWindow(db: Executor, agentId: string, st
   return row?.n ?? 0;
 }
 
-export async function sumCostCentsInWindow(db: Executor, agentId: string, start: Date, end: Date): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<number>`coalesce(sum(${runs.costCents}), 0)::int` })
-    .from(runs)
-    .where(and(eq(runs.agentId, agentId), gte(runs.finishedAt, start), lt(runs.finishedAt, end)));
-  return row?.total ?? 0;
-}
-
 /** The company-wide twin of countRunsStartedInWindow: runs started in the window, past queued/scheduled_retry, or only those in `statuses`. */
 export async function countCompanyRunsInWindow(db: Executor, companyId: string, start: Date, end: Date, statuses?: readonly RunStatus[]): Promise<number> {
   const [row] = await db
@@ -127,13 +121,6 @@ export async function countCompanyRunsInWindow(db: Executor, companyId: string, 
   return row?.n ?? 0;
 }
 
-export async function sumCompanyCostCentsInWindow(db: Executor, companyId: string, start: Date, end: Date): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<number>`coalesce(sum(${runs.costCents}), 0)::int` })
-    .from(runs)
-    .where(and(eq(runs.companyId, companyId), gte(runs.finishedAt, start), lt(runs.finishedAt, end)));
-  return row?.total ?? 0;
-}
 
 export interface RunFilter {
   agentId?: string;

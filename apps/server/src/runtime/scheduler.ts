@@ -6,11 +6,14 @@ import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
 import { findCheckout } from "../repos/checkouts";
-import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask, sumCostCentsInWindow } from "../repos/runs";
+import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
 import { claimDueWakes, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
+import type { BudgetService } from "../services/budgets";
+import type { CostService } from "../services/costs";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
 import { decideAdmission } from "./admission";
@@ -24,6 +27,12 @@ export interface SchedulerDeps {
   runs: RunService;
   wakes: WakeService;
   blockers: BlockerService;
+  /** An admitted wake clears what the runtime had left on the task, and leaves whatever the operator still owes. */
+  governance: Pick<GovernanceBlockers, "release">;
+  /** The admission gate and the reservation: checked under the claim lock, held the moment the run row exists. */
+  budgets: Pick<BudgetService, "checkAdmission" | "hold">;
+  /** The daily cost cap reads the ledger, never `runs.cost_cents`. */
+  costs: Pick<CostService, "spentCentsForAgentToday">;
   tasks: Pick<TaskService, "blockStatus">;
   executor: RunExecutor;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
@@ -32,6 +41,13 @@ export interface SchedulerDeps {
   claimLimit?: number;
   /** `SET LOCAL lock_timeout` for the claim transaction; a held row errors (55P03) instead of stalling the tick. Tests shorten it. */
   claimLockTimeoutMs?: number | undefined;
+}
+
+/** Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9). */
+export interface Phase {
+  /** No more often than this; the tick runs every `tickMs`, and a kick can run it sooner. */
+  everyMs: number;
+  run(now: Date): Promise<void>;
 }
 
 export interface TickResult {
@@ -62,6 +78,7 @@ export function createScheduler(deps: SchedulerDeps) {
   let ticking: Promise<TickResult> | null = null;
   let pendingKick = false;
   const followUps = new Map<number, NodeJS.Timeout>();
+  const phases = new Map<string, { phase: Phase; lastAt: number }>();
 
   async function fireTimers(now: Date): Promise<number> {
     let n = 0;
@@ -100,6 +117,7 @@ export function createScheduler(deps: SchedulerDeps) {
       taskSnapshot = {
         id: task.id,
         identifier: task.identifier,
+        projectId: task.projectId,
         status: task.status,
         assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
         openBlockers: (await listOpenBlockersForTask(tx, wake.companyId, task.id)).map((b) => b.identifier),
@@ -115,12 +133,13 @@ export function createScheduler(deps: SchedulerDeps) {
       lastRunFinishedAt = recent[0]?.finishedAt ?? null;
     }
     return {
-      agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
+      agent: { id: agent.id, name: agent.name, status: agent.status, pausedAt: agent.pausedAt, pauseReason: agent.pauseReason, lastError: agent.lastError, harness: agent.harness, heartbeat: parseHeartbeatPolicy(agent.heartbeat) },
       harnessConfigured: deps.harnessConfigured(agent.harness),
       wake: { reason: wake.reason, taskId: wake.taskId },
       runningRuns: await countActiveForAgent(tx, agent.id),
       runsToday: await countRunsStartedInWindow(tx, agent.id, window.start, window.end),
-      costTodayCents: await sumCostCentsInWindow(tx, agent.id, window.start, window.end),
+      costTodayCents: await deps.costs.spentCentsForAgentToday(agent.id, now),
+      budget: await deps.budgets.checkAdmission(tx, { companyId: wake.companyId, agentId: agent.id, projectId: taskSnapshot?.projectId ?? null }),
       task: taskSnapshot,
       actionableTasks: wake.reason === "timer" ? await countActionableTasksForAgent(tx, wake.companyId, agent.id) : undefined,
       noProgressStreak,
@@ -136,7 +155,10 @@ export function createScheduler(deps: SchedulerDeps) {
       await refuseWake(tx, wake.id, "agent_gone", now);
       return { counter: "dropped", runId: null };
     }
-    const decision = decideAdmission(await snapshot(tx, wake, agent, now));
+    // Kept, rather than inlined into `decideAdmission`: the reservation below needs the task's project, which a run
+    // row does not carry.
+    const snap = await snapshot(tx, wake, agent, now);
+    const decision = decideAdmission(snap);
     if (decision.kind === "drop") {
       await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };
@@ -168,8 +190,12 @@ export function createScheduler(deps: SchedulerDeps) {
       retryOfRunId: payload.retryOfRunId ?? null,
       forceFreshSession: payload.forceFreshSession,
     });
+    // The reservation exists before the process does, so two wakes admitted in the same tick cannot both fit in the last of the budget.
+    await deps.budgets.hold(tx, run.id, { companyId: wake.companyId, agentId: agent.id, projectId: snap.task?.projectId ?? null });
     await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
-    if (wake.taskId) await deps.blockers.clear(tx, { companyId: wake.companyId, taskId: wake.taskId, resolvedBy: "wake_admitted" });
+    // The task is moving again, so the runtime's own sentence goes; a governance cause the operator has not answered stays,
+    // because a run starting is not an answer, and the recompute restates the oldest one still open.
+    if (wake.taskId) await deps.governance.release(tx, { companyId: wake.companyId, taskId: wake.taskId, codes: RUN_RESOLVED_CODES, resolvedBy: "wake_admitted", runId: run.id });
     if (agent.blockedReasonCode) await deps.blockers.clearAgent(tx, { companyId: wake.companyId, agentId: agent.id, resolvedBy: "wake_admitted" });
     await updateAgent(tx, wake.companyId, agent.id, { lastRunAt: now });
     return { counter: "admitted", runId: run.id };
@@ -225,6 +251,16 @@ export function createScheduler(deps: SchedulerDeps) {
         // is `running` (the adapter keeps going in the background), so a caller that ticked sees the runs it admitted.
         await Promise.all(launches.map((launch) => deps.executor.launch(launch.runId)));
         await deps.executor.sweep(now); // deadlines and watchdog (Tasks 9 and 10)
+        // Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9).
+        for (const [name, entry] of phases) {
+          if (now.getTime() - entry.lastAt < entry.phase.everyMs) continue;
+          entry.lastAt = now.getTime();
+          try {
+            await entry.phase.run(now);
+          } catch (err) {
+            log.error("runtime phase failed", { phase: name, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
       } catch (err) {
         log.error("scheduler tick failed", { error: err instanceof Error ? err.message : String(err) });
       }
@@ -243,6 +279,10 @@ export function createScheduler(deps: SchedulerDeps) {
 
   return {
     tick,
+    /** Registering the same name twice replaces it, so a re-created service never doubles its sweep. */
+    registerPhase(name: string, phase: Phase): void {
+      phases.set(name, { phase, lastAt: 0 });
+    },
     /** Enqueue and the run finalizer call this so an assignment starts now, not at the next interval. */
     kick(): void {
       void tick();

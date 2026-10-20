@@ -4,6 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
+import { agentSurfaceGuard } from "./auth/agent-surface";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
@@ -11,22 +12,31 @@ import { createSecretBox, loadInstanceKey } from "./crypto/secret-box";
 import type { AppEnv } from "./env";
 import { errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
+import { setCompanyPauseReason } from "./repos/companies";
+import { setProjectPauseReason } from "./repos/projects";
 import { activityRoutes } from "./routes/activity";
+import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
+import { approvalRoutes } from "./routes/approvals";
+import { budgetRoutes } from "./routes/budgets";
 import { companyRoutes } from "./routes/companies";
+import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
+import { interactionRoutes } from "./routes/interactions";
 import { onboardingRoutes } from "./routes/onboarding";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { secretRoutes } from "./routes/secrets";
+import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
+import { trustRoutes } from "./routes/trust";
 import { createRuntime } from "./runtime";
 import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
@@ -34,20 +44,27 @@ import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
+import { createApprovalService, type ApprovalSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
+import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
+import { createCostService } from "./services/costs";
+import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
 import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
+import { createInteractionService } from "./services/interactions";
 import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretsService } from "./services/secrets";
+import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
+import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
 
 export interface RuntimeOptions {
@@ -81,6 +98,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl });
   const keys = createAgentKeyService({ db: deps.db });
   const blockers = createBlockerService({ db: deps.db });
+  // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
+  const trust = createTrustService({ db: deps.db, log: deps.log });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
   // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
   // instead of storing a value in the clear.
@@ -107,6 +126,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
   const bus = new RunEventBus();
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
+  // Built right after the run service, so its finish and usage listeners are attached before any run can finish: the
+  // ledger books a run's cost on the finish's own transaction and can never drift from the runs it bills.
+  const costs = createCostService({ db: deps.db, log: deps.log, runs });
+  // Late binding, the second kind: the agent service needs the approval service, which needs wakes and the governance
+  // recompute, which are built after it. A throwing default rather than null, so the dep is a function type and
+  // `hireByAgent` needs no guard; `createServices` fills it below, before any route can be mounted.
+  const notBuiltYet = (): never => {
+    throw new Error("the approval service is not built yet");
+  };
+  const approvalRef: ApprovalSeam = { createWithin: notBuiltYet, resolveHireApproval: notBuiltYet };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -118,28 +147,60 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     runs,
     registry,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
+    approvals: approvalRef,
   });
+  // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
+  // task's single open blocker; each service registers its provider when it is built.
+  const governance = createGovernanceBlockers({ blockers });
+  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance });
+  // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
+  approvalRef.createWithin = approvals.createWithin;
+  approvalRef.resolveHireApproval = approvals.resolveHireApproval;
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, wakes, memory });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory });
+  // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents });
-  const inbox = createInboxService({ db: deps.db });
+  // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
+  // project and company services, where an operator patch could reach them.
+  const budgets = createBudgetService({
+    db: deps.db,
+    log: deps.log,
+    costs,
+    agents,
+    runs,
+    setProjectPause: async (companyId, projectId, reason) => void (await setProjectPauseReason(deps.db, companyId, projectId, reason)),
+    setCompanyPause: async (companyId, reason) => void (await setCompanyPauseReason(deps.db, companyId, reason)),
+  });
+  // Budgets answer last, after approvals and interactions, so the recompute's oldest-cause order is the only thing
+  // that decides which sentence a task shows.
+  governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
+  // Built after approvals, budgets, and trust: the decisions list reads all three, and the overview's awaiting figure reads it.
+  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust });
   const overview = createOverviewService({ db: deps.db, inbox });
-  const activity = createActivityService({ db: deps.db });
+  const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, wakes, keys, agents, tasks, agentApi, secrets, memory }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
   if (autoKick) kicker.kick = runtime.kick;
-  return { principal, currentActor, companies, keys, blockers, bus, runs, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
+  runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
+  // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
+  // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
+  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  runtime.attachSupervisor(supervisor);
+  runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, bus, runs, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -159,6 +220,9 @@ export function createApp({ config, deps, services = createServices({ config, de
     c.header("x-request-id", c.get("requestId"));
   });
 
+  // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's
+  // (`auth/agent-surface.ts`). Mounted ahead of every route, so a route added later needs no guard of its own.
+  app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
 
   app.route("/", healthRoutes(config, deps));
@@ -166,15 +230,22 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
-  app.route("/", agentMeRoutes({ principal, agentApi }));
+  app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
+  app.route("/", agentGovernanceRoutes({ principal, approvals, interactions, agents, trust }));
+  app.route("/", approvalRoutes({ approvals, principal, currentActor }));
+  app.route("/", interactionRoutes({ interactions, currentActor }));
+  app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
-  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus }));
+  app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
-  app.route("/", documentRoutes({ documents, currentActor }));
+  app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", inboxRoutes({ inbox, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));
+  app.route("/", costRoutes({ costs, currentActor }));
+  app.route("/", budgetRoutes({ budgets }));
+  app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 

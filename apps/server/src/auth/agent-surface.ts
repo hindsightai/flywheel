@@ -1,0 +1,106 @@
+import type { MiddlewareHandler } from "hono";
+import type { AppEnv } from "../env";
+import { ForbiddenError } from "../errors";
+import { sentences } from "../services/sentences";
+import { parseBearer } from "./agent-keys";
+import type { PrincipalResolver } from "./current-actor";
+
+/**
+ * The operator surface is everything under `/api/v1` that is not on this list. An agent principal is refused there
+ * by default, so a route added later is closed to agents the moment it exists and nobody has to remember to guard it.
+ *
+ * The list is derived from the MCP catalog (`packages/agent-mcp/src/catalog.ts`), which is the whole of what an agent
+ * can ask for: every catalog call is here, and the only two entries that are not a catalog call are the reads P2
+ * documents with a test (the agent's own company row, and one revision of a document it may already read whole).
+ * `:id` matches one uuid and `#` one positive integer — never a static segment like `tree` or `by-identifier`, and
+ * never a traversal — and a trailing `*` matches zero or more segments.
+ *
+ * The instance routes (`/api/v1/instance/*`: harness detection and the Claude sign-in) are the operator's machine, not
+ * a company's, and the catalog never names one — so they are simply absent here and refused like everything else.
+ */
+export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
+  // The agent's own door. Every route under it already resolves an agent principal (`requireAgentPrincipal`), checks
+  // the run binding where one is needed, and asks `trust` for the claim and the boundary. The catalog's me, inbox,
+  // create_task, checkout_task, release_task, request_review, block_task, set_dependencies, schedule_wake,
+  // reassign_task, upsert_document, hire_agent, request_approval and get_approval_context all arrive here.
+  "ALL /api/v1/agents/me/*",
+
+  // ---- Reads the catalog's discovery tools make against the company ----
+  "GET /api/v1/companies/:companyId/agents", // list_agents
+  "GET /api/v1/companies/:companyId/agents/:id", // get_agent
+  "GET /api/v1/companies/:companyId/tasks", // list_tasks
+  "GET /api/v1/companies/:companyId/tasks/:id", // get_task, get_task_context
+  "GET /api/v1/companies/:companyId/tasks/:id/thread", // list_comments, get_task_context (redacted for agents)
+  "GET /api/v1/companies/:companyId/documents", // list_documents, get_task_context
+  "GET /api/v1/companies/:companyId/documents/:id", // get_document
+  "GET /api/v1/companies/:companyId/documents/:id/revisions", // list_document_revisions
+  "GET /api/v1/companies/:companyId/projects", // list_projects
+  "GET /api/v1/companies/:companyId/projects/:id", // get_project
+  "GET /api/v1/companies/:companyId/goals", // list_goals
+  "GET /api/v1/companies/:companyId/goals/:id", // get_goal
+
+  // ---- The two writes the catalog makes against the company, both of which check the boundary for an agent ----
+  "PATCH /api/v1/companies/:companyId/tasks/:id", // update_task
+  "POST /api/v1/companies/:companyId/tasks/:id/comments", // add_comment, report_progress, suggest_tasks
+
+  // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
+  "GET /api/v1/companies/:companyId", // the agent's own company (the company guard allows no other)
+  "GET /api/v1/companies/:companyId/documents/:id/revisions/#", // one revision of a document list_document_revisions already hands over
+]);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NUMBER = /^[1-9][0-9]*$/;
+
+interface Entry {
+  method: string;
+  segments: readonly string[];
+  /** The entry ended in `*`: the segments before it must match and anything may follow. */
+  prefix: boolean;
+}
+
+const ENTRIES: readonly Entry[] = AGENT_ALLOWLIST.map((line) => {
+  const [method, pattern] = line.split(" ");
+  if (!method || !pattern?.startsWith("/")) throw new Error(`Malformed agent allowlist entry: ${line}`);
+  const segments = pattern.slice(1).split("/");
+  const prefix = segments.at(-1) === "*";
+  return { method, segments: prefix ? segments.slice(0, -1) : segments, prefix };
+});
+
+function matches(entry: Entry, method: string, segments: readonly string[]): boolean {
+  if (entry.method !== "ALL" && entry.method !== method) return false;
+  if (entry.prefix ? segments.length < entry.segments.length : segments.length !== entry.segments.length) return false;
+  return entry.segments.every((want, i) => {
+    const got = segments[i] ?? "";
+    if (want.startsWith(":")) return UUID.test(got);
+    if (want === "#") return NUMBER.test(got);
+    return want === got;
+  });
+}
+
+/** Whether an agent key may call this method and path at all. Everything under `/api/v1` that is not matched is the operator's. */
+export function isAgentAllowed(method: string, path: string): boolean {
+  const segments = path.replace(/\/+$/, "").replace(/^\//, "").split("/");
+  return ENTRIES.some((entry) => matches(entry, method.toUpperCase(), segments));
+}
+
+/**
+ * Default deny on the operator surface. Mounted on all of `/api/v1` ahead of every route, so the question "may an
+ * agent call this?" is answered in one place from one list rather than route by route.
+ *
+ * With no bearer the caller is the operator (local mode), and the guard steps aside without resolving anything — the
+ * principal resolver stays as lazy as it was. With a bearer, the key is resolved (an invalid one is 401 here, as
+ * before) and an agent is refused with 403 `operator_only`, shaped exactly like `trust.requireClaims`'s refusal: a
+ * machine-readable code, and one sentence naming what was refused.
+ */
+export function agentSurfaceGuard(principal: PrincipalResolver): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (parseBearer(c.req.header("authorization")) === null) return next();
+    const p = await principal(c);
+    if (p.kind === "agent") {
+      const path = new URL(c.req.url).pathname;
+      const method = c.req.method.toUpperCase();
+      if (!isAgentAllowed(method, path)) throw new ForbiddenError(sentences.operatorOnly(method, path), { code: "operator_only", method, path });
+    }
+    return next();
+  };
+}

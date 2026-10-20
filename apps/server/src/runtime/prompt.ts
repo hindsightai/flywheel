@@ -1,4 +1,4 @@
-import type { TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { InteractionKind, TaskStatus, WakeReason } from "@hindsight-os/shared";
 
 export interface PromptInput {
   agent: { name: string; slug: string; title: string; charter: string };
@@ -8,6 +8,7 @@ export interface PromptInput {
   wakeReason: WakeReason;
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
+  answers: AnsweredInteraction[];
   documents: { key: string; title: string; body: string }[];
   memory: string[];
   publicUrl: string | null;
@@ -45,7 +46,87 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   manual: "The operator woke you.",
   retry: "Your previous run failed; this is a retry.",
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
+  question_answered: "The operator answered what you asked.",
 };
+
+/** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
+export interface AnsweredInteraction {
+  kind: InteractionKind;
+  /** `pending` and `withdrawn` rows never get here: the first has no answer yet and the second is the agent's own retraction. */
+  status: "answered" | "accepted" | "rejected";
+  title: string;
+  /** The row's `payload` and `result` verbatim — `Record<string, unknown>` on the wire, so every read below is defensive. */
+  payload: Record<string, unknown>;
+  result: Record<string, unknown>;
+  answeredBy: string;
+  answeredAt: string;
+}
+
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The label the asking agent wrote for an id, quoted; an id whose option the payload no longer carries shows as the id. */
+function labelFor(options: unknown, id: string): string {
+  const hit = arr(options).find((o) => typeof o === "object" && o !== null && str((o as { id?: unknown }).id) === id) as { label?: unknown } | undefined;
+  return JSON.stringify(hit ? str(hit.label) : id);
+}
+
+/**
+ * Rendered the way this file already renders people's text: our labels on the outside, and every sentence a person typed
+ * in its own `fence`. Titles, names and the labels the asking agent wrote are `JSON.stringify`d on their label line, so
+ * none of them can open a section of its own.
+ */
+function renderAnswer(a: AnsweredInteraction): string[] {
+  const out: string[] = ["", `### ${JSON.stringify(a.title)} — ${a.status} by ${JSON.stringify(a.answeredBy)} (${a.answeredAt})`];
+  switch (a.kind) {
+    case "questions": {
+      for (const raw of arr(a.payload.questions)) {
+        const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
+        const given = arr(a.result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
+        out.push("", `You asked: ${JSON.stringify(str(q.prompt))}`);
+        const chosen = arr(given?.optionIds).map((id) => labelFor(q.options, str(id)));
+        out.push(chosen.length > 0 ? `They chose: ${chosen.join(", ")}` : "They chose none of the options.");
+        const other = str(given?.otherText).trim();
+        if (other) out.push("They typed this instead:", fence(other));
+      }
+      break;
+    }
+    case "confirmation":
+    case "checkbox_confirmation": {
+      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`, a.status === "rejected" ? "They declined." : "They approved.");
+      if (a.kind === "checkbox_confirmation") {
+        const ticked = arr(a.result.selectedOptionIds).map((id) => labelFor(a.payload.options, str(id)));
+        out.push(ticked.length > 0 ? `They ticked: ${ticked.join(", ")}` : "They ticked nothing.");
+      }
+      break;
+    }
+    case "item_verdicts": {
+      out.push("", `You asked: ${JSON.stringify(str(a.payload.prompt))}`);
+      for (const raw of arr(a.result.verdicts)) {
+        const v = raw as { id?: unknown; verdict?: unknown; reason?: unknown };
+        const label = labelFor(a.payload.items, str(v.id));
+        out.push(`- ${label}: ${str(v.verdict)}`);
+        const why = str(v.reason).trim();
+        // The fence opens at column 0, never indented under the bullet, so the backtick run is the only thing that ends it.
+        if (why) out.push(`Why they said that about ${label}:`, fence(why));
+      }
+      break;
+    }
+    case "suggested_tasks": {
+      // `accept` with no `selectedClientKeys` created every suggestion (the service's `selected ?? payload.tasks`).
+      const keys = a.result.selectedClientKeys === undefined ? null : arr(a.result.selectedClientKeys).map((k) => str(k));
+      const taken = arr(a.payload.tasks)
+        .filter((t) => keys === null || keys.includes(str((t as { clientKey?: unknown }).clientKey)))
+        .map((t) => JSON.stringify(str((t as { title?: unknown }).title)));
+      out.push("", a.status === "rejected" || taken.length === 0 ? "They created none of the tasks you suggested." : `They created these as subtasks of this task: ${taken.join(", ")}`);
+      break;
+    }
+  }
+  // Every verb but `verdicts` can carry one reason, and a decline usually does; `item_verdicts` carries one per item instead.
+  const reason = str(a.result.reason).trim();
+  if (reason) out.push("Their reason, in their words:", fence(reason));
+  return out;
+}
 
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const lines: string[] = [];
@@ -57,6 +138,11 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   if (input.publicUrl) lines.push(`Task page: ${input.publicUrl}`);
   lines.push("", "## Why you were woken", WAKE_WORDS[input.wakeReason]);
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
+  if (input.answers.length > 0) {
+    // Directly under the wake reason, above everything older: for a `question_answered` run this is why the run exists.
+    lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
+    for (const a of input.answers) lines.push(...renderAnswer(a));
+  }
   if (input.memory.length > 0) {
     // Recalled memories were written by people and agents too: one fenced block of bullets, never bare lines.
     lines.push("", "## What you and your team already know", fence(input.memory.map((m) => `- ${m.replace(/\s+/g, " ").trim()}`).join("\n")));

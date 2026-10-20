@@ -1,0 +1,115 @@
+"use client";
+
+import Image from "next/image";
+import { useTranslations } from "next-intl";
+import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
+import { Badge, Card } from "@hindsight-os/ui";
+import { formatDateTime } from "@/lib/format";
+import { Disclosure } from "@/components/disclosure";
+import { Markdown } from "@/components/markdown";
+
+/** Lines the revision adds or removes, marked in place. A whole-document diff library would be a dependency for one view. */
+function diffLines(body: string, previous: string): { text: string; change: "added" | "removed" | "same" }[] {
+  const before = previous.split("\n");
+  const after = body.split("\n");
+  const kept = new Set(before.filter((line) => after.includes(line)));
+  return [
+    ...before.filter((line) => !kept.has(line)).map((text) => ({ text, change: "removed" as const })),
+    ...after.map((text) => ({ text, change: kept.has(text) ? ("same" as const) : ("added" as const) })),
+  ];
+}
+
+/**
+ * Roadmap allowed enhancement 2: the thing being approved, rendered as the thing. Used by the inbox decision row,
+ * the approval card, and the approval detail page, so all three show the operator the same subject.
+ */
+export function ApprovalSubject({ approval, compact = false }: { approval: Approval | ApprovalDetail; compact?: boolean | undefined }) {
+  const t = useTranslations("approvals");
+  const subject = approval.subject;
+
+  // Compact is the inbox row and the list card: one sentence, the subject, and the buttons. The identifiers belong to
+  // the one view that shows a single approval, where a fold is not a third control on every row.
+  const evidence = compact ? null : (
+    <Disclosure label={t("evidence")}>
+      <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground">
+        <div className="flex gap-2">
+          <dt>{t("evidenceId")}</dt>
+          <dd className="font-mono">{approval.id}</dd>
+        </div>
+        {Object.entries(approval.payload).map(([key, value]) => (
+          <div key={key} className="flex gap-2">
+            <dt>{key}</dt>
+            <dd className="break-all font-mono">{String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </Disclosure>
+  );
+
+  if (subject.kind === "unrenderable") {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-[13px] text-muted-foreground">{t("subjectUnavailable")}</p>
+        {evidence}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {subject.kind === "post" ? (
+        <Card className="flex flex-col gap-3 p-[17px]">
+          <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-foreground">{subject.body}</p>
+          {subject.imageUrl ? <Image src={subject.imageUrl} alt={t("postImageAlt")} width={640} height={360} className="rounded-[12px] object-cover" unoptimized /> : null}
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+            <Badge variant="info">{subject.account}</Badge>
+            <span data-testid="approval-subject-schedule">{subject.scheduledAt ? t("postAt", { at: formatDateTime(subject.scheduledAt) }) : t("postNow")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {subject.kind === "document" ? (
+        <Card className="flex flex-col gap-2 p-[17px]">
+          <h3 className="text-[13px] font-semibold text-foreground">{subject.title}</h3>
+          {subject.previousBody === null ? (
+            <Markdown className={compact ? "max-h-48 overflow-y-auto" : undefined}>{subject.body}</Markdown>
+          ) : (
+            <ul data-testid="approval-subject-diff" className={compact ? "max-h-48 overflow-y-auto font-mono text-[12px]" : "font-mono text-[12px]"}>
+              {diffLines(subject.body, subject.previousBody).map((line, index) => (
+                <li key={`${index}-${line.text}`} className={line.change === "added" ? "bg-success/10 text-foreground" : line.change === "removed" ? "bg-destructive/10 text-muted-foreground line-through" : "text-muted-foreground"}>
+                  {line.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : null}
+
+      {subject.kind === "task_action" ? (
+        <Card className="flex flex-col gap-1 p-[17px]">
+          <p className="text-[13px] font-semibold text-foreground">{subject.action}</p>
+          <p className="text-[12px] text-muted-foreground">
+            <span className="font-mono">{subject.taskIdentifier}</span> · {subject.taskTitle}
+          </p>
+        </Card>
+      ) : null}
+
+      {subject.kind === "hire" ? (
+        <Card className="flex flex-col gap-1 p-[17px]">
+          <p className="text-[13px] font-semibold text-foreground">{subject.name}</p>
+          <p className="text-[12px] text-muted-foreground">{subject.title}</p>
+          <p className="text-[13px] text-foreground">{subject.charter}</p>
+        </Card>
+      ) : null}
+
+      {subject.kind === "budget_override" ? (
+        <Card className="flex flex-col gap-1 p-[17px]">
+          <p className="text-[13px] font-semibold text-foreground">{subject.scopeName}</p>
+          <p className="text-[13px] text-foreground">{t("overrideAmounts", { limit: (subject.limitCents / 100).toFixed(2), observed: (subject.observedCents / 100).toFixed(2) })}</p>
+        </Card>
+      ) : null}
+
+      {evidence}
+    </div>
+  );
+}

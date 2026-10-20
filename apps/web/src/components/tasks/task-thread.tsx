@@ -33,15 +33,23 @@ import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { LiveRunBlock } from "@/components/runs/live-run-block";
 import { CommentComposer } from "@/components/tasks/comment-composer";
+import { InteractionCard } from "@/components/tasks/interaction-card";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run };
+
+/** When a thread item happened. An interaction is timed by the moment the agent asked (Task 5 starts sending them). */
+function threadItemAt(item: ThreadItem): string {
+  if (item.type === "comment") return item.comment.createdAt;
+  if (item.type === "activity") return item.activity.createdAt;
+  return item.interaction.createdAt;
+}
 
 /** Runs slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
 export function mergeRuns(items: ThreadItem[], runs: Run[]): Entry[] {
   const shown = new Set(runs.map((run) => run.id));
   const entries: Entry[] = items
     .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
-    .map((item) => ({ at: item.type === "comment" ? item.comment.createdAt : item.activity.createdAt, item }));
+    .map((item) => ({ at: threadItemAt(item), item }));
   for (const run of runs) entries.push({ at: run.createdAt, run });
   return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -76,9 +84,15 @@ export function TaskThread({ companyId, task }: { companyId: string; task: TaskD
               <li key={`comment-${entry.item.comment.id}`}>
                 <CommentItem comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} />
               </li>
-            ) : (
+            ) : entry.item.type === "activity" ? (
               <li key={`activity-${entry.item.activity.id}`} className="px-[21px]">
                 <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
+              </li>
+            ) : (
+              // Read-only on purpose: the thread is the record of what was asked and answered, and the form that
+              // answers it lives once, in TaskDecisions above the description, so there is one answer surface.
+              <li key={`interaction-${entry.item.interaction.id}`}>
+                <InteractionCard interaction={entry.item.interaction} companyId={companyId} readOnly />
               </li>
             ),
           )}

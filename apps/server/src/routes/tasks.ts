@@ -19,12 +19,14 @@ import {
   TaskRelationCreate,
   TaskThread,
 } from "@hindsight-os/shared";
+import type { Database } from "@hindsight-os/db";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "../services/agent-api";
 import type { TaskService } from "../services/tasks";
+import type { TrustService } from "../services/trust";
 import { CompanyIdParam, CompanyScopedIdentifierParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 import { streamRunEvents } from "./runs";
@@ -36,6 +38,9 @@ export interface TaskRouteDeps {
   agentApi: AgentApiService;
   runs: RunService;
   bus: RunEventBus;
+  /** Assignment authorization, the quarantine stamp on an agent's comment, and the redaction on an agent's read. */
+  trust: TrustService;
+  db: Database;
 }
 
 const tags = ["Tasks"];
@@ -64,6 +69,7 @@ const createTaskRoute = createRoute({
   responses: {
     201: taskJson("Created"),
     400: errorResponse("Validation failed"),
+    403: errorResponse("The assignee takes no work assigned from outside"),
     404: errorResponse("Company, project, goal, parent task, or assignee not found"),
   },
 });
@@ -95,6 +101,7 @@ const patchRoute = createRoute({
   responses: {
     200: taskJson("Updated"),
     400: errorResponse("Validation failed"),
+    403: errorResponse("The assignee takes no work assigned from outside"),
     404: errorResponse("Task, project, goal, parent task, or assignee not found"),
     409: errorResponse("Self-parent or cycle"),
   },
@@ -232,8 +239,10 @@ export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(createTaskRoute, async (c) => {
-    const actor = await deps.currentActor(c);
-    return c.json(await deps.tasks.create(c.req.valid("param").companyId, c.req.valid("json"), actor), 201);
+    const { companyId } = c.req.valid("param");
+    const body = c.req.valid("json");
+    await deps.trust.assertCanAssign(deps.db, companyId, body.assignee ?? null);
+    return c.json(await deps.tasks.create(companyId, body, await deps.currentActor(c)), 201);
   });
   // Static segment before `{id}`.
   app.openapi(byIdentifierRoute, async (c) => {
@@ -246,8 +255,12 @@ export function taskRoutes(deps: TaskRouteDeps) {
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = await deps.currentActor(c);
-    return c.json(await deps.tasks.patch(companyId, id, c.req.valid("json"), actor), 200);
+    const body = c.req.valid("json");
+    // The agent's `update_task`: a reviewed agent retitles, moves and closes the tasks the operator listed for it, no others.
+    const p = await deps.principal(c);
+    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
+    if (body.assignee !== undefined) await deps.trust.assertCanAssign(deps.db, companyId, body.assignee);
+    return c.json(await deps.tasks.patch(companyId, id, body, await deps.currentActor(c)), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -264,9 +277,13 @@ export function taskRoutes(deps: TaskRouteDeps) {
     await deps.tasks.removeRelation(companyId, id, await deps.currentActor(c));
     return c.body(null, 204);
   });
+  // An agent reads the same thread the operator does, with another reviewed agent's unpublished words replaced by one sentence.
   app.openapi(threadRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.tasks.thread(companyId, id), 200);
+    const thread = await deps.tasks.thread(companyId, id);
+    const p = await deps.principal(c);
+    if (p.kind !== "agent") return c.json(thread, 200);
+    return c.json({ items: thread.items.map((item) => (item.type === "comment" ? { ...item, comment: deps.trust.redactForAgent(item.comment, p) } : item)) }, 200);
   });
   app.openapi(blockersRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -293,8 +310,13 @@ export function taskRoutes(deps: TaskRouteDeps) {
   });
   app.openapi(addCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    const p = await deps.principal(c);
     const actor = await deps.currentActor(c);
-    return c.json(await deps.tasks.addComment(companyId, id, c.req.valid("json"), actor), 201);
+    // The agent's commenting, progress reporting and task suggestions all arrive here, so the boundary is checked here
+    // too: the quarantine holds a reviewed agent's words, the boundary says which task it may speak on.
+    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
+    const sourceTrust = p.kind === "agent" ? await deps.trust.sourceTrustFor(deps.db, companyId, p.agentId, p.runId) : null;
+    return c.json(await deps.tasks.addComment(companyId, id, c.req.valid("json"), actor, sourceTrust ? { sourceTrust } : {}), 201);
   });
   app.openapi(editCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

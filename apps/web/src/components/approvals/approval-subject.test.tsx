@@ -1,0 +1,51 @@
+import { screen } from "@testing-library/react";
+import { ApprovalSubject } from "./approval-subject";
+import { approval } from "@/test/fixtures";
+import { renderWithProviders } from "@/test/render";
+
+describe("ApprovalSubject", () => {
+  it("renders a post as the post: its body, its image, where it goes, and when", () => {
+    renderWithProviders(<ApprovalSubject approval={approval({ title: "Publish the launch post", subject: { kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" } })} />);
+    expect(screen.getByText("We shipped it.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /image attached to the post/i })).toHaveAttribute("src", "https://example.test/a.png");
+    expect(screen.getByText("linkedin:acme")).toBeInTheDocument();
+    expect(screen.getByTestId("approval-subject-schedule")).toHaveTextContent(/Oct 22, 2026/);
+  });
+
+  it("renders a document, and marks the lines a revision changes", () => {
+    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "document", title: "Launch post", body: "One\nTwo changed", previousBody: "One\nTwo", documentId: null } })} />);
+    expect(screen.getByText("Launch post")).toBeInTheDocument();
+    expect(screen.getByTestId("approval-subject-diff")).toHaveTextContent("Two changed");
+    expect(screen.getByTestId("approval-subject-diff")).toHaveTextContent("Two");
+  });
+
+  it("renders a task action as one sentence with its target, a hire, and a budget override", () => {
+    const { unmount } = renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "task_action", action: "Publish the launch post", taskIdentifier: "OPS-12", taskTitle: "Launch", taskId: null } })} />);
+    expect(screen.getByText("Publish the launch post")).toBeInTheDocument();
+    expect(screen.getByText("OPS-12")).toBeInTheDocument();
+    unmount();
+    const second = renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "hire", name: "Intern", role: "engineer", title: "Engineer", charter: "Ship the site." } })} />);
+    expect(screen.getByText("Intern")).toBeInTheDocument();
+    expect(screen.getByText("Ship the site.")).toBeInTheDocument();
+    second.unmount();
+    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "budget_override", scopeName: "Writer", windowKind: "month", limitCents: 1000, observedCents: 1200 } })} />);
+    expect(screen.getByText("Writer")).toBeInTheDocument();
+    expect(screen.getByText("Limit $10.00 · spent $12.00")).toBeInTheDocument();
+  });
+
+  // `jest.setup.ts`'s next-intl mock resolves keys against the real `en.json`, so these assert the English Step 4
+  // adds, not the key — a key coming back would mean the mock found nothing, which is the failure worth seeing.
+  it("says plainly when it cannot show the subject, and never shows an identifier instead", () => {
+    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "unrenderable" } })} />);
+    expect(screen.getByText("The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.")).toBeInTheDocument();
+    expect(screen.queryByText(/[0-9a-f]{8}-[0-9a-f]{4}/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the identifiers and the evidence collapsed, never as the primary content", () => {
+    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "post", body: "We shipped it.", imageUrl: null, account: "linkedin:acme", scheduledAt: null } })} />);
+    const evidence = screen.getByRole("button", { name: "Identifiers and references" });
+    expect(evidence).toHaveAttribute("aria-expanded", "false");
+    // The subject is above the disclosure in the DOM, so it is what the operator reads first.
+    expect(screen.getByText("We shipped it.").compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

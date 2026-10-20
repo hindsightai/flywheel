@@ -39,13 +39,29 @@ export const BLOCKED_REASON_CODES = [
   "stopped_inactive",
   /** P1: the agent is a hire waiting in the operator's inbox, so nothing can run for it yet. */
   "hire_pending_approval",
+  // P3 governance (the operator's), budgets, and the supervisor's own "what it did" codes
+  "approval_pending",
+  "question_pending",
+  "confirmation_pending",
+  "budget_hard_stop",
+  "budget_would_exceed",
+  "budget_unpriced",
+  "supervisor_retried",
+  "supervisor_retried_failed",
+  "supervisor_reconciled",
+  "supervisor_released",
+  "supervisor_quota_cleared",
 ] as const;
 
 export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
 
-/** Causes only the operator can clear; they form the inbox's "Needs you" group. `inactivity` joins once the watchdog is critical. */
+/**
+ * Causes only the operator can clear; they form the inbox's "Needs you" group. `inactivity` joins once the watchdog is critical.
+ * P3's four `supervisor_*` "did it" codes stay out: the system handled them, and nothing is asked of the operator.
+ */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
+  "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
 ];
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
   if (reason.code === "inactivity") return reason.params.level === "critical";
@@ -53,7 +69,7 @@ export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<str
 }
 export type BlockedReasonCode = z.infer<typeof BlockedReasonCode>;
 
-/** Params are the sentence's placeholders: agent, task, blocker, count, detail, minutes, attempt, max, retryAt, other, harness. */
+/** Params are the sentence's placeholders: agent, task, blocker, count, detail, minutes, attempt, max, retryAt, other, harness, title, scope, window, days. */
 export const BlockedReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
 export type BlockedReasonParams = z.infer<typeof BlockedReasonParams>;
 

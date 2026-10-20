@@ -33,7 +33,7 @@ describe("ActivityPage", () => {
     expect(within(rows[0] as HTMLElement).getByText("Failed")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByRole("link")).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run2}`);
     expect(within(rows[1] as HTMLElement).getByText("Assigned")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("1¢")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("$0.01")).toBeInTheDocument();
     const feed = screen.getByRole("list", { name: "Recent activity" });
     expect(within(feed).getAllByRole("listitem")).toHaveLength(2);
     expect(await within(feed).findAllByText("Local Operator")).toHaveLength(2);
@@ -43,7 +43,7 @@ describe("ActivityPage", () => {
     mockFetch(routes(activityHub({ runs: [], today: { runs: 0, costCents: 0, failed: 0 } })));
     renderWithProviders(<ActivityPage />, { company: company() });
     expect(await screen.findByText("No runs yet")).toBeInTheDocument();
-    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["inbox", "overview", "agents", "org", "tasks", "projects", "goals", "activity", "settings"]);
+    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["inbox", "approvals", "overview", "agents", "org", "tasks", "projects", "goals", "activity", "costs", "settings"]);
     renderWithProviders(<AppSidebar slug="acme" />);
     expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/c/acme/activity");
   });

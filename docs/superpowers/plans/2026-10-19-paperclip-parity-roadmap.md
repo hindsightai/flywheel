@@ -36,7 +36,7 @@ Paperclip today: ~810 endpoints, 290 tables, ~155 pages, 15 harness adapters, 62
 | P0 | Remove the burden this build added | Hiring and creating work takes no more steps than Paperclip | Flows 1–3 extra-burden column | none |
 | P1 | One-command install and onboarding | `npx hindsight-os onboard` to a CEO working on a first task, with the coding agents on the machine detected | Flow 0, A7 onboarding rows, A2 onboarding-seed, CLI `install/onboard/doctor/service/test-drive` | P0, the minimum of P2 needed to run one agent |
 | P2 | Runtime core | Agents wake, run, comment, hand work back; the task page shows what is happening; every stall has a plain-sentence reason | A3 (all rows), A2 runs/heartbeats, agent-facing API (C2–C5), first adapters (`claude_local`, `codex_local`, `process`, `http`), delegation, run surfaces (A1 dashboard/live, agent runs tab, activity hub) | P0 |
-| P3 | Governance and money | Approvals, questions and confirmations in the thread, budgets with hard stops, costs, trust and permissions | A2 approvals/costs, A3 approvals/budgets/trust, A1 approvals/costs/decisions pages | P2 |
+| P3 | Governance and money | Approvals, questions and confirmations in the thread, budgets with hard stops, costs, trust and permissions | A2 approvals/costs, A3 approvals/budgets/trust, A1 approvals/costs pages | P2 |
 | P4 | Every harness and execution environment | All 15 adapters, adapter registry and config UI, Docker agent-runtime images, environments local/ssh/sandbox, sandbox providers, workspaces and worktrees | A4, A5, A2 adapters/environments/workspaces, A1 workspaces/instance adapters | P2 |
 | P5 | Integrations and tools | Secrets vault, app catalog, Composio and Arcade and Zapier and Executor, tool policies and profiles, MCP gateway in and out, GitHub, Slack, email, Discord, Telegram, Teams, iMessage, voice, browser-use | A6, A2 secrets/webhooks/tool-access, A1 apps/connections/secrets pages | P3 |
 | P6 | Skills, plugins, routines, pipelines, auth, remaining surfaces | Skill catalog and studio, plugin system, routines, cases and pipelines, decisions and status cards, board chat and artifacts, agent chat, timeline, inbox mechanics, company export/import, real auth with invites and roles, instance settings and backups | A7 skills/plugins/auth/instance, A2 plugins/skills/auth/instance/other resources, A1 remaining pages | P3, P5 |
@@ -92,14 +92,14 @@ The sub-project that turns the tracker into Paperclip.
 
 - Approvals: queue, detail, request and decide and resubmit, comments, linked tasks, wake on approve.
 - Human-in-the-loop in the thread: questions, confirmations, checkbox confirmations, item verdicts, suggested tasks, with delivery tracking.
-- Budgets: policies per company, project, and agent (window, amount, reservation, warn percent, hard stop, unpriced usage policy), reservations, incidents with `keep_paused` / `raise_budget_and_resume`, cost events and usage receipts from adapters, subscriptions and quota windows, costs page by agent, model, provider, project, user.
-- Trust: presets `standard` and `low_trust_review`, low-trust boundary with output quarantine and promotion, assignment authorization policies, per-agent permissions, principal grants, claims on every agent action.
+- Budgets: policies per company, project, and agent (window, amount, reservation, warn percent, hard stop, unpriced usage policy), reservations, incidents with `keep_paused` / `raise_budget_and_resume`, cost events and usage receipts from adapters, costs page by agent, model, provider, project, user.
+- Trust: presets `standard` and `low_trust_review`, low-trust boundary with output quarantine and promotion, assignment authorization policies, per-agent permissions, claims on every agent action.
 - P7 slice two: automatic resolution for runtime-only stalls (retry, re-wake, release stranded work, reconcile orphans) with the sentence updated to say what was done; budget and approval stalls become one inbox question each.
 - Review: Flow 4 complete; the stuck-work table rows for approvals, questions, budgets, and trust each show their sentence and their one-question path.
 
 ## P4: every harness and execution environment
 
-- Remaining adapters: `opencode_local`, `gemini_local`, `grok_local`, `kimi_local`, `pi_local`, `cursor`, `cursor_cloud`, `hermes_local`, `hermes_gateway`, `openclaw_gateway`, and a native runner equivalent to `paperclip_runner`. Adapter registry with install, reinstall, reload, per-instance overrides, config schema endpoint, server-served UI parser, agent configuration docs, auth sessions, skill listing and sync hooks, quota windows.
+- Remaining adapters: `opencode_local`, `gemini_local`, `grok_local`, `kimi_local`, `pi_local`, `cursor`, `cursor_cloud`, `hermes_local`, `hermes_gateway`, `openclaw_gateway`, and a native runner equivalent to `paperclip_runner`. Adapter registry with install, reinstall, reload, per-instance overrides, config schema endpoint, server-served UI parser, agent configuration docs, auth sessions, skill listing and sync hooks, AI subscriptions and provider quota windows.
 - Environments: drivers `local`, `ssh`, `sandbox`; environment records, leases, custom image templates and setup sessions, probes; sandbox providers (`cloudflare`, `createos`, `daytona`, `e2b`, `exe-dev`, `kubernetes`, `modal`, `novita`) behind the provider capability model.
 - Docker: agent-runtime image family (`base`, `claude`, `codex`, `gemini`, `opencode`, `pi`, `hermes`) with the agent shim, untrusted-review sandbox image, compose stacks (main, quickstart, untrusted-review), quadlet units.
 - Workspaces: execution, project, and task workspaces; git worktrees and repositories; runtime leases and services with logs; workspace operations and recovery actions.
@@ -118,8 +118,8 @@ The sub-project that turns the tracker into Paperclip.
 
 - Skills: catalog with frontmatter contract, git-backed sources, studio with test inputs and runs, versions, stars, comments, company policy, team catalog installs, shipped first-party skills under Hindsight names.
 - Plugins: SDK, scaffolder, install and lifecycle, config, jobs and runs, logs, webhooks, pages, bridge streams, managed resources, database namespaces.
-- Routines (revisions, runs, triggers, public fire endpoints), cases and pipelines (stages, transitions, blockers, automation), decisions and decision queues, status cards and summary slots, board chat and artifacts, per-agent chat, timeline and activity hub, inbox views and announcements, company export and import, labels, attachments, folders.
-- Auth: sessions, profiles, invites (`company_join`, `bootstrap_ceo`), join requests, roles `owner/admin/operator/viewer/member`, instance admins, board API keys, CLI device login, board claim, user directory.
+- Routines (revisions, runs, triggers, public fire endpoints), cases and pipelines (stages, transitions, blockers, automation), decisions and decision queues with their `/decisions` and `/decisions/queues/:key` pages, status cards and summary slots, board chat and artifacts, per-agent chat, timeline and activity hub, inbox views and announcements, company export and import, labels, attachments, folders.
+- Auth: sessions, profiles, invites (`company_join`, `bootstrap_ceo`), join requests, roles `owner/admin/operator/viewer/member`, instance admins, principal grants, board API keys, CLI device login, board claim, user directory.
 - Instance: settings general and experimental, lifecycle and drain, database backups, cloud stacks.
 - Review: the whole inventory table reads `exists`.
 

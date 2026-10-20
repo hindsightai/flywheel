@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
+import { Approval } from "./approvals";
 import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy, HeartbeatPolicyPatch } from "./runtime";
 
 /**
@@ -38,6 +39,8 @@ export const Agent = z
     title: AgentTitle,
     charter: Charter,
     status: AgentStatus,
+    /** Why it is paused: the operator's hand, or a budget that ran out. Null whenever the status is not `paused`. */
+    pauseReason: z.enum(["manual", "budget"]).nullable(),
     reportsToAgentId: Id.nullable(),
     /** The agent that hired this one, when an agent did; null for every hire the operator made. */
     hiredByAgentId: Id.nullable(),
@@ -127,3 +130,14 @@ export const AgentMemory = z
   })
   .meta({ id: "AgentMemory" });
 export type AgentMemory = z.infer<typeof AgentMemory>;
+
+/** The agent door's hire (`POST /api/v1/agents/me/hires`): a role, an optional name, why, and the task the hire is for. */
+export const AgentHireByAgent = z
+  .object({ role: AgentRole.default("general"), name: AgentName.optional(), rationale: z.string().trim().max(2000).default(""), taskId: Id.nullable().default(null) })
+  .meta({ id: "AgentHireByAgent" });
+export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;
+export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;
+
+/** The 201 of an agent's hire: the pending agent (no key: the requester never sees another agent's key) and the approval that gates it. */
+export const AgentHireRequested = z.object({ agent: Agent, approval: z.lazy(() => Approval) }).meta({ id: "AgentHireRequested" });
+export type AgentHireRequested = z.infer<typeof AgentHireRequested>;

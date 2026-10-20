@@ -6,10 +6,12 @@ import { TaskStatus, type TaskDetail, type TaskPatch } from "@hindsight-os/share
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { useTaskCost } from "@/lib/api/costs";
 import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import { usePatchTask } from "@/lib/api/tasks";
+import { formatMoney } from "@/lib/format";
 import { ActorSelect } from "@/components/actor-select";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { PRIORITY_KEYS, TaskStatusBadge } from "@/components/task-status-badge";
@@ -17,6 +19,15 @@ import { RelationsSection } from "@/components/tasks/relations-section";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
 const NONE = "none";
+
+/** What this task and its subtasks have cost. Usage that could not be priced says so; it never reads as a zero. */
+function TaskCostRow({ companyId, taskId }: { companyId: string; taskId: string }) {
+  const t = useTranslations("task");
+  const cost = useTaskCost(companyId, taskId);
+  if (!cost.data) return null;
+  const priced = cost.data.costCents > 0 || cost.data.unpricedEventCount === 0;
+  return <PropertyRow label={t("cost")}>{priced ? formatMoney(cost.data.costCents) : t("costNotPriced")}</PropertyRow>;
+}
 
 /** Spec §8 task context pane: status, priority, assignee, project, goal, parent, due date, relations, and the subtasks summary. Every change is one PATCH. */
 export function TaskPropertiesPane({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
@@ -122,6 +133,7 @@ export function TaskPropertiesPane({ task, companyId, slug }: { task: TaskDetail
         <PropertyRow label={t("dueDate")}>
           <Input type="date" aria-label={t("dueDate")} value={task.dueDate ?? ""} onChange={(event) => update({ dueDate: event.target.value || null })} disabled={busy} />
         </PropertyRow>
+        <TaskCostRow companyId={companyId} taskId={task.id} />
       </ContextPaneSection>
 
       <RelationsSection task={task} companyId={companyId} slug={slug} />

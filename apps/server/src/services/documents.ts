@@ -10,6 +10,7 @@ import {
   type DocumentRevise,
   type DocumentRevision,
   type DocumentRevisionList,
+  type SourceTrust,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -49,6 +50,11 @@ export async function validateOwner(db: Executor, companyId: string, ownerKind: 
   if (!(await ownerExists(db, companyId, ownerKind, ownerId))) {
     throw new NotFoundError("Document owner not found in this company", { field: "ownerId", ownerKind, ownerId });
   }
+}
+
+/** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
+export interface DocumentWriteOptions {
+  sourceTrust?: SourceTrust | undefined;
 }
 
 export function createDocumentService(deps: DocumentServiceDeps) {
@@ -92,7 +98,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
-    async create(companyId: string, input: DocumentCreate, actor: RequestActor): Promise<DocumentDetail> {
+    async create(companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
       await requireCompany(companyId);
       const key = input.key ?? slugify(input.title);
       const parsedKey = Slug.safeParse(key);
@@ -108,7 +114,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
         const id = newId();
         try {
-          await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title });
+          await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
         } catch (err) {
           if (isUniqueViolation(err)) throw keyTaken(key);
           throw err;
@@ -138,7 +144,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
-    async revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor): Promise<DocumentDetail> {
+    async revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
@@ -155,6 +161,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           summary: input.summary ?? null,
           runId: actor.runId ?? null,
         });
+        // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
+        if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
         const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
         if (!current) throw new Error("document vanished under its own lock");
         return current;

@@ -3,16 +3,17 @@
 import { Inbox as InboxIcon, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { InboxHire, InboxItem, InboxReason } from "@hindsight-os/shared";
-import { Avatar, Badge, Button, cn, IconButton, type BadgeProps } from "@hindsight-os/ui";
+import type { InboxItem, InboxReason } from "@hindsight-os/shared";
+import { Badge, Button, cn, IconButton, type BadgeProps } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useApproveHire, useDeclineHire, useDismissInboxTask, useInbox } from "@/lib/api/inbox";
+import { useDismissInboxTask, useInbox } from "@/lib/api/inbox";
 import { ActorChip } from "@/components/actor-chip";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { DecisionList } from "@/components/inbox/decision-list";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 
@@ -32,7 +33,7 @@ export function InboxPage() {
         <TableSkeleton rows={3} />
       ) : inbox.error ? (
         <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} />
-      ) : inbox.data.items.length === 0 && inbox.data.hires.length === 0 ? (
+      ) : inbox.data.items.length === 0 && inbox.data.decisions.length === 0 ? (
         <EmptyState
           icon={InboxIcon}
           title={t("empty")}
@@ -45,62 +46,14 @@ export function InboxPage() {
         />
       ) : (
         <>
-          {/* A hire an agent asked for is the one thing in here that cannot move without the operator, so it leads. */}
-          <HiresGroup hires={inbox.data.hires} companyId={company.id} />
+          {/* What needs one answer comes first; the four reason groups are the tasks behind it. */}
+          <DecisionList decisions={inbox.data.decisions} companyId={company.id} slug={company.slug} />
           {REASONS.map((reason) => (
             <ReasonGroup key={reason} reason={reason} items={inbox.data.items.filter((item) => item.reason === reason)} slug={company.slug} companyId={company.id} />
           ))}
         </>
       )}
     </PageContainer>
-  );
-}
-
-function HiresGroup({ hires, companyId }: { hires: InboxHire[]; companyId: string }) {
-  const t = useTranslations("inbox");
-  if (hires.length === 0) return null;
-  return (
-    <section aria-labelledby="inbox-hires" className="flex flex-col gap-3">
-      <div className="flex items-baseline gap-2">
-        <h2 id="inbox-hires" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
-          {t("hires")}
-        </h2>
-        <span className="text-[11px] tabular-nums text-muted-foreground">{hires.length}</span>
-      </div>
-      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
-        {hires.map((hire) => (
-          <HireRow key={hire.agent.id} hire={hire} companyId={companyId} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** One question, two buttons, and everything the answer needs: who the hire is, who asked for it, and the charter it was given. */
-function HireRow({ hire, companyId }: { hire: InboxHire; companyId: string }) {
-  const t = useTranslations("inbox");
-  const approve = useApproveHire(companyId);
-  const decline = useDeclineHire(companyId);
-  const { agent, requestedBy } = hire;
-  const busy = approve.isPending || decline.isPending;
-  const answer = (mutation: typeof approve, message: "approved" | "declined") =>
-    mutation.mutate(agent.id, { onSuccess: () => toast.success(t(message, { name: agent.name })) });
-  return (
-    <li className="flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
-      <Avatar name={agent.name} size="sm" />
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-[13px] font-medium text-foreground">
-          {requestedBy ? t("hireLine", { requester: requestedBy.name, name: agent.name, title: agent.title }) : t("hireLineNoRequester", { name: agent.name, title: agent.title })}
-        </span>
-        {agent.charter ? <span className="line-clamp-2 text-[12px] leading-[18px] text-muted-foreground">{agent.charter}</span> : null}
-      </span>
-      <Button variant="outline" disabled={busy} onClick={() => answer(approve, "approved")}>
-        {t("approve")}
-      </Button>
-      <Button variant="ghost" disabled={busy} onClick={() => answer(decline, "declined")}>
-        {t("decline")}
-      </Button>
-    </li>
   );
 }
 

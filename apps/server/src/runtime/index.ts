@@ -6,8 +6,13 @@ import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
+import type { BudgetService } from "../services/budgets";
+import type { CostService } from "../services/costs";
+import type { GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
+import type { SupervisorService } from "../services/supervisor";
 import type { TaskService } from "../services/tasks";
+import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import type { RunEventBus } from "./event-bus";
 import { createExecutor, type RunMemory } from "./executor";
@@ -21,7 +26,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "publicUrl" | "agentMcpBin">;
   registry: AdapterRegistry;
-  services: { blockers: BlockerService; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; memory?: RunMemory | undefined };
+  services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; memory?: RunMemory | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -38,26 +43,42 @@ export function createRuntime(deps: RuntimeDeps) {
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
-  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, memory: services.memory, kick: () => kicker.kick() });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs });
+  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, memory: services.memory, kick: () => kicker.kick() });
+  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
+  // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`
+  // builds it after this function returns and attaches it here. A getter that throws rather than an optional field, so
+  // the type stays `SupervisorService` for every caller and a premature read fails where the mistake is.
+  let supervisor: SupervisorService | null = null;
   return {
     bus,
     runs,
     wakes: services.wakes,
     blockers: services.blockers,
     agents: services.agents,
+    budgets: services.budgets,
+    costs: services.costs,
     scheduler,
     executor,
     watchdog,
     recovery,
     harnessConfigured,
     tick: scheduler.tick,
+    /** `lastAt: 0` means every registered phase runs on the first tick, which is what both callers want. */
+    registerPhase: scheduler.registerPhase,
     kick: scheduler.kick,
     drain: scheduler.drain,
     start: scheduler.start,
     stop: scheduler.stop,
+    /** Called exactly once, by `app.ts`, immediately after `createSupervisorService`. */
+    attachSupervisor(service: SupervisorService): void {
+      supervisor = service;
+    },
+    get supervisor(): SupervisorService {
+      if (!supervisor) throw new Error("the supervisor is not attached yet");
+      return supervisor;
+    },
   };
 }
 export type Runtime = ReturnType<typeof createRuntime>;

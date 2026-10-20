@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { agent, api, company, ids, inbox } from "@/test/fixtures";
+import { api, company, ids, inbox } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { SidebarWithInbox } from "./sidebar-with-inbox";
@@ -18,9 +18,18 @@ describe("SidebarWithInbox", () => {
     expect(within(link).queryByText("2")).toBeNull();
   });
 
-  it("counts a hire waiting for approval too: it is one more thing only the operator can clear", async () => {
+  it("counts a decision waiting on the operator too: it is one more thing only they can clear", async () => {
     const read = inbox({ unreadCount: 0, items: inbox().items.map((item) => ({ ...item, unread: false })) });
-    mockFetch(routes({ ...read, hires: [{ agent: agent({ status: "pending_approval", hiredByAgentId: ids.cmo }), requestedBy: null }] }));
+    const decision = {
+      kind: "promotion" as const,
+      sentence: "promotion" as const,
+      params: { agent: "Intern", title: "Findings" },
+      since: "2026-10-19T00:00:00.000Z",
+      actions: ["publish" as const, "keep_hidden" as const],
+      promotion: { kind: "comment" as const, id: ids.comment, title: "Findings", taskId: null, sourceAgentId: ids.writer, since: "2026-10-19T00:00:00.000Z" },
+      task: null,
+    };
+    mockFetch(routes({ ...read, decisions: [decision] }));
     renderWithProviders(<SidebarWithInbox slug="acme" />);
     const link = await screen.findByRole("link", { name: /Inbox/ });
     expect(await within(link).findByText("1")).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { and, asc, count, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentHarness, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
+import type { Agent, AgentHarness, AgentPermissions, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
@@ -16,8 +16,11 @@ export interface AgentChanges {
   reportsToAgentId?: string | null;
   hiredByAgentId?: string | null;
   pausedAt?: Date | null;
+  /** Why it is paused: the operator's hand, or a budget hard stop (the two answer different sentences). `null` clears it on resume. */
+  pauseReason?: AgentRow["pauseReason"];
   lastError?: string | null;
   heartbeat?: HeartbeatPolicy;
+  permissions?: AgentPermissions;
   harness?: AgentHarness | null;
   lastCheckInAt?: Date | null;
   lastRunAt?: Date | null;
@@ -39,6 +42,7 @@ export function toAgent(row: AgentRow): Agent {
     title: row.title,
     charter: row.charter,
     status: toApiStatus(row.status),
+    pauseReason: row.pauseReason,
     reportsToAgentId: row.reportsToAgentId,
     hiredByAgentId: row.hiredByAgentId,
     harness: row.harness ?? null,
@@ -113,15 +117,6 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
   return rows.length;
 }
 
-/** The hires waiting for the operator, oldest first — the order the inbox lists them in. */
-export async function listPendingApproval(db: Executor, companyId: string): Promise<AgentRow[]> {
-  return db
-    .select()
-    .from(agents)
-    .where(and(eq(agents.companyId, companyId), eq(agents.status, "pending_approval")))
-    .orderBy(asc(agents.createdAt), asc(agents.slug));
-}
-
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
   return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
 }
@@ -135,4 +130,12 @@ export interface AgentBlockedColumns {
 }
 export async function setAgentBlocked(db: Executor, companyId: string, id: string, columns: AgentBlockedColumns): Promise<void> {
   await db.update(agents).set(columns).where(and(eq(agents.companyId, companyId), eq(agents.id, id)));
+}
+
+/** P3 trust: the whole `permissions` object is replaced, so the stored shape is always the one the service computed. */
+export async function setAgentPermissions(db: Executor, companyId: string, agentId: string, permissions: AgentPermissions): Promise<void> {
+  await db
+    .update(agents)
+    .set({ permissions, updatedAt: sql`now()` })
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
 }

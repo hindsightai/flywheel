@@ -1,0 +1,162 @@
+import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+afterAll(() => ctx.close());
+beforeEach(() => ctx.reset());
+
+describe("budgets", () => {
+  it("upserts one policy per scope and window, and deactivates it at zero", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const created = await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000 });
+    expect(created.status).toBe(200);
+    expect(await created.json()).toMatchObject({ scopeKind: "agent", scopeName: "Writer", windowKind: "month", amountCents: 1000, warnPercent: 80, hardStopEnabled: true, state: "ok", observedCents: 0, heldCents: 0, pausedForBudget: false });
+    const again = await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 2000 });
+    expect((await again.json()).amountCents).toBe(2000);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as unknown[]).toHaveLength(1);
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 0 });
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { isActive: boolean }[])[0]!.isActive).toBe(false);
+    expect((await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000, warnPercent: 100 })).status).toBe(400);
+  });
+
+  it("warns at the warn percent and hard-stops at the limit, pausing the agent for budget", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 600, warnPercent: 50 });
+    // One run of 500 cents: over 50% of 600, under the limit.
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    let overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect(overview.policies[0]).toMatchObject({ state: "warning", observedCents: 500 });
+    expect(overview.incidents).toHaveLength(1);
+    expect(overview.incidents[0]).toMatchObject({ thresholdKind: "warn", status: "open" });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("active");
+
+    // A second run crosses it: the agent is paused for budget and a hard incident is open.
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect(overview.policies[0]).toMatchObject({ state: "hard_stop", pausedForBudget: true });
+    expect(overview.incidents.filter((i: { thresholdKind: string }) => i.thresholdKind === "hard")).toHaveLength(1);
+    expect(overview.pausedAgentCount).toBe(1);
+    const paused = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json();
+    expect(paused).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
+  it("keeps the agent paused, or raises the budget and resumes it", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const hard = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string; suggestedAmountCents: number }[]).find((i) => i.thresholdKind === "hard")!;
+    // observed 500 + 25% = 625 → the next whole dollar, 700.
+    expect(hard.suggestedAmountCents).toBe(700);
+
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${hard.id}/resolve`, { action: "keep_paused" })).status).toBe(200);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
+    // The one question is asked once: the answer cannot be given twice.
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${hard.id}/resolve`, { action: "keep_paused" })).status).toBe(409);
+
+    // Raising it resumes the agent and closes the incident.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const second = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string; status: string }[]).find((i) => i.thresholdKind === "hard" && i.status === "open")!;
+    const resolved = await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${second.id}/resolve`, { action: "raise_budget_and_resume", amountCents: 5000 });
+    expect(await resolved.json()).toMatchObject({ status: "resolved", resolution: "raise_budget_and_resume" });
+    const resumed = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json();
+    expect(resumed).toMatchObject({ status: "active", pauseReason: null });
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { amountCents: number }[])[0]!.amountCents).toBe(5000);
+  });
+
+  it("scopes the incidents to the scope asked for, and keeps every one of them when nothing is asked", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const writer = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const guard = (await hireAgent(ctx, company.id, { role: "engineer", name: "Guard" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: writer.id, amountCents: 100 });
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: guard.id, amountCents: 100 });
+    await finishRun(ctx, (await startRun(ctx, company.id, writer.id, null)).id);
+    await finishRun(ctx, (await startRun(ctx, company.id, guard.id, null)).id);
+
+    // The inbox asks for the whole company and gets both.
+    const all = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect((all.incidents as { scopeId: string }[]).map((i) => i.scopeId).sort()).toEqual([writer.id, guard.id].sort());
+
+    // The agent page asks about one agent and must never be handed the other agent's hard stop.
+    const scoped = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets?scopeKind=agent&scopeId=${writer.id}`)).json();
+    expect(scoped.policies).toHaveLength(1);
+    expect((scoped.incidents as { scopeId: string }[]).map((i) => i.scopeId)).toEqual([writer.id]);
+  });
+
+  it("a manual pause survives a budget resume, and the pause route is the only way to pause", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/pause`, {});
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).pauseReason).toBe("manual");
+    // P2 refuses `PATCH { status: "paused" }` with 400; the route is the only door.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}`, { status: "paused" })).status).toBe(400);
+    // A budget resume never lifts a manual pause.
+    await ctx.runtime.agents.resume(company.id, agent.id, { onlyPauseReason: "budget" });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
+    // A hard stop on an agent the operator already paused still records why it is stopped, so the sentence is the budget's.
+    await ctx.runtime.agents.pause(company.id, agent.id, "budget");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json())).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
+  it("holds a reservation at admission, refuses the wake when the hold would exceed the budget, and releases it when the run ends", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000, reservationCents: 400 });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    // The run has finished in the fake, so the hold is settled and the ledger carries the actual.
+    expect(overview.policies[0].heldCents).toBe(0);
+    expect(overview.policies[0].observedCents).toBeGreaterThan(0);
+
+    // With almost no budget left, the next wake is refused before a run exists.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: Math.ceil(overview.policies[0].observedCents) + 10, reservationCents: 400 });
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual", taskId: task.id });
+    await ctx.runtime.tick();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason.code).toBe("budget_would_exceed");
+  });
+
+  it("settles the hold of a run the hard stop itself cancelled, and does not pause or open an incident a second time", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 450, reservationCents: 100 });
+    // A second run of this agent, queued with its reservation held, is what the pause will cancel.
+    const queued = await ctx.runtime.runs.create(null, { companyId: company.id, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id, projectId: null });
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { heldCents: number }[])[0]!.heldCents).toBe(100);
+
+    // The first run's 500 cents crosses the limit: the agent is paused, which cancels the queued run — and a cancel is
+    // itself a finish, so both hooks run a second time. The hold is settled by that pass and nothing is paused twice.
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect(overview.policies[0]).toMatchObject({ state: "hard_stop", pausedForBudget: true, heldCents: 0 });
+    expect(overview.incidents.filter((i: { thresholdKind: string }) => i.thresholdKind === "hard")).toHaveLength(1);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/runs/${queued.id}`)).json()).status).toBe("cancelled");
+  });
+
+  it("pauses the project and the company when their own budget is spent", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const project = (await createProject(ctx, company.id, { key: "SITE", name: "Site" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const elsewhere = (await createTask(ctx, company.id, { title: "Other work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "project", scopeId: project.id, amountCents: 100 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/projects/${project.id}`)).json()).pauseReason).toBe("budget");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).pausedProjectCount).toBe(1);
+    // A project's incident covers that project's tasks and nothing else: the task in no project is untouched.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${elsewhere.id}`)).json()).blockedReason).toBeNull();
+
+    // The company's own budget pauses the company, and a project's incident never answers for a task outside it.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 100 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, elsewhere.id)).id);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBe("budget");
+  });
+});

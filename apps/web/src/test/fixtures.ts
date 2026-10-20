@@ -3,10 +3,18 @@ import type {
   Agent,
   AgentApiKey,
   AgentHired,
+  AgentTrust,
+  Approval,
   BlockedReason,
   BlockedReasonCode,
   BlockedReasonParams,
+  BudgetIncident,
+  BudgetOverview,
+  BudgetPolicy,
   Company,
+  CostBreakdown,
+  CostBreakdownRow,
+  CostSummary,
   DetectedHarness,
   DetectedHarnessList,
   DocumentDetail,
@@ -31,12 +39,13 @@ import type {
   TaskActivity,
   TaskComment,
   TaskDetail,
+  TaskInteraction,
   TaskStatus,
   TaskSummary,
   TaskThread,
   TasksByStatus,
 } from "@hindsight-os/shared";
-import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_HEARTBEAT_POLICY, PRESET_CLAIMS } from "@hindsight-os/shared";
 
 export const ids = {
   company: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50",
@@ -67,6 +76,12 @@ export const ids = {
   wake1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff8",
   key1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff9",
   key2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffa",
+  approval: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffb",
+  approval2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffc",
+  approval3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffd",
+  interaction: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ffe",
+  policy: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fff",
+  incident: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f00",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -84,6 +99,7 @@ export function company(overrides: Partial<Company> = {}): Company {
     settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
     taskKey: "ACME",
     nextTaskNumber: 1,
+    pauseReason: null,
     hindsightBankId: "hos-acme",
     createdAt: at,
     updatedAt: at,
@@ -103,6 +119,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     title: "CMO",
     charter: "Own the channel strategy.",
     status: "active",
+    pauseReason: null,
     reportsToAgentId: null,
     hiredByAgentId: null,
     harness: null,
@@ -200,6 +217,7 @@ export function project(overrides: Partial<Project> = {}): Project {
     name: "Operations",
     summary: "Studio, gear, and bookings.",
     status: "active",
+    pauseReason: null,
     goalId: ids.goal,
     lead: { kind: "agent", id: ids.cmo },
     startDate: "2026-10-01",
@@ -266,6 +284,7 @@ export function documentRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     title: "Script",
     format: "markdown",
     currentRevisionId: ids.revision1,
+    sourceTrust: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
@@ -301,6 +320,7 @@ export function comment(overrides: Partial<TaskComment> = {}): TaskComment {
     taskId: ids.task1,
     author: { kind: "user", id: ids.operator },
     body: "Looks good, ship it.",
+    sourceTrust: null,
     createdAt: "2026-10-18T11:00:00.000Z",
     updatedAt: "2026-10-18T11:00:00.000Z",
     editedAt: null,
@@ -340,7 +360,7 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
       { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
     ],
     unreadCount: 1,
-    hires: [],
+    decisions: [],
     ...overrides,
   };
 }
@@ -364,7 +384,7 @@ export function blocked(code: BlockedReasonCode, params: BlockedReasonParams = {
   return { code, params, since: "2026-10-19T10:00:00.000Z" };
 }
 
-/** A finished run by the writer on ACME-1: one comment, 1¢. Override `status` and the timestamps for the live states. */
+/** A finished run by the writer on ACME-1: one comment, a cent booked to the ledger. Override `status` and the timestamps for the live states. */
 export function run(overrides: Partial<Run> = {}): Run {
   return {
     id: ids.run1,
@@ -388,8 +408,9 @@ export function run(overrides: Partial<Run> = {}): Run {
     executionControlDeadlineAt: null,
     exitCode: 0,
     signal: null,
-    usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: null, provider: null },
+    usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: null, provider: null },
     costCents: 1,
+    billedCents: 1,
     outcome: "advanced",
     effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false },
     failureCode: null,
@@ -407,7 +428,7 @@ export function run(overrides: Partial<Run> = {}): Run {
 /** A run that started a few seconds ago and is still going. */
 export function liveRun(overrides: Partial<Run> = {}): Run {
   const startedAt = new Date(Date.now() - 42_000).toISOString();
-  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
+  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, billedCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
 }
 
 export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
@@ -522,9 +543,153 @@ export function environmentTest(overrides: Partial<EnvironmentTest> = {}): Envir
 /** Three runs today (one failed), 5¢ spent, and the overview's feed. */
 export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
   return {
-    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
+    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, billedCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
     today: { runs: 3, costCents: 5, failed: 1 },
     feed: overview().recentActivity,
+    ...overrides,
+  };
+}
+
+// ---- P3: governance ----
+
+/**
+ * One pending approval asked for by the CMO. `subject` defaults to `unrenderable` — the shape an approval whose
+ * requester sent nothing renderable reads as — so a test that cares about a subject passes the one it is about.
+ */
+export function approval(overrides: Partial<Approval> = {}): Approval {
+  return {
+    id: ids.approval,
+    companyId: ids.company,
+    kind: "generic",
+    status: "pending",
+    title: "Publish the launch post",
+    rationale: "It is ready to go out.",
+    payload: {},
+    subject: { kind: "unrenderable" },
+    requestedBy: { kind: "agent", id: ids.cmo },
+    decisionNote: null,
+    decidedBy: null,
+    decidedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One pending yes-or-no the writer asked on ACME-1. Pass `kind` and `payload` together: the payload is read against the kind. */
+export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInteraction {
+  return {
+    id: ids.interaction,
+    companyId: ids.company,
+    taskId: ids.task1,
+    kind: "confirmation",
+    status: "pending",
+    title: "Delete the old files?",
+    payload: { prompt: "Delete the old files?", details: "", acceptLabel: "Delete them", rejectLabel: "Keep them", rejectRequiresReason: false },
+    result: null,
+    requestedByAgentId: ids.writer,
+    sourceRunId: ids.run1,
+    resolvedBy: null,
+    resolvedAt: null,
+    delivery: "not_applicable",
+    deliveredAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One month budget on the writer, a quarter of the way through it. Every computed field is present: the client validates the whole shape. */
+export function budgetPolicy(overrides: Partial<BudgetPolicy> = {}): BudgetPolicy {
+  return {
+    id: ids.policy,
+    companyId: ids.company,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    amountCents: 1000,
+    reservationCents: 0,
+    warnPercent: 80,
+    hardStopEnabled: true,
+    unpricedUsagePolicy: "block",
+    isActive: true,
+    observedCents: 250,
+    heldCents: 0,
+    unpricedEventCount: 0,
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    state: "ok",
+    pausedForBudget: false,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** One open hard-stop incident with the amount the server proposes, so the operator confirms a number rather than inventing one. */
+export function budgetIncident(overrides: Partial<BudgetIncident> = {}): BudgetIncident {
+  return {
+    id: ids.incident,
+    companyId: ids.company,
+    policyId: ids.policy,
+    scopeKind: "agent",
+    scopeId: ids.writer,
+    scopeName: "Wren Ito",
+    windowKind: "month",
+    windowStart: "2026-10-01T00:00:00.000Z",
+    windowEnd: "2026-11-01T00:00:00.000Z",
+    thresholdKind: "hard",
+    amountLimitCents: 1000,
+    amountObservedCents: 1020,
+    suggestedAmountCents: 1300,
+    status: "open",
+    resolution: null,
+    resolvedAt: null,
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+export function budgetOverview(overrides: Partial<BudgetOverview> = {}): BudgetOverview {
+  return { policies: [budgetPolicy()], incidents: [], pausedAgentCount: 0, pausedProjectCount: 0, ...overrides };
+}
+
+export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {
+  return {
+    from: "2026-10-01T00:00:00.000Z",
+    to: "2026-10-18T12:00:00.000Z",
+    costCents: 1000,
+    eventCount: 7,
+    estimatedEventCount: 7,
+    unpricedEventCount: 0,
+    inputTokens: 1200,
+    cachedInputTokens: 300,
+    cacheWriteTokens: 0,
+    outputTokens: 500,
+    runCount: 7,
+    ...overrides,
+  };
+}
+
+export function costRow(overrides: Partial<CostBreakdownRow> = {}): CostBreakdownRow {
+  return { key: ids.writer, label: "Wren Ito", costCents: 1000, eventCount: 7, unpricedEventCount: 0, inputTokens: 1200, cachedInputTokens: 300, outputTokens: 500, runCount: 7, ...overrides };
+}
+
+export function costBreakdown(overrides: Partial<CostBreakdown> = {}): CostBreakdown {
+  return { by: "agent", from: "2026-10-01T00:00:00.000Z", to: "2026-10-18T12:00:00.000Z", rows: [costRow()], ...overrides };
+}
+
+/** A standard-preset agent: the boundary is null and the claims are the preset's, which is what the section renders as badges. */
+export function agentTrust(overrides: Partial<AgentTrust> = {}): AgentTrust {
+  return {
+    agentId: ids.writer,
+    preset: "standard",
+    extraClaims: [],
+    revokedClaims: [],
+    boundary: null,
+    assignment: { mode: "company_default", blockAssignment: false },
+    effectiveClaims: [...PRESET_CLAIMS.standard],
     ...overrides,
   };
 }

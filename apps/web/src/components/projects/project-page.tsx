@@ -15,6 +15,7 @@ import { usePatchProject, useProject } from "@/lib/api/projects";
 import { ActorSelect } from "@/components/actor-select";
 import { PageContainer } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { BudgetSection } from "@/components/budgets/budget-section";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -116,6 +117,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
             </div>
             <TaskListView companyId={companyId} slug={slug} filters={{ projectId: project.id }} empty={{ title: t("noTasks"), description: t("noTasksHint", { key: project.key, n: project.nextTaskNumber }) }} />
           </section>
+          <BudgetSection companyId={companyId} scopeKind="project" scopeId={project.id} />
         </div>
 
         <ContextPane label={t("properties")}>

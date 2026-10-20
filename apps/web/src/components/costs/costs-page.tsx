@@ -1,0 +1,99 @@
+"use client";
+
+import { useState } from "react";
+import { Coins, Play, Sigma } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { CostBreakdownBy } from "@hindsight-os/shared";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile } from "@hindsight-os/ui";
+import { useCostBreakdown, useCostSummary } from "@/lib/api/costs";
+import { formatMoney } from "@/lib/format";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { CostBreakdownTable } from "@/components/costs/cost-breakdown-table";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { TableSkeleton } from "@/components/page-skeleton";
+
+/**
+ * Spec §8 /costs: what this month cost, and who or what it went on. The window is the server's default — the current
+ * UTC month to date — so the page asks nothing before it answers.
+ */
+export function CostsPage() {
+  const company = useCompany();
+  const t = useTranslations("costs");
+  const [by, setBy] = useState<CostBreakdownBy>("agent");
+  const summary = useCostSummary(company.id);
+  const breakdown = useCostBreakdown(company.id, by);
+
+  const header = <PageHeader title={t("title")} description={t("subtitle")} />;
+  if (summary.isPending) {
+    return (
+      <PageContainer>
+        {header}
+        <TableSkeleton rows={3} />
+      </PageContainer>
+    );
+  }
+  if (summary.error) {
+    return (
+      <PageContainer>
+        {header}
+        <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+      </PageContainer>
+    );
+  }
+
+  const data = summary.data;
+  const tokens = data.inputTokens + data.cachedInputTokens + data.cacheWriteTokens + data.outputTokens;
+
+  return (
+    <PageContainer>
+      {header}
+      {data.eventCount === 0 ? (
+        <EmptyState icon={Coins} title={t("empty")} description={t("emptyHint")} />
+      ) : (
+        <>
+          <div className="grid gap-4 md:grid-cols-3">
+            <StatTile label={t("spent")} value={formatMoney(data.costCents)} icon={<Coins />} />
+            <StatTile label={t("runs")} value={data.runCount} icon={<Play />} iconBadgeClassName="bg-info/10 text-info" />
+            <StatTile label={t("tokens")} value={tokens} icon={<Sigma />} iconBadgeClassName="bg-neutral/10 text-muted-foreground" />
+          </div>
+
+          {/* Usage a provider reports no price for is said out loud rather than counted as zero inside the total above. */}
+          {data.unpricedEventCount > 0 ? <p className="text-[13px] leading-[19px] text-muted-foreground">{t("unpriced")}</p> : null}
+
+          <section className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("groupBy")}</h2>
+              <Select
+                value={by}
+                onValueChange={(value) => {
+                  const parsed = CostBreakdownBy.safeParse(value);
+                  if (parsed.success) setBy(parsed.data);
+                }}
+              >
+                <SelectTrigger aria-label={t("groupBy")} className="w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CostBreakdownBy.options.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {t(`by.${option}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {breakdown.isPending ? (
+              <TableSkeleton rows={3} />
+            ) : breakdown.error ? (
+              <ErrorState error={breakdown.error} onRetry={() => void breakdown.refetch()} />
+            ) : (
+              <CostBreakdownTable rows={breakdown.data.rows} />
+            )}
+          </section>
+        </>
+      )}
+    </PageContainer>
+  );
+}

@@ -2,25 +2,23 @@ import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "./catalog";
 
 describe("tool catalog", () => {
-  it("lists the P2 tool set with unique names, each with claims and a side-effect class", () => {
+  it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project", "list_goals", "get_goal",
-      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "api_request",
+      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "get_approval_context", "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
     for (const t of CATALOG) {
       expect(t.input, t.name).toBeDefined();
-      expect(t.claims.length, t.name).toBeGreaterThan(0);
       expect(["read", "write"]).toContain(t.sideEffect);
       for (const c of t.claims) expect(CLAIMS, `${t.name}:${c}`).toContain(c);
     }
   });
-  it("hides the P3 stubs from the model and keeps the generic request last", () => {
-    expect(liveTools().map((t) => t.name)).not.toContain("ask_user_questions");
+  it("keeps the generic request last", () => {
+    expect(liveTools()).toHaveLength(CATALOG.length);
     expect(liveTools().at(-1)?.name).toBe("api_request");
-    expect(CATALOG.find((t) => t.name === "ask_user_questions")?.stub).toBe("P3");
   });
-  it("hire_agent is live: it is advertised, hires from a role, and says the hire waits for the operator", async () => {
+  it("hire_agent is live: it asks at the agent door, hires from a role, and says the hire waits for the operator", async () => {
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.stub).toBeUndefined();
     expect(liveTools().map((t) => t.name)).toContain("hire_agent");
@@ -28,14 +26,65 @@ describe("tool catalog", () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
-      return { id: "new", status: "pending_approval" };
+      return { agent: { id: "new", status: "pending_approval" }, approval: { id: "ap", status: "pending" } };
     }) as Parameters<typeof hire.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    const parsed = z.object(hire.input).parse({ role: "engineer", charter: "Ship the thing." });
+    const parsed = z.object(hire.input).parse({ role: "engineer", rationale: "Ship the thing." });
     await hire.call(parsed, api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/agents", body: { role: "engineer", charter: "Ship the thing." } }]);
+    // The hire goes through the governance door, which opens the approval; the task of the run is the one it is for.
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/hires", body: { role: "engineer", rationale: "Ship the thing.", taskId: "t1" } }]);
     // A role is all the model has to decide; every other field defaults on the server, as a hire by hand does.
     expect(z.object(hire.input).safeParse({ role: "engineer" }).success).toBe(true);
     expect(z.object(hire.input).safeParse({ role: "chief_vibes" }).success).toBe(false);
+  });
+
+  it("asking and suggesting both go to the interactions door on the bound task, and a suggestion needs no key to invent", async () => {
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "in1", status: "pending" };
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+
+    const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
+    expect(ask.claims).toEqual([]);
+    await ask.call(z.object(ask.input).parse({ title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] }), api, env);
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/agents/me/tasks/t1/interactions",
+        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", allowOther: false, options: [{ id: "a", label: "Northstar" }] }] } },
+      },
+    ]);
+
+    calls.length = 0;
+    const suggest = CATALOG.find((t) => t.name === "suggest_tasks")!;
+    await suggest.call(z.object(suggest.input).parse({ suggestions: [{ title: "Write the changelog" }, { title: "Email the customer" }] }), api, env);
+    // The client keys are positional, so the model never has to invent one, and the title defaults.
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/agents/me/tasks/t1/interactions",
+        body: {
+          kind: "suggested_tasks",
+          title: "Suggested tasks",
+          payload: { tasks: [{ clientKey: "s1", title: "Write the changelog", description: "" }, { clientKey: "s2", title: "Email the customer", description: "" }] },
+        },
+      },
+    ]);
+  });
+
+  it("request_approval asks on the bound task and no tool decides an approval", async () => {
+    const ask = CATALOG.find((t) => t.name === "request_approval")!;
+    expect(ask.claims).toEqual(["governance:approvals:request"]);
+    expect(CATALOG.map((t) => t.name)).not.toContain("decide_approval");
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "ap", status: "pending" };
+    }) as Parameters<typeof ask.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await ask.call(z.object(ask.input).parse({ title: "Spend $200 on ads" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
   });
 });

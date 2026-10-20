@@ -11,6 +11,7 @@ import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { findGoal, type GoalRow } from "../repos/goals";
+import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -21,11 +22,13 @@ import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
+import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
-import { buildRunPrompt } from "./prompt";
+import { buildRunPrompt, type AnsweredInteraction } from "./prompt";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
 import type { Watchdog } from "./watchdog";
@@ -47,12 +50,16 @@ export interface ExecutorDeps {
   runs: RunService;
   wakes: WakeService;
   blockers: BlockerService;
+  /** A run's own clears go through here: it clears what the run resolved and restates whatever the operator still owes. */
+  governance: Pick<GovernanceBlockers, "release">;
   keys: AgentKeyService;
   agents: Pick<AgentService, "recordError">;
   agentApi: Pick<AgentApiService, "deliverQueued">;
   /** The company's own provider credentials, decrypted for the child that needs them (never logged, never in a run's record). */
   secrets: Pick<SecretsService, "readValue">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
+  /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
+  trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
 }
 
@@ -215,7 +222,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const wakeComments = [];
     const thread = [];
     for (const c of comments) {
-      const entry = { author: await label(c.authorKind, c.authorId), body: c.body, createdAt: c.createdAt.toISOString() };
+      const entry = { author: await label(c.authorKind, c.authorId), body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, run.agentId), createdAt: c.createdAt.toISOString() };
       if (wakeIds.has(c.id)) wakeComments.push(entry);
       else thread.push(entry);
     }
@@ -223,7 +230,25 @@ export function createExecutor(deps: ExecutorDeps) {
     if (task) {
       for (const d of await listDocumentsByOwner(db, run.companyId, "task", task.id)) {
         const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
-        if (rev) documents.push({ key: d.key, title: d.title, body: rev.body });
+        if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
+      }
+    }
+    const answers: AnsweredInteraction[] = [];
+    if (task) {
+      // Every interaction a person has resolved on this task, oldest first. A `pending` row holds the task blocked
+      // (there is nothing to read yet) and a `withdrawn` one is the agent's own retraction, so neither is rendered.
+      for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
+        const i = toTaskInteraction(row);
+        if (i.status === "pending" || i.status === "withdrawn") continue;
+        answers.push({
+          kind: i.kind,
+          status: i.status,
+          title: i.title,
+          payload: i.payload,
+          result: i.result ?? {},
+          answeredBy: await label(i.resolvedBy?.kind ?? null, i.resolvedBy?.id ?? null),
+          answeredAt: i.resolvedAt ?? i.updatedAt,
+        });
       }
     }
     const goal = task?.goalId ? await findGoal(db, run.companyId, task.goalId) : null;
@@ -254,6 +279,9 @@ export function createExecutor(deps: ExecutorDeps) {
       wakeReason: run.invocationSource as WakeReason,
       wakeComments,
       thread: thread.slice(-30),
+      // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
+      // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
+      answers: answers.slice(-10),
       documents,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
@@ -334,7 +362,10 @@ export function createExecutor(deps: ExecutorDeps) {
 
   async function afterSuccess(run: RunRow, agent: AgentRow, task: TaskRow, outcome: RunOutcome): Promise<void> {
     if (outcome === "advanced" || outcome === "completed" || outcome === "needs_followup") {
-      await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "run_advanced", runId: run.id });
+      // The run resolved what the runtime had left on the task, never a sentence the operator still owes an answer to:
+      // an open approval or question outlives the run that happened to move the work along. One transaction, so the task
+      // never shows a moment with nothing on it.
+      await db.transaction((tx) => deps.governance.release(tx, { companyId: run.companyId, taskId: task.id, codes: RUN_RESOLVED_CODES, resolvedBy: "run_advanced", runId: run.id }));
       return;
     }
     if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)
@@ -354,8 +385,11 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!taskId) return;
     const deferred = await listDeferredForTask(db, companyId, taskId);
     if (deferred.length === 0) return;
-    await db.transaction((tx) => deps.wakes.promoteDeferred(tx, deferred));
-    await deps.blockers.clear(null, { companyId, taskId, resolvedBy: "wake_admitted" });
+    await db.transaction(async (tx) => {
+      await deps.wakes.promoteDeferred(tx, deferred);
+      // The `deferred` sentence is the runtime's own; a governance cause on the same task is not resolved by a promotion.
+      await deps.governance.release(tx, { companyId, taskId, codes: RUN_RESOLVED_CODES, resolvedBy: "wake_admitted" });
+    });
   }
 
   return {
@@ -386,6 +420,10 @@ export function createExecutor(deps: ExecutorDeps) {
       if (run.status === "queued") await deps.runs.start(runId);
       await finalize(runId, { exitCode: null, signal: null, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "orphaned", failureMessage: "Interrupted by a server restart", retryNotBefore: null, result: { ...(run.result ?? {}), orphaned: true } }, false, false);
       return (await findRunById(db, runId))?.status === "scheduled_retry";
+    },
+    /** Whether this process is actually running the run. A `running` row with no entry here is an orphan (the supervisor's test). */
+    isInflight(runId: string): boolean {
+      return inflight.has(runId);
     },
     async drain(): Promise<void> {
       while (inflight.size > 0) await Promise.allSettled([...inflight.values()]);

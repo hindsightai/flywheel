@@ -33,6 +33,7 @@ describe("DocumentDetail", () => {
       title: "Script",
       format: "markdown",
       currentRevisionId: ID,
+      sourceTrust: null,
       createdAt: "2026-10-18T00:00:00.000Z",
       updatedAt: "2026-10-18T00:00:00.000Z",
       currentRevision: { id: ID, companyId: ID, documentId: ID, revisionNumber: 1, body: "# Script", author: { kind: "user", id: ID }, summary: null, createdAt: "2026-10-18T00:00:00.000Z" },

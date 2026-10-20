@@ -1,5 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
+  SourceTrust,
   Task,
   TaskActivity,
   TaskActivityKind,
@@ -31,6 +32,7 @@ import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
+import { listInteractionsForTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countRunsForTaskBySource } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
@@ -39,6 +41,7 @@ import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
 import type { BlockerService } from "./blockers";
+import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { requireGoal } from "./goals";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
@@ -49,6 +52,8 @@ export interface TaskServiceDeps {
   db: Database;
   log: Logger;
   blockers: BlockerService;
+  /** The one place that decides which governance cause a task shows: a clear here resolves only what moved and restates the rest. */
+  governance: GovernanceBlockers;
   wakes: WakeService;
   /** A task moved to cancelled: the run service (Task 9) cancels any run on it. Called after the transaction commits. */
   onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
@@ -70,17 +75,26 @@ export function normalizeRelation(taskId: string, relatedTaskId: string, kind: T
   return { taskId: relatedTaskId, relatedTaskId: taskId };
 }
 
+/** What a comment write may carry besides its body: no wake, and the quarantine stamp a reviewed agent's words get. */
+export interface AddCommentOptions {
+  silent?: boolean | undefined;
+  sourceTrust?: SourceTrust | undefined;
+}
+
 /**
- * Spec §5 thread view: comments and activity merged by time, ascending; `commented` rows are
- * suppressed because the comment itself is rendered. Rows from one transaction share a timestamp,
- * so the time-ordered id breaks ties.
+ * Spec §5 thread view: comments, activity, and (P3) the interactions an agent asked about, merged by time,
+ * ascending; `commented` rows are suppressed because the comment itself is rendered. Rows from one transaction
+ * share a timestamp, so the time-ordered id breaks ties.
  */
-export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[]): ThreadItem[] {
+export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[], interactionRows: readonly InteractionRow[] = []): ThreadItem[] {
   const keyed: { at: number; id: string; item: ThreadItem }[] = [
     ...commentRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "comment" as const, comment: comments.toTaskComment(row) } })),
     ...activityRows
       .filter((row) => row.kind !== "commented")
+      // The card carries the question and its answer, so the two activity rows beside it would say it twice.
+      .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
       .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(row) } })),
+    ...interactionRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "interaction" as const, interaction: toTaskInteraction(row) } })),
   ];
   keyed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return keyed.map((entry) => entry.item);
@@ -171,10 +185,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       if ((await relations.listOpenBlockersForTask(tx, companyId, blocked.id)).length > 0) continue;
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: closed.id, requestedBy: actor, payload: { blockerTaskId: closed.id } });
-      const fresh = await repo.findTask(tx, companyId, blocked.id);
-      if (fresh?.blockedReasonCode === "dependency") {
-        await deps.blockers.clear(tx, { companyId, taskId: blocked.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
-      }
+      // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
+      // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
+      await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
   }
@@ -231,19 +244,22 @@ export function createTaskService(deps: TaskServiceDeps) {
     );
   }
 
+  /** `sourceTrust` is the quarantine stamp a reviewed agent's comment carries; the route computes it from the principal. */
   /**
    * `addComment`'s body, callable inside another transaction. `silent: true` writes no wake: the run that delivers a
    * queued comment is already the wake (Task 7's deliverQueued).
    */
-  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body });
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
+    const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
-    if (!options.silent && !selfComment && !isClosed(task.status)) {
+    if (!silent && !selfComment && !isClosed(task.status)) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       }
@@ -400,9 +416,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           const activityId = await record(tx, companyId, id, actor, event);
           if (event.kind === "status_changed") statusActivityId = activityId;
         }
-        // A status change clears the stall (an operator moving the task, or an agent moving it during a run); the runtime writes a new one if it still applies.
+        // A status change says the work moved, which resolves the runtime's own stalls (it could not run, it was
+        // throttled, it waited on a dependency) and nothing the operator still owes. So it clears only those and the
+        // recompute restates the oldest governance cause still open: moving a task is not answering an approval.
         if (changes.status !== undefined && updated.blockedReasonCode) {
-          await deps.blockers.clear(tx, { companyId, taskId: id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+          await deps.governance.release(tx, { companyId, taskId: id, codes: RUN_RESOLVED_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
         }
 
         // Wake triggers, after the writes so the gates read the new state.
@@ -492,7 +510,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
-    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: { silent?: boolean | undefined } = {}): Promise<TaskComment> {
+    async addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
       void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);
@@ -539,8 +557,12 @@ export function createTaskService(deps: TaskServiceDeps) {
     async thread(companyId: string, taskId: string): Promise<TaskThread> {
       await requireCompany(companyId);
       await load(db, companyId, taskId);
-      const [commentRows, activityRows] = await Promise.all([comments.listCommentsForTask(db, companyId, taskId), listActivityForTask(db, companyId, taskId)]);
-      return { items: mergeThread(commentRows, activityRows) };
+      const [commentRows, activityRows, interactionRows] = await Promise.all([
+        comments.listCommentsForTask(db, companyId, taskId),
+        listActivityForTask(db, companyId, taskId),
+        listInteractionsForTask(db, companyId, taskId),
+      ]);
+      return { items: mergeThread(commentRows, activityRows, interactionRows) };
     },
 
     /**

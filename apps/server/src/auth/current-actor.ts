@@ -104,6 +104,5 @@ export function requireRun(p: AgentPrincipal): AgentPrincipal & { runId: string 
   return p as AgentPrincipal & { runId: string };
 }
 
-export function requireClaim(p: Extract<Principal, { kind: "agent" }>, claim: string): void {
-  if (!p.claims.includes(claim) && !p.claims.includes("*")) throw new ForbiddenError(`This key lacks the ${claim} claim`, { code: "missing_claim", claim });
-}
+// A claim is never checked here: `trust.requireClaims` is the single enforcement point, because the key's claims are
+// only a cap on the agent's own (`permissions`), and this resolver has no reason to read an agent row.

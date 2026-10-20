@@ -1,4 +1,4 @@
-import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
+import { DEFAULT_AGENT_PERMISSIONS, DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
 import { buildOrgChart, uniqueAgentName } from "./agents";
 import type { AgentRow } from "../repos/agents";
 
@@ -16,8 +16,10 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     reportsToAgentId,
     hiredByAgentId: null,
     harness: null,
+    permissions: { ...DEFAULT_AGENT_PERMISSIONS },
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     pausedAt: null,
+    pauseReason: null,
     lastError: null,
     blockedReasonCode: null,
     blockedReasonParams: null,

@@ -15,6 +15,7 @@ import type { RunService } from "../runtime/runs";
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { TaskService } from "./tasks";
+import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -28,6 +29,8 @@ export interface AgentApiServiceDeps {
   wakes: WakeService;
   blockers: BlockerService;
   documents: DocumentService;
+  /** A reviewed agent's document is quarantined on the way in, like its comments. */
+  trust: TrustService;
 }
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
@@ -147,7 +150,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /** Operator only: clears the lock without ownership checks (Paperclip adminForceRelease); optionally the assignee too. */
-    async forceRelease(companyId: string, taskId: string, actor: Actor, clearAssignee: boolean): Promise<Task> {
+    /** `actor` is null when the supervisor releases a stranded task (Task 9); the activity row's actor columns are nullable, as the blocker service's own rows already are. */
+    async forceRelease(companyId: string, taskId: string, actor: Actor | null, clearAssignee: boolean): Promise<Task> {
       const { task, cancelRunId } = await db.transaction(async (tx) => {
         const task = await findTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
@@ -158,7 +162,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (run && (run.status === "queued" || run.status === "running")) cancelRunId = run.id;
         }
         const updated = clearAssignee && task.assigneeKind ? (await updateTask(tx, companyId, taskId, { assigneeKind: null, assigneeId: null }))! : task;
-        await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
+        await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
         if (task.blockedReasonCode === "task_locked" || task.blockedReasonCode === "stranded") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
         return { task: toTask(updated), cancelRunId };
       });
@@ -227,9 +231,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
+      // The boundary is checked here, not at the route, because this is where the owner is known: the body may name any
+      // owner, and the default is only filled in above. A reviewed agent writes on a task inside its boundary or on
+      // itself; a goal, the company, or another agent is somewhere the operator never listed for it.
+      const ownsItself = input.ownerKind === "agent" && ownerId === p.agentId;
+      if (!ownsItself) await deps.trust.assertInsideBoundary(p, input.ownerKind === "task" ? { taskId: ownerId } : {});
+      const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
+      const options = stamp ? { sourceTrust: stamp } : {};
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
-      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
-      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor);
+      if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
+      return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
     },
     async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };

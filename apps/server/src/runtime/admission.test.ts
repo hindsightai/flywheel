@@ -2,12 +2,13 @@ import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
 import { decideAdmission, type AdmissionSnapshot } from "./admission";
 
 const base: AdmissionSnapshot = {
-  agent: { id: "a", name: "Writer", status: "active", pausedAt: null, lastError: null, harness: { kind: "fake", config: {} }, heartbeat: { ...DEFAULT_HEARTBEAT_POLICY } },
+  agent: { id: "a", name: "Writer", status: "active", pausedAt: null, pauseReason: null, lastError: null, harness: { kind: "fake", config: {} }, heartbeat: { ...DEFAULT_HEARTBEAT_POLICY } },
   harnessConfigured: true,
   wake: { reason: "assigned", taskId: "t" },
   runningRuns: 0,
   runsToday: 0,
   costTodayCents: 0,
+  budget: null,
   task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", openBlockers: [], openChildren: 0, checkout: null, runningRunId: null },
   noProgressStreak: 0,
   lastRunFinishedAt: null,
@@ -59,6 +60,32 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 0 })).toMatchObject({ kind: "refuse", code: "nothing_actionable", keep: false, agentLevel: true });
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 1 })).toEqual({ kind: "admit" });
   });
+  it("answers a budget hard stop with budget_hard_stop and keeps the wake", () => {
+    const decision = decideAdmission({ ...base, budget: { code: "budget_hard_stop", params: { scope: "Writer", window: "month" } } });
+    expect(decision).toEqual({ kind: "refuse", code: "budget_hard_stop", params: { agent: "Writer", scope: "Writer", window: "month" }, keep: true, agentLevel: true });
+  });
+
+  it("answers a reservation that would exceed the budget, and unpriced usage under block", () => {
+    const wouldExceed = decideAdmission({ ...base, budget: { code: "budget_would_exceed", params: { scope: "Acme", window: "month" } } });
+    expect(wouldExceed).toMatchObject({ kind: "refuse", code: "budget_would_exceed", keep: true, agentLevel: true });
+    expect(decideAdmission({ ...base, budget: { code: "budget_unpriced", params: { scope: "Acme", window: "month" } } })).toMatchObject({ kind: "refuse", code: "budget_unpriced", keep: true });
+  });
+
+  it("an agent paused for budget answers budget_hard_stop, not agent_paused", () => {
+    expect(decideAdmission({ ...base, agent: { ...base.agent, status: "paused", pauseReason: "budget" } })).toMatchObject({ code: "budget_hard_stop", keep: true, agentLevel: true });
+    expect(decideAdmission({ ...base, agent: { ...base.agent, status: "paused", pauseReason: "manual" } })).toMatchObject({ code: "agent_paused", keep: false });
+  });
+
+  it("checks the daily cost cap before the budget, so the cap's sentence wins when both apply", () => {
+    const both = decideAdmission({
+      ...base,
+      agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 100 } },
+      costTodayCents: 500,
+      budget: { code: "budget_hard_stop", params: {} },
+    });
+    expect(both.kind === "refuse" && both.code).toBe("daily_cost_cap");
+  });
+
   it("drops a retired agent's wake and refuses a hire that is still waiting for the operator's approval", () => {
     expect(decideAdmission({ ...base, agent: { ...base.agent, status: "retired" } })).toEqual({ kind: "drop", why: "agent_gone" });
     // A pending hire is not gone: nothing retries on its own, and the task says what the operator has to do.

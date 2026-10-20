@@ -1,13 +1,33 @@
-import type { Database } from "@hindsight-os/db";
-import { isNeedsYou, type Inbox, type InboxHire, type InboxItem, type InboxReason, type Task, type User } from "@hindsight-os/shared";
+import type { Database, Executor } from "@hindsight-os/db";
+import {
+  isNeedsYou,
+  type Actor,
+  type BlockedReasonParams,
+  type Inbox,
+  type InboxDecision,
+  type InboxItem,
+  type InboxReason,
+  type InboxSentenceKey,
+  type Task,
+  type User,
+} from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
-import { findAgent, listPendingApproval, toAgent } from "../repos/agents";
+import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import { listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
-import { findTask, toTask } from "../repos/tasks";
+import { listPendingInteractions, toTaskInteraction } from "../repos/interactions";
+import { findTask, toTask, toTaskSummary } from "../repos/tasks";
+import { findUserById } from "../repos/users";
+import type { ApprovalService } from "./approvals";
+import type { BudgetService } from "./budgets";
+import type { TrustService } from "./trust";
 
 export interface InboxServiceDeps {
   db: Database;
+  /** Read-only views the decisions are built from; each already orders its own rows oldest first. */
+  approvals: Pick<ApprovalService, "list" | "get">;
+  budgets: Pick<BudgetService, "overview">;
+  trust: Pick<TrustService, "promotions">;
 }
 
 const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, assigned_to_you: 2, waiting: 3 };
@@ -30,6 +50,91 @@ export function compareInboxItems(a: InboxItem, b: InboxItem): number {
   return a.task.id < b.task.id ? 1 : a.task.id > b.task.id ? -1 : 0;
 }
 
+/** Who asked, in the words the row shows: an agent's name, the user's own, or "Someone" when the asker is gone. */
+async function actorLabel(executor: Executor, companyId: string, actor: Actor | null): Promise<string> {
+  if (!actor) return "Someone";
+  if (actor.kind === "agent") return (await findAgent(executor, companyId, actor.id))?.name ?? "An agent";
+  return (await findUserById(executor, actor.id))?.displayName ?? "Someone";
+}
+
+/** Whole days a row has been waiting; the web appends the aged suffix from `params.days` (Decisions). */
+export const daysWaiting = (since: string, now: Date): number => Math.floor((now.getTime() - Date.parse(since)) / 86_400_000);
+
+/** The key under `decisions.sentence.*` and the one or two verbs each kind offers. Codes and params only: no sentence is composed here. */
+export async function buildDecisions(deps: InboxServiceDeps, companyId: string, now = new Date()): Promise<InboxDecision[]> {
+  const { db } = deps;
+  const decisions: InboxDecision[] = [];
+
+  for (const approval of (await deps.approvals.list(companyId, "pending")).items) {
+    const detail = await deps.approvals.get(companyId, approval.id);
+    const requester = await actorLabel(db, companyId, approval.requestedBy);
+    // A hire's subject is the agent it would start, so the name comes from that agent rather than out of the title.
+    // No agent, no name: the row falls back to the generic sentence instead of saying "hire" and leaving a blank.
+    const hired = approval.kind === "hire_agent" && typeof approval.payload.agentId === "string" ? await findAgent(db, companyId, approval.payload.agentId) : null;
+    const params: BlockedReasonParams = hired ? { requester, name: hired.name } : { requester, title: approval.title };
+    decisions.push({
+      kind: "approval",
+      sentence: hired ? "hire_approval" : "generic_approval",
+      params,
+      since: approval.createdAt,
+      actions: ["approve", "decline"],
+      approval,
+      tasks: detail.tasks,
+    });
+  }
+
+  for (const row of await listPendingInteractions(db, companyId)) {
+    const task = await findTask(db, companyId, row.taskId);
+    if (!task) continue;
+    const interaction = toTaskInteraction(row);
+    const agent = row.requestedByAgentId ? await findAgent(db, companyId, row.requestedByAgentId) : null;
+    const sentence: InboxSentenceKey = row.kind === "suggested_tasks" ? "suggested_tasks" : row.kind === "confirmation" || row.kind === "checkbox_confirmation" ? "confirmation" : "question";
+    decisions.push({
+      kind: "question",
+      sentence,
+      params: { agent: agent?.name ?? "An agent", title: row.title, identifier: task.identifier },
+      since: interaction.createdAt,
+      actions: ["answer"],
+      interaction,
+      task: toTaskSummary(task),
+    });
+  }
+
+  for (const incident of (await deps.budgets.overview(companyId)).incidents) {
+    decisions.push({
+      kind: "budget_incident",
+      sentence: "budget_incident",
+      params: { scope: incident.scopeName, window: incident.windowKind },
+      since: incident.createdAt,
+      actions: ["keep_paused", "raise_budget"],
+      incident,
+    });
+  }
+
+  for (const promotion of await deps.trust.promotions(companyId)) {
+    const task = promotion.taskId ? await findTask(db, companyId, promotion.taskId) : null;
+    const agent = await findAgent(db, companyId, promotion.sourceAgentId);
+    decisions.push({
+      kind: "promotion",
+      sentence: "promotion",
+      // A document has no task, so the identifier is passed only when there is one: an empty string would render a dangling colon.
+      params: { agent: agent?.name ?? "An agent", title: promotion.title, ...(task ? { identifier: task.identifier } : {}) },
+      since: promotion.since,
+      actions: ["publish", "keep_hidden"],
+      promotion,
+      task: task ? toTaskSummary(task) : null,
+    });
+  }
+
+  // Oldest first: the thing that has waited longest is the thing to answer next (Decisions).
+  decisions.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+  // A row that has waited a day or more carries its age; the web reads `params.days` and appends the suffix from en.json.
+  return decisions.map((decision) => {
+    const days = daysWaiting(decision.since, now);
+    return days >= 1 ? ({ ...decision, params: { ...decision.params, days } } as InboxDecision) : decision;
+  });
+}
+
 export function createInboxService(deps: InboxServiceDeps) {
   const { db } = deps;
 
@@ -42,20 +147,6 @@ export function createInboxService(deps: InboxServiceDeps) {
     if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { companyId, taskId });
   }
 
-  /**
-   * The hires an agent asked for and the operator has not answered, oldest first, each with the agent that asked —
-   * one question with two buttons, answerable without leaving the inbox.
-   */
-  async function listHires(companyId: string): Promise<InboxHire[]> {
-    const pending = await listPendingApproval(db, companyId);
-    return Promise.all(
-      pending.map(async (row) => {
-        const hiredBy = row.hiredByAgentId ? await findAgent(db, companyId, row.hiredByAgentId) : null;
-        return { agent: toAgent(row), requestedBy: hiredBy ? toAgent(hiredBy) : null };
-      }),
-    );
-  }
-
   /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
   async function listForCompany(companyId: string, user: User): Promise<Inbox> {
     const items: InboxItem[] = [];
@@ -65,11 +156,12 @@ export function createInboxService(deps: InboxServiceDeps) {
       if (reason) items.push({ task, reason, unread: row.unread });
     }
     items.sort(compareInboxItems);
-    return { items, unreadCount: items.filter((item) => item.unread).length, hires: await listHires(companyId) };
+    // A hire is one of the approvals `buildDecisions` builds, so P1's own hires query is gone and a hire is asked about once.
+    return { items, unreadCount: items.filter((item) => item.unread).length, decisions: await buildDecisions(deps, companyId) };
   }
 
   return {
-    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag, plus (P1) the hires waiting for the operator. */
+    /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag, plus (P3) the decisions waiting for the operator. */
     async list(companyId: string, user: User): Promise<Inbox> {
       await requireCompany(companyId);
       return listForCompany(companyId, user);

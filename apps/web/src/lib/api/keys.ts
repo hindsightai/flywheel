@@ -34,6 +34,17 @@ export const queryKeys = {
   revisions: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId, "revisions"] as const,
   revision: (companyId: string, documentId: string, n: number) => ["company", companyId, "documents", "detail", documentId, "revisions", n] as const,
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
+  // P3 governance: the approvals list is keyed by the status tab; an interaction list hangs off its task.
+  approvals: (companyId: string, status: "pending" | "all") => ["company", companyId, "approvals", status] as const,
+  approval: (companyId: string, approvalId: string) => ["company", companyId, "approvals", "detail", approvalId] as const,
+  interactions: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "interactions"] as const,
+  /** The overview is per scope: the agent's Budget tab and the company's settings card are different questions. */
+  budgets: (companyId: string, scope?: { scopeKind: string; scopeId: string } | undefined) => ["company", companyId, "budgets", scope ? `${scope.scopeKind}:${scope.scopeId}` : "all"] as const,
+  costSummary: (companyId: string, range: unknown) => ["company", companyId, "costs", "summary", range] as const,
+  costBreakdown: (companyId: string, by: string, range: unknown) => ["company", companyId, "costs", "breakdown", by, range] as const,
+  taskCost: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "cost"] as const,
+  agentTrust: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "trust"] as const,
+  promotions: (companyId: string) => ["company", companyId, "promotions"] as const,
   overview: (companyId: string) => ["company", companyId, "overview"] as const,
   // P2: runs and the runtime
   runs: (companyId: string, filters: unknown) => ["company", companyId, "runs", "list", filters] as const,

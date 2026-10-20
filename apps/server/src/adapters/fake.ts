@@ -93,7 +93,7 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
       await ctx.onEvent("assistant", { text: "Done." });
       await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
-      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted } };
+      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted } };
     },
     async testEnvironment() {
       return summarizeChecks("fake", [{ code: "fake_ready", level: "info", message: "The fake harness is always ready." }]);

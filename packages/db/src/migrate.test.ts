@@ -7,7 +7,7 @@ import { newId } from "./ids";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
-  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "companies", "company_members", "company_onboarding", "company_secrets", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_watchdog_decisions", "runs", "task_activity", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_read_states", "task_relations", "tasks", "users",
+  "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "approval_comments", "approvals", "budget_incidents", "budget_policies", "budget_reservations", "companies", "company_members", "company_onboarding", "company_secrets", "cost_events", "document_revisions", "documents", "goals", "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_usage_receipts", "run_watchdog_decisions", "runs", "supervisor_actions", "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals", "task_interactions", "task_read_states", "task_relations", "tasks", "users",
 ];
 
 function pgCode(err: unknown): string | undefined {
@@ -23,8 +23,9 @@ function pgCode(err: unknown): string | undefined {
 let t: TestDatabase;
 
 beforeAll(async () => {
-  // fresh: drop and recreate, so this file proves the migration applies to an empty database.
-  t = await createTestDatabase({ fresh: true });
+  // fresh: drop and recreate, so this file proves the migration applies to an empty database. The suffix keeps that
+  // drop off the database the server suite shares — WITH (FORCE) would disconnect it mid-run.
+  t = await createTestDatabase({ fresh: true, suffix: "migrate" });
 });
 
 afterAll(async () => {
@@ -49,6 +50,25 @@ describe("migrate", () => {
     expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
     const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status'`;
     expect(labels.map((l) => l.enumlabel)).toContain("blocked");
+  });
+
+  it("0006 creates the governance and money tables, the partial unique index, and the pause and permission columns, and 0007 the approval subject", async () => {
+    const tables = await t.sql<{ table_name: string }[]>`
+      select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name in
+      ('approvals','task_approvals','approval_comments','task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
+      order by table_name`;
+    expect(tables.map((r) => r.table_name)).toEqual([
+      "approval_comments", "approvals", "budget_incidents", "budget_policies", "budget_reservations", "cost_events",
+      "run_usage_receipts", "supervisor_actions", "task_approvals", "task_interactions",
+    ]);
+    const [open] = await t.sql<{ indexdef: string }[]>`select indexdef from pg_indexes where schemaname = 'hindsight_os' and indexname = 'budget_incidents_open_unique'`;
+    expect(open?.indexdef).toMatch(/WHERE \(status = 'open'/);
+    const cols = await t.sql<{ table_name: string; column_name: string }[]>`select table_name, column_name from information_schema.columns where table_schema = 'hindsight_os' and column_name in ('pause_reason','permissions','source_trust','subject') order by table_name, column_name`;
+    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "approvals.subject", "companies.pause_reason", "documents.source_trust", "projects.pause_reason", "task_comments.source_trust"]);
+    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_activity_kind'`;
+    expect(labels.map((l) => l.enumlabel)).toEqual(expect.arrayContaining(["approval_requested", "approval_decided", "question_asked", "question_answered", "budget_incident", "supervisor_action", "promoted"]));
+    const wakeLabels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'wake_reason'`;
+    expect(wakeLabels.map((l) => l.enumlabel)).toContain("question_answered");
   });
 
   it("seeds exactly one operator user and leaves it alone afterwards", async () => {

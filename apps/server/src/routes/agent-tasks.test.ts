@@ -81,11 +81,17 @@ describe("checkout and release", () => {
     expect(events.items.some((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "Cancel requested")).toBe(true);
   });
 
-  it("an agent writes a task document with its key and the revision is authored by the agent", async () => {
+  it("an agent writes a task document through its own door, authored by the agent, and never through the operator's", async () => {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "W" });
     const task = await createTask(ctx, companyId, { title: "T" });
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: task.id, title: "Draft", body: "# v1" }, auth(writer.apiKey.token));
-    expect(res.status).toBe(201);
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: task.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "task", ownerId: task.id, key: "draft", title: "Draft", body: "# v1" }, auth(writer.apiKey.token, run.id));
+    expect(res.status).toBe(200);
     expect((await res.json()).currentRevision.author).toEqual({ kind: "agent", id: writer.id });
+    // The operator's route knows no run, no claim and no boundary, so the same write with the same key is refused there.
+    const throughTheOperatorsDoor = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: task.id, title: "Draft 2", body: "# v1" }, auth(writer.apiKey.token, run.id));
+    expect(throughTheOperatorsDoor.status).toBe(403);
+    expect((await throughTheOperatorsDoor.json()).error.code).toBe("operator_only");
   });
 });

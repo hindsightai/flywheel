@@ -24,6 +24,8 @@ import { ApiKeysRow } from "@/components/agents/api-key-reveal";
 import { CharterEditor } from "@/components/agents/charter-editor";
 import { HarnessSection } from "@/components/agents/harness-section";
 import { RetireAgentButton } from "@/components/agents/retire-agent-button";
+import { TrustSection } from "@/components/agents/trust-section";
+import { BudgetSection } from "@/components/budgets/budget-section";
 
 /** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). */
 const CHECK_IN_MINUTES = [0, 15, 30, 60, 240, 1440] as const;
@@ -91,6 +93,8 @@ export function AgentPage({ agentId }: { agentId: string }) {
               <TabsTrigger value="tasks">{t("tasks")}</TabsTrigger>
               <TabsTrigger value="runs">{t("runs")}</TabsTrigger>
               <TabsTrigger value="documents">{t("documents")}</TabsTrigger>
+              <TabsTrigger value="trust">{t("trust")}</TabsTrigger>
+              <TabsTrigger value="budget">{t("budget")}</TabsTrigger>
             </TabsList>
             <TabsContent value="charter" className="flex flex-col gap-6">
               {/* Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft (nor a harness one). */}
@@ -110,6 +114,13 @@ export function AgentPage({ agentId }: { agentId: string }) {
             </TabsContent>
             <TabsContent value="documents">
               <DocumentsPanel ownerKind="agent" ownerId={current.id} />
+            </TabsContent>
+            {/* Both tabs mount only once selected, so an agent page costs no trust or budget query until it is asked for. */}
+            <TabsContent value="trust">
+              <TrustSection companyId={company.id} agentId={current.id} />
+            </TabsContent>
+            <TabsContent value="budget">
+              <BudgetSection companyId={company.id} scopeKind="agent" scopeId={current.id} />
             </TabsContent>
           </Tabs>
         </div>

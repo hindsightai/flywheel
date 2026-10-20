@@ -245,13 +245,13 @@ export function agentRoutes(deps: AgentRouteDeps) {
   // The operator's two buttons in the inbox. Only the operator may press them: an agent cannot approve its own hire.
   app.openapi(approveRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await requireUser(deps.principal, c);
-    return c.json(await deps.agents.approve(companyId, id), 200);
+    const user = await requireUser(deps.principal, c);
+    return c.json(await deps.agents.approve(companyId, id, { kind: "user", id: user.id }), 200);
   });
   app.openapi(declineRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await requireUser(deps.principal, c);
-    return c.json(await deps.agents.decline(companyId, id), 200);
+    const user = await requireUser(deps.principal, c);
+    return c.json(await deps.agents.decline(companyId, id, { kind: "user", id: user.id }), 200);
   });
   app.openapi(orgChartRoute, async (c) => c.json(await deps.agents.orgChart(c.req.valid("param").companyId), 200));
   app.openapi(memoryRoute, async (c) => {

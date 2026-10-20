@@ -17,7 +17,7 @@ async function create(body: Record<string, unknown> = acme) {
 }
 
 describe("agent keys on the company routes", () => {
-  it("cannot list, create, resolve by slug, edit, or delete companies (401), but can read their own company", async () => {
+  it("cannot list, create, resolve by slug, edit, or delete companies, but can read their own company", async () => {
     const { body: company } = await create();
     const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
     const asAgent = { authorization: `Bearer ${agent.apiKey.token}` };
@@ -28,10 +28,10 @@ describe("agent keys on the company routes", () => {
       ["DELETE", `/api/v1/companies/${company.id}`, undefined],
     ] as const) {
       const res = await ctx.request(method, path, payload, asAgent);
-      expect(res.status, `${method} ${path}`).toBe(401);
-      expect((await res.json()).error.code).toBe("unauthorized");
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect((await res.json()).error.code).toBe("operator_only");
     }
-    // by-slug sits under the company guard, whose `by-slug` segment is never the agent's company: refused there first (403), and by the route's requireUser behind it.
+    // by-slug is not on the agent allowlist either (`by-slug` is no uuid), so it is refused ahead of the company guard.
     expect((await ctx.request("GET", `/api/v1/companies/by-slug/${acme.slug}`, undefined, asAgent)).status).toBe(403);
     expect((await ctx.request("GET", `/api/v1/companies/${company.id}`, undefined, asAgent)).status).toBe(200);
     expect((await ctx.request("GET", `/api/v1/companies/${company.id}`)).status).toBe(200);

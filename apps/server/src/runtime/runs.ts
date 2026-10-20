@@ -68,6 +68,23 @@ const ADAPTER_EVENT_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(["a
 /** Everything that writes a run row goes through here, so status transitions, activity, and the bus stay consistent. */
 export function createRunService(deps: RunServiceDeps) {
   const { db, log, bus } = deps;
+  /**
+   * P3, in-transaction: called inside `finish`'s `apply` on that transaction. A listener here may only WRITE, and only
+   * the rows that must commit with the run: the `run:<id>` cost event and the reservation settle. Throwing rolls the
+   * finish back, which is the point — the ledger can never drift from the runs it bills.
+   */
+  const finishedListeners: ((run: repo.RunRow, tx: Executor) => Promise<void>)[] = [];
+  /**
+   * P3, post-commit: called once `finish`'s own transaction has committed, before `finish` returns. Everything that
+   * reads the ledger back or takes another lock lives here — budget evaluation, opening an incident, pausing a scope
+   * (which cancels the agent's other runs and so locks run rows the finish transaction was still holding). A throw is
+   * logged and swallowed: the run has already finished, and the next supervisor sweep sees the same state.
+   */
+  const afterFinishedListeners: ((run: repo.RunRow) => Promise<void>)[] = [];
+  /** P3: one call per `usage` event, for the usage receipts. */
+  const usageListeners: ((run: repo.RunRow, data: Record<string, unknown>) => Promise<void>)[] = [];
+  /** P3: fills `Run.billedCents` from the ledger; until a filler is attached every run reads null. */
+  let billingFiller: ((runIds: readonly string[]) => Promise<Map<string, number>>) | null = null;
 
   async function load(id: string): Promise<repo.RunRow> {
     const row = await repo.findRunById(db, id);
@@ -89,6 +106,24 @@ export function createRunService(deps: RunServiceDeps) {
     if (ADAPTER_EVENT_KINDS.has(kind)) await repo.updateRun(executor ?? db, runId, { lastOutputAt: new Date() });
     const row = await insertRunEvent(executor ?? db, newId(), run.companyId, runId, kind, boundPayload(data));
     bus.publish(runId, run.companyId, toRunEvent(row));
+    if (kind === "usage") {
+      for (const listener of usageListeners) {
+        // A receipt that cannot be written must not lose the event the operator can already see.
+        try {
+          await listener(run, data);
+        } catch (err) {
+          log.warn("usage listener failed", { runId, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    }
+  }
+
+  /** Fills `billedCents` from the ledger; null until the cost service attaches itself (and in the P2 tests, which never do). */
+  async function withBilling(rows: readonly repo.RunRow[]): Promise<Run[]> {
+    const runs = rows.map(repo.toRun);
+    if (!billingFiller || runs.length === 0) return runs;
+    const billed = await billingFiller(runs.map((run) => run.id));
+    return runs.map((run) => ({ ...run, billedCents: billed.get(run.id) ?? null }));
   }
 
   /** Status frames carry the task id so the task stream (`company:<id>` channel) can filter without a lookup. */
@@ -174,12 +209,28 @@ export function createRunService(deps: RunServiceDeps) {
           ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         }))!;
         await record(tx, updated, "run_finished", { status: input.status, outcome: input.outcome, failureCode: input.failureCode, costCents: input.costCents });
+        // The ledger books this run's cost and settles its reservations on this very transaction, so a crash between
+        // the two is impossible and the `run:<id>` key makes a replay a no-op.
+        for (const listener of finishedListeners) await listener(updated, tx);
         return updated;
       };
       const row = executor ? await apply(executor) : await db.transaction(apply);
+      // Post-commit. Only when `finish` owned the transaction: with a caller's executor the caller's transaction is
+      // still open, and evaluating a budget inside it is the deadlock this rule exists to prevent. No caller passes an
+      // executor in P2 or P3 — the executor, the scheduler, retryNow and requestCancel all call `finish(id, input)` —
+      // and if one ever does, its budgets are re-evaluated by the next supervisor sweep instead.
+      if (!executor) {
+        for (const listener of afterFinishedListeners) {
+          try {
+            await listener(row);
+          } catch (err) {
+            log.warn("after-finish listener failed", { runId: id, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+      }
       await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode }));
       log.info("run finished", { runId: id, status: input.status, outcome: input.outcome, failureCode: input.failureCode });
-      return repo.toRun(row);
+      return (await withBilling([row]))[0]!;
     },
 
     /** Operator cancel (Paperclip: board-only, "Cancelled by a board operator"); the executor (Task 9) sees cancelRequestedAt and kills the process. */
@@ -195,12 +246,17 @@ export function createRunService(deps: RunServiceDeps) {
       return repo.toRun(updated);
     },
 
-    /** Paperclip's retry_failed_run: user-only; a scheduled retry is promoted now, a failed run gets one more attempt while attempts remain. */
-    async retryNow(companyId: string, id: string, actor: Actor): Promise<WakeupResult> {
+    /**
+     * Paperclip's retry_failed_run: a scheduled retry is promoted now, a failed run gets one more attempt while attempts
+     * remain. `actor` is null when the supervisor retries (Task 9): nobody is impersonated, and the `supervisor_actions`
+     * row is the record of who did it.
+     */
+    async retryNow(companyId: string, id: string, actor: Actor | null): Promise<WakeupResult> {
       const run = await repo.findRun(db, companyId, id);
       if (!run) throw new NotFoundError("Run not found", { runId: id });
       if (run.status !== "scheduled_retry" && run.status !== "failed") throw new ConflictError(`Run is ${run.status}; only a scheduled or failed run can be retried`, { status: run.status });
-      if (run.status === "failed" && run.attempt >= MAX_ATTEMPTS) throw new ConflictError("Retries are exhausted for this run; wake the agent for a fresh attempt", { code: "retry_exhausted", attempt: run.attempt });
+      // The supervisor's one extra attempt is deliberate and bounded by its own record, so it is allowed past MAX_ATTEMPTS; the operator's is not.
+      if (actor !== null && run.status === "failed" && run.attempt >= MAX_ATTEMPTS) throw new ConflictError("Retries are exhausted for this run; wake the agent for a fresh attempt", { code: "retry_exhausted", attempt: run.attempt });
       if (run.status === "scheduled_retry") {
         await this.finish(id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as FailureCode, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
       }
@@ -221,6 +277,23 @@ export function createRunService(deps: RunServiceDeps) {
     },
 
     appendEvent,
+
+    /** Inside `finish`'s transaction, after the activity row, on that `tx`. Writes only; throwing rolls the finish back. */
+    onFinished(listener: (run: repo.RunRow, tx: Executor) => Promise<void>): void {
+      finishedListeners.push(listener);
+    },
+    /** After `finish`'s transaction commits, before it returns. For work that reads back or takes another lock; a throw is logged, not rethrown. */
+    afterFinished(listener: (run: repo.RunRow) => Promise<void>): void {
+      afterFinishedListeners.push(listener);
+    },
+    /** Called by `appendEvent` for every `usage` event, outside any transaction. */
+    onUsage(listener: (run: repo.RunRow, data: Record<string, unknown>) => Promise<void>): void {
+      usageListeners.push(listener);
+    },
+    /** One batched lookup per list, so `GET /runs` stays a single extra query. */
+    attachBilling(fn: (runIds: readonly string[]) => Promise<Map<string, number>>): void {
+      billingFiller = fn;
+    },
 
     /** Chunks are split at 64 KiB on byte boundaries (never inside a UTF-8 sequence or a surrogate pair); past the cap the marker is written once and nothing more. */
     async appendLog(runId: string, stream: "stdout" | "stderr" | "system", text: string): Promise<void> {
@@ -284,7 +357,7 @@ export function createRunService(deps: RunServiceDeps) {
     async get(companyId: string, id: string): Promise<Run> {
       const row = await repo.findRun(db, companyId, id);
       if (!row) throw new NotFoundError("Run not found", { runId: id });
-      return repo.toRun(row);
+      return (await withBilling([row]))[0]!;
     },
 
     async list(companyId: string, query: RunListQuery): Promise<RunList> {
@@ -296,12 +369,13 @@ export function createRunService(deps: RunServiceDeps) {
       const rows = await repo.listRuns(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
-      return { items: page.map(repo.toRun), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+      return { items: await withBilling(page), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
     async live(companyId: string, limit = 50): Promise<LiveRuns> {
       const rows = await repo.listLiveRuns(db, companyId, limit);
-      return { items: rows.map((r) => ({ run: repo.toRun(r.run), agent: { id: r.agent.id, name: r.agent.name, slug: r.agent.slug }, task: r.task ? toTaskSummary(r.task) : null })) };
+      const billed = await withBilling(rows.map((r) => r.run));
+      return { items: rows.map((r, i) => ({ run: billed[i]!, agent: { id: r.agent.id, name: r.agent.name, slug: r.agent.slug }, task: r.task ? toTaskSummary(r.task) : null })) };
     },
 
     async events(companyId: string, id: string, after: number, limit: number) {
