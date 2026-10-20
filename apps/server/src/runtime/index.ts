@@ -10,6 +10,7 @@ import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
 import type { GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
+import type { SupervisorService } from "../services/supervisor";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
@@ -46,6 +47,10 @@ export function createRuntime(deps: RuntimeDeps) {
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
+  // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`
+  // builds it after this function returns and attaches it here. A getter that throws rather than an optional field, so
+  // the type stays `SupervisorService` for every caller and a premature read fails where the mistake is.
+  let supervisor: SupervisorService | null = null;
   return {
     bus,
     runs,
@@ -66,6 +71,14 @@ export function createRuntime(deps: RuntimeDeps) {
     drain: scheduler.drain,
     start: scheduler.start,
     stop: scheduler.stop,
+    /** Called exactly once, by `app.ts`, immediately after `createSupervisorService`. */
+    attachSupervisor(service: SupervisorService): void {
+      supervisor = service;
+    },
+    get supervisor(): SupervisorService {
+      if (!supervisor) throw new Error("the supervisor is not attached yet");
+      return supervisor;
+    },
   };
 }
 export type Runtime = ReturnType<typeof createRuntime>;

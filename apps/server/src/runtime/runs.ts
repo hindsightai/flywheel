@@ -246,12 +246,17 @@ export function createRunService(deps: RunServiceDeps) {
       return repo.toRun(updated);
     },
 
-    /** Paperclip's retry_failed_run: user-only; a scheduled retry is promoted now, a failed run gets one more attempt while attempts remain. */
-    async retryNow(companyId: string, id: string, actor: Actor): Promise<WakeupResult> {
+    /**
+     * Paperclip's retry_failed_run: a scheduled retry is promoted now, a failed run gets one more attempt while attempts
+     * remain. `actor` is null when the supervisor retries (Task 9): nobody is impersonated, and the `supervisor_actions`
+     * row is the record of who did it.
+     */
+    async retryNow(companyId: string, id: string, actor: Actor | null): Promise<WakeupResult> {
       const run = await repo.findRun(db, companyId, id);
       if (!run) throw new NotFoundError("Run not found", { runId: id });
       if (run.status !== "scheduled_retry" && run.status !== "failed") throw new ConflictError(`Run is ${run.status}; only a scheduled or failed run can be retried`, { status: run.status });
-      if (run.status === "failed" && run.attempt >= MAX_ATTEMPTS) throw new ConflictError("Retries are exhausted for this run; wake the agent for a fresh attempt", { code: "retry_exhausted", attempt: run.attempt });
+      // The supervisor's one extra attempt is deliberate and bounded by its own record, so it is allowed past MAX_ATTEMPTS; the operator's is not.
+      if (actor !== null && run.status === "failed" && run.attempt >= MAX_ATTEMPTS) throw new ConflictError("Retries are exhausted for this run; wake the agent for a fresh attempt", { code: "retry_exhausted", attempt: run.attempt });
       if (run.status === "scheduled_retry") {
         await this.finish(id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as FailureCode, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
       }

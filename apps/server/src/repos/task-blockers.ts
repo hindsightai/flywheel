@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { taskBlockers, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams, TaskBlocker } from "@hindsight-os/shared";
 
@@ -40,6 +40,22 @@ export async function updateBlockerParams(db: Executor, id: string, params: Bloc
 
 export async function resolveBlocker(db: Executor, id: string, resolvedBy: BlockerRow["resolvedBy"]): Promise<void> {
   await db.update(taskBlockers).set({ resolvedAt: new Date(), resolvedBy }).where(eq(taskBlockers.id, id));
+}
+
+/**
+ * Open blockers across every company whose `cause` is one of `causes`, oldest first: the supervisor's one pass.
+ * Named `…ByCause` and not `listOpenBlockers` on purpose — `repos/task-relations.ts` already exports
+ * `listOpenBlockersForTask`, which is about *tasks that block a task*, and two readers a letter apart with
+ * unrelated meanings is how the wrong one gets imported.
+ */
+export async function listOpenBlockersByCause(db: Executor, causes: readonly BlockedReasonCode[], limit: number): Promise<BlockerRow[]> {
+  if (causes.length === 0) return [];
+  return db
+    .select()
+    .from(taskBlockers)
+    .where(and(isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...causes])))
+    .orderBy(asc(taskBlockers.since), asc(taskBlockers.id))
+    .limit(limit);
 }
 
 /** Newest first; the task page's "Why is this blocked" history and P7's learning input. */

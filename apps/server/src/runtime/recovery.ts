@@ -10,16 +10,18 @@ import { listRunsByStatus } from "../repos/runs";
  */
 export function createRecovery(deps: { db: Database; log: Logger; finalizeOrphan(runId: string): Promise<boolean> }) {
   return {
-    async reconcileOrphans(): Promise<{ orphaned: number; retried: number; runKeysRevoked: number }> {
-      const runKeysRevoked = await revokeStaleRunKeys(deps.db);
+    /** Boot (no argument): every running or queued row, and the per-run keys a dead process left behind. The supervisor (one runId): just that run. */
+    async reconcileOrphans(runId?: string): Promise<{ orphaned: number; retried: number; runKeysRevoked: number }> {
+      const runKeysRevoked = runId ? 0 : await revokeStaleRunKeys(deps.db);
       if (runKeysRevoked > 0) deps.log.warn("revoked per-run keys left behind by a dead process", { runKeysRevoked });
+      const rows = runId ? [{ id: runId }] : await listRunsByStatus(deps.db, ["running", "queued"]);
       let orphaned = 0;
       let retried = 0;
-      for (const run of await listRunsByStatus(deps.db, ["running", "queued"])) {
+      for (const run of rows) {
         orphaned += 1;
         if (await deps.finalizeOrphan(run.id)) retried += 1;
       }
-      if (orphaned > 0) deps.log.warn("reconciled orphaned runs after restart", { orphaned, retried });
+      if (orphaned > 0 && !runId) deps.log.warn("reconciled orphaned runs after restart", { orphaned, retried });
       return { orphaned, retried, runKeysRevoked };
     },
   };

@@ -150,7 +150,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /** Operator only: clears the lock without ownership checks (Paperclip adminForceRelease); optionally the assignee too. */
-    async forceRelease(companyId: string, taskId: string, actor: Actor, clearAssignee: boolean): Promise<Task> {
+    /** `actor` is null when the supervisor releases a stranded task (Task 9); the activity row's actor columns are nullable, as the blocker service's own rows already are. */
+    async forceRelease(companyId: string, taskId: string, actor: Actor | null, clearAssignee: boolean): Promise<Task> {
       const { task, cancelRunId } = await db.transaction(async (tx) => {
         const task = await findTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
@@ -161,7 +162,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (run && (run.status === "queued" || run.status === "running")) cancelRunId = run.id;
         }
         const updated = clearAssignee && task.assigneeKind ? (await updateTask(tx, companyId, taskId, { assigneeKind: null, assigneeId: null }))! : task;
-        await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
+        await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
         if (task.blockedReasonCode === "task_locked" || task.blockedReasonCode === "stranded") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
         return { task: toTask(updated), cancelRunId };
       });

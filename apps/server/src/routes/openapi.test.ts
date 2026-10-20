@@ -94,6 +94,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/runs/{id}/watchdog-decisions",
       "/api/v1/companies/{companyId}/secrets",
       "/api/v1/companies/{companyId}/secrets/{key}",
+      "/api/v1/companies/{companyId}/supervisor-actions",
       "/api/v1/companies/{companyId}/tasks",
       "/api/v1/companies/{companyId}/tasks/by-identifier/{identifier}",
       "/api/v1/companies/{companyId}/tasks/{id}",
@@ -222,6 +223,9 @@ describe("OpenAPI document", () => {
       "BudgetIncident",
       "BudgetIncidentResolve",
       "BudgetOverview",
+      // P3 the supervisor: one record per stall the system resolved by itself, as a code and its parameters.
+      "SupervisorAction",
+      "SupervisorActionList",
     ];
     for (const name of components) expect(doc.components.schemas[name], name).toBeDefined();
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });

@@ -34,6 +34,7 @@ import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { secretRoutes } from "./routes/secrets";
+import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
 import { trustRoutes } from "./routes/trust";
 import { createRuntime } from "./runtime";
@@ -61,6 +62,7 @@ import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretsService } from "./services/secrets";
+import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
 import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
@@ -188,12 +190,17 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, runtime };
+  // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
+  // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
+  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  runtime.attachSupervisor(supervisor);
+  runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, memory, registry, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, inbox, overview, activity, secrets, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -238,6 +245,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", activityRoutes({ activity }));
   app.route("/", costRoutes({ costs, currentActor }));
   app.route("/", budgetRoutes({ budgets }));
+  app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 

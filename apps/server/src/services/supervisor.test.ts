@@ -1,0 +1,149 @@
+import { createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+afterAll(() => ctx.close());
+beforeEach(() => ctx.reset());
+
+async function scene(title = "Stuck") {
+  const company = (await createCompany(ctx)) as { id: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+  const task = (await createTask(ctx, company.id, { title, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+  return { companyId: company.id, agentId: agent.id, taskId: task.id };
+}
+
+const blocked = async (companyId: string, taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()).blockedReason;
+const actions = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/supervisor-actions`)).json()).items as { cause: string; action: string; code: string; params: Record<string, unknown> }[]);
+
+describe("the supervisor", () => {
+  it("retries an exhausted run once after the cool-down and rewrites the sentence to what it did", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "crashed", result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 3, detail: "crashed" }, runId: run.id });
+    // Inside the cool-down the supervisor leaves it alone.
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("retry_exhausted");
+    // Past it, one retry is scheduled and the sentence says so.
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 11 * 60_000));
+    expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_retried", params: { agent: "Writer" } });
+    expect(await actions(companyId)).toEqual([expect.objectContaining({ cause: "retry_exhausted", action: "retried", code: "supervisor_retried" })]);
+    // Once per run chain: a second sweep does nothing more.
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 40 * 60_000));
+    expect(await actions(companyId)).toHaveLength(1);
+  });
+
+  it("says plainly when its one retry also failed, which is a question for the operator", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "crashed", result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 3, detail: "crashed" }, runId: run.id });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 11 * 60_000));
+    const retry = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(retry.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "crashed again", result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 4, detail: "crashed again" }, runId: retry.id });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 25 * 60_000));
+    expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_retried_failed", params: { agent: "Writer", detail: "crashed again" } });
+  });
+
+  it("carries no empty detail into the sentence when the stall had nothing readable to say", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: null, result: {} });
+    // Exactly what `detailParam` writes when the failure message was machine output: no `detail` key at all.
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 3 }, runId: run.id });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 11 * 60_000));
+    const retry = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(retry.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: null, result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 4 }, runId: retry.id });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 25 * 60_000));
+    const reason = await blocked(companyId, taskId);
+    expect(reason.code).toBe("supervisor_retried_failed");
+    // The web renders `blockedFallback.detail` ("no reason was given"); an empty string would read as a dangling colon.
+    expect(reason.params).not.toHaveProperty("detail");
+    expect((await actions(companyId))[0]!.params).not.toHaveProperty("detail");
+  });
+
+  it("reconciles an orphan whose run row says running but no process is in this server", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "orphaned", params: { agent: "Writer" }, runId: run.id });
+    expect(ctx.runtime.executor.isInflight(run.id)).toBe(false);
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("supervisor_reconciled");
+    expect((await actions(companyId))[0]).toMatchObject({ cause: "orphaned", action: "reconciled", code: "supervisor_reconciled" });
+    expect(["failed", "scheduled_retry"]).toContain((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}`)).json()).status);
+  });
+
+  it("leaves a run that is really in flight alone", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    const live = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${taskId}`)).json()).items[0] as { id: string };
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "orphaned", params: { agent: "Writer" }, runId: live.id });
+    expect(ctx.runtime.executor.isInflight(live.id)).toBe(true);
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("orphaned");
+    expect(await actions(companyId)).toHaveLength(0);
+    void agentId;
+  });
+
+  it("force-releases a stranded task and wakes the agent once", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "stranded", params: { agent: "Writer" } });
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("supervisor_released");
+    expect((await actions(companyId))[0]).toMatchObject({ cause: "stranded", action: "released_and_rewoke", code: "supervisor_released" });
+    // "started again" is a promise: the supervisor asked for the task to be picked up, and a wake is really waiting on it.
+    const woken = await wakesFor(ctx, companyId, agentId);
+    expect(woken.some((w) => w.reason === "continuation")).toBe(true);
+    expect(woken.some((w) => w.taskId === taskId && w.status === "pending")).toBe(true);
+    // Once per task: a second sweep adds nothing.
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "stranded", params: { agent: "Writer" } });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 60_000));
+    expect(await actions(companyId)).toHaveLength(1);
+  });
+
+  it("retries a provider-quota run whose retry time is well past, and waits while it is not", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    const retryAt = new Date(Date.now() + 60_000);
+    await ctx.runtime.runs.finish(run.id, { status: "scheduled_retry", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "provider_quota", failureMessage: "rate limited", result: {}, retryAt });
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "provider_quota", params: { agent: "Writer", retryAt: retryAt.toISOString() }, runId: run.id });
+    // Still scheduled and not yet overdue: the runtime handles it, the supervisor does not.
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await blocked(companyId, taskId)).code).toBe("provider_quota");
+    // `retryAt` more than the grace period in the past, and the run is still `scheduled_retry`: the promotion was lost.
+    await ctx.runtime.supervisor.sweep(new Date(retryAt.getTime() + 11 * 60_000));
+    expect((await blocked(companyId, taskId)).code).toBe("supervisor_quota_cleared");
+    expect((await actions(companyId))[0]).toMatchObject({ cause: "provider_quota", action: "waited_and_rewoke", code: "supervisor_quota_cleared" });
+  });
+
+  it("claims nothing when it cannot actually act: a refused wake leaves the real stall on the task", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "crashed", result: {} });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/pause`)).status).toBe(200);
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "retry_exhausted", params: { agent: "Writer", attempts: 3, detail: "crashed" }, runId: run.id });
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 11 * 60_000));
+    // Nothing was retried, so nothing says it was: the paused agent is the sentence, and the operator owns it.
+    expect(await actions(companyId)).toHaveLength(0);
+    expect((await blocked(companyId, taskId)).code).toBe("agent_paused");
+  });
+
+  it("releases a held reservation whose run is terminal, and stores no sentence anywhere", async () => {
+    const { companyId, agentId, taskId } = await scene();
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/budgets`, { scopeKind: "agent", scopeId: agentId, amountCents: 10_000, reservationCents: 200 });
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await ctx.runtime.budgets.hold(ctx.db, run.id, { companyId, agentId, projectId: null });
+    await ctx.runtime.runs.finish(run.id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: null, result: {} });
+    await ctx.db.execute(`update hindsight_os.budget_reservations set state = 'held' where run_id = '${run.id}'`);
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as { heldCents: number }[])[0]!.heldCents).toBe(0);
+    const rows = (await ctx.db.execute("select params from hindsight_os.supervisor_actions")) as unknown as { params: Record<string, unknown> }[];
+    for (const row of rows) expect(Object.values(row.params).some((v) => typeof v === "string" && String(v).includes(" is "))).toBe(false);
+  });
+});

@@ -421,6 +421,10 @@ export function createExecutor(deps: ExecutorDeps) {
       await finalize(runId, { exitCode: null, signal: null, usage: run.usage, costCents: run.costCents, summary: run.summary, sessionId: run.sessionId, failureCode: "orphaned", failureMessage: "Interrupted by a server restart", retryNotBefore: null, result: { ...(run.result ?? {}), orphaned: true } }, false, false);
       return (await findRunById(db, runId))?.status === "scheduled_retry";
     },
+    /** Whether this process is actually running the run. A `running` row with no entry here is an orphan (the supervisor's test). */
+    isInflight(runId: string): boolean {
+      return inflight.has(runId);
+    },
     async drain(): Promise<void> {
       while (inflight.size > 0) await Promise.allSettled([...inflight.values()]);
     },
