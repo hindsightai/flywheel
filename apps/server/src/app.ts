@@ -4,6 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
+import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
@@ -103,6 +104,8 @@ export type AppDeps = HealthDeps & {
   currentUser: CurrentUserResolver;
   /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
   registry?: AdapterRegistry | undefined;
+  /** Same shape, same reason, for sandbox providers: a test hands in its own fake so it can assert what the provider was asked to do. */
+  providers?: ProviderRegistry | undefined;
   /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
   harnessProbes?: HarnessProbeDeps | undefined;
   /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
@@ -122,6 +125,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
   const trust = createTrustService({ db: deps.db, log: deps.log });
   const registry = deps.registry ?? createAdapterRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
+  const providers = deps.providers ?? createProviderRegistry({ includeFake: config.fakeAdapter || process.env.NODE_ENV !== "production" });
   // Company secrets at rest: the instance key the CLI generated, or none at all, in which case a write answers 503
   // instead of storing a value in the clear.
   const instanceKey = loadInstanceKey(config);
@@ -138,7 +142,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
-  const environments = createEnvironmentService({ db: deps.db, log: deps.log, secrets });
+  const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets });
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never

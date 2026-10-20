@@ -6,6 +6,7 @@ import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@h
 import type { User } from "@hindsight-os/shared";
 import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
+import { createProviderRegistry } from "../environments/registry";
 import { createApp, createServices, type App, type Services } from "../app";
 import { localOperatorResolver } from "../auth/current-user";
 import type { Config } from "../config";
@@ -15,6 +16,7 @@ import type { Runtime } from "../runtime";
 import type { PtyChild } from "../services/claude-login";
 import type { ExecResult, HarnessProbeDeps } from "../services/harnesses";
 import { createFakeMcp } from "./fake-mcp";
+import { createFakeProvider } from "./fake-provider";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -73,6 +75,12 @@ export interface TestContext {
    * no socket opened; reset() clears it.
    */
   fakeMcp: ReturnType<typeof createFakeMcp>;
+  /**
+   * The sandbox provider every `sandbox` environment is opened through: steer it with `probeOk`,
+   * `validateErrors`, `failAcquire` or `capabilities`, and read `acquired` / `released` / `destroyed` /
+   * `destroyedWith` / `execs` back. Nothing is created anywhere and no call leaves the process; reset() clears it.
+   */
+  fakeProvider: ReturnType<typeof createFakeProvider>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -154,6 +162,10 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   });
   // No PATH probe, no CLI ever spawned: the CLIs report `missing`, nothing is recommended, and the fake is steerable.
   const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false });
+  // The suite's own provider instance, injected the same way the fake harness is: without it `ctx.fakeProvider`
+  // would be a handle on an object the server never sees.
+  const fakeProvider = createFakeProvider();
+  const providers = createProviderRegistry({ includeFake: true, fake: fakeProvider.module });
   // Every MCP session the app opens goes through this, exactly as `createFakeAdapter` stands in for a harness.
   const fakeMcp = createFakeMcp();
   const deps = {
@@ -162,6 +174,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsight: options.hindsight ?? hindsight,
     currentUser: localOperatorResolver(t.db),
     registry,
+    providers,
     harnessProbes: probeDeps,
     spawnPty: () => claudePty,
     mcp: fakeMcp.connector,
@@ -202,6 +215,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     services,
     fakeAdapter,
     fakeMcp,
+    fakeProvider,
     claudePty,
     harnessesWith(...binaries) {
       const found = new Map(binaries.map((b) => [b.binary, b]));
@@ -223,6 +237,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       // points at is about to be truncated. Nothing this suite starts is allowed to outlive the test that did.
       await services.toolRuntime.stopAll();
       fakeMcp.reset();
+      fakeProvider.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
       ctx.claudePty = claudePty;

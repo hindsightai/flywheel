@@ -389,3 +389,17 @@ export async function theLocalEnvironment(ctx: TestContext, companyId: string) {
   if (!local) throw new Error("theLocalEnvironment: the company has no local environment; ensureLocalEnvironment did not run");
   return local;
 }
+
+// ---- P4a Task 6: a place the fake provider opens ----
+
+/** A sandbox environment on the fake provider, with its one credential already in the vault. */
+export async function aSandboxEnvironment(ctx: TestContext, companyId: string, over: Record<string, unknown> = {}) {
+  await ctx.services.secrets.put(companyId, "FAKE_TOKEN", "fake-token-value");
+  return (await created(ctx, `/api/v1/companies/${companyId}/environments`, {
+    name: "Cloud",
+    driver: "sandbox",
+    provider: "fake",
+    config: { token: { secretKey: "FAKE_TOKEN" } },
+    ...over,
+  })) as { id: string; name: string; provider: string };
+}

@@ -1,5 +1,14 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Environment, EnvironmentCreate, EnvironmentDeleteImpact, EnvironmentList, EnvironmentPatch } from "@hindsight-os/shared";
+import {
+  Environment,
+  EnvironmentCapabilitiesSchema,
+  EnvironmentCreate,
+  EnvironmentDeleteImpact,
+  EnvironmentList,
+  EnvironmentPatch,
+  EnvironmentProbeConfig,
+  EnvironmentProbeResult,
+} from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { EnvironmentService } from "../services/environments";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -41,6 +50,43 @@ const createEnvironmentRoute = createRoute({
     400: errorResponse("Validation failed"),
     404: errorResponse("Company not found"),
     409: errorResponse("Name in use, or a second local environment"),
+    422: errorResponse("The driver or provider refused this configuration"),
+  },
+});
+
+const capabilitiesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/environments/capabilities",
+  tags,
+  summary: "What this server can actually do: the drivers, which coding tool runs under which, and each provider's own declaration",
+  request: { params: CompanyIdParam },
+  responses: {
+    200: { description: "Capabilities", content: { "application/json": { schema: EnvironmentCapabilitiesSchema } } },
+    404: errorResponse("Company not found"),
+  },
+});
+
+const probeResponse = (description: string) => ({ description, content: { "application/json": { schema: EnvironmentProbeResult } } });
+
+const probeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/environments/{id}/probe",
+  tags,
+  summary: "Ask this place whether it works, and remember the answer",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: probeResponse("Probe result"), 404: errorResponse("Not found") },
+});
+
+const probeConfigRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/environments/probe-config",
+  tags,
+  summary: "Ask the same question about a draft, so the create form can say yes before anything is stored",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: EnvironmentProbeConfig } } } },
+  responses: {
+    200: probeResponse("Probe result"),
+    400: errorResponse("Validation failed"),
+    404: errorResponse("Company not found"),
     422: errorResponse("The driver or provider refused this configuration"),
   },
 });
@@ -94,7 +140,14 @@ export function environmentRoutes(deps: EnvironmentRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.environments.list(c.req.valid("param").companyId) }, 200));
   app.openapi(createEnvironmentRoute, async (c) => c.json(await deps.environments.create(c.req.valid("param").companyId, c.req.valid("json")), 201));
-  // The static segment before `{id}` would not collide here, but the file keeps the house order anyway.
+  // Every static segment goes before `{id}`, so Hono matches the literal first and `…/environments/capabilities`
+  // is never read as an environment id.
+  app.openapi(capabilitiesRoute, async (c) => c.json(await deps.environments.capabilities(c.req.valid("param").companyId), 200));
+  app.openapi(probeConfigRoute, async (c) => c.json(await deps.environments.probeConfig(c.req.valid("param").companyId, c.req.valid("json")), 200));
+  app.openapi(probeRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.environments.probe(companyId, id), 200);
+  });
   app.openapi(deleteImpactRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.environments.deleteImpact(companyId, id), 200);
