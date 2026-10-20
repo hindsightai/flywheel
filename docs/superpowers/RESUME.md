@@ -5,24 +5,30 @@ A fresh session reads this file plus the named plan and continues without recons
 
 ## Now
 
-- **Phase:** P5a, secrets vault and the tool-access model.
-- **Plan:** `docs/superpowers/plans/2026-10-20-p5a-secrets-and-tool-access.md` (being written; review before executing).
+- **Phase:** P5a is **complete** on its branch and not yet merged.
+- **Plan:** `docs/superpowers/plans/2026-10-20-p5a-secrets-and-tool-access.md` (Status: Complete; all fifteen tasks done).
 - **Branch / worktree:** `p5a-secrets-tool-access` in `.worktrees/p5a`, based on `main` at `9cd7a61`.
 - **Test database:** `HOS_DATABASE_URL=postgresql://hos:hos@localhost:5440/hindsight_os_p5a`.
-- **Next migration number:** `0008`.
-- **In flight:** writing the P5a plan.
+- **End-to-end database:** `postgresql://hos:hos@localhost:5440/hindsight_os_p5a_e2e`, created for Task 15 so `pnpm e2e` never migrates the operator's development database. Drop it with `psql "postgresql://hos:hos@localhost:5440/postgres" -c 'DROP DATABASE hindsight_os_p5a_e2e'`; `pnpm e2e` recreates nothing, so pass the URL again next time.
+- **End-to-end run:** `HOS_DATABASE_URL=…/hindsight_os_p5a_e2e HOS_HINDSIGHT_MODE=fake pnpm e2e` — 5 tests, all passing. Fake Hindsight on purpose, so a run never writes to the memory service on :8888.
+- **Next migration number:** `0009`.
+- **In flight:** nothing. P5a is ready to merge.
 
 ## Order of work
 
-1. Write the P5a plan, then review it against the real code before executing a line of it.
-2. Execute P5a task by task, ticking this plan's checkboxes as each task merges.
-3. Merge P5a to `main`, run the gate, restart the dev stack.
+1. ~~Write the P5a plan, review it, execute it task by task.~~ Done.
+2. Merge P5a to `main`, run the gate, restart the dev stack. **This is the next thing.**
+3. Walk the P5a flows by hand once a stack is free (Task 15 Step 4 is deliberately unticked; it names exactly what no person has looked at yet).
 4. Write and execute P5b: app catalog, the Composio, Arcade, Zapier and Executor aggregators, the MCP gateways in and out, and the channels.
 5. P4, P6, P7, then P8.
 
 ## Shipped
 
-P0, P1, P2, P3 are merged to `main`. The gate on `main` is green: server 449 (+3 skipped), web 232, shared 92, db 16, hindsight-client 32 (+1 skipped), agent-mcp 13, cli 79, scripts 10.
+P0, P1, P2, P3 are merged to `main`. P5a is complete on `p5a-secrets-tool-access` and waiting to merge.
+
+The gate on `p5a-secrets-tool-access`: server 557 (+3 skipped), web 268, shared 122, db 22, hindsight-client 32 (+1 skipped), ui 16, agent-mcp 22, cli 79, scripts 10, plus 5 Playwright tests. OpenAPI: 165 paths, 207 operations, 220 components. 59 tables.
+
+(For comparison, the same figures on `main`: server 449 (+3 skipped), web 232, shared 92, db 16, hindsight-client 32 (+1 skipped), agent-mcp 13, cli 79, scripts 10.)
 
 ## Standing constraints for every session
 

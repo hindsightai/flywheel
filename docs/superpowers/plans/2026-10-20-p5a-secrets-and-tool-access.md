@@ -1,6 +1,10 @@
 # P5a: Secrets, the tool-access model, and enforcement — Implementation Plan
 
-**Status:** Not started. Branch `p5a-secrets-tool-access` (the worktree already exists at `.worktrees/p5a`), cut from `main` at `9cd7a61`.
+**Status: Complete.** All fifteen tasks are done on branch `p5a-secrets-tool-access` (worktree `.worktrees/p5a`), cut from `main` at `9cd7a61`.
+
+**What shipped.** The secrets vault grew versions, rotation, bindings, usage and access events, provider configs, agent-raised proposals with approve and reject, and user secret definitions — and still has no endpoint, anywhere, that returns a stored value. The tool-access model shipped whole: applications, connections, catalogue entries with a derived effect the operator can correct, profiles with entries and bindings, policies with ordering, duplication and a test endpoint, grants and delegations, invocations and call events, an audit trail, approval-gated signed action requests, rate-limit counters, runtime slots and stdio templates. Enforcement is real rather than advisory because a tool call runs in the server process: `allowedToolClasses` is read before any allow, binding a write connection to a reviewed agent is refused in one sentence, the low-trust boundary carries its allowed secret bindings, and `HARNESS_SECRET_KEYS` is still six model-provider keys long with a test that fails if it grows. The agent sees its tools as dynamic MCP tools and can ask for a credential it has not got; the operator reads every decision on `/c/[slug]/apps`, `/c/[slug]/secrets` and `/c/[slug]/tools`, and answers the two new inbox decisions there.
+
+**Left to P5b on purpose:** the `APP_DEFINITIONS` gallery and the connect wizard, the Composio / Arcade / Zapier / Executor aggregators with their snapshots and freshness, the OAuth connect flow (`tool_oauth_states`, PKCE, the callbacks, `connection_token_issuances`), the outbound MCP gateway and the inbound public MCP server, every channel, and browser-use. **Left to P6:** `connection_grant_members` and per-user secret values, both of which need real users. **Not built, deliberately:** `POST /agents/me/secrets/:key/value`, `tool_action_request_deliveries`, call preflight, operator test calls, the usage rollup, and `tool_runtime_metric_counters` — the P5a plan's "Where Paperclip's model and ours disagree" table carries the reason for each.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -5074,7 +5078,7 @@ One Playwright flow that proves the whole thing works from the operator's chair 
 - Modify: `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`, `docs/superpowers/research/2026-10-19-paperclip-inventory.md`, this plan's Status line
 - Test: the e2e spec, and every suite
 
-- [ ] **Step 0: The stub-connector seam, which does not exist and nothing else creates it**
+- [x] **Step 0: The stub-connector seam, which does not exist and nothing else creates it**
 
 There is no MCP equivalent of `HOS_FAKE_ADAPTER`. `scripts/e2e.mjs` sets `HOS_E2E_SERVER_PORT`, `HOS_E2E_WEB_PORT`, `HOS_SERVER_PORT`, `HOS_WEB_PORT`, `HOS_API_URL`, `HOS_NEXT_DIST_DIR`, `HOS_HINDSIGHT_MODE`, `HOS_RUNTIME` and `HOS_FAKE_ADAPTER` — and nothing about connectors. `ctx.fakeMcp` is in-process and the e2e server is a separate process, so the spec cannot reach it.
 
@@ -5111,7 +5115,7 @@ export const stubConnector: McpConnector = async () => {
 
 That gives the spec a connection whose refresh reports "2 added", one read tool and one write tool (so the risk classifier produces both badges from the same catalog), and a call that answers. **`pnpm e2e` after this step, with no new spec, must still pass**: the stub is inert until a connection exists.
 
-- [ ] **Step 1: Write the failing end-to-end flow**
+- [x] **Step 1: Write the failing end-to-end flow**
 
 `apps/web/e2e/tool-access.spec.ts`, in the shape of `governance.spec.ts`: one `test.describe.serial` over a seeded company, driving the real server, the real database and the stub connector Step 0 wired in.
 
@@ -5230,13 +5234,13 @@ test("an agent asks for a credential it has not got, and the operator answers on
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail, then make it pass**
+- [x] **Step 2: Run it and watch it fail, then make it pass**
 
 ```bash
 pnpm e2e
 ```
 
-- [ ] **Step 3: The whole repository**
+- [x] **Step 3: The whole repository**
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts && pnpm e2e
@@ -5252,7 +5256,7 @@ pnpm test 2>&1 | grep -iE "skipped|todo"
 
 A test that went from passing to skipped is the failure mode this step exists to catch; a count that is five off an estimate made two days earlier is not.
 
-- [ ] **Step 4: Walk the flows**
+- [ ] **Step 4: Walk the flows** — *not done by hand, and left unticked on purpose.* The operator's own `pnpm dev` stack was running on :3200/:4800 throughout this task and must not be disturbed, so no second stack was opened for a manual pass. What covers it instead, and what does not: the end-to-end flow drives the real Secrets, Apps, Tools, inbox and agent-Tools-tab pages in a real browser at 1280px (steps 1–7 of flow 2, 3 and 4 below, plus flow 5's reviewed-agent half); `apps/web/src/components/{apps,secrets,tools}/*.test.tsx` assert phone width and the one-gradient-button rule through `expectNoHorizontalOverflow` and `expectOneGradientButton`; and `pnpm lint:tokens` passes, which is what flow 6 (no memory-system wording, no raw hex, no emoji) is enforced by. **Still unwalked by a person:** rotation and the version history, deleting a key that is in use, drag-to-reorder, Try it, taking a remembered permission back, a decision ageing, and the credentials control on the Trust section.
 
 Standing rule 5: review is a walkthrough, not a test count. With `pnpm dev`, at 1280px and at 390px:
 
@@ -5263,7 +5267,7 @@ Standing rule 5: review is a walkthrough, not a test count. With `pnpm dev`, at 
 5. An agent page: the Tools tab for a standard agent and for one under review, and the credentials control on the Trust section.
 6. Confirm no page mentions a bank, a scope tag, retention, reflection, or the memory system at all.
 
-- [ ] **Step 5: The roadmap and the inventory**
+- [x] **Step 5: The roadmap and the inventory**
 
 In `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`:
 
@@ -5279,7 +5283,7 @@ Section A1's `/company/settings/secrets` and `/company/settings/connections` row
 
 Flip this plan's **Status** line to Complete, naming what shipped and what was deliberately left to P5b.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```
 test(e2e): a credential, a connection, a rule, an approval and a tool call end to end
@@ -5290,6 +5294,14 @@ and, separately, because it is documentation and not code:
 ```
 docs: P5 splits into P5a and P5b, and P5a is done
 ```
+
+**What Task 15 found, and what it changed.** Five places where this plan's sketch and the code disagreed; the code won in four of them and the product changed in the fifth.
+
+1. **`/runs/live` is `{ items: [{ run, agent, task }] }`**, not `{ items: [{ id, agentId }] }` as Step 1's helper assumed (`packages/shared/src/api/runtime.ts:230`). It also carries queued runs, and the principal resolver takes only a `running` one (`apps/server/src/auth/current-actor.ts:52`), so the helper waits for the status as well as the row.
+2. **The e2e server had no instance secrets key**, so the flow's very first step — storing a credential — answered 503 and the vault stayed empty. `scripts/e2e.mjs`, the Playwright web-server block and the CI job now carry one of their own, written in the file rather than read from `.env`, so a run can never reach the operator's instance key.
+3. **A connection is created as a draft and disabled on purpose** (`apps/server/src/services/tool-connections.ts:268-273`), and the web had no control that turned one on — Task 13 shipped the connect form and the catalogue but not the switch, so a tool connected through the UI could never be called by anybody. The connection page now has it, beside the health badge, with a sentence that says what the answer means.
+4. **A grant does not permit a call; a policy or a profile does.** `decideToolAccess` never reads `connection_grants` — the grant is the operator's record of who a connection is for and the place the low-trust refusal lives, and permission is the rulebook's answer. The "Where Paperclip's model and ours disagree" row above says grants are our explicit-grant path, which reads as more than the decision actually does. The flow therefore writes two rules through the UI (allow anything that reads, ask first for anything that writes) rather than relying on the grant, which is also the better walkthrough: every step is the operator's.
+5. **The inbox sentences are the ones in `en.json`**, not the placeholders sketched above: a tool approval reads "{agent} wants to run {tool} on {connection}." and the confirm button is "Approve the call", not a second "Approve".
 
 ---
 
