@@ -9,7 +9,9 @@ import type {
   EnvironmentPatch,
   SandboxProviderKey,
 } from "@hindsight-os/shared";
-import { SSH_CONFIG_FIELDS } from "../environments/ssh";
+import type { ExecutionBackend } from "../environments/backend";
+import { createLocalBackend } from "../environments/local";
+import { createSshBackend, SSH_CONFIG_FIELDS } from "../environments/ssh";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -28,10 +30,14 @@ export interface EnvironmentServiceDeps {
   db: Database;
   log: Logger;
   /**
-   * Which keys the company's vault holds. That is the whole of what this service needs from it: a config stores a
-   * key and the resolver turns keys into values at probe and acquire time, which is Task 6's.
+   * Which keys the company's vault holds, and — at the one moment a place is about to run something — what is
+   * behind one. A config stores keys; `resolveCredentials` turns them into values in memory, for the life of a
+   * single call, and nothing in between ever holds one.
    */
-  secrets: { keys(companyId: string): Promise<string[]> };
+  secrets: {
+    keys(companyId: string): Promise<string[]>;
+    readValue(companyId: string, key: string): Promise<string | null>;
+  };
 }
 
 /** What a driver or a provider calls itself while refusing a configuration, and the fields it accepts. */
@@ -163,8 +169,38 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
 
   const nameTaken = (name: string) => new ConflictError(`An environment called "${name}" already exists in this company`, { field: "name" });
 
+  /**
+   * Every `{ secretKey }` in a stored config, turned into a value. The map lives for the length of one call and
+   * is handed to a backend or a provider in memory: nothing logs it, nothing stores it, and no endpoint returns
+   * it. A key the vault no longer has is refused **by name** — the service does not have the value either, so
+   * the refusal could not leak one if it tried.
+   */
+  async function resolveCredentials(environment: repo.EnvironmentRow): Promise<Record<string, string>> {
+    const credentials: Record<string, string> = {};
+    for (const value of Object.values(environment.config)) {
+      if (!isSecretRef(value)) continue;
+      const secret = await deps.secrets.readValue(environment.companyId, value.secretKey);
+      if (secret === null) throw invalid(environment.name, [`${value.secretKey} is no longer in this company's vault.`]);
+      credentials[value.secretKey] = secret;
+    }
+    return credentials;
+  }
+
+  /**
+   * The one place a stored environment becomes something that can run a command. Everything above it deals in
+   * rows; everything below it deals in processes. Task 6 adds the third arm, which needs a lease from a provider
+   * and is therefore the only one that cannot be built from the row alone.
+   */
+  async function backendFor(environment: repo.EnvironmentRow): Promise<ExecutionBackend> {
+    if (environment.driver === "local") return createLocalBackend();
+    const credentials = await resolveCredentials(environment);
+    if (environment.driver === "ssh") return createSshBackend({ config: environment.config, credentials, envVars: environment.envVars });
+    throw new DomainError("environment_lease_unavailable", 502, sentences.environmentLeaseUnavailable(environment.name));
+  }
+
   return {
     ensureLocal,
+    backendFor,
 
     /** The one-off for companies that predate P4a. Idempotent, so it costs one query per company and writes nothing twice. */
     async ensureLocalForAllCompanies(): Promise<number> {
