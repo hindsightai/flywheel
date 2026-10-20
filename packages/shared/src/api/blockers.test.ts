@@ -44,6 +44,8 @@ describe("BlockedReasonCode", () => {
       "supervisor_reconciled",
       "supervisor_released",
       "supervisor_quota_cleared",
+      "tool_approval_pending",
+      "secret_proposal_pending",
     ]);
     expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
   });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CLAIMS, LOW_TRUST_TOOL_CLASSES, TRUST_PRESETS } from "../domain/claims";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
+import { SecretKey } from "./secrets";
 
 export const TrustPreset = z.enum(TRUST_PRESETS);
 export type TrustPreset = z.infer<typeof TrustPreset>;
@@ -10,7 +11,19 @@ export const ClaimSchema = z.enum(CLAIMS);
 export const ToolClass = z.enum(LOW_TRUST_TOOL_CLASSES);
 
 /** Where a low-trust agent may act. Required when the preset is low_trust_review; null otherwise. */
-export const LowTrustBoundary = z.object({ allowedToolClasses: z.array(ToolClass).default([]), projectIds: z.array(Id).default([]), taskIds: z.array(Id).default([]) }).meta({ id: "LowTrustBoundary" });
+export const LowTrustBoundary = z
+  .object({
+    allowedToolClasses: z.array(ToolClass).default([]),
+    projectIds: z.array(Id).default([]),
+    taskIds: z.array(Id).default([]),
+    /**
+     * P5a: the vault keys a reviewed agent's tool calls may resolve. Paperclip's boundary carries this and ours did
+     * not. Empty means none, which is the default and the right one: a reviewed agent gets a credential only when
+     * the operator names it.
+     */
+    allowedSecretBindings: z.array(SecretKey).default([]),
+  })
+  .meta({ id: "LowTrustBoundary" });
 export type LowTrustBoundary = z.infer<typeof LowTrustBoundary>;
 
 export const AssignmentPolicy = z.object({ mode: z.enum(["company_default", "protected"]).default("company_default"), blockAssignment: z.boolean().default(false) }).meta({ id: "AssignmentPolicy" });

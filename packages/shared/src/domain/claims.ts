@@ -25,6 +25,9 @@ export const CLAIMS = [
   "routines:write",
   "secrets:metadata:read",
   "secrets:values:read",
+  "tools:read",
+  "tools:request",
+  "tools:use",
   "workspace:control",
   "workspace:read",
 ] as const;
@@ -51,11 +54,23 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "governance:approvals:comment",
     "workspace:read",
     "api:call",
+    /**
+     * P5a. `tools:read` is the agent's own tool list; `tools:use` is calling one — both are harmless on their own
+     * because the policy decision runs on every call anyway, and a standard agent with no profile is denied by
+     * default. `tools:request` (raising a secret or binding proposal) is granted per agent, because an agent that
+     * can raise a proposal can put a question in the operator's inbox.
+     */
+    "tools:read",
+    "tools:use",
   ],
   low_trust_review: [],
 });
 
-/** Tool classes a low-trust agent may use; P5 enforces them against its tool catalog. */
+/**
+ * Tool classes a low-trust agent may use. The reader is `toolClassOf` in `domain/tool-policy.ts`, which derives an
+ * entry's class from its application and its effect, and `decideToolAccess`, which refuses a reviewed agent any
+ * entry whose class is not listed on its boundary.
+ */
 export const LOW_TRUST_TOOL_CLASSES = ["git.read", "github.pr.read", "tests.local"] as const;
 export type ToolClassName = (typeof LOW_TRUST_TOOL_CLASSES)[number];
 

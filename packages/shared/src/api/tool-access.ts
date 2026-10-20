@@ -1,0 +1,162 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
+import { SecretKey } from "./secrets";
+
+export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api"]);
+export const ToolApplicationStatus = z.enum(["active", "disabled", "archived"]);
+/** Lower-case, because it is the first half of every tool name the harness sees (`notion__search_pages`). */
+export const ApplicationKey = z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/, "Use a short lower-case key, e.g. notion");
+/**
+ * The zod form of the three effect levels; the `ToolRiskLevel` *type* lives in domain/tool-policy.ts, the way
+ * `ClaimSchema` sits beside `Claim`. The suffix is not decoration: the barrel re-exports both modules, and two
+ * exports of one name — a value here, a type there — is an ambiguous star re-export (TS2308).
+ */
+export const ToolRiskLevelSchema = z.enum(TOOL_RISK_LEVELS);
+export const ToolTransport = z.enum(["mcp_http", "local_stdio", "rest_api"]);
+export const ToolConnectionStatus = z.enum(["draft", "active", "disabled"]);
+export const ToolConnectionHealth = z.enum(["unchecked", "healthy", "degraded", "failed", "missing_secret"]);
+export const ToolCatalogEntryStatus = z.enum(["active", "disabled", "quarantined", "removed"]);
+
+const Name = z.string().trim().min(1).max(120);
+const Description = z.string().trim().max(2000);
+
+export const ToolApplication = z.object({ id: Id, companyId: Id, key: ApplicationKey, name: Name, description: Description, type: ToolApplicationType, status: ToolApplicationStatus, createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolApplication" });
+export type ToolApplication = z.infer<typeof ToolApplication>;
+export const ToolApplicationList = z.object({ items: z.array(ToolApplication) }).meta({ id: "ToolApplicationList" });
+export const ToolApplicationCreate = z.object({ key: ApplicationKey, name: Name, description: Description.default(""), type: ToolApplicationType, status: ToolApplicationStatus.default("active") }).meta({ id: "ToolApplicationCreate" });
+export type ToolApplicationCreate = z.infer<typeof ToolApplicationCreate>;
+
+/**
+ * `credentialKeys` names vault keys, never values: the server resolves them when it makes the call. There is no
+ * field here for a secret, in this shape or any other, which is what keeps a token out of a request log.
+ */
+export const ToolConnection = z
+  .object({
+    id: Id, companyId: Id, applicationId: Id, applicationKey: ApplicationKey, name: Name, description: Description,
+    transport: ToolTransport, authKind: z.enum(["none", "api_key"]), credentialPolicy: z.enum(["shared", "per_agent"]),
+    status: ToolConnectionStatus, enabled: z.boolean(), config: z.record(z.string(), z.unknown()),
+    credentialKeys: z.array(SecretKey), stdioTemplateKey: z.string().nullable(),
+    health: ToolConnectionHealth, healthMessage: z.string().nullable(), healthCheckedAt: z.iso.datetime().nullable(),
+    catalogRefreshedAt: z.iso.datetime().nullable(), toolCount: z.number().int().nonnegative(),
+    createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "ToolConnection" });
+export type ToolConnection = z.infer<typeof ToolConnection>;
+export const ToolConnectionList = z.object({ items: z.array(ToolConnection) }).meta({ id: "ToolConnectionList" });
+export const ToolConnectionCreate = z
+  .object({
+    applicationId: Id, name: Name, description: Description.default(""), transport: ToolTransport,
+    authKind: z.enum(["none", "api_key"]).default("api_key"), credentialPolicy: z.enum(["shared", "per_agent"]).default("shared"),
+    config: z.record(z.string(), z.unknown()).default({}), credentialKeys: z.array(SecretKey).max(8).default([]),
+    stdioTemplateKey: z.string().max(64).nullable().default(null),
+  })
+  .meta({ id: "ToolConnectionCreate" });
+export type ToolConnectionCreate = z.infer<typeof ToolConnectionCreate>;
+export const ToolConnectionPatch = ToolConnectionCreate.partial().extend({ enabled: z.boolean().optional(), status: ToolConnectionStatus.optional() }).meta({ id: "ToolConnectionPatch" });
+
+export const ToolCatalogEntry = z
+  .object({
+    id: Id, companyId: Id, connectionId: Id, name: z.string(), toolName: z.string(), title: z.string().nullable(),
+    description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema,
+    status: ToolCatalogEntryStatus, versionHash: z.string(), firstSeenAt: z.iso.datetime(), lastSeenAt: z.iso.datetime(),
+    reviewedAt: z.iso.datetime().nullable(), quarantineReason: z.string().nullable(),
+  })
+  .meta({ id: "ToolCatalogEntry" });
+export type ToolCatalogEntry = z.infer<typeof ToolCatalogEntry>;
+export const ToolCatalogEntryList = z.object({ items: z.array(ToolCatalogEntry) }).meta({ id: "ToolCatalogEntryList" });
+/** What a refresh changed, so the Apps page can say it in one sentence instead of making the operator diff a list. */
+export const ToolCatalogRefresh = z.object({ added: z.number().int(), changed: z.number().int(), removed: z.number().int(), total: z.number().int() }).meta({ id: "ToolCatalogRefresh" });
+
+export const ToolSelectorSchema = z
+  .object({ applicationKey: ApplicationKey.optional(), connectionId: Id.optional(), catalogEntryId: Id.optional(), toolName: z.string().max(200).optional(), riskLevel: ToolRiskLevelSchema.optional(), agentId: Id.optional() })
+  .strict()
+  .meta({ id: "ToolSelector" });
+
+export const ToolProfile = z.object({ id: Id, companyId: Id, key: z.string(), name: Name, description: Description, status: z.enum(["active", "disabled"]), defaultAction: z.enum(["allow", "deny"]), newToolsReviewedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolProfile" });
+export type ToolProfile = z.infer<typeof ToolProfile>;
+export const ToolProfileEntry = z.object({ id: Id, profileId: Id, effect: z.enum(["include", "exclude"]), selector: ToolSelectorSchema, createdAt: z.iso.datetime() }).meta({ id: "ToolProfileEntry" });
+/** Exactly one selector field, so "what does this entry match?" has one answer a person can read off the row. */
+export const ToolProfileEntryCreate = z
+  .object({ effect: z.enum(["include", "exclude"]).default("include"), selector: ToolSelectorSchema })
+  .refine((v) => Object.values(v.selector).filter((x) => x !== undefined).length === 1, { path: ["selector"], message: "Name exactly one of application, connection, tool, or risk level" })
+  .meta({ id: "ToolProfileEntryCreate" });
+export const ToolProfileBinding = z.object({ id: Id, profileId: Id, targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable(), priority: z.number().int(), createdAt: z.iso.datetime() }).meta({ id: "ToolProfileBinding" });
+export const ToolProfileBindingCreate = z.object({ targetType: z.enum(["company", "agent", "project"]), targetId: Id.nullable().default(null), priority: z.number().int().min(0).max(1000).default(100) }).meta({ id: "ToolProfileBindingCreate" });
+export const ToolProfileDetail = z.object({ ...ToolProfile.shape, entries: z.array(ToolProfileEntry), bindings: z.array(ToolProfileBinding) }).meta({ id: "ToolProfileDetail" });
+export const ToolProfileList = z.object({ items: z.array(ToolProfile) }).meta({ id: "ToolProfileList" });
+export const ToolProfileCreate = z.object({ key: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/), name: Name, description: Description.default(""), defaultAction: z.enum(["allow", "deny"]).default("deny") }).meta({ id: "ToolProfileCreate" });
+/** The tools a connection has grown since the profile was last reviewed: one list, one Accept, no diffing by hand. */
+export const ToolProfileNewTools = z.object({ items: z.array(ToolCatalogEntry), since: z.iso.datetime().nullable() }).meta({ id: "ToolProfileNewTools" });
+
+/** The zod forms of the policy enums; the types sit in domain/tool-policy.ts (see `ToolRiskLevelSchema` above). */
+export const ToolPolicyTypeSchema = z.enum(TOOL_POLICY_TYPES);
+export const ToolRateWindowKindSchema = z.enum(TOOL_RATE_WINDOW_KINDS);
+const RateLimitConfig = z.object({ limit: z.number().int().min(1).max(100000), windowKind: ToolRateWindowKindSchema, scope: z.enum(["agent", "connection", "company"]).default("agent") });
+export const ToolPolicy = z.object({ id: Id, companyId: Id, name: Name, description: Description, policyType: ToolPolicyTypeSchema, priority: z.number().int(), enabled: z.boolean(), selector: ToolSelectorSchema, config: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolPolicy" });
+export type ToolPolicy = z.infer<typeof ToolPolicy>;
+export const ToolPolicyList = z.object({ items: z.array(ToolPolicy) }).meta({ id: "ToolPolicyList" });
+export const ToolPolicyCreate = z
+  .object({ name: Name, description: Description.default(""), policyType: ToolPolicyTypeSchema, priority: z.number().int().min(0).max(1000).default(100), enabled: z.boolean().default(true), selector: ToolSelectorSchema.default({}), config: z.record(z.string(), z.unknown()).default({}) })
+  .refine((v) => v.policyType !== "rate_limit" || RateLimitConfig.safeParse(v.config).success, { path: ["config"], message: "A rate limit needs a limit, a window, and a scope" })
+  .refine((v) => v.policyType !== "trust_rule", { path: ["policyType"], message: "A remembered permission is created by approving a call, not by hand" })
+  .meta({ id: "ToolPolicyCreate" });
+export const ToolPolicyPatch = z.object({ name: Name.optional(), description: Description.optional(), enabled: z.boolean().optional(), selector: ToolSelectorSchema.optional(), config: z.record(z.string(), z.unknown()).optional() }).meta({ id: "ToolPolicyPatch" });
+export const ToolPolicyReorder = z.object({ policyIds: z.array(Id).min(1).max(200) }).meta({ id: "ToolPolicyReorder" });
+/** "What would happen if this agent called this tool?" — the policies page answers without making the call. */
+export const ToolPolicyTest = z.object({ agentId: Id, catalogEntryId: Id }).meta({ id: "ToolPolicyTest" });
+export const ToolPolicyTestResult = z.object({ decision: z.enum(TOOL_POLICY_DECISIONS), reason: z.enum(TOOL_DECISION_REASONS), policyIds: z.array(Id), profileIds: z.array(Id) }).meta({ id: "ToolPolicyTestResult" });
+
+export const ConnectionGrant = z.object({ id: Id, companyId: Id, connectionId: Id, kind: z.enum(["organization", "agent"]), agentId: Id.nullable(), status: z.enum(["active", "revoked"]), lastUsedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ConnectionGrant" });
+export const ConnectionGrantList = z.object({ items: z.array(ConnectionGrant) }).meta({ id: "ConnectionGrantList" });
+export const ConnectionGrantCreate = z
+  .object({ kind: z.enum(["organization", "agent"]), agentId: Id.optional() })
+  .refine((v) => (v.kind === "agent") === (v.agentId !== undefined), { path: ["agentId"], message: "An agent grant names its agent; an organization grant names none" })
+  .meta({ id: "ConnectionGrantCreate" });
+/** One agent may use another's grant. Paperclip also delegates to a named user list; that needs P6's real users. */
+export const ConnectionGrantDelegationCreate = z.object({ agentId: Id }).meta({ id: "ConnectionGrantDelegationCreate" });
+
+export const ToolInvocationStatus = z.enum(["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
+/** What an argument or a result looked like, without being it: the keys and the size, and nothing else. */
+export const ToolValueSummary = z.object({ keys: z.array(z.string()).max(50), bytes: z.number().int().nonnegative() }).meta({ id: "ToolValueSummary" });
+export const ToolInvocationSummary = z
+  .object({
+    id: Id, companyId: Id, toolName: z.string(), connectionId: Id.nullable(), connectionName: z.string().nullable(),
+    agentId: Id.nullable(), runId: Id.nullable(), taskId: Id.nullable(), status: ToolInvocationStatus,
+    decision: z.enum(TOOL_POLICY_DECISIONS).nullable(), reason: z.enum(TOOL_DECISION_REASONS).nullable(), policyIds: z.array(Id),
+    argumentsSummary: ToolValueSummary.nullable(), resultBytes: z.number().int().nullable(), errorCode: z.string().nullable(),
+    latencyMs: z.number().int().nullable(), startedAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "ToolInvocationSummary" });
+export type ToolInvocationSummary = z.infer<typeof ToolInvocationSummary>;
+export const ToolInvocationList = z.object({ items: z.array(ToolInvocationSummary) }).meta({ id: "ToolInvocationList" });
+
+export const ToolAuditEventType = z.enum(["catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied", "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited", "runtime_started", "runtime_stopped", "connection_changed", "grant_changed"]);
+export const ToolAuditEvent = z.object({ id: Id, companyId: Id, type: ToolAuditEventType, outcome: z.enum(["pending", "success", "failure", "denied"]), actor: z.string().nullable(), connectionId: Id.nullable(), toolName: z.string().nullable(), invocationId: Id.nullable(), reasonCode: z.string().nullable(), details: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime() }).meta({ id: "ToolAuditEvent" });
+export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).meta({ id: "ToolAuditEventList" });
+
+export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId: Id, approvalId: Id.nullable(), taskId: Id.nullable(), status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]), toolName: z.string(), connectionName: z.string(), argumentsPreview: z.array(z.object({ key: z.string(), value: z.string() })), riskLevel: ToolRiskLevelSchema, expiresAt: z.iso.datetime(), decidedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolActionRequest" });
+export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
+export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
+/** The one checkbox on the approve button: a remembered permission that removes the next ask. */
+export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
+
+export const ToolRuntimeSlot = z.object({ id: Id, companyId: Id, connectionId: Id, connectionName: z.string(), slotKey: z.string(), status: z.enum(["starting", "running", "idle", "stopped", "failed"]), health: ToolConnectionHealth, healthMessage: z.string().nullable(), startedAt: z.iso.datetime().nullable(), lastUsedAt: z.iso.datetime().nullable(), idleExpiresAt: z.iso.datetime().nullable(), workspaceId: Id.nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolRuntimeSlot" });
+export const ToolRuntimeSlotList = z.object({ items: z.array(ToolRuntimeSlot) }).meta({ id: "ToolRuntimeSlotList" });
+/** The command a local MCP server is started with. `envKeys` names vault keys; the values never reach `args`. */
+export const ToolStdioTemplate = z.object({ id: Id, companyId: Id, key: z.string(), name: Name, command: z.string(), args: z.array(z.string()), envKeys: z.array(SecretKey), status: z.enum(["active", "disabled"]), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "ToolStdioTemplate" });
+export const ToolStdioTemplateList = z.object({ items: z.array(ToolStdioTemplate) }).meta({ id: "ToolStdioTemplateList" });
+export const ToolStdioTemplateCreate = z.object({ key: z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/), name: Name, command: z.string().min(1).max(200), args: z.array(z.string().max(500)).max(50).default([]), envKeys: z.array(SecretKey).max(16).default([]) }).meta({ id: "ToolStdioTemplateCreate" });
+
+// ---- What an agent sees ----
+export const AgentTool = z.object({ name: z.string(), title: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema, connectionName: z.string() }).meta({ id: "AgentTool" });
+export type AgentTool = z.infer<typeof AgentTool>;
+export const AgentToolList = z.object({ items: z.array(AgentTool) }).meta({ id: "AgentToolList" });
+export const AgentToolCall = z.object({ arguments: z.record(z.string(), z.unknown()).default({}) }).meta({ id: "AgentToolCall" });
+/**
+ * What the agent gets back. `status` is the whole answer: `ok` carries the result, and every other value carries
+ * one sentence the model can act on — `denied` ("ask the operator"), `awaiting_approval` ("it is in their inbox"),
+ * `rate_limited` ("try after {retryAt}"), `failed` ("upstream said this"). No stack trace, no credential, no policy id.
+ */
+export const AgentToolResult = z.object({ status: z.enum(["ok", "denied", "awaiting_approval", "rate_limited", "failed"]), message: z.string(), result: z.unknown().nullable(), invocationId: Id, retryAt: z.iso.datetime().nullable() }).meta({ id: "AgentToolResult" });
+export type AgentToolResult = z.infer<typeof AgentToolResult>;

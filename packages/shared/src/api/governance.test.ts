@@ -1,14 +1,22 @@
-import { Approval, ApprovalDecision, ApprovalSubject } from "./approvals";
+import { Approval, ApprovalDecision, ApprovalKind, ApprovalSubject } from "./approvals";
 import { BLOCKED_REASON_CODES, isNeedsYou } from "./blockers";
 import { BudgetPolicyUpsert } from "./budgets";
-import { Inbox } from "./inbox";
+import { Inbox, InboxDecision } from "./inbox";
 import { InteractionCreate, InteractionRespond } from "./interactions";
+import { CompanySecretProposal } from "./secrets";
 import { AgentTrustPatch } from "./trust";
 
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const at = "2026-10-19T00:00:00.000Z";
 /** Module scope, beside ID and at: Task 10 adds a second top-level describe that parses `{ ...base, subject }`. */
 const base = { id: ID, companyId: ID, kind: "hire_agent", status: "pending", title: "Hire an Engineer", rationale: "We need one.", payload: { agentId: ID }, subject: { kind: "unrenderable" }, requestedBy: { kind: "agent", id: ID }, decisionNote: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
+/** P5a, module scope beside `base`: both are parsed by their own schema, so a missing field fails here, not in the web. */
+const approvalFixture = Approval.parse({ ...base, kind: "generic", title: "Create a page in Notion", rationale: "", payload: {} });
+const proposalFixture = CompanySecretProposal.parse({
+  id: ID, companyId: ID, kind: "secret", status: "pending", key: "FIGMA_TOKEN", name: "Figma token", description: "",
+  justification: "The design task needs it.", targetConnectionId: null, targetConnectionName: null, proposedByAgentId: ID,
+  taskId: null, expiresAt: at, resolvedAt: null, createdAt: at,
+});
 
 describe("approvals", () => {
   it("parses an approval and rejects an unknown kind", () => {
@@ -70,5 +78,29 @@ describe("approval subjects", () => {
     expect(ApprovalSubject.safeParse({ kind: "linkedin_package", id: ID }).success).toBe(false);
     // Every approval has one; an older row with no subject reads as unrenderable.
     expect(Approval.parse({ ...base, subject: { kind: "unrenderable" } }).subject.kind).toBe("unrenderable");
+  });
+});
+
+describe("P5a contracts on existing unions", () => {
+  it("an approval can be a tool call, and its subject is the call the operator will read", () => {
+    const subject = { kind: "tool_call" as const, toolName: "notion__create_page", connectionName: "Notion (team)", argumentsPreview: [{ key: "title", value: "Q4 plan" }], riskLevel: "write" as const };
+    expect(ApprovalSubject.parse(subject).kind).toBe("tool_call");
+    expect(ApprovalKind.safeParse("tool_action").success).toBe(true);
+  });
+
+  it("the two new stalls are the operator's and nothing else is added to Needs you", () => {
+    expect(BLOCKED_REASON_CODES).toContain("tool_approval_pending");
+    expect(BLOCKED_REASON_CODES).toContain("secret_proposal_pending");
+    expect(isNeedsYou({ code: "tool_approval_pending", params: {} })).toBe(true);
+    expect(isNeedsYou({ code: "secret_proposal_pending", params: {} })).toBe(true);
+  });
+
+  it("the inbox gains a tool approval and a secret proposal, each with at most two buttons", () => {
+    const base = { since: "2026-10-20T00:00:00.000Z", params: {} };
+    const tool = InboxDecision.parse({ kind: "tool_approval", ...base, sentence: "tool_approval", actions: ["approve", "decline"], approval: { ...approvalFixture, kind: "tool_action", subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "write" } }, tasks: [] });
+    expect(tool.kind).toBe("tool_approval");
+    const proposal = InboxDecision.parse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline"], proposal: proposalFixture });
+    expect(proposal.actions).toHaveLength(2);
+    expect(InboxDecision.safeParse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline", "approve"], proposal: proposalFixture }).success).toBe(false);
   });
 });

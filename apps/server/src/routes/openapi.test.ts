@@ -178,6 +178,8 @@ describe("OpenAPI document", () => {
       "ClaudeLoginCode",
       "CompanySecretSummary",
       "CompanySecretList",
+      // P5a Task 1: the `secret_proposal` member of `InboxDecision` references it, so it reaches the document with no new route.
+      "CompanySecretProposal",
       "CompanySecretPut",
       "OnboardingRequest",
       "OnboardingResult",
@@ -292,9 +294,9 @@ describe("OpenAPI document", () => {
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
-    // Five kinds of decision reach the inbox; an approval shows one of six subjects.
-    expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(4);
-    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(6);
+    // Six kinds of decision reach the inbox; an approval shows one of seven subjects.
+    expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(6);
+    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(7);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

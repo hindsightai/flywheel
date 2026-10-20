@@ -22,6 +22,23 @@ export const ApiErrorCode = z.enum([
   "api_unreachable",
   /** This instance has no secrets key, so a secret cannot be stored (the CLI's `onboard` generates one). */
   "secrets_unavailable",
+  /**
+   * P5a. Two reasons a code has to be in this enum: `ForbiddenError` promotes `details.code` onto `error.code`,
+   * and `DomainError`'s first parameter is typed `ApiErrorCode`, so a code missing here is a compile error at the
+   * `throw`, not a surprise in a response body.
+   *
+   * `tool_denied` and `tool_class_not_allowed` are not response codes, deliberately: a refused tool call is a 200
+   * `AgentToolResult` with `status: "denied"` and a sentence, because a refusal is something the model reads and
+   * acts on, not a protocol error. They are here so the invocation row's `reason`, the audit event's `reasonCode`
+   * and the agent's message all draw from one named set, and so a future route that does need to 403 on one
+   * cannot invent a new spelling.
+   */
+  "low_trust_write_tool",   // 403: a write connection granted to a reviewed agent
+  "secret_not_bound",       // 403: a key outside a reviewed agent's allowedSecretBindings
+  "arguments_changed",      // 409: the approved hash and the about-to-send hash differ
+  "tool_runtime_unavailable", // 502: a local MCP child would not start
+  "tool_denied",            // never a response code; see the note above
+  "tool_class_not_allowed", // never a response code; see the note above
 ]);
 
 export const ApiError = z

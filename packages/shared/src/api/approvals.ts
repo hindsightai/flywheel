@@ -3,7 +3,7 @@ import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { TaskSummary } from "./tasks";
 
-export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic"]);
+export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action"]);
 export type ApprovalKind = z.infer<typeof ApprovalKind>;
 
 export const ApprovalStatus = z.enum(["pending", "revision_requested", "approved", "rejected", "cancelled"]);
@@ -39,6 +39,8 @@ export const ApprovalSubject = z
     z.object({ kind: z.literal("hire"), name: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(32), title: z.string().trim().min(1).max(120), charter: z.string().max(20000).default("") }),
     /** A budget override: Paperclip's BudgetOverridePayload fields. */
     z.object({ kind: z.literal("budget_override"), scopeName: z.string().trim().min(1).max(200), windowKind: z.enum(["day", "week", "month"]), limitCents: z.number().int().min(0), observedCents: z.number().min(0) }),
+    /** A tool call: what would be called, through which connection, and the arguments the operator will read. */
+    z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),
   ])
@@ -73,10 +75,13 @@ export type ApprovalComment = z.infer<typeof ApprovalComment>;
 export const ApprovalDetail = z.object({ ...approvalShape, tasks: z.array(TaskSummary), comments: z.array(ApprovalComment) }).meta({ id: "ApprovalDetail" });
 export type ApprovalDetail = z.infer<typeof ApprovalDetail>;
 
-/** A user or an agent requests one. `hire_agent` payloads are produced by the hire action, never posted raw. */
+/**
+ * A user or an agent requests one. `hire_agent` payloads are produced by the hire action, never posted raw, and a
+ * `tool_action` approval is opened by the invocation path for the same reason.
+ */
 export const ApprovalCreate = z
   .object({
-    kind: ApprovalKind.exclude(["budget_override", "hire_agent"]).default("generic"),
+    kind: ApprovalKind.exclude(["budget_override", "hire_agent", "tool_action"]).default("generic"),
     title: Title,
     rationale: Rationale.default(""),
     payload: z.record(z.string(), z.unknown()).default({}),

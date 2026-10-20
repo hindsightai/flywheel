@@ -227,9 +227,11 @@
     "supervisor_retried_failed": "The run failed again after an automatic retry: {detail}. Change {agent}'s setup, reassign the task, or close it.",
     "supervisor_reconciled": "A run was left behind by a restart; it was tidied up and will be tried again.",
     "supervisor_released": "{agent} was stuck holding this task, so it was handed back and started again.",
-    "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again."
+    "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again.",
+    "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
+    "secret_proposal_pending": "{agent} is waiting for a credential: {key}."
   },
-  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while" },
+  "blockedFallback": { "agent": "The agent", "other": "Another agent", "detail": "no reason was given", "retryAt": "shortly", "command": "claude login", "title": "something", "scope": "This company", "window": "month", "days": "a while", "tool": "a tool", "key": "one it does not have" },
   "runs": {
     "working": "{agent} is working",
     "workingFor": "Working for {elapsed}",
@@ -748,6 +750,9 @@
       "routines:write": "Change routines",
       "secrets:metadata:read": "See which secrets exist",
       "secrets:values:read": "Read secret values",
+      "tools:read": "See which tools it has",
+      "tools:request": "Ask for a credential",
+      "tools:use": "Use its tools",
       "workspace:control": "Control its workspace",
       "workspace:read": "Read its workspace"
     }

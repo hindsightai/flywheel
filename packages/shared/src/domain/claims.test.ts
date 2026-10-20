@@ -9,6 +9,7 @@ describe("claims", () => {
         "discovery:agents:read", "discovery:goals:read", "discovery:projects:read", "discovery:tasks:read",
         "governance:approvals:comment", "governance:approvals:decide", "governance:approvals:read", "governance:approvals:request",
         "portability:export", "routines:read", "routines:write", "secrets:metadata:read", "secrets:values:read",
+        "tools:read", "tools:request", "tools:use",
         "workspace:control", "workspace:read",
       ].sort(),
     );
@@ -26,5 +27,20 @@ describe("claims", () => {
     const standard = effectiveClaims({ preset: "standard", extraClaims: [], revokedClaims: ["delegation:agents:create"] });
     expect(standard).not.toContain("delegation:agents:create");
     expect(standard).toContain("delegation:tasks:create");
+  });
+});
+
+describe("the P5a claims", () => {
+  it("adds the three tool claims and keeps the two secret claims granted to nobody", () => {
+    expect(CLAIMS).toContain("tools:read");
+    expect(CLAIMS).toContain("tools:use");
+    expect(CLAIMS).toContain("tools:request");
+    expect(PRESET_CLAIMS.standard).toEqual(expect.arrayContaining(["tools:read", "tools:use"]));
+    expect(PRESET_CLAIMS.standard).not.toContain("tools:request");
+    for (const preset of Object.values(PRESET_CLAIMS)) {
+      expect(preset).not.toContain("secrets:values:read");
+      expect(preset).not.toContain("secrets:metadata:read");
+    }
+    expect(PRESET_CLAIMS.low_trust_review).toEqual([]);
   });
 });

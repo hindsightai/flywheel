@@ -3,6 +3,7 @@ import { Approval } from "./approvals";
 import { BlockedReasonParams } from "./blockers";
 import { BudgetIncident } from "./budgets";
 import { TaskInteraction } from "./interactions";
+import { CompanySecretProposal } from "./secrets";
 import { Task, TaskSummary } from "./tasks";
 import { Promotion } from "./trust";
 
@@ -25,7 +26,7 @@ export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused"
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion"]);
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(2) };
@@ -37,6 +38,9 @@ export const InboxDecision = z
     z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary }),
     z.object({ kind: z.literal("budget_incident"), ...decision, incident: BudgetIncident }),
     z.object({ kind: z.literal("promotion"), ...decision, promotion: Promotion, task: TaskSummary.nullable() }),
+    // P5a: a call waiting on the operator, and an agent asking for a credential it does not have.
+    z.object({ kind: z.literal("tool_approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
+    z.object({ kind: z.literal("secret_proposal"), ...decision, proposal: CompanySecretProposal }),
   ])
   .meta({ id: "InboxDecision" });
 export type InboxDecision = z.infer<typeof InboxDecision>;
