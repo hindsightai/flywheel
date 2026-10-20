@@ -42,12 +42,19 @@ export async function findIncident(db: Executor, companyId: string, id: string):
   return row ?? null;
 }
 
-/** Oldest first, so the inbox's age order and this list agree. */
-export async function listOpenIncidents(db: Executor, companyId: string): Promise<IncidentRow[]> {
+/**
+ * Oldest first, so the inbox's age order and this list agree. The scope narrows it the same way `listPolicies` is
+ * narrowed: a caller asking about one agent is asking about that agent's incidents, and handing it another agent's
+ * hard stop would put a question about someone else under this one's budget.
+ */
+export async function listOpenIncidents(db: Executor, companyId: string, scope: { scopeKind?: BudgetScopeKind | undefined; scopeId?: string | undefined } = {}): Promise<IncidentRow[]> {
+  const conditions = [eq(budgetIncidents.companyId, companyId), eq(budgetIncidents.status, "open")];
+  if (scope.scopeKind) conditions.push(eq(budgetIncidents.scopeKind, scope.scopeKind));
+  if (scope.scopeId) conditions.push(eq(budgetIncidents.scopeId, scope.scopeId));
   return db
     .select()
     .from(budgetIncidents)
-    .where(and(eq(budgetIncidents.companyId, companyId), eq(budgetIncidents.status, "open")))
+    .where(and(...conditions))
     .orderBy(asc(budgetIncidents.createdAt), asc(budgetIncidents.id));
 }
 

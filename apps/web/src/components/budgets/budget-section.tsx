@@ -39,9 +39,8 @@ export function BudgetSection({ companyId, scopeKind, scopeId }: { companyId: st
 
   // The query is already scoped, so the first policy is this scope's; there is at most one per scope and window.
   const policy = budgets.data.policies[0] ?? null;
-  // The overview's incidents are the whole company's, so they are matched to this scope here: another agent's hard stop
-  // must never appear under this one's budget, where answering it would look like answering a question about this scope.
-  const incident = budgets.data.incidents.find((open) => open.scopeKind === scopeKind && open.scopeId === scopeId) ?? null;
+  // The query is scoped, so every incident it returns is this scope's; the oldest open one is the question to ask.
+  const incident = budgets.data.incidents[0] ?? null;
   const percent = policy && policy.amountCents > 0 ? Math.min(100, Math.round((policy.observedCents / policy.amountCents) * 100)) : 0;
 
   return (

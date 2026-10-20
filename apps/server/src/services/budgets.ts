@@ -194,7 +194,9 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       const rows = await policies.listPolicies(db, companyId, scope);
       const presented = [];
       for (const row of rows) presented.push(await service.present(row, now));
-      const open = await incidents.listOpenIncidents(db, companyId);
+      // Scoped where it is queried: the incidents answer the same question the policies do, so the agent page is
+      // never handed another agent's hard stop. With no scope (the inbox) this is still every open incident.
+      const open = await incidents.listOpenIncidents(db, companyId, scope);
       const incidentViews: BudgetIncident[] = [];
       for (const row of open) {
         const policy = presented.find((p) => p.id === row.policyId);

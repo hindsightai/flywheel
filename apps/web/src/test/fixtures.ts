@@ -384,7 +384,7 @@ export function blocked(code: BlockedReasonCode, params: BlockedReasonParams = {
   return { code, params, since: "2026-10-19T10:00:00.000Z" };
 }
 
-/** A finished run by the writer on ACME-1: one comment, 1¢. Override `status` and the timestamps for the live states. */
+/** A finished run by the writer on ACME-1: one comment, a cent booked to the ledger. Override `status` and the timestamps for the live states. */
 export function run(overrides: Partial<Run> = {}): Run {
   return {
     id: ids.run1,
@@ -410,7 +410,7 @@ export function run(overrides: Partial<Run> = {}): Run {
     signal: null,
     usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: null, provider: null },
     costCents: 1,
-    billedCents: null,
+    billedCents: 1,
     outcome: "advanced",
     effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false },
     failureCode: null,
@@ -428,7 +428,7 @@ export function run(overrides: Partial<Run> = {}): Run {
 /** A run that started a few seconds ago and is still going. */
 export function liveRun(overrides: Partial<Run> = {}): Run {
   const startedAt = new Date(Date.now() - 42_000).toISOString();
-  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
+  return run({ status: "running", startedAt, processStartedAt: startedAt, lastOutputAt: null, finishedAt: null, exitCode: null, usage: null, costCents: null, billedCents: null, outcome: null, effects: null, updatedAt: startedAt, ...overrides });
 }
 
 export function liveRunItem(overrides: Partial<LiveRun> = {}): LiveRun {
@@ -543,7 +543,7 @@ export function environmentTest(overrides: Partial<EnvironmentTest> = {}): Envir
 /** Three runs today (one failed), 5¢ spent, and the overview's feed. */
 export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
   return {
-    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
+    runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, billedCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
     today: { runs: 3, costCents: 5, failed: 1 },
     feed: overview().recentActivity,
     ...overrides,

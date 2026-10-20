@@ -127,7 +127,7 @@ describe("AgentPage", () => {
     expect(within(row).getByText("Oct 19, 2026, 10:00 AM")).toBeInTheDocument();
     expect(within(row).getByText("20s")).toBeInTheDocument();
     expect(within(row).getByText("1")).toBeInTheDocument(); // comments
-    expect(within(row).getByText("1¢")).toBeInTheDocument();
+    expect(within(row).getByText("$0.01")).toBeInTheDocument();
   });
 
   it("says there are no runs yet on the Runs tab", async () => {

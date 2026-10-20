@@ -33,7 +33,7 @@ describe("ActivityPage", () => {
     expect(within(rows[0] as HTMLElement).getByText("Failed")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByRole("link")).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run2}`);
     expect(within(rows[1] as HTMLElement).getByText("Assigned")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("1¢")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("$0.01")).toBeInTheDocument();
     const feed = screen.getByRole("list", { name: "Recent activity" });
     expect(within(feed).getAllByRole("listitem")).toHaveLength(2);
     expect(await within(feed).findAllByText("Local Operator")).toHaveLength(2);

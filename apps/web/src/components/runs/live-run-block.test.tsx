@@ -76,12 +76,12 @@ describe("LiveRunBlock", () => {
 
   it("sums up a finished run: comments and cost, no controls", async () => {
     mockFetch(routes());
-    renderWithProviders(<LiveRunBlock run={run({ effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false }, costCents: 2 })} task={taskDetail()} companyId={ids.company} />);
+    renderWithProviders(<LiveRunBlock run={run({ effects: { comments: 1, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false }, costCents: 2, billedCents: 2 })} task={taskDetail()} companyId={ids.company} />);
     const block = await screen.findByRole("article", { name: "Finished" });
     // The sentence and the badge sit in a polite live region, so the change of state is announced.
     expect(block.querySelector('[aria-live="polite"]')).toHaveTextContent("Finished");
     expect(block).toHaveTextContent("1 comments");
-    expect(block).toHaveTextContent("2¢");
+    expect(block).toHaveTextContent("$0.02");
     expect(within(block).queryByRole("button", { name: "Cancel run" })).toBeNull();
     expect(within(block).queryByRole("status")).toBeNull();
   });
@@ -89,7 +89,7 @@ describe("LiveRunBlock", () => {
   it("explains a failed run with the task's sentence, never the code, and offers Retry now", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(), { method: "POST", path: `${base}/runs/${ids.run1}/retry-now`, status: 202, body: { wake: null, run: null, refused: null } }]);
-    const failed = run({ status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null });
+    const failed = run({ status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, billedCents: null });
     renderWithProviders(<LiveRunBlock run={failed} task={taskDetail({ blockedReason: blocked("provider_quota", { agent: "Wren Ito", retryAt: "10:05" }) })} companyId={ids.company} />);
     const block = await screen.findByRole("article", { name: "Failed" });
     expect(within(block).getByRole("status")).toHaveTextContent("The model provider is rate limiting Wren Ito; the run retries at 10:05.");

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import type { BlockedReason, Run, RunEvent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
+import { formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 import { RunOutput } from "@/components/runs/run-output";
@@ -61,7 +62,7 @@ export function RunTranscript({ run, companyId, blockedReason }: { run: Run; com
       <header className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
         <RunStatusBadge status={run.status} />
         {usage ? <span className="tabular-nums">{t("usageLine", { input: usage.inputTokens, output: usage.outputTokens, cached: usage.cachedInputTokens })}</span> : null}
-        {run.costCents !== null ? <span>· {t("costCents", { cents: run.costCents })}</span> : null}
+        {run.billedCents !== null ? <span>· {formatMoney(run.billedCents)}</span> : null}
         {run.summary ? <span className="basis-full text-foreground">{run.summary}</span> : null}
         <span className="ml-auto inline-flex gap-1">
           <Button variant={mode === "nice" ? "secondary" : "ghost"} size="sm" onClick={() => setMode("nice")}>

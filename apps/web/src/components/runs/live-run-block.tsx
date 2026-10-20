@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { Run, TaskDetail } from "@hindsight-os/shared";
 import { Avatar } from "@hindsight-os/ui";
 import { isLiveStatus } from "@/lib/api/runs";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { useActorLabel } from "@/components/actor-chip";
 import { BlockedReasonLine } from "@/components/blocked-reason";
@@ -67,7 +67,7 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
           </time>
         ) : null}
         {run.effects ? <span>· {t("comments", { count: run.effects.comments })}</span> : null}
-        {run.costCents !== null ? <span>· {t("costCents", { cents: run.costCents })}</span> : null}
+        {run.billedCents !== null ? <span>· {formatMoney(run.billedCents)}</span> : null}
         <span className="ml-auto">
           <RunControls run={run} companyId={companyId} />
         </span>

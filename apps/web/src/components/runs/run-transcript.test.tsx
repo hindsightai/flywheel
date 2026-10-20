@@ -30,7 +30,7 @@ describe("RunTranscript", () => {
     expect(section).toHaveTextContent('Error output: {"text":"warning: slow network"}');
     expect(section).not.toHaveTextContent("stderr:");
     expect(section).toHaveTextContent("10 in · 5 out · 0 cached");
-    expect(section).toHaveTextContent("1¢");
+    expect(section).toHaveTextContent("$0.01");
     expect(within(section).getByText("Completed")).toBeInTheDocument();
   });
 

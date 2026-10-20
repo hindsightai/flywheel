@@ -8,7 +8,7 @@ import { Badge } from "@hindsight-os/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { useProjects } from "@/lib/api/projects";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { priorityKey, TaskStatusBadge } from "@/components/task-status-badge";
 
@@ -39,7 +39,6 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
   const tp = useTranslations("tasks.priority");
   const tr = useTranslations("tasks.relation");
   const to = useTranslations("tasks.activity.outcome");
-  const tru = useTranslations("runs");
   const label = useActorLabel(companyId);
   // Rows the runtime writes have no actor: blocked, unblocked, wake_refused. They read as "The runtime …", never "Someone …".
   const actor = label(activity.actor) ?? (activity.actor === null ? t("runtime") : tt("someone"));
@@ -91,7 +90,7 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
       detail = (
         <span className="inline-flex items-center gap-1.5">
           {outcome.success ? <span>{to(outcome.data)}</span> : null}
-          {cents !== null ? <span className="tabular-nums">· {tru("costCents", { cents })}</span> : null}
+          {cents !== null ? <span className="tabular-nums">· {formatMoney(cents)}</span> : null}
         </span>
       );
       break;

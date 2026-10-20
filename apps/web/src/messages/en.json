@@ -248,7 +248,6 @@
     "retried": "Retry queued",
     "wake": "Wake",
     "woken": "{agent} woken",
-    "costCents": "{cents}¢",
     "comments": "{count} comments",
     "status": { "queued": "Queued", "running": "Running", "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "scheduled_retry": "Retrying" },
     "event": {

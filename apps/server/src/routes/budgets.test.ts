@@ -70,6 +70,25 @@ describe("budgets", () => {
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { amountCents: number }[])[0]!.amountCents).toBe(5000);
   });
 
+  it("scopes the incidents to the scope asked for, and keeps every one of them when nothing is asked", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const writer = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const guard = (await hireAgent(ctx, company.id, { role: "engineer", name: "Guard" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: writer.id, amountCents: 100 });
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: guard.id, amountCents: 100 });
+    await finishRun(ctx, (await startRun(ctx, company.id, writer.id, null)).id);
+    await finishRun(ctx, (await startRun(ctx, company.id, guard.id, null)).id);
+
+    // The inbox asks for the whole company and gets both.
+    const all = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect((all.incidents as { scopeId: string }[]).map((i) => i.scopeId).sort()).toEqual([writer.id, guard.id].sort());
+
+    // The agent page asks about one agent and must never be handed the other agent's hard stop.
+    const scoped = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets?scopeKind=agent&scopeId=${writer.id}`)).json();
+    expect(scoped.policies).toHaveLength(1);
+    expect((scoped.incidents as { scopeId: string }[]).map((i) => i.scopeId)).toEqual([writer.id]);
+  });
+
   it("a manual pause survives a budget resume, and the pause route is the only way to pause", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
