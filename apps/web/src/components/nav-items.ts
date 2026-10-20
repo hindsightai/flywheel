@@ -1,6 +1,6 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Settings, ShieldCheck, Target, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "overview" | "agents" | "apps" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "secrets" | "settings";
+export type NavId = "inbox" | "approvals" | "overview" | "agents" | "apps" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -26,6 +26,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "activity", icon: Activity, group: "company", segment: "activity" },
   { id: "costs", icon: Coins, group: "company", segment: "costs" },
   { id: "tools", icon: ShieldCheck, group: "system", segment: "tools" },
+  // Beside the other two system entries for the same reason: how the company's work is wired, not the work.
+  { id: "environments", icon: Server, group: "system", segment: "environments" },
   { id: "secrets", icon: KeyRound, group: "system", segment: "secrets" },
   { id: "settings", icon: Settings, group: "system", segment: "settings" },
 ];

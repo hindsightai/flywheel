@@ -62,6 +62,12 @@ export const queryKeys = {
   secretProviders: (companyId: string) => ["company", companyId, "secrets", "providers"] as const,
   secretVersions: (companyId: string, key: string) => ["company", companyId, "secrets", key, "versions"] as const,
   secretBindings: (companyId: string, key: string) => ["company", companyId, "secrets", key, "bindings"] as const,
+  // P4a: the places work runs. Company-scoped like the rest, so one invalidation of ["company", id] refreshes
+  // them with the agents that point at them.
+  environments: (companyId: string) => ["company", companyId, "environments"] as const,
+  environmentCapabilities: (companyId: string) => ["company", companyId, "environments", "capabilities"] as const,
+  environmentLeases: (companyId: string, environmentId: string) => ["company", companyId, "environments", environmentId, "leases"] as const,
+  environmentDeleteImpact: (companyId: string, environmentId: string) => ["company", companyId, "environments", environmentId, "delete-impact"] as const,
   // P2: runs and the runtime
   runs: (companyId: string, filters: unknown) => ["company", companyId, "runs", "list", filters] as const,
   liveRuns: (companyId: string) => ["company", companyId, "runs", "live"] as const,

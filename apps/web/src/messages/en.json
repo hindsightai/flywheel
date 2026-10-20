@@ -29,7 +29,8 @@
     "activity": "Activity",
     "costs": "Costs",
     "tools": "Tools",
-    "secrets": "Secrets",
+    "environments": "Environments",
+  "secrets": "Secrets",
     "settings": "Settings",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar"
@@ -878,6 +879,78 @@
     "approved": "The call went out exactly as you approved it.",
     "declined": "The call was not made.",
     "answered": "{key} is stored."
+  },
+  "environments": {
+    "title": "Environments",
+    "subtitle": "Where this company's work runs.",
+    "list": "Environments",
+    "empty": "Your agents run on this machine.",
+    "emptyHint": "Add an environment to run them somewhere else.",
+    "add": "Add environment",
+    "default": "Default \u2014 agents with no environment of their own run here",
+    "driver": { "local": "Local", "ssh": "SSH", "sandbox": "Sandbox" },
+    "status": { "active": "Active", "disabled": "Disabled" },
+    "agentsHere": "Agents pointed here: {count}",
+    "openLeases": "Open leases: {count}",
+    "probe": {
+      "ok": "{environment} answered in {durationMs} ms.",
+      "failed": "{provider} could not start a sandbox with this configuration.",
+      "invalidConfig": "{provider} refused this configuration.",
+      "action": "Test connection",
+      "testing": "Asking\u2026",
+      "answered": "Answered",
+      "didNotAnswer": "Did not answer",
+      "never": "Not tested yet",
+      "at": "Last tested {when}",
+      "providerSaid": "What the provider said"
+    },
+    "detail": {
+      "configuration": "Configuration",
+      "noConfiguration": "There is nothing to configure: this is the machine the server runs on.",
+      "nothingStored": "Nothing is stored for this one.",
+      "unset": "Not set",
+      "makeDefault": "Make this the default",
+      "madeDefault": "Work with no environment of its own now runs in {name}.",
+      "delete": "Delete"
+    },
+    "config": {
+      "pasteNew": "Paste a new one",
+      "newValue": "New value for {label}",
+      "pick": "Choose one",
+      "listHint": "One per line."
+    },
+    "create": {
+      "heading": "Add environment",
+      "description": "Somewhere else for this company's work to run. Nothing is stored until you choose Create.",
+      "name": "Name",
+      "driver": "Driver",
+      "provider": "Provider",
+      "cancel": "Cancel",
+      "submit": "Create",
+      "submitting": "Creating\u2026",
+      "created": "{name} is ready."
+    },
+    "delete": {
+      "heading": "Delete {name}?",
+      "description": "Agents that run here go back to the company default. Nothing else changes.",
+      "agents": "These agents run here: {names}.",
+      "noAgents": "No agents run here.",
+      "leasesHint": "Deleting does not tear an open lease down. It stays on the lease list until the provider confirms.",
+      "confirm": "Delete environment",
+      "cancel": "Cancel",
+      "deleted": "{name} is gone."
+    },
+    "leases": {
+      "heading": "Leases",
+      "hint": "What has been held here, newest first. A lease that could not be cleaned up stays until somebody ends it.",
+      "empty": "Nothing has run here yet.",
+      "columns": { "status": "Status", "providerId": "The provider's id", "taken": "Taken", "action": "End it" },
+      "status": { "pending": "Starting", "active": "Active", "released": "Released", "failed": "Failed", "pending_cleanup": "Cleaning up" },
+      "release": "End it",
+      "releasing": "Ending\u2026",
+      "released": "That lease is closed.",
+      "none": "none"
+    }
   },
   "secrets": {
     "title": "Secrets",

@@ -1,36 +1,22 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EnvironmentConfigField } from "@hindsight-os/shared";
+import { SSH_DEFAULT_PORT } from "@hindsight-os/shared";
 import { spawnWithStreams, type SpawnResult } from "../adapters/spawn";
 import type { ExecRequest, ExecutionBackend } from "./backend";
 import { buildRemoteScript } from "./shell";
 
-/** ssh's own default, declared once: the field below shows it to the operator and the backend applies it. */
-export const SSH_DEFAULT_PORT = 22;
-
 /**
- * What an `ssh` environment is configured with. The list lives beside the backend that reads it (Task 5) rather
- * than in the service, so a field and the code that uses it cannot drift apart.
+ * ssh's own default port and the field list an `ssh` environment is configured with both live in
+ * `@hindsight-os/shared`, because the operator's create form is **generated** from the same array this backend
+ * reads — a second copy in `apps/web` is exactly the drift this declaration exists to prevent. They are
+ * re-exported here so the backend and the field that configures it are still read in one place.
  *
  * These labels and hints are a driver's own field vocabulary, which is the one declared exemption from "every
  * operator-facing sentence lives in en.json": they are about the configuration, never about the operator's
  * situation, and they name no run, task, agent, company or time.
  */
-export const SSH_CONFIG_FIELDS: EnvironmentConfigField[] = [
-  { key: "host", label: "Host", kind: "text", required: true, placeholder: "build.internal" },
-  { key: "user", label: "User", kind: "text", required: true },
-  { key: "port", label: "Port", kind: "number", required: false, default: SSH_DEFAULT_PORT },
-  {
-    key: "privateKey",
-    label: "Private key",
-    kind: "secret",
-    required: false,
-    derivedSecretKey: "SSH_PRIVATE_KEY",
-    hint: "Leave empty to use the agent forwarding or key the server already has.",
-  },
-  { key: "remoteCwd", label: "Working directory", kind: "text", required: false, hint: "Where commands run. Defaults to the login directory." },
-];
+export { SSH_CONFIG_FIELDS, SSH_DEFAULT_PORT } from "@hindsight-os/shared";
 
 export interface SshBackendInput {
   config: Record<string, unknown>;

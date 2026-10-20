@@ -101,3 +101,32 @@ export function getEnvironmentCapabilities(input: {
     providers: [...input.providers],
   };
 }
+
+/** ssh's own default, declared once: the field below shows it to the operator and the backend applies it. */
+export const SSH_DEFAULT_PORT = 22;
+
+/**
+ * What an `ssh` environment is configured with. It lives here rather than beside the backend because the
+ * operator's create form is **generated** from a field list exactly as a sandbox provider's form is, and the only
+ * field list a browser can reach is one in the shared package: `GET …/environments/capabilities` carries each
+ * *provider's* declaration, and a driver is not a provider. A second copy in `apps/web` would be the drift this
+ * declaration exists to prevent, so there is one array and `apps/server/src/environments/ssh.ts` re-exports it.
+ *
+ * These labels and hints are a driver's own field vocabulary, which is the one declared exemption from "every
+ * operator-facing sentence lives in en.json": they are about the configuration, never about the operator's
+ * situation, and they name no run, task, agent, company or time.
+ */
+export const SSH_CONFIG_FIELDS: EnvironmentConfigField[] = [
+  { key: "host", label: "Host", kind: "text", required: true, placeholder: "build.internal" },
+  { key: "user", label: "User", kind: "text", required: true },
+  { key: "port", label: "Port", kind: "number", required: false, default: SSH_DEFAULT_PORT },
+  {
+    key: "privateKey",
+    label: "Private key",
+    kind: "secret",
+    required: false,
+    derivedSecretKey: "SSH_PRIVATE_KEY",
+    hint: "Leave empty to use the agent forwarding or key the server already has.",
+  },
+  { key: "remoteCwd", label: "Working directory", kind: "text", required: false, hint: "Where commands run. Defaults to the login directory." },
+];
