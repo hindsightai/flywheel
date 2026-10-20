@@ -47,7 +47,13 @@ describe("the decisions inbox", () => {
     expect(inbox.decisions[0].params.days).toBe(3);
   });
 
-  it("keeps P0's unread state and P2's four task groups beside the decisions, and counts both in the overview", async () => {
+  /**
+   * This used to assert the task and its decision both appeared, and that the overview counted both. An operator
+   * looking at that screen saw one thing listed twice, with a badge of two: the decision saying an answer is wanted
+   * and carrying the button, and the task underneath saying the same sentence with nothing to press. The decision is
+   * the one that can be acted on, so it is the one that stays.
+   */
+  it("lists a task whose decision is already above it once, and counts it once", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const mine = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "user", id: ctx.operator.id } })) as { id: string };
@@ -55,12 +61,30 @@ describe("the decisions inbox", () => {
     await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [theirs.id] }, asAgent(agent.apiKey.token));
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
-    expect(inbox.items.map((item: { reason: string }) => item.reason)).toEqual(["needs_you", "assigned_to_you"]);
-    expect(inbox.unreadCount).toBe(2);
+    // The operator's own task is still theirs to see; the approval-blocked one is in the decision above.
+    expect(inbox.items.map((item: { reason: string }) => item.reason)).toEqual(["assigned_to_you"]);
+    expect(inbox.unreadCount).toBe(1);
     expect(inbox.decisions).toHaveLength(1);
     const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/overview`)).json();
-    expect(overview.awaitingYou).toBe(3);
+    expect(overview.awaitingYou).toBe(2);
     void mine;
+  });
+
+  /**
+   * The limit of that, and the reason it matches on the code rather than only the task: a task can be in a decision
+   * and stalled for something else at the same time. Two real things, both the operator's, both on the screen.
+   */
+  it("still lists a task that is in a decision and also stalled for an unrelated reason", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const theirs = (await createTask(ctx, company.id, { title: "Theirs", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [theirs.id] }, asAgent(agent.apiKey.token));
+    // Pausing the agent puts its own sentence on the task, which no decision says anything about.
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/pause`);
+
+    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { items: { reason: string; task: { blockedReason: { code: string } | null } }[]; decisions: unknown[] };
+    expect(inbox.decisions).toHaveLength(1);
+    expect(inbox.items.map((i) => i.task.blockedReason?.code)).toEqual(["agent_paused"]);
   });
 
   it("drops a decision as soon as it is answered", async () => {

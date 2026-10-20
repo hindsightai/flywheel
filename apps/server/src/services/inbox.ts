@@ -8,6 +8,7 @@ import {
   type InboxItem,
   type InboxReason,
   type InboxSentenceKey,
+  type BlockedReasonCode,
   type Task,
   type User,
 } from "@hindsight-os/shared";
@@ -174,6 +175,31 @@ export function createInboxService(deps: InboxServiceDeps) {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
 
+
+/**
+ * The decisions a task is already represented by, as `taskId|code`.
+ *
+ * A pending question blocks its task, so the task arrives in "Needs you" saying an answer is wanted, while the
+ * decision above it says the same thing and carries the Answer button. One thing, listed twice, and counted twice in
+ * the sidebar badge — which is `unreadCount + decisions.length`. The same reasoning already removed P1's separate
+ * hires list; this is the rest of it.
+ *
+ * Matched on the code and not just the task, because a task can be in a decision *and* stalled for something else
+ * entirely — an approval pending on a task whose agent is paused is two real things, and both belong on the screen.
+ * A question decision claims both question codes: a task carries only one of them, so naming both costs nothing and
+ * saves this from having to know which interaction kinds map to which code.
+ */
+function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
+  const keys = new Set<string>();
+  const add = (taskId: string, ...codes: BlockedReasonCode[]) => codes.forEach((code) => keys.add(`${taskId}|${code}`));
+  for (const decision of decisions) {
+    if (decision.kind === "question") add(decision.task.id, "question_pending", "confirmation_pending");
+    else if (decision.kind === "approval") for (const task of decision.tasks) add(task.id, "approval_pending");
+    else if (decision.kind === "tool_approval") for (const task of decision.tasks) add(task.id, "tool_approval_pending");
+  }
+  return keys;
+}
+
   async function requireTask(companyId: string, taskId: string): Promise<void> {
     await requireCompany(companyId);
     if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { companyId, taskId });
@@ -181,15 +207,20 @@ export function createInboxService(deps: InboxServiceDeps) {
 
   /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
   async function listForCompany(companyId: string, user: User): Promise<Inbox> {
+    // The decisions come first so the items can leave out what they already say.
+    const decisions = await buildDecisions(deps, companyId);
+    const decided = decidedElsewhere(decisions);
     const items: InboxItem[] = [];
     for (const row of await listInboxRows(db, companyId, user.id)) {
       const task = toTask(row.task);
       const reason = inboxReason(task, user.id);
-      if (reason) items.push({ task, reason, unread: row.unread });
+      if (!reason) continue;
+      if (task.blockedReason && decided.has(`${task.id}|${task.blockedReason.code}`)) continue;
+      items.push({ task, reason, unread: row.unread });
     }
     items.sort(compareInboxItems);
     // A hire is one of the approvals `buildDecisions` builds, so P1's own hires query is gone and a hire is asked about once.
-    return { items, unreadCount: items.filter((item) => item.unread).length, decisions: await buildDecisions(deps, companyId) };
+    return { items, unreadCount: items.filter((item) => item.unread).length, decisions };
   }
 
   return {
