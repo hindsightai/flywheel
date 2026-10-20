@@ -108,10 +108,18 @@ export interface TestContextOptions {
   runtime?: "manual" | "auto";
   /** The scheduler's claim lock_timeout; the admission_lock test passes 200 so three refusals take well under a second. */
   claimLockTimeoutMs?: number;
+  /**
+   * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
+   * holds a transaction open across an await: suites run in parallel against one database by default, and
+   * `reset()` truncates every table, which waits for an ACCESS EXCLUSIVE lock. A row lock held for a few hundred
+   * milliseconds in one file therefore stalls whichever file happens to reset at that moment, and what that looks
+   * like is an unrelated test timing out. Lowercase letters, digits and underscores.
+   */
+  databaseSuffix?: string;
 }
 
 export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
-  const t = await createTestDatabase();
+  const t = await createTestDatabase(options.databaseSuffix === undefined ? {} : { suffix: options.databaseSuffix });
   const config: Config = {
     serverPort: 0,
     serverHost: "127.0.0.1",

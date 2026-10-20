@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
-import { findAgent, setAgentBlocked } from "../repos/agents";
+import { lockAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
 import { clearTaskBlockedByCode, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
@@ -93,9 +93,16 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     return true;
   }
 
+  /**
+   * The agent's own sentence, plus the tasks that mirror it. Opens a transaction when the caller has none, for two
+   * reasons: `FOR UPDATE` outside one is not a lock, and an agent whose card says it is blocked while half its tasks
+   * still say nothing is a worse lie than either state alone. The tasks come back ordered by id, and every path here
+   * takes the agent first and then tasks in that order, so two of these on overlapping sets cannot deadlock.
+   */
   async function blockAgent(executor: Executor | null, input: BlockAgentInput): Promise<void> {
-    const tx = executor ?? db;
-    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!executor) return db.transaction((tx) => blockAgent(tx, input));
+    const tx = executor;
+    const agent = await lockAgent(tx, input.companyId, input.agentId);
     if (!agent) return;
     const since = agent.blockedReasonCode === input.cause && agent.blockedSince ? agent.blockedSince : new Date();
     await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: input.cause, blockedReasonParams: input.params, blockedSince: since });
@@ -108,8 +115,9 @@ export function createBlockerService(deps: BlockerServiceDeps) {
 
   /** Clears the agent's reason and every task that carries the same code (tasks blocked for their own reasons keep theirs). */
   async function clearAgent(executor: Executor | null, input: { companyId: string; agentId: string; resolvedBy: NonNullable<BlockerRow["resolvedBy"]> }): Promise<void> {
-    const tx = executor ?? db;
-    const agent = await findAgent(tx, input.companyId, input.agentId);
+    if (!executor) return db.transaction((tx) => clearAgent(tx, input));
+    const tx = executor;
+    const agent = await lockAgent(tx, input.companyId, input.agentId);
     if (!agent || !agent.blockedReasonCode) return;
     const code = agent.blockedReasonCode;
     await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });

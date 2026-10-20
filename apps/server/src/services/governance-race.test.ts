@@ -29,8 +29,11 @@ let ctx: TestContext;
 let holdProviders: Promise<void> | null = null;
 
 beforeAll(async () => {
+  // A database of its own, because these tests hold a transaction open for a few hundred milliseconds on purpose.
+  // Suites share one database and `reset()` truncates every table, which waits for an exclusive lock — so a held row
+  // lock here would stall whichever unrelated file happened to reset at that moment and look like its bug, not ours.
   // Manual runtime: the scheduler is a third writer of sentences and this is about the two that contend.
-  ctx = await createTestContext({}, { runtime: "manual" });
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "govrace" });
   ctx.services.governance.register(async () => {
     if (holdProviders) await holdProviders;
     return null;
@@ -121,6 +124,39 @@ describe("two governance writers on one task", () => {
     // state right by accident, rather than by taking turns, still fails here.
     expect(answerLandedInsideTheWindow).toBe(false);
     expect(await governanceLeftovers(companyId, taskId)).toEqual({ onTask: [], openRows: [] });
+  });
+
+  /**
+   * **This one is an invariant guard, not a reproduction, and it is labelled that way on purpose.** It passes with
+   * and without the change it was written beside, so it is not evidence that the change fixed anything. The change
+   * stands on a fact rather than on a failure: `blockAgent` and `clearAgent` used to take `executor ?? db` and hand
+   * that straight to `block`, so on the executor's path — which passes no executor at all — `lockTask` ran with no
+   * transaction around it, and `FOR UPDATE` outside a transaction is released by the statement that took it. A lock
+   * that is not a lock would have made the fix above true only on some call paths. Every other caller passes either
+   * null or a real transaction, so with these two wrapped the bare handle can no longer reach `block`.
+   *
+   * What this does assert is the invariant those writes exist to keep: an open task may not be left carrying a
+   * sentence its own agent no longer has. Repeated, because it is a race, and one pass would mean nothing.
+   */
+  it("keeps an agent and its tasks telling the same story when both writers run at once", async () => {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await ctx.reset();
+      const company = (await createCompany(ctx)) as { id: string };
+      const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+      await createTask(ctx, company.id, { title: "One", assignee: { kind: "agent", id: agent.id } });
+      await createTask(ctx, company.id, { title: "Two", assignee: { kind: "agent", id: agent.id } });
+
+      await Promise.all([
+        ctx.services.blockers.blockAgent(null, { companyId: company.id, agentId: agent.id, cause: "agent_paused", params: { agent: "Writer" }, mirrorToTasks: true }),
+        ctx.services.blockers.clearAgent(null, { companyId: company.id, agentId: agent.id, resolvedBy: "operator" }),
+      ]);
+
+      const agentRow = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()) as { runtime: { blockedReason: { code: string } | null } };
+      const tasks = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks`)).json()) as { items: { title: string; blockedReason: { code: string } | null }[] }).items;
+      const onAgent = agentRow.runtime.blockedReason?.code ?? null;
+      const stranded = tasks.filter((t) => t.blockedReason?.code === "agent_paused" && onAgent !== "agent_paused").map((t) => t.title);
+      expect(stranded).toEqual([]);
+    }
   });
 
   it("ends with the answer standing whichever of the two commits first", async () => {

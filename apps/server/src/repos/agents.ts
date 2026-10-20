@@ -75,6 +75,17 @@ export async function findAgent(db: Executor, companyId: string, id: string): Pr
   return row ?? null;
 }
 
+/**
+ * The same row as `findAgent`, held until the transaction ends. The agent's own sentence is a read-modify-write too,
+ * and it has the same two contenders: a finishing run that blocks the agent, and an operator resuming it. Unlocked,
+ * a resume could be undone by a decision taken before it — an agent you just started that is still paused, with no
+ * way to clear it but to resume again. Same rule as `lockTask`: inside a transaction, or it is not a lock.
+ */
+export async function lockAgent(db: Executor, companyId: string, id: string): Promise<AgentRow | null> {
+  const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, id))).limit(1).for("update");
+  return row ?? null;
+}
+
 export async function findAgentBySlug(db: Executor, companyId: string, slug: string): Promise<AgentRow | null> {
   const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.slug, slug))).limit(1);
   return row ?? null;
