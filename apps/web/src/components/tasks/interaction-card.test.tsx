@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import type { TaskInteraction } from "@hindsight-os/shared";
 import { api, company, ids, interaction } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
@@ -136,5 +137,54 @@ describe("InteractionCard", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /dismiss/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /cancel/i })).toBeNull();
+  });
+});
+
+/**
+ * The handoff after an answer.
+ *
+ * An operator answered a decision, the row vanished, and nothing told them whose move it was — the product
+ * asking the question it exists to kill. The fact was already in the response all along: `delivery` is what the
+ * server recorded about waking the asking agent, and it was read by nothing.
+ */
+describe("saying whose move it is after an answer", () => {
+  const answered = (over: Partial<TaskInteraction> = {}) => interaction({ kind: "confirmation", ...over });
+
+  const open = (row: TaskInteraction, response: Partial<TaskInteraction>) => {
+    const calls = mockFetch([{ method: "POST", path: verb("accept"), body: () => ({ ...row, status: "accepted", ...response }) }]);
+    renderWithProviders(<InteractionCard interaction={row} companyId={ids.company} />, { company: company() });
+    return calls;
+  };
+
+  it("says the agent has been woken, so the operator knows it is not their move", async () => {
+    open(answered(), { delivery: "pending", requestedByAgentId: ids.writer });
+    await userEvent.click(await screen.findByRole("button", { name: "Delete them" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Answered. The agent has been woken and will pick this up."));
+  });
+
+  /**
+   * The case that matters most, and the one that showed nothing at all before.
+   *
+   * The answer is recorded and nobody was woken, so no run is coming. An operator told only "answered" would
+   * wait for a reply that never arrives — which is worse than an error, because it looks like success.
+   */
+  it("warns when the answer was recorded but nobody was woken", async () => {
+    open(answered(), { delivery: "failed", requestedByAgentId: ids.writer });
+    await userEvent.click(await screen.findByRole("button", { name: "Delete them" }));
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith("Answered, but nobody was woken.", {
+        description: "The asking agent did not take the answer, so no run is coming. Check the agent and answer again, or wake it yourself.",
+      }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  /** Nothing to hand off claims nothing. An interaction nobody asked for has no agent to wake. */
+  it("claims nothing where there was no agent to wake", async () => {
+    const calls = open(answered({ requestedByAgentId: null }), { delivery: "not_applicable", requestedByAgentId: null });
+    await userEvent.click(await screen.findByRole("button", { name: "Delete them" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 });
