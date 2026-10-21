@@ -222,3 +222,47 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
     await removeCompany(request, companyId);
   }
 });
+
+/**
+ * The shell is one viewport tall and `main` does the scrolling. Two things broke that, and neither was visible to
+ * any unit test because both are about measured layout rather than markup.
+ *
+ * Tailwind's `sr-only` is `position: absolute`. With no positioned ancestor, a hidden label far down a long thread
+ * was laid out in *document* coordinates — y=2973 — outside the scroller's clip, so the document grew to about
+ * three thousand pixels for a label nobody can see. That is a second scrollbar, and dragging it drags the whole
+ * shell up and leaves bare background underneath.
+ *
+ * And the sidebar's nav is a fixed height that neither shrank nor scrolled, so on a short window it hung out of its
+ * own column: at 620px the collapse control sat 293 pixels below the sidebar, on the page background.
+ *
+ * Short viewports are where both show, so this checks one that is genuinely short.
+ */
+test.describe("the shell is exactly one viewport tall", () => {
+  for (const height of [900, 620]) {
+    test(`at ${height}px: the window does not scroll and the sidebar stays inside itself`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height });
+      await page.goto(`/c/${company.slug}/tasks`);
+      await expect(page.locator("aside").first()).toBeVisible();
+
+      const measured = await page.evaluate(() => {
+        window.scrollTo(0, 5000);
+        const aside = document.querySelector("aside")!;
+        const main = document.querySelector("main")!;
+        return {
+          windowScrolled: window.scrollY,
+          documentHeight: document.documentElement.scrollHeight,
+          viewport: window.innerHeight,
+          footerBelowSidebar: Math.round(aside.lastElementChild!.getBoundingClientRect().bottom - aside.getBoundingClientRect().bottom),
+          mainIsTheScroller: main.scrollHeight >= main.clientHeight,
+        };
+      });
+
+      // Nothing outgrows the page: one scrollbar, and it belongs to `main`.
+      expect(measured.windowScrolled).toBe(0);
+      expect(measured.documentHeight).toBe(measured.viewport);
+      // Nothing hangs out of the sidebar onto the page background.
+      expect(measured.footerBelowSidebar).toBeLessThanOrEqual(0);
+      expect(measured.mainIsTheScroller).toBe(true);
+    });
+  }
+});

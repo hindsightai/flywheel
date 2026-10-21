@@ -70,7 +70,13 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
 
   return (
     <aside aria-label={t("sidebar")} className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-16" : "w-16 md:w-64")}>
-      <nav className="flex flex-1 flex-col gap-2 p-3 pt-4">
+      {/*
+        The nav is a fixed 857px of items and it used to neither shrink nor scroll, so on any window shorter than
+        that it simply hung out of the sidebar: at a 620px viewport the collapse control sat 293 pixels below the
+        sidebar's own bottom edge, on the page background rather than the sidebar's. `min-h-0` lets it shrink inside
+        the flex column and `overflow-y-auto` gives it somewhere to put the rest.
+      */}
+      <nav className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 pt-4">
         {group("work")}
         {group("company", t("companySection"))}
         <div className="flex-1" />

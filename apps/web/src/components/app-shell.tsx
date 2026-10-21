@@ -10,12 +10,26 @@ import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
  */
 export function AppShell({ slug, bare = false, children }: { slug?: string | undefined; bare?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    /*
+      `overflow-hidden` so the window itself never scrolls. The shell is exactly one viewport tall and `main` below
+      does the scrolling; without this, anything that outgrows its box — the sidebar's own nav was doing it — makes
+      the document taller than the viewport and the page gets a second scrollbar. Dragging that one moves the whole
+      shell up and leaves bare page background underneath, which is what "a ton of empty space at the bottom" was.
+    */
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <AppHeader slug={slug} bare={bare} />
       <HindsightBanner />
       <div className="flex min-h-0 flex-1">
         {slug ? <SidebarWithInbox slug={slug} /> : null}
-        <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+        {/*
+          `relative` is load-bearing. Tailwind's `sr-only` is `position: absolute`, and this app has several — the
+          hidden labels on the comment boxes and markdown fields. Without a positioned ancestor their containing
+          block is the page itself, so one sitting far down a long thread was laid out at y=2973 in *document*
+          coordinates, outside this scroller's clip, and the document grew to about three thousand pixels for the
+          sake of a one-pixel label nobody can see. That is the second scrollbar, and the empty background you
+          reach by dragging it. Positioned here, they resolve against this box and are clipped with everything else.
+        */}
+        <main className="relative min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>
   );
