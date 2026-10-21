@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 
 /** One tool, exactly as a connection advertises it. `annotations` is the server's own claim about its effect. */
 export interface McpToolDescriptor {
@@ -27,6 +28,12 @@ export type McpConnector = (input: {
   config: Record<string, unknown>;
   credentials: Record<string, string>;
   command?: { command: string; args: string[] } | undefined;
+  /**
+   * An OAuth client for connections that are signed into rather than keyed. The SDK uses it on every request:
+   * it attaches the access token, refreshes an expired one, and asks for authorization when there is none. A
+   * connection that has a key passes none of this and nothing about it changes.
+   */
+  authProvider?: OAuthClientProvider | undefined;
   signal: AbortSignal;
 }) => Promise<McpSession>;
 
@@ -50,7 +57,7 @@ export const defaultConnector: McpConnector = async (input) => {
     // The SDK's `StreamableHTTPClientTransport` declares `sessionId: string | undefined` where `Transport`
     // declares it optional; under `exactOptionalPropertyTypes` those are different types, and that mismatch is
     // the whole of what this cast says.
-    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers }, ...(input.authProvider ? { authProvider: input.authProvider } : {}) });
     await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
   }
   return {

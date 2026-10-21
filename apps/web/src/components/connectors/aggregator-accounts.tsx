@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import type { AggregatorAccount, AggregatorProvider } from "@hindsight-os/shared";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
-import { useCheckAggregator, useConnectAggregator, useDisconnectAggregator } from "@/lib/api/aggregators";
+import { useCheckAggregator, useConnectAggregator, useDisconnectAggregator, useStartAggregatorOAuth } from "@/lib/api/aggregators";
 import { useErrorToast } from "@/lib/api/errors";
 import { formatDateTime } from "@/lib/format";
 import { Field } from "@/components/field";
@@ -100,7 +100,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
           </>
         ) : null}
       </div>
-      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} currentUserId={account.userId} onOpenChange={setDialogOpen} /> : null}
+      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} currentUserId={account.userId} supportsOAuth={account.supportsOAuth} onOpenChange={setDialogOpen} /> : null}
     </li>
   );
 }
@@ -110,7 +110,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
  * autocomplete off so a browser does not keep a copy, and the value is dropped from state the moment the dialog
  * closes — the key's home is the vault, which the server writes before it checks anything.
  */
-function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; currentUserId: string | null; onOpenChange: (open: boolean) => void }) {
+function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, supportsOAuth, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; currentUserId: string | null; supportsOAuth: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("connectors.accounts.dialog");
   // The field labels and hints live one level up, beside the card's own copy, because they describe the provider
   // rather than the dialog.
@@ -121,6 +121,10 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, o
   const [url, setUrl] = useState(currentUrl ?? PROVIDER[provider].defaultUrl);
   const [userId, setUserId] = useState(currentUserId ?? "");
   const needsUserId = PROVIDER[provider].needsUserId;
+  // Where a provider offers a sign-in it is the path an operator will already have used, so the key form is
+  // behind a link rather than in front of it. Arcade never asked Chris for a key; we should not either.
+  const [showKeyForm, setShowKeyForm] = useState(!supportsOAuth);
+  const startOAuth = useStartAggregatorOAuth(companyId);
   const ready = apiKey.trim().length > 0 && url.trim().length > 0 && (!needsUserId || userId.trim().length > 0) && !connect.isPending;
 
   const close = (next: boolean) => {
@@ -152,6 +156,38 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, o
           <DialogTitle>{t("heading", { name })}</DialogTitle>
           <DialogDescription>{t("description", { name })}</DialogDescription>
         </DialogHeader>
+        {supportsOAuth ? (
+          <div className="flex flex-col gap-3">
+            {/* The gateway address is still ours to ask for: only the operator knows which gateway is theirs. */}
+            <Field id="aggregator-gateway" label={help("gatewayFirst")} hint={help("gatewayFirstHint")}>
+              <Input id="aggregator-gateway" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
+            </Field>
+            <Button
+              type="button"
+              variant="gradient"
+              disabled={url.trim().length === 0 || startOAuth.isPending}
+              onClick={() =>
+                startOAuth.mutate(
+                  { provider, url: url.trim() },
+                  {
+                    // Opened here, in the click's own handler, so the browser treats it as the operator's doing.
+                    onSuccess: ({ authorizationUrl }) => window.open(authorizationUrl, "_blank", "noopener,noreferrer"),
+                    onError: (err) => toastError(err),
+                  },
+                )
+              }
+            >
+              {startOAuth.isPending ? help("signingIn", { name }) : help("signIn", { name })}
+            </Button>
+            <p className="text-[12px] leading-[17px] text-muted-foreground">{help("signInHint", { name })}</p>
+            {!showKeyForm ? (
+              <button type="button" className="self-start text-[12px] text-muted-foreground underline underline-offset-4" onClick={() => setShowKeyForm(true)}>
+                {help("useKeyInstead")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {showKeyForm ? (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           {/*
             The key field says which *kind* of key this is, because both providers issue more than one and only
@@ -170,9 +206,11 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, o
               placeholder={t("apiKeyPlaceholder")}
             />
           </Field>
-          <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
-            <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
-          </Field>
+          {supportsOAuth ? null : (
+            <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
+              <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
+            </Field>
+          )}
           {needsUserId ? (
             <Field id="aggregator-user" label={help("userId")} hint={help(`userIdHelp${cap(provider)}`)}>
               <Input id="aggregator-user" autoComplete="off" spellCheck={false} value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="you@example.com" />
@@ -192,6 +230,7 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, o
             </Button>
           </DialogFooter>
         </form>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

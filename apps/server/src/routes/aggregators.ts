@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorProvider } from "@hindsight-os/shared";
+import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorOAuthStart, AggregatorOAuthStarted, AggregatorProvider } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { AggregatorsService } from "../services/aggregators";
 import { CompanyIdParam } from "./params";
@@ -39,6 +39,19 @@ const recheckRoute = createRoute({
   responses: { 200: { description: "What the check found", content: { "application/json": { schema: AggregatorAccount } } }, 404: errorResponse("Company not found, or nothing is connected") },
 });
 
+const oauthStartRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/aggregators/{provider}/oauth/start",
+  tags,
+  summary: "Begin a browser sign-in and get the URL to send the operator to",
+  request: { params: ProviderParam, body: { required: false, content: { "application/json": { schema: AggregatorOAuthStart } } } },
+  responses: {
+    200: { description: "Where to send the browser", content: { "application/json": { schema: AggregatorOAuthStarted } } },
+    400: errorResponse("This provider is connected with a key, or is already signed in"),
+    404: errorResponse("Company not found"),
+  },
+});
+
 const disconnectRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/aggregators/{provider}",
@@ -52,8 +65,46 @@ const disconnectRoute = createRoute({
   },
 });
 
+/**
+ * What the browser lands on after an authorization server is done with it.
+ *
+ * Deliberately a dead end rather than a redirect: the callback knows a company id, not the slug its pages are
+ * addressed by, and inventing a URL to bounce to would be one more thing to get wrong. The operator came from a
+ * tab that is still open behind this one, so the useful thing is to say what happened and get out of the way.
+ *
+ * Nothing from the query string reaches this markup. `code` and `state` are attacker-supplied in the general
+ * case, and a callback page that echoes them is a reflected-XSS hole in the one place a token is being minted.
+ */
+const callbackPage = (heading: string, detail: string): string =>
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading}</title>` +
+  `<style>body{font:14px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#17171a;color:#e8e8ea}` +
+  `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
+  `<div><h1>${heading}</h1><p>${detail}</p></div>`;
+
 export function aggregatorRoutes(deps: { aggregators: AggregatorsService }) {
   const app = new OpenAPIHono<AppEnv>();
+
+  /**
+   * The browser's half of a sign-in. Outside the OpenAPI surface on purpose: it answers HTML to a person, not
+   * JSON to a client, and it is reached by redirect rather than called by anything of ours.
+   */
+  app.get("/api/v1/oauth/callback", async (c) => {
+    const state = c.req.query("state");
+    const code = c.req.query("code");
+    const error = c.req.query("error");
+    if (error || !state || !code) {
+      // The authorization server refused, or the operator cancelled. Either way nothing is wrong on this side.
+      return c.html(callbackPage("Sign-in did not finish", "Nothing was changed. Close this tab and try again from the Connectors page."), 400);
+    }
+    try {
+      const { provider } = await deps.aggregators.completeOAuth(state, code);
+      return c.html(callbackPage("Signed in", `Your ${provider === "arcade" ? "Arcade" : "Composio"} account is connected. You can close this tab.`));
+    } catch {
+      // The provider's own words are not repeated here: this page is reached by a browser that followed a link
+      // from somewhere we do not control, and it is rendering next to a freshly minted token.
+      return c.html(callbackPage("Sign-in did not finish", "Close this tab and try again from the Connectors page."), 400);
+    }
+  });
   app.openapi(listRoute, async (c) => c.json({ items: await deps.aggregators.list(c.req.valid("param").companyId) }, 200));
   app.openapi(connectRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");
@@ -62,6 +113,10 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService }) {
   app.openapi(recheckRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");
     return c.json(await deps.aggregators.recheck(companyId, provider), 200);
+  });
+  app.openapi(oauthStartRoute, async (c) => {
+    const { companyId, provider } = c.req.valid("param");
+    return c.json(await deps.aggregators.startOAuth(companyId, provider, c.req.valid("json")?.url), 200);
   });
   app.openapi(disconnectRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");

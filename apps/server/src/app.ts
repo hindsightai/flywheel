@@ -143,7 +143,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   // The company's own Composio and Arcade logins. It is given three vault methods rather than the vault, because
   // storing, reading and removing one well-known key per provider is the whole of what it may do with secrets.
-  const aggregators = createAggregatorsService({ db: deps.db, log: deps.log, secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove }, mcp: deps.mcp ?? defaultConnector });
+  const aggregators = createAggregatorsService({ db: deps.db, log: deps.log, secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove }, mcp: deps.mcp ?? defaultConnector, publicUrl: config.publicUrl });
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.

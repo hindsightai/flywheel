@@ -48,6 +48,7 @@ const service = (mcp: McpConnector) =>
     log: { info: () => undefined, warn: () => undefined },
     secrets: { put: ctx.services.secrets.put, readValue: ctx.services.secrets.readValue, remove: ctx.services.secrets.remove },
     mcp,
+    publicUrl: "http://localhost:4800",
   });
 
 const row = async (companyId: string) => (await ctx.db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, companyId)))[0];

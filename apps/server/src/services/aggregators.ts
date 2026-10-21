@@ -1,10 +1,13 @@
 import { and, asc, eq } from "drizzle-orm";
+import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { aggregatorAccounts, newId, type Database } from "@hindsight-os/db";
-import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus } from "@hindsight-os/shared";
+import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorAuthKind, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus } from "@hindsight-os/shared";
 import type { McpConnector } from "../mcp/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { AGGREGATOR_DESCRIPTORS, PROBE_TIMEOUT_MS, probeAggregator, type AggregatorProbe } from "./aggregator-providers";
+import { createAggregatorOAuthProvider, newOAuthState, oauthRedirectUri, oauthSecretKeys, type AggregatorOAuthStore } from "./aggregator-oauth";
 
 export interface AggregatorsServiceDeps {
   db: Database;
@@ -13,6 +16,8 @@ export interface AggregatorsServiceDeps {
   log: { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void };
   /** The same connector the tool layer uses: an aggregator is an MCP server, and this is how we open one. */
   mcp: McpConnector;
+  /** Where an authorization server sends the browser back. Derived from the instance's own public address. */
+  publicUrl: string;
 }
 
 type Row = typeof aggregatorAccounts.$inferSelect;
@@ -36,6 +41,8 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     provider,
     status: (row?.status ?? "not_connected") as AggregatorStatus,
     secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey,
+    authKind: (row?.authKind ?? (AGGREGATOR_DESCRIPTORS[provider].supportsOAuth ? "oauth" : "api_key")) as AggregatorAuthKind,
+    supportsOAuth: AGGREGATOR_DESCRIPTORS[provider].supportsOAuth,
     url: row?.url ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl,
     userId: row?.userId ?? null,
     toolCount: row?.toolCount ?? null,
@@ -70,6 +77,47 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     return userId;
   }
 
+  /**
+   * One company's OAuth state for one aggregator, kept in the vault beside its API key. A registration and a
+   * refresh token are credentials in every sense that matters, so they live where credentials live rather than
+   * in a column somebody could read off a screen.
+   */
+  function oauthStore(companyId: string, provider: AggregatorProvider): AggregatorOAuthStore {
+    const keys = oauthSecretKeys(provider);
+    const read = async <T>(key: string): Promise<T | undefined> => {
+      const raw = await deps.secrets.readValue(companyId, key);
+      if (!raw) return undefined;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        // Unreadable state is state we do not have: better to register again than to fail every request forever.
+        return undefined;
+      }
+    };
+    return {
+      readClient: () => read<OAuthClientInformationMixed>(keys.client),
+      writeClient: (client) => deps.secrets.put(companyId, keys.client, JSON.stringify(client)),
+      readTokens: () => read<OAuthTokens>(keys.tokens),
+      writeTokens: (tokens) => deps.secrets.put(companyId, keys.tokens, JSON.stringify(tokens)),
+      readVerifier: async () => (await deps.secrets.readValue(companyId, keys.verifier)) ?? undefined,
+      writeVerifier: (verifier) => deps.secrets.put(companyId, keys.verifier, verifier),
+    };
+  }
+
+  const oauthProvider = (companyId: string, provider: AggregatorProvider, state: string, onAuthorizationUrl?: (url: URL) => void) =>
+    createAggregatorOAuthProvider({ store: oauthStore(companyId, provider), redirectUri: oauthRedirectUri(deps.publicUrl), state, ...(onAuthorizationUrl ? { onAuthorizationUrl } : {}) });
+
+  /** A signed-in account opens its session with the OAuth client; a keyed one passes headers. Nothing else differs. */
+  async function checkOAuth(companyId: string, provider: AggregatorProvider, url: string): Promise<AggregatorProbe> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    try {
+      return await probeAggregator({ provider, apiKey: null, userId: null, url, connector: deps.mcp, authProvider: oauthProvider(companyId, provider, newOAuthState()), signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function check(provider: AggregatorProvider, apiKey: string, url: string, userId: string | null): Promise<AggregatorProbe> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
@@ -81,9 +129,9 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
   }
 
   /** Every write lands in one upsert, so a provider is never half-connected: the address, the state and the check move together. */
-  async function save(companyId: string, provider: AggregatorProvider, url: string, userId: string | null, probe: AggregatorProbe): Promise<AggregatorAccount> {
+  async function save(companyId: string, provider: AggregatorProvider, url: string, userId: string | null, probe: AggregatorProbe, authKind: AggregatorAuthKind = "api_key"): Promise<AggregatorAccount> {
     const { status, messageCode, messageParams } = outcome(probe);
-    const common = { status, messageCode, messageParams, url, userId, checkedAt: new Date(), updatedAt: new Date() };
+    const common = { status, messageCode, messageParams, url, userId, authKind, checkedAt: new Date(), updatedAt: new Date() };
     const [row] = await db
       .insert(aggregatorAccounts)
       .values({ id: newId(), companyId, provider, secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey, toolCount: probe.ok ? probe.toolCount : null, ...common })
@@ -122,7 +170,7 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       const userId = resolveUserId(provider, input.userId, existing?.userId);
       await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, input.apiKey);
       const probe = await check(provider, input.apiKey, url, userId);
-      const account = await save(companyId, provider, url, userId, probe);
+      const account = await save(companyId, provider, url, userId, probe, "api_key");
       // The key is not a field here and never will be; `ok` is the only thing about it worth recording.
       deps.log.info("aggregator account connected", { companyId, provider, ok: probe.ok, status: account.status });
       return account;
@@ -131,12 +179,66 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     /** Re-run the check against the key already in the vault. Nothing is written if there is no key to check. */
     async recheck(companyId: string, provider: AggregatorProvider): Promise<AggregatorAccount> {
       await requireCompany(companyId);
-      const apiKey = await deps.secrets.readValue(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey);
-      if (!apiKey) throw new NotFoundError("No account is connected for this provider", { provider });
       const existing = await findRow(companyId, provider);
       const url = resolveUrl(provider, undefined, existing?.url);
+      if (existing?.authKind === "oauth") {
+        return save(companyId, provider, url, existing.userId, await checkOAuth(companyId, provider, url), "oauth");
+      }
+      const apiKey = await deps.secrets.readValue(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey);
+      if (!apiKey) throw new NotFoundError("No account is connected for this provider", { provider });
       const userId = resolveUserId(provider, undefined, existing?.userId);
       return save(companyId, provider, url, userId, await check(provider, apiKey, url, userId));
+    },
+
+    /**
+     * Begin a browser sign-in: discover, register if we have not before, and build the authorization URL.
+     *
+     * The URL comes back rather than being redirected to, because this is an API call with no browser attached.
+     * The row is written first, with the state on it, so the callback — which arrives as a bare GET carrying
+     * nothing but `code` and `state` — can find its way back to this company and this provider.
+     */
+    async startOAuth(companyId: string, provider: AggregatorProvider, suppliedUrl: string | undefined): Promise<{ authorizationUrl: string }> {
+      await requireCompany(companyId);
+      const descriptor = AGGREGATOR_DESCRIPTORS[provider];
+      if (!descriptor.supportsOAuth) throw new ValidationError("This provider is connected with a key, not a sign-in", { fields: [{ path: "provider", message: `${descriptor.label} has no sign-in to start` }] });
+      const existing = await findRow(companyId, provider);
+      const url = resolveUrl(provider, suppliedUrl, existing?.url);
+      const state = newOAuthState();
+
+      let authorizationUrl: URL | null = null;
+      const result = await auth(oauthProvider(companyId, provider, state, (value) => (authorizationUrl = value)), { serverUrl: url });
+      // `AUTHORIZED` means stored tokens were still good; there is nothing for the operator to do but we have no
+      // URL to send them to either, so say so rather than hand back an empty string.
+      if (result === "AUTHORIZED" || !authorizationUrl) throw new ValidationError("This account is already signed in", { fields: [{ path: "provider", message: "Check the connection instead of signing in again" }] });
+
+      await db
+        .insert(aggregatorAccounts)
+        .values({ id: newId(), companyId, provider, secretKey: descriptor.secretKey, authKind: "oauth", url, oauthState: state, status: "not_connected", messageCode: "not_connected", messageParams: {} })
+        .onConflictDoUpdate({ target: [aggregatorAccounts.companyId, aggregatorAccounts.provider], set: { authKind: "oauth", url, oauthState: state, updatedAt: new Date() } });
+      return { authorizationUrl: (authorizationUrl as URL).toString() };
+    },
+
+    /**
+     * Finish a browser sign-in. Called by the callback route with whatever the authorization server sent back.
+     *
+     * The state is the only thing that identifies the account, so an unknown one is refused rather than guessed
+     * at — a callback we cannot place is a callback that is not ours.
+     */
+    async completeOAuth(state: string, code: string): Promise<{ companyId: string; provider: AggregatorProvider; account: AggregatorAccount }> {
+      const [row] = await db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.oauthState, state));
+      if (!row) throw new NotFoundError("No sign-in is in progress", {});
+      const provider = row.provider as AggregatorProvider;
+      const url = row.url ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl;
+      if (!url) throw new NotFoundError("No sign-in is in progress", {});
+
+      await auth(oauthProvider(row.companyId, provider, state), { serverUrl: url, authorizationCode: code });
+      // The verifier was for this one authorization and is worthless now; the state with it.
+      await deps.secrets.remove(row.companyId, oauthSecretKeys(provider).verifier).catch(() => undefined);
+      await db.update(aggregatorAccounts).set({ oauthState: null, updatedAt: new Date() }).where(eq(aggregatorAccounts.id, row.id));
+
+      const account = await save(row.companyId, provider, url, row.userId, await checkOAuth(row.companyId, provider, url));
+      deps.log.info("aggregator account signed in", { companyId: row.companyId, provider, status: account.status });
+      return { companyId: row.companyId, provider, account };
     },
 
     /** Disconnect: the key leaves the vault and the row goes back to never-connected rather than to a failure. */

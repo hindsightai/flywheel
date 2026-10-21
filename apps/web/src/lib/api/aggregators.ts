@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AggregatorAccount, AggregatorAccountList, type AggregatorProvider } from "@hindsight-os/shared";
+import { AggregatorAccount, AggregatorAccountList, AggregatorOAuthStarted, type AggregatorProvider } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -39,6 +39,18 @@ export function useConnectAggregator(companyId: string) {
 
 export function useCheckAggregator(companyId: string) {
   return useAccountMutation(companyId, ({ provider }: { provider: AggregatorProvider }) => apiFetch(`${providerPath(companyId, provider)}/check`, { method: "POST", schema: AggregatorAccount }));
+}
+
+/**
+ * Begin a sign-in. The answer is a URL, and the browser is sent there by the caller rather than here, so the
+ * one place that opens a window is the click that asked for it — a popup opened from a promise is a popup a
+ * browser blocks.
+ */
+export function useStartAggregatorOAuth(companyId: string) {
+  return useMutation({
+    mutationFn: ({ provider, url }: { provider: AggregatorProvider; url?: string }) =>
+      apiFetch(`${providerPath(companyId, provider)}/oauth/start`, { method: "POST", body: url ? { url } : {}, schema: AggregatorOAuthStarted }),
+  });
 }
 
 export function useDisconnectAggregator(companyId: string) {

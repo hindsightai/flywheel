@@ -1,4 +1,5 @@
 import type { AggregatorMessageCode, AggregatorProvider } from "@hindsight-os/shared";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpConnector, McpSession } from "../mcp/client";
 
 /**
@@ -34,6 +35,11 @@ export interface AggregatorProviderDescriptor {
    * to a user, and a request that names nobody resolves to nobody's accounts.
    */
   requiresUserId: boolean;
+  /**
+   * Whether the provider can be connected by signing in rather than by pasting a key. Where it can, that is the
+   * path it offers first and the one an operator will already have used, so it is what our page leads with.
+   */
+  supportsOAuth: boolean;
   /**
    * How the credential is presented to the MCP server, as the `headers.<name>` paths our connector turns into
    * real headers. Composio names its own header on the page the key is copied from; Arcade uses a bearer token
@@ -77,6 +83,8 @@ const composio: AggregatorProviderDescriptor = {
   urlPlaceholder: "https://connect.composio.dev/mcp",
   apiKeyUrl: "https://platform.composio.dev",
   requiresUserId: false,
+  // Composio's consumer key *is* the credential its MCP endpoint wants, and signing in produces nothing else.
+  supportsOAuth: false,
   headers: ({ apiKey }) => ({ "headers.x-consumer-api-key": apiKey }),
 };
 
@@ -101,6 +109,7 @@ const arcade: AggregatorProviderDescriptor = {
   urlPlaceholder: "https://api.arcade.dev/mcp/your-gateway",
   apiKeyUrl: "https://app.arcade.dev",
   requiresUserId: true,
+  supportsOAuth: true,
   headers: ({ apiKey, userId }) => ({ "headers.authorization": `Bearer ${apiKey}`, ...(userId ? { "headers.Arcade-User-ID": userId } : {}) }),
 };
 
@@ -112,11 +121,26 @@ export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProvid
  * The count is the answer to "what did connecting this get me", and it is the same number our tool catalogue
  * would store for this connection, because it comes from the same handshake rather than from a second API.
  */
-export async function probeAggregator(input: { provider: AggregatorProvider; apiKey: string; userId: string | null; url: string; connector: McpConnector; signal: AbortSignal }): Promise<AggregatorProbe> {
+export async function probeAggregator(input: {
+  provider: AggregatorProvider;
+  /** Null where the account signs in rather than carrying a key; the OAuth client supplies the credential then. */
+  apiKey: string | null;
+  userId: string | null;
+  url: string;
+  connector: McpConnector;
+  authProvider?: OAuthClientProvider | undefined;
+  signal: AbortSignal;
+}): Promise<AggregatorProbe> {
   const descriptor = AGGREGATOR_DESCRIPTORS[input.provider];
   let session: McpSession | null = null;
   try {
-    session = await input.connector({ transport: "mcp_http", config: { url: input.url }, credentials: descriptor.headers({ apiKey: input.apiKey, userId: input.userId }), signal: input.signal });
+    session = await input.connector({
+      transport: "mcp_http",
+      config: { url: input.url },
+      credentials: input.apiKey === null ? {} : descriptor.headers({ apiKey: input.apiKey, userId: input.userId }),
+      ...(input.authProvider ? { authProvider: input.authProvider } : {}),
+      signal: input.signal,
+    });
     return { ok: true, toolCount: (await session.listTools()).length };
   } catch (error) {
     return { ok: false, code: classifyProbeFailure(error), params: {} };

@@ -946,7 +946,8 @@
         "where": "Where do I find my key?",
         "cancel": "Cancel",
         "submit": "Connect",
-        "submitting": "Connecting…"
+        "submitting": "Connecting…",
+        "signInHeading": "Connect {name}"
       },
       "url": "MCP endpoint",
       "urlHelpComposio": "Composio uses one address for every account. Change it only if Composio told you to.",
@@ -955,7 +956,13 @@
       "keyHelpArcade": "An Arcade API key, sent as a bearer token to your gateway.",
       "userId": "Acts as",
       "userIdHelpArcade": "The Arcade user your agents act as. Arcade holds each app authorization against a user, so a gateway that is not told one reaches nobody's accounts.",
-      "actingAs": "Acting as {user}"
+      "actingAs": "Acting as {user}",
+      "signIn": "Sign in with {name}",
+      "signingIn": "Opening {name}…",
+      "signInHint": "Opens {name} in a new tab. Nothing to copy, and no key to make.",
+      "useKeyInstead": "Use an API key instead",
+      "gatewayFirst": "Gateway URL",
+      "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in."
     }
   },
   "tools": {

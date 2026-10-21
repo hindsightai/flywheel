@@ -15,6 +15,13 @@ export type AggregatorProvider = z.infer<typeof AggregatorProvider>;
  * anything but retry. Collapsing them into one "failed" is what makes an operator rotate a key that was fine.
  */
 export const AGGREGATOR_STATUSES = ["not_connected", "connected", "unreachable", "rejected"] as const;
+/**
+ * How an account authenticates. `oauth` is the path where no key is ever made — the operator signs in through
+ * the browser and the tokens land in the vault — and it is what a provider offers first where it offers both.
+ */
+export const AGGREGATOR_AUTH_KINDS = ["api_key", "oauth"] as const;
+export const AggregatorAuthKind = z.enum(AGGREGATOR_AUTH_KINDS);
+export type AggregatorAuthKind = z.infer<typeof AggregatorAuthKind>;
 export const AggregatorStatus = z.enum(AGGREGATOR_STATUSES);
 export type AggregatorStatus = z.infer<typeof AggregatorStatus>;
 
@@ -45,6 +52,9 @@ export const AggregatorAccount = z
   .object({
     provider: AggregatorProvider,
     status: AggregatorStatus,
+    authKind: AggregatorAuthKind,
+    /** Whether this provider can be connected by signing in, so the page can lead with that rather than a key. */
+    supportsOAuth: z.boolean(),
     /** Which vault key holds the credential. The name, so this page and the Secrets page agree; never the value. */
     secretKey: SecretKey,
         /**
@@ -72,6 +82,12 @@ export const AggregatorAccountList = z.object({ items: z.array(AggregatorAccount
  * The one request in this file that carries a credential, and it is write-only: the key goes to the vault and the
  * response is an `AggregatorAccount`, which has no field it could come back in.
  */
+/** Begin a browser sign-in. The answer is a URL for the operator's browser and nothing else. */
+export const AggregatorOAuthStart = z.object({ url: z.url().max(2048).optional() }).meta({ id: "AggregatorOAuthStart" });
+export type AggregatorOAuthStart = z.infer<typeof AggregatorOAuthStart>;
+export const AggregatorOAuthStarted = z.object({ authorizationUrl: z.url() }).meta({ id: "AggregatorOAuthStarted" });
+export type AggregatorOAuthStarted = z.infer<typeof AggregatorOAuthStarted>;
+
 export const AggregatorAccountConnect = z
   .object({
     apiKey: z.string().trim().min(1).max(4096),

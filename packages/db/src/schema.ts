@@ -1205,6 +1205,13 @@ export const aggregatorAccounts = hos.table(
     status: text("status").notNull().default("not_connected"),
     /** The MCP endpoint checked against: Composio's fixed address, or the operator's own Arcade gateway. */
     url: text("url"),
+    /**
+     * How this account authenticates. `oauth` is the path where no key is ever made: the operator signs in and
+     * the tokens land in the vault. `api_key` is the fallback for a provider whose key *is* the credential.
+     */
+    authKind: text("auth_kind").notNull().default("api_key"),
+    /** The handle for an authorization in flight. It is the only thing that travels through the browser. */
+    oauthState: text("oauth_state"),
     /** Who the tools act as, sent to Arcade on every request. An identifier the operator typed, not a credential. */
     userId: text("user_id"),
     toolCount: integer("tool_count"),
@@ -1222,6 +1229,9 @@ export const aggregatorAccounts = hos.table(
     check("aggregator_accounts_provider", sql`${t.provider} in ('composio', 'arcade')`),
     check("aggregator_accounts_status", sql`${t.status} in ('not_connected', 'connected', 'unreachable', 'rejected')`),
     check("aggregator_accounts_message_code", sql`${t.messageCode} in ('not_connected', 'connected', 'key_rejected', 'provider_error', 'unreachable')`),
+    check("aggregator_accounts_auth_kind", sql`${t.authKind} in ('api_key', 'oauth')`),
+    /** One authorization in flight at a time, and the callback finds its row by this and nothing else. */
+    uniqueIndex("aggregator_accounts_oauth_state_uq").on(t.oauthState),
     /** One account per provider per company: connecting again replaces the key rather than making a second login. */
     uniqueIndex("aggregator_accounts_company_provider_uq").on(t.companyId, t.provider),
   ],

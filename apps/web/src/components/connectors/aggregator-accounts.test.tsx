@@ -12,6 +12,8 @@ const co = company();
 const account = (over: Partial<AggregatorAccount> = {}): AggregatorAccount => ({
   provider: "composio",
   status: "not_connected",
+  authKind: "api_key",
+  supportsOAuth: false,
   secretKey: "COMPOSIO_API_KEY",
   url: "https://connect.composio.dev/mcp",
   userId: null,
@@ -41,7 +43,7 @@ describe("the aggregator accounts", () => {
   });
 
   it("offers a provider that is not connected yet, rather than hiding it", () => {
-    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]);
     expect(screen.getByText("Composio")).toBeInTheDocument();
     expect(screen.getByText("Arcade")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(2);
@@ -97,20 +99,65 @@ describe("the aggregator accounts", () => {
    * guessing would refuse them for a reason they could not see.
    */
   it("prefills Composio's endpoint and leaves Arcade's gateway empty", async () => {
-    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]);
     await userEvent.click(screen.getAllByRole("button", { name: "Connect" })[0]!);
     expect(within(await screen.findByRole("dialog")).getByLabelText("MCP endpoint")).toHaveValue("https://connect.composio.dev/mcp");
   });
 
-  it("will not submit an Arcade account with no gateway to open", async () => {
-    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+  /**
+   * The correction this whole round was about. Arcade's own setup never asks for a key — you sign in — so the
+   * dialog leads with that and keeps the key form behind a link. A product that demands a credential the
+   * provider did not ask for is a product that cannot be got running.
+   */
+  it("leads with a sign-in where the provider has one, and keeps the key form out of the way", async () => {
+    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]);
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText("MCP endpoint")).toHaveValue("");
-    await userEvent.type(within(dialog).getByLabelText("Arcade API key"), "arc_key");
-    await userEvent.type(within(dialog).getByLabelText("Acts as"), "chris@example.com");
-    // Key and user are both in; the gateway address is the one thing still missing, and it still refuses.
-    expect(within(dialog).getByRole("button", { name: "Connect" })).toBeDisabled();
+
+    expect(within(dialog).getByRole("button", { name: "Sign in with Arcade" })).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Arcade API key")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use an API key instead" }));
+    expect(within(dialog).getByLabelText("Arcade API key")).toBeInTheDocument();
+  });
+
+  /** Composio's key *is* the credential its endpoint wants, so offering a sign-in there would be a dead button. */
+  it("does not offer a sign-in where the provider has none", async () => {
+    open([account()]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /Sign in with/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Composio API key")).toBeInTheDocument();
+  });
+
+  /** Only the operator knows which gateway is theirs, so the sign-in cannot start without its address. */
+  it("will not start an Arcade sign-in with no gateway to sign in to", async () => {
+    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Gateway URL")).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: "Sign in with Arcade" })).toBeDisabled();
+  });
+
+  it("asks the server for a sign-in URL and opens it in the operator's browser", async () => {
+    const opened: string[] = [];
+    const openSpy = jest.spyOn(window, "open").mockImplementation((url) => {
+      opened.push(String(url));
+      return null;
+    });
+    const { calls } = open(
+      [account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })],
+      [{ path: api(`/companies/${ids.company}/aggregators/arcade/oauth/start`), method: "POST", status: 200, body: { authorizationUrl: "https://api.arcade.dev/oauth/authorize?x=1" } }],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Gateway URL"), "https://api.arcade.dev/mcp/mine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sign in with Arcade" }));
+
+    const start = calls.filter((call) => call.method === "POST");
+    expect(start).toHaveLength(1);
+    expect(start[0]!.body).toEqual({ url: "https://api.arcade.dev/mcp/mine" });
+    expect(opened).toEqual(["https://api.arcade.dev/oauth/authorize?x=1"]);
+    openSpy.mockRestore();
   });
 
   /** Both providers issue more than one kind of key and only one kind opens a session. Say which. */
@@ -125,10 +172,13 @@ describe("the aggregator accounts", () => {
    * accounts and still reports a successful handshake. Composio identifies the account from the key alone, and a
    * field with no answer on its card would be a question nobody can act on.
    */
-  it("asks Arcade who its tools act as, and does not ask Composio", async () => {
-    const { unmount } = open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+  it("asks Arcade who its tools act as on the key path, and does not ask Composio", async () => {
+    const { unmount } = open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]);
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect(within(await screen.findByRole("dialog")).getByLabelText("Acts as")).toBeInTheDocument();
+    const arcade = await screen.findByRole("dialog");
+    // The acting user belongs to the key path: a sign-in resolves the user itself.
+    await userEvent.click(within(arcade).getByRole("button", { name: "Use an API key instead" }));
+    expect(within(arcade).getByLabelText("Acts as")).toBeInTheDocument();
     unmount();
 
     open([account()]);
@@ -137,7 +187,7 @@ describe("the aggregator accounts", () => {
   });
 
   it("shows who a connected Arcade account acts as, because it decides what the tools can reach", () => {
-    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", status: "connected", messageCode: "connected", messageParams: { tools: 9 }, userId: "chris@example.com" })]);
+    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", status: "connected", messageCode: "connected", messageParams: { tools: 9 }, userId: "chris@example.com", supportsOAuth: true, authKind: "oauth" })]);
     expect(screen.getByText("Acting as chris@example.com")).toBeInTheDocument();
   });
 
