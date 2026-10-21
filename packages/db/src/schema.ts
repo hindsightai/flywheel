@@ -1830,9 +1830,32 @@ export const chatEndpoints = hos.table(
     providerAccountLabel: text("provider_account_label"),
     botExternalId: text("bot_external_id"),
     botDisplayName: text("bot_display_name"),
-    botTokenSecretKey: text("bot_token_secret_key").notNull(),
+    /**
+     * Slack only, null for GitHub: the vault key naming the bot token.
+     *
+     * Nullable since GitHub joined, and that is not a loosening — it is the column refusing to lie. A GitHub App
+     * has no bot token at all, so a non-null value here for one would have to be the name of some other
+     * credential under a column that says "bot token", which is exactly the sort of thing a later reader acts on.
+     */
+    botTokenSecretKey: text("bot_token_secret_key"),
     signingSecretKey: text("signing_secret_key").notNull(),
     clientSecretKey: text("client_secret_key").notNull(),
+    /**
+     * GitHub only, null for Slack: the vault key naming the App's private key.
+     *
+     * A GitHub App has no standing token. It signs a short assertion with this key and trades that assertion for
+     * an installation token good for an hour, so the key *is* the credential and it is bound to `connection_id`
+     * exactly as Slack's bot token is. A column of its own rather than reusing `bot_token_secret_key`, because a
+     * PEM under a column called "bot token" is a lie a later reader would act on.
+     */
+    appPrivateKeySecretKey: text("app_private_key_secret_key"),
+    /** GitHub only: the App's own numeric id, which its assertion is issued by. Public, and not a credential. */
+    providerAppId: text("provider_app_id"),
+    /**
+     * GitHub only: `all` or `selected`, as GitHub reported it when the installation was read back. A cache of
+     * GitHub's own answer, kept so a page can say which without a call; the repository list itself is not stored.
+     */
+    repositorySelection: text("repository_selection"),
     /** Not a credential: it travels in the authorization URL the operator's own browser follows. */
     providerClientId: text("provider_client_id"),
     /** The handle for an install in flight. It is the only thing about this row that travels through a browser. */
@@ -1865,8 +1888,9 @@ export const chatEndpoints = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_endpoints_provider", sql`${t.provider} in ('slack')`),
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'github')`),
     check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
+    check("chat_endpoints_repository_selection", sql`${t.repositorySelection} is null or ${t.repositorySelection} in ('all', 'selected')`),
     check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
     check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
     /** The inbound URL resolves an endpoint by this and nothing else, so it has to be unique across every company. */
@@ -1913,7 +1937,7 @@ export const chatExternalPrincipals = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_external_principals_provider", sql`${t.provider} in ('slack')`),
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'github')`),
     check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
     uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
   ],
@@ -2020,7 +2044,7 @@ export const chatDeliveries = hos.table(
     check("chat_deliveries_state", sql`${t.state} in ('received', 'filtered', 'processed', 'failed')`),
     check(
       "chat_deliveries_outcome_code",
-      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event')`,
+      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event', 'foreign_installation')`,
     ),
     /** The replay guard. A provider that retries an event it got no answer for must not produce a second task. */
     uniqueIndex("chat_deliveries_event_uq").on(t.endpointId, t.providerEventId),

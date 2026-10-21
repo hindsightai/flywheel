@@ -69,14 +69,18 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
   return (
     <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
       <div className="flex items-start gap-3">
-        <ConnectorLogo slug="slack" name={t("provider.slack")} />
+        {/* The provider's own mark, from the row rather than the one this card was first written for. */}
+        <ConnectorLogo slug={endpoint.provider} name={t(`provider.${endpoint.provider}`)} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {/* Who speaks here, said in the heading rather than in a detail row. It is the point of the card. */}
             <span className="text-[14px] font-medium text-foreground">{t("speaksAs", { agent: endpoint.agentName })}</span>
             <Badge variant={TONE[endpoint.status]}>{t(`status.${endpoint.status}`)}</Badge>
           </div>
-          <p className="text-[13px] leading-[19px] text-muted-foreground">{endpoint.providerAccountLabel ? t("inWorkspace", { workspace: endpoint.providerAccountLabel }) : t("provider.slack")}</p>
+          {/* Where it is installed, in the provider's own terms: a Slack workspace is not a GitHub account. */}
+          <p className="text-[13px] leading-[19px] text-muted-foreground">
+            {endpoint.providerAccountLabel ? t(`where.${endpoint.provider}`, { account: endpoint.providerAccountLabel }) : t(`provider.${endpoint.provider}`)}
+          </p>
         </div>
         <Switch
           id={`channel-${endpoint.id}-live`}

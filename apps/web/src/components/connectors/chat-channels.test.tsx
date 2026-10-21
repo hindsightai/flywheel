@@ -23,6 +23,9 @@ const endpoint = (over: Partial<ChatEndpoint> = {}): ChatEndpoint => ({
   botDisplayName: "Acme",
   botTokenSecretKey: "SLACK_BOT_TOKEN_ABC123",
   signingSecretKey: "SLACK_SIGNING_SECRET_ABC123",
+  appPrivateKeySecretKey: null,
+  providerAppId: null,
+  repositorySelection: null,
   capabilities: { threads: true, directMessages: true, messageEdits: false, reactions: false, files: false },
   allowDirectMessages: true,
   requireAtMention: true,
@@ -56,6 +59,8 @@ describe("the channels on the Connectors page", () => {
     expect(Object.keys(messages.connectors.channels.message).sort()).toEqual([...CHAT_MESSAGE_CODES].sort());
     expect(Object.keys(messages.connectors.channels.status).sort()).toEqual([...CHAT_ENDPOINT_STATUSES].sort());
     expect(Object.keys(messages.connectors.channels.provider).sort()).toEqual([...CHAT_PROVIDERS].sort());
+    // And every provider has the sentence that says where it is installed, since that is not the same sentence.
+    expect(Object.keys(messages.connectors.channels.where).sort()).toEqual([...CHAT_PROVIDERS].sort());
     // The four rules are the door, and each needs a label and the sentence that says what it lets in.
     expect(Object.keys(messages.connectors.channels.rule).sort()).toEqual(Object.keys(messages.connectors.channels.ruleHint).sort());
   });
@@ -90,10 +95,18 @@ describe("the channels on the Connectors page", () => {
     expect(patch.body).toEqual({ allowUnlinkedPeople: true });
   });
 
-  it("says a token Slack refused is something to do something about", async () => {
-    open([endpoint({ status: "attention", messageCode: "token_rejected" })]);
+  it("says a credential the provider refused is something to do something about, and names the provider", async () => {
+    open([endpoint({ status: "attention", messageCode: "token_rejected", messageParams: { provider: "Slack" } })]);
     expect(await screen.findByText("Needs attention")).toBeInTheDocument();
-    expect(screen.getByText(/Slack refused this channel's token/)).toBeInTheDocument();
+    expect(screen.getByText(/Slack refused this channel’s credential/)).toBeInTheDocument();
+  });
+
+  /** The same card, the same switches, a different provider: a GitHub channel is not a second kind of thing. */
+  it("renders a GitHub channel as a channel, and says where it is installed in GitHub's terms", async () => {
+    open([endpoint({ provider: "github", providerAccountLabel: "acme", botTokenSecretKey: null, appPrivateKeySecretKey: "GITHUB_APP_PRIVATE_KEY_ABC123", providerAppId: "4242", repositorySelection: "selected" })]);
+    expect(await screen.findByText("Ada answers here")).toBeInTheDocument();
+    expect(screen.getByText("On the acme GitHub account")).toBeInTheDocument();
+    expect(screen.getByText("Let people you have not linked use this")).toBeInTheDocument();
   });
 
   it("offers to add one when there are none, and says what a channel is for", async () => {

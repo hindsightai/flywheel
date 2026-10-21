@@ -66,6 +66,7 @@ import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
 import { createSlackClient, type SlackClient } from "./services/slack";
+import { createGithubClient, type GithubClient } from "./services/github";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
@@ -125,6 +126,7 @@ export type AppDeps = HealthDeps & {
   mcp?: McpConnector | undefined;
   /** Same seam for Slack: a test answers for a workspace, so no install ever leaves this process. */
   slack?: SlackClient | undefined;
+  github?: GithubClient | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -276,6 +278,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     toolConnections,
     tasks,
     slack: deps.slack ?? createSlackClient(),
+    github: deps.github ?? createGithubClient(),
     publicUrl: config.publicUrl,
   });
   channelsRef.publishComment = channels.publishComment;

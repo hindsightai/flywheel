@@ -968,12 +968,12 @@
       "title": "Where your agents can be reached",
       "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this company, so each one says who may use it.",
       "add": "Add a channel",
-      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack.",
+      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, or take part in review on GitHub.",
       "live": "Listening",
       "speaksAs": "{agent} answers here",
-      "inWorkspace": "In the {workspace} Slack workspace",
       "provider": {
-        "slack": "Slack"
+        "slack": "Slack",
+        "github": "GitHub"
       },
       "status": {
         "draft": "Not finished",
@@ -983,10 +983,10 @@
         "archived": "Archived"
       },
       "message": {
-        "install_pending": "Finish the install in the Slack tab that opened. Nothing is read until you do.",
+        "install_pending": "Finish the install in the tab that opened. Nothing is read until you do.",
         "listening": "Listening. Messages here reach this agent, under the rules below.",
         "paused": "Paused. Nothing sent here is read.",
-        "token_rejected": "Slack refused this channel's token. Install it again to get a new one.",
+        "token_rejected": "{provider} refused this channel’s credential. Install it again to get a new one.",
         "last_event_failed": "The last message could not be handled ({code}). Newer ones are still being read.",
         "archived": "Archived. Its past conversations are kept."
       },
@@ -1018,6 +1018,10 @@
         "submit": "Continue to Slack",
         "submitting": "Starting…",
         "waiting": "Waiting for Slack…"
+      },
+      "where": {
+        "slack": "In the {account} Slack workspace",
+        "github": "On the {account} GitHub account"
       }
     },
     "browse": {
