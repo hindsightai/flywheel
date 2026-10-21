@@ -34,6 +34,20 @@ const identity = (value) => {
   return ALIASES[stripped] ?? stripped;
 };
 
+/**
+ * The same name with nothing stripped.
+ *
+ * The suffix strip above is what merges Arcade's `slack-api` into Composio's `slack`, and it is right for that.
+ * Inside one provider it is wrong: Composio offers **both** `github` ("GitHub") and `github_mcp` ("GitHub MCP"),
+ * and folding them together lost one of 48 such pairs and left "Connect GitHub" pointing at the wrapper. So a
+ * collision within one source is resolved by this: the entry whose own name needs no stripping is the service,
+ * and the other keeps its full name as its identity.
+ */
+const strictIdentity = (value) => {
+  const stripped = String(value).toLowerCase().replace(/[^a-z0-9]/gu, "");
+  return ALIASES[stripped] ?? stripped;
+};
+
 const read = (name, fallback) => (existsSync(join(dir, name)) ? JSON.parse(readFileSync(join(dir, name), "utf8")) : fallback);
 const write = (name, value) => writeFileSync(join(dir, name), `${JSON.stringify(value, null, 2)}\n`);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -149,11 +163,18 @@ async function mcpServers() {
   return found;
 }
 
+/**
+ * `--merge-only` rebuilds `catalogue.json` from the tier files already on disk, without asking any provider
+ * anything. It is for a change to the *merge* — the rule that decides which entries are one service — where
+ * re-fetching four directories would mix a fix with whatever the providers happened to publish today.
+ */
+const mergeOnly = process.argv.includes("--merge-only");
+
 const main = async () => {
-  for (const [file, source, fetchTier] of [
+  for (const [file, source, fetchTier] of (mergeOnly ? [] : [
     ["composio.json", "https://docs.composio.dev/toolkits", composio],
     ["arcade.json", "https://docs.arcade.dev/en/resources/integrations", arcade],
-  ]) {
+  ])) {
     try {
       write(file, { source, verifiedAt: today(), connectors: await fetchTier() });
     } catch (error) {
@@ -162,10 +183,12 @@ const main = async () => {
     }
   }
 
-  try {
-    write("mcp.json", { source: "probed at ingest", verifiedAt: today(), connectors: await mcpServers() });
-  } catch (error) {
-    console.log(`mcp.json: ${error instanceof Error ? error.message : String(error)} — leaving that tier as it is`);
+  if (!mergeOnly) {
+    try {
+      write("mcp.json", { source: "probed at ingest", verifiedAt: today(), connectors: await mcpServers() });
+    } catch (error) {
+      console.log(`mcp.json: ${error instanceof Error ? error.message : String(error)} — leaving that tier as it is`);
+    }
   }
 
   /**
@@ -184,19 +207,41 @@ const main = async () => {
 
   // The merge: one entry per service, however many catalogues offer it.
   const merged = new Map();
+  const place = (id, entry, source) =>
+    merged.set(id, { ...entry, identity: id, sources: [source], toolkits: source === "builtin" ? {} : { [source]: entry.slug } });
+
   const fold = (entry, source) => {
-    const id = identity(entry.name || entry.slug);
+    const name = entry.name || entry.slug;
+    let id = identity(name);
     if (!id) return;
+    const strict = strictIdentity(name);
     const existing = merged.get(id);
-    if (!existing) {
-      merged.set(id, { ...entry, identity: id, sources: [source], toolkits: source === "builtin" ? {} : { [source]: entry.slug } });
+    /**
+     * Two toolkits of one provider landing on one identity: the suffix strip has merged a variant into the
+     * service. Whichever of the two is the plain name keeps the identity; the other moves to its full name.
+     */
+    if (existing && source !== "builtin" && existing.toolkits[source] && existing.toolkits[source] !== entry.slug) {
+      if (strict === id && strictIdentity(existing.name) !== id) {
+        // The newcomer is the service and the incumbent is the variant: move the incumbent out of the way.
+        const displaced = strictIdentity(existing.name);
+        if (displaced && !merged.has(displaced)) merged.set(displaced, { ...existing, identity: displaced });
+        merged.delete(id);
+      } else {
+        // The newcomer is the variant. It gets its own identity rather than overwriting the service.
+        id = strict;
+      }
+    }
+    const current = merged.get(id);
+    if (!current) {
+      place(id, entry, source);
       return;
     }
-    if (!existing.sources.includes(source)) existing.sources.push(source);
-    if (source !== "builtin") existing.toolkits[source] = entry.slug;
+    if (!current.sources.includes(source)) current.sources.push(source);
+    if (source !== "builtin" && !current.toolkits[source]) current.toolkits[source] = entry.slug;
+    const existingEntry = current;
     // A tier with real metadata wins over one with a bare name, whichever order they were folded in.
-    if (!existing.description && entry.description) existing.description = entry.description;
-    if (!existing.branding?.remoteLogo && entry.remoteLogo) existing.branding = { ...(existing.branding ?? { logo: null, darkLogo: null }), remoteLogo: entry.remoteLogo };
+    if (!existingEntry.description && entry.description) existingEntry.description = entry.description;
+    if (!existingEntry.branding?.remoteLogo && entry.remoteLogo) existingEntry.branding = { ...(existingEntry.branding ?? { logo: null, darkLogo: null }), remoteLogo: entry.remoteLogo };
   };
 
   for (const entry of read("builtin.json", { connectors: [] }).connectors) {

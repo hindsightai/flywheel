@@ -85,6 +85,7 @@ import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretProposalService } from "./services/secret-proposals";
 import { createAggregatorsService } from "./services/aggregators";
 import { createConnectorConnectService } from "./services/connector-connect";
+import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
@@ -152,8 +153,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
   });
-  // The catalogue is a file, not this company's data: one service for every company, read once.
-  const connectors = createConnectorsService({ db: deps.db });
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
@@ -253,7 +252,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Connecting one catalogue entry, which for most of the catalogue means authorizing a toolkit *inside* an
   // aggregator rather than making a connection of its own. Built after the tool layer because the aggregator's
   // account is a tool connection, and that connection is the session this goes through.
-  const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets });
+  // Which services each aggregator account has already authorized, swept in the background and read by the
+  // browse page. Built before both of its readers, because the catalogue cannot say "Connected" without it and
+  // the connect dialog is what keeps it current between sweeps.
+  const connectorApps = createConnectorAppsService({ db: deps.db, log: deps.log, toolConnections, secrets });
+  // The catalogue is a file, not this company's data: one service for every company, read once.
+  const connectors = createConnectorsService({ db: deps.db, apps: connectorApps });
+  const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets, apps: connectorApps });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
@@ -342,12 +347,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -397,7 +402,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
-  app.route("/", connectorRoutes({ connectors, connectorConnect }));
+  app.route("/", connectorRoutes({ connectors, connectorConnect, connectorApps, currentUser: deps.currentUser }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));

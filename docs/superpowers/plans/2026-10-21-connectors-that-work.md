@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** every service in the 1,557-connector catalogue can be connected, carries its real logo in both themes, and its tools are callable by an agent from a task.
+**Goal:** every service in the 1,621-connector catalogue can be connected, carries its real logo in both themes, and its tools are callable by an agent from a task.
 
 **Architecture:** an aggregator account *is* a tool connection, not a thing beside one. Connecting a service writes a `tool_connections` row, refreshes its catalogue, and the P5a machinery that already exists — entries, risk levels, profiles, policies, grants, invocations, audit — carries it the rest of the way to an agent.
 
@@ -71,7 +71,7 @@ Most of the catalogue is reached *through* an aggregator rather than directly, s
 - [x] **Step 2: failing test** — connecting a Composio-backed connector calls `COMPOSIO_MANAGE_CONNECTIONS` for that toolkit and returns either `connected` or an `authorization_url`.
 - [x] **Step 3: implement**, including Arcade's equivalent.
 - [x] **Step 4:** the card gains Connect, and a connected one says so.
-- [x] **Step 5:** per-app status on the card, from the aggregator's own account list.
+- [x] **Step 5:** per-app status on the card, from the aggregator's own account list. *(Marked done once before it was. See "Step 5, properly" below.)*
 - [x] **Step 6: commit.**
 
 ## Task 4: the walk
@@ -92,3 +92,56 @@ all still run. Verified on the running instance: Growth Lead went from 0 tools t
 ## What "done" means
 
 Not "the code is written". Done is: Chris opens Connectors, sees real logos in whichever theme he is in, searches for a service, connects it, and an agent uses it in a task — without being asked for anything that Paperclip would not have asked him for.
+
+
+---
+
+## Step 5, properly: the card could not tell you a service was connected
+
+**Status:** done 2026-10-21, branch `feat/connector-card-status`.
+
+Step 5 was ticked after the *per-service status endpoint* worked. The card never asked it. A card decided
+"Connected" by running `connectorIdentity` over a tool connection's **name** and matching it against the
+catalogue identity — which can only ever match Composio and Arcade *themselves*, because no row is named
+`github`. GitHub was genuinely authorized in Chris's Composio account, the status endpoint said so, and the card
+showed nothing.
+
+Asking per card is not the fix: 1,567 Composio services is 1,567 round trips a page load. Paperclip's answer is
+`tool_connection_app_snapshots` with a `tool_connection_app_syncs` lease, swept 32 toolkits to a
+`COMPOSIO_MANAGE_CONNECTIONS` call. Ported as `connector_app_snapshots` / `connector_app_syncs` (migration
+**0022**), with the three properties that are the reason it is shaped that way:
+
+- **A failed check is not a disconnection.** A failed sweep stamps `errorAt` and keeps the observation. "We could
+  not reach Composio" and "Composio says you are not connected" are different sentences, and showing the second
+  for the first tells an operator to re-authorize something that was never broken.
+- **A toolkit the answer does not mention is a failed check, not a `not_connected`.** Composio answers a batch
+  with the toolkits it recognised; recording "no" for the silence would invent an observation.
+- **Snapshots are scoped to the operator and to a credential fingerprint** — a digest of secret *ids and
+  versions*, never of a value. Today there is one operator, so the scope is a formality; it is here now so that
+  P6b arrives into a table that already knows whose observation each row was. See
+  `docs/superpowers/research/2026-10-21-who-may-do-what.md`.
+
+The page starts the first sweep itself and shows `checked` of `total` while it runs. That is the one enhancement
+rule being honoured: it removes a step rather than adding one, and the server's freshness window makes it safe
+(a sweep that finished recently is a no-op; "Check again" is what `force` means).
+
+**Arcade is honestly unsupported, not quietly broken.** Its account list is on a REST admin API that needs a
+*project* API key, which the OAuth sign-in Chris actually used never issues — Paperclip has the same gap and says
+`setup_required`. We say `arcade_needs_project_key`. The alternative would have been to sweep by calling each
+toolkit's `ManageAuthorization`, which starts a hundred real sign-ins to find out whether any had happened.
+
+### The catalogue was losing 62 services, and GitHub was one of them
+
+Found while writing the first test, which asserted that authorizing Composio's `github` toolkit lights up the
+GitHub card. It did not, because the card's Composio toolkit was `github_mcp`.
+
+`connectorIdentity` strips a trailing " MCP" or " API" so that Arcade's `slack-api` merges with Composio's
+`slack` — right for merging *across* providers, wrong *within* one. Composio publishes both `github` ("GitHub")
+and `github_mcp` ("GitHub MCP"); Arcade publishes both `slack` and `slack-api`. Paperclip keeps each pair as two
+separate apps. Ours folded them and whichever came last won, so "Connect GitHub" pointed at the MCP wrapper and
+46 Composio and 16 Arcade services vanished entirely.
+
+The merge now resolves a same-provider collision by name: the entry needing no stripping is the service and keeps
+the identity; the other keeps its full name (`githubmcp`, `slackapi`). `scripts/ingest-connectors.mjs --merge-only`
+rebuilds from the committed tiers without asking any provider anything, which is what a change to the *merge*
+wants. **1,559 → 1,621 services**, composio 1,521 → 1,567, arcade 101 → 117, and 1,578 of them carry a brand mark.

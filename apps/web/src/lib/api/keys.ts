@@ -62,7 +62,10 @@ export const queryKeys = {
   secretProviders: (companyId: string) => ["company", companyId, "secrets", "providers"] as const,
   aggregators: (companyId: string) => ["company", companyId, "aggregators"] as const,
   chatEndpoints: (companyId: string) => ["company", companyId, "chat-endpoints"] as const,
+  chatPrincipals: (companyId: string, endpointId: string) => ["company", companyId, "chat-endpoints", endpointId, "principals"] as const,
   connectors: (companyId: string, q: string, source: string | null, category: string | null) => ["company", companyId, "connectors", q, source, category] as const,
+  /** Deliberately not under `connectors`, which the catalogue invalidates wholesale while a sweep is running. */
+  connectorAppSync: (companyId: string, provider: string | null) => ["company", companyId, "connector-app-sync", provider] as const,
   secretVersions: (companyId: string, key: string) => ["company", companyId, "secrets", key, "versions"] as const,
   secretBindings: (companyId: string, key: string) => ["company", companyId, "secrets", key, "bindings"] as const,
   // P4a: the places work runs. Company-scoped like the rest, so one invalidation of ["company", id] refreshes

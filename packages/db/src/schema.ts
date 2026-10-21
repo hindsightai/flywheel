@@ -2058,3 +2058,91 @@ export const chatMessageLinks = hos.table(
     index("chat_message_links_comment_idx").on(t.companyId, t.commentId),
   ],
 );
+
+// ---- P5b: which services an aggregator account has already authorized ----
+// A card in the catalogue has to say whether *this service* is connected, and the only thing that knows is the
+// aggregator. Asking it per card would be fifteen hundred round trips per page; asking it never is the bug these
+// two tables fix. So the answer is recorded: a sweep asks in batches and writes what it heard, and the catalogue
+// reads rows. Paperclip reaches the same conclusion with `tool_connection_app_snapshots` and `_syncs`.
+
+/**
+ * One observation: at `checkedAt`, this aggregator account held these accounts for this service.
+ *
+ * Never a secret. An account here is an id, an alias the human chose, and a status — the things a card shows so
+ * an operator can tell *which* Google account is authorized. The credential itself stays in the vault.
+ *
+ * Scoped by `userId` **and** `credentialKey`, which is the part worth not simplifying away. An authorization
+ * belongs to the person whose credential saw it: today `localOperatorResolver` returns one operator so the scope
+ * is a formality, but real auth (P6b) arrives into a table that already knows whose observation this was, rather
+ * than one that shows a colleague's authorizations on everyone's cards. `credentialKey` is a fingerprint of the
+ * credential that made the observation, so swapping the aggregator key invalidates what the old one saw instead
+ * of presenting it as current.
+ */
+export const connectorAppSnapshots = hos.table(
+  "connector_app_snapshots",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    /** The operator whose credential made this observation. */
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** A fingerprint of the credential, never the credential. */
+    credentialKey: text("credential_key").notNull(),
+    /** The provider's own name for the service (`github`, `GOOGLECALENDAR`), not our catalogue identity. */
+    toolkit: text("toolkit").notNull(),
+    status: text("status").notNull(),
+    accounts: jsonb("accounts").$type<{ id: string; alias: string | null; status: string; isDefault: boolean }[]>().notNull().default([]),
+    checkedAt: tz("checked_at").notNull().defaultNow(),
+    /**
+     * When a check last failed. The observation is kept and marked rather than deleted: "we could not reach
+     * Composio" and "Composio says you are not connected" are different sentences, and showing the second for
+     * the first is how a product tells an operator to re-authorize something that was fine.
+     */
+    errorAt: tz("error_at"),
+  },
+  (t) => [
+    check("connector_app_snapshots_status", sql`${t.status} in ('connected', 'not_connected')`),
+    uniqueIndex("connector_app_snapshots_owner_toolkit_uq").on(t.companyId, t.connectionId, t.userId, t.toolkit),
+    /** The catalogue's own read: every connected service for this company, in one index scan. */
+    index("connector_app_snapshots_company_status_idx").on(t.companyId, t.status),
+  ],
+);
+
+/**
+ * One sweep, and the lease that stops two of them running at once.
+ *
+ * A sweep is fifty round trips, so it runs in the background and the page watches it: `checked` of `total` is
+ * what the progress line reads. `leaseId` is re-read before every batch, so a newer sweep silently retires an
+ * older one instead of the two interleaving writes.
+ */
+export const connectorAppSyncs = hos.table(
+  "connector_app_syncs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialKey: text("credential_key").notNull(),
+    /** Re-read before each batch; a batch whose lease is gone stops rather than writing. */
+    leaseId: uuid("lease_id").notNull(),
+    status: text("status").notNull(),
+    checked: integer("checked").notNull().default(0),
+    total: integer("total").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    lastCompletedAt: tz("last_completed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("connector_app_syncs_status", sql`${t.status} in ('syncing', 'ready', 'error', 'unsupported')`),
+    uniqueIndex("connector_app_syncs_owner_credential_uq").on(t.companyId, t.connectionId, t.userId, t.credentialKey),
+  ],
+);

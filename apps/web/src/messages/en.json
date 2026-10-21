@@ -1064,6 +1064,19 @@
         "provider_error": "The account answered with something we could not use. Try {service} again shortly.",
         "unreachable": "Could not reach the account. Check this machine's connection, then try {service} again."
       }
+    },
+    "apps": {
+      "checking": "Checking which services you have already connected — {checked} of {total}.",
+      "connectedCount": "{count, plural, =0 {No services connected yet in your Composio account.} one {1 service already connected in your Composio account.} other {# services already connected in your Composio account.}}",
+      "neverChecked": "Checking which services you have already connected…",
+      "someFailed": "{count, plural, one {1 service could not be checked.} other {# services could not be checked.}}",
+      "checkAgain": "Check again",
+      "unavailable": {
+        "no_account": "Connect an account above to see which services it already holds.",
+        "account_disabled": "Turn this account back on to see which services it already holds.",
+        "no_management_tool": "This account cannot list its services. Refresh its actions above.",
+        "arcade_needs_project_key": "Arcade needs a project API key before it can list the services you have connected. Your agents can still use it."
+      }
     }
   },
   "tools": {

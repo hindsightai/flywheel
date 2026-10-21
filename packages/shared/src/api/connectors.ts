@@ -243,3 +243,58 @@ export const ConnectorConnectResult = z
   })
   .meta({ id: "ConnectorConnectResult" });
 export type ConnectorConnectResult = z.infer<typeof ConnectorConnectResult>;
+
+/**
+ * Why a sweep of the aggregator's accounts can or cannot run.
+ *
+ * `available` is the only one that sweeps. The rest each have their own sentence, because "you have not
+ * connected Composio" and "Arcade cannot do this yet" are different problems with different next steps, and a
+ * single "unavailable" would send an operator to fix the wrong one.
+ */
+export const CONNECTOR_APPS_AVAILABILITIES = ["available", "not_configured", "disabled", "unsupported", "setup_required"] as const;
+export const ConnectorAppsAvailability = z.enum(CONNECTOR_APPS_AVAILABILITIES);
+export type ConnectorAppsAvailability = z.infer<typeof ConnectorAppsAvailability>;
+
+/** The reason, as a code. The sentence is the web's, from `en.json`, as everywhere else the server reports a refusal. */
+export const CONNECTOR_APPS_MESSAGE_CODES = [
+  /** No aggregator account is connected, so there is nothing to ask. */
+  "no_account",
+  /** The account exists but is disabled or draft. */
+  "account_disabled",
+  /** The gateway does not expose the tool that lists accounts. Refresh its actions. */
+  "no_management_tool",
+  /**
+   * Arcade lists accounts on its REST admin API, not on its MCP endpoint, and that needs a project API key an
+   * OAuth sign-in never issues. Sweeping by calling each toolkit's authorization tool would *start* a hundred
+   * real sign-ins to find out whether any had already happened, so this says so instead.
+   */
+  "arcade_needs_project_key",
+] as const;
+export const ConnectorAppsMessageCode = z.enum(CONNECTOR_APPS_MESSAGE_CODES);
+export type ConnectorAppsMessageCode = z.infer<typeof ConnectorAppsMessageCode>;
+
+/** `never` is a company that has not swept yet, which is not an error and should not read like one. */
+export const CONNECTOR_APP_SYNC_STATUSES = ["never", "syncing", "ready", "error", "unsupported"] as const;
+export const ConnectorAppSyncStatus = z.enum(CONNECTOR_APP_SYNC_STATUSES);
+export type ConnectorAppSyncStatus = z.infer<typeof ConnectorAppSyncStatus>;
+
+/** What the connectors page watches while a sweep runs, and reads once when it opens. */
+export const ConnectorAppSyncState = z
+  .object({
+    provider: AggregatorProvider,
+    availability: ConnectorAppsAvailability,
+    messageCode: ConnectorAppsMessageCode.nullable(),
+    status: ConnectorAppSyncStatus,
+    /** Services asked about so far, and how many there are: the progress line reads these two. */
+    checked: z.number().int().min(0),
+    total: z.number().int().min(0),
+    /** Services the aggregator did not answer about. A count, because naming 1,400 of them helps nobody. */
+    failed: z.number().int().min(0),
+    lastCompletedAt: z.string().nullable(),
+    /** Whether what we know is old enough that the page should offer to check again. */
+    stale: z.boolean(),
+    /** How many services this account has authorized, which is the one number worth showing when nothing is running. */
+    connectedCount: z.number().int().min(0),
+  })
+  .meta({ id: "ConnectorAppSyncState" });
+export type ConnectorAppSyncState = z.infer<typeof ConnectorAppSyncState>;
