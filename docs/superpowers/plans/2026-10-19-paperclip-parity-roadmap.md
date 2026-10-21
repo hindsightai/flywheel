@@ -170,22 +170,15 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 ## P5b: connectors and channels
 
-**Next, and blocking: MCP OAuth.** An aggregator account can be connected with an API key today (Composio's
-consumer key works; Arcade's header path needs a key plus an `Arcade-User-ID`). But the way an operator actually
-connects Arcade — and the way Paperclip does it — is browser OAuth, with no key created at all. Paperclip
-implements the full MCP OAuth 2.1 flow in `server/src/services/tool-access.ts`: protected-resource and
-authorization-server discovery at the two `/.well-known/` documents, dynamic client registration as a public
-client (`token_endpoint_auth_method: "none"`), PKCE S256, a browser redirect, and a callback at
-`/api/tools/oauth/callback`; the tokens land in the vault at `oauth.access_token` / `oauth.refresh_token` and are
-sent as an ordinary header, so the transport does not change.
+**MCP OAuth is done** (`0c9d5b2`, `9f0caa3`): a vault-backed `OAuthClientProvider` over the SDK's `auth()`, a start route, a browser callback, and a dialog that leads with sign-in where the provider has one. Arcade connects with no key made. What follows is the catalogue.
 
-We do not have to hand-roll it the way Paperclip did. Paperclip owns its MCP transport, so it owns the whole
-dance; we use `@modelcontextprotocol/sdk`, whose `client/auth.js` already ships `auth()`, discovery, dynamic
-registration, PKCE, exchange and refresh, and whose `StreamableHTTPClientTransport` takes an `authProvider`. What
-is actually ours is an `OAuthClientProvider` backed by the vault, two routes (start and callback), and the button
-that opens the browser.
+**Build order, and it comes from A6 rather than from memory.** The three facts that cost a whole evening — aggregators are remote MCP connectors, Arcade's discovery setup is `{ apiKey, userId }`, and `tool_oauth_states` is the OAuth connect flow — were all already written in A6. Read that row before touching any of this.
 
-
+1. **The connector definition model.** A6's `AppDefinition` shape, ported: slug, name, description, categories, branding with a dark variant, and `methods[]` carrying `auth`, `transport`, `defaults` and the field list. Our two aggregator descriptors are a hand-rolled two-entry version of this and collapse into it.
+2. **Brand assets, shipped not hotlinked.** Local SVGs with a `-dark` variant where the mark needs one, a manifest, and one generic fallback — LobeHub's set, MIT, which is what Paperclip uses. This replaces the hand-drawn glyph table in `connector-brand.ts`; the contrast machinery there stays for the fallback monogram.
+3. **Browse.** Search, source and category filters, cards with logo, name, description and Connect — Paperclip's `ui/src/pages/apps/Browse.tsx` and `CatalogSourceFilters.tsx`.
+4. **Connect from a definition.** The chosen method drives the dialog: `auth: oauth` is the sign-in we already built, `auth: api_key` renders `credentialFields` with their placements. One dialog for every connector instead of one per provider.
+5. **Aggregator app discovery.** Composio's toolkits and Arcade's apps listed under their account, so a connected aggregator contributes its own catalogue entries (`services/aggregator-app-discovery.ts`).
 
 - Apps: the connectable app catalog and the connect wizard, connect flows (OAuth with PKCE and the callback routes, generated URL), aggregators Composio, Arcade, Zapier, Executor with discovery, sync, freshness, per-toolkit setup and accounts.
 - MCP: outbound gateway for agents with tokens and sessions; inbound public MCP server with OAuth device flow, consent, event subscriptions, mutation receipts, file tickets.
