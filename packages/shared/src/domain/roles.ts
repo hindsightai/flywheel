@@ -127,6 +127,65 @@ export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
 };
 
 /**
+ * What a role needs to do its job, decided by the role rather than by whoever is hiring.
+ *
+ * A researcher hired with no web access cannot research, and nothing in the product said so until it had already
+ * failed: on MARKET-2 the agent spent a run discovering it, then wrote "I cannot source a single citable quote or
+ * statistic… this needs a run with web permissions granted". The CEO that hired it had no way to know, and should
+ * not have had to — the role is the thing that knows. Its own charter says so in the first line: *finding out what
+ * is true: sources, evidence, and how confident to be*.
+ *
+ * The test applied here is narrow and the same one for every role: **does this role's charter require reading
+ * something that is not inside this company?** Three do. Everything else starts without it, because `WebFetch`
+ * takes a URL the agent composes and is therefore a way out for anything it has read — a default worth making
+ * deliberately, per role, rather than generously.
+ *
+ * A suggestion, not a rule: it is the starting value of a switch on the agent's own page, and an operator who
+ * disagrees changes it there. A hire that names its own harness config is taken at its word and this does not
+ * override it.
+ */
+export interface RoleCapabilities {
+  /** `WebSearch` and `WebFetch` in the agent's harness. Not the shell, and not a wider permission mode. */
+  webAccess: boolean;
+}
+
+export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
+  /** "Finding out what is true: sources, evidence" — the whole role is reading things it did not write. */
+  researcher: { webAccess: true },
+  /** "Channels and campaigns: where the audience is and what reaches them" is a question about the outside. */
+  cmo: { webAccess: true },
+  /** "Threats and exposure: what could go wrong and how likely it is" is advisories, and those are published. */
+  security: { webAccess: true },
+  ceo: { webAccess: false },
+  cto: { webAccess: false },
+  cfo: { webAccess: false },
+  engineer: { webAccess: false },
+  designer: { webAccess: false },
+  pm: { webAccess: false },
+  qa: { webAccess: false },
+  devops: { webAccess: false },
+  general: { webAccess: false },
+};
+
+/**
+ * The harness config a hire starts with, given its role and what its harness actually understands.
+ *
+ * `supported` is the config keys the adapter advertises, and it is the whole of why this takes an argument: a
+ * suggestion written into a harness that has no such option is not a suggestion, it is a stray key. Worse, it is
+ * *a key* — the executor tells "this agent configured nothing" apart from "this agent configured something that
+ * does not work", and filling every hire's config turned the first into the second for every agent in the
+ * product. Two executor tests caught that, which is what they are for.
+ *
+ * Only fills what the request left unsaid: a hire that names `webAccess` has made a decision, and a suggestion
+ * that overrode it would be a rule wearing a suggestion's name.
+ */
+export function harnessConfigForRole(role: AgentRole, config: Record<string, unknown>, supported: readonly string[]): Record<string, unknown> {
+  const suggested = AGENT_ROLE_CAPABILITIES[role];
+  if (!supported.includes("webAccess") || "webAccess" in config) return config;
+  return { ...config, webAccess: suggested.webAccess };
+}
+
+/**
  * The manager a hire reports to when the request leaves it out: the company's CEO (the earliest hired; ids are
  * UUID v7, so the smallest id is the earliest), nobody for a CEO hire, nobody when there is no CEO.
  * `status` is a plain string to keep this module free of the API schemas, which import it.

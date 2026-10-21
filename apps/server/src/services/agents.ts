@@ -2,6 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import {
   AGENT_ROLE_CHARTERS,
+  harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
   deriveAgentScope,
@@ -222,7 +223,13 @@ export function createAgentService(deps: AgentServiceDeps) {
     const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
     // Resolved before the environment check, because what runs decides where it may run.
-    const harness = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
+    // A hire's harness, with whatever its role needs filled in where the request said nothing. The role is the
+    // thing that knows a researcher reads the web; the agent doing the hiring should not have to.
+    const requested = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
+    // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
+    // stray key, and a stray key is indistinguishable from an agent having configured something.
+    const supported = (deps.registry.get(requested.kind)?.getConfigSchema() ?? []).map((field) => field.key);
+    const harness = { ...requested, config: harnessConfigForRole(input.role, requested.config, supported) };
     if (input.environmentId) await requireEnvironment(tx, companyId, input.environmentId, harness);
     const id = newId();
     let row: repo.AgentRow;

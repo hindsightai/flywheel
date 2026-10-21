@@ -28,6 +28,26 @@ describe("an agent hiring an agent", () => {
     expect((await wakesFor(ctx, c.id, ceo.id)).some((w) => w.reason === "approval_approved")).toBe(true);
   });
 
+  /**
+   * MARKET-2: the CEO hired a researcher, the researcher could not reach the web, and it took a whole run and a
+   * stall sentence to find out. The CEO had no way to know and should not have needed one — a role that is about
+   * sources arrives able to read them.
+   *
+   * Hired through the operator's door because that is the one that can name a harness; the agent door takes the
+   * registry's recommendation, which under the test registry is a harness with no web option at all.
+   */
+  it("a hired researcher can read the web; a hired engineer cannot", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const hired = async (role: string) => {
+      const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, { role, name: `${role}-one`, harness: { kind: "claude_local", config: {} } });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { harness: { config: Record<string, unknown> } }).harness.config;
+    };
+
+    expect(await hired("researcher")).toMatchObject({ webAccess: true });
+    expect(await hired("engineer")).toMatchObject({ webAccess: false });
+  });
+
   it("declining retires the pending agent and rejects the approval", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
