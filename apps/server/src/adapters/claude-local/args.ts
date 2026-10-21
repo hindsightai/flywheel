@@ -11,6 +11,8 @@ export interface ClaudeConfig {
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
   permissionMode?: "acceptEdits" | "bypassPermissions" | "dontAsk" | "plan";
+  /** Whether this agent may read the web: `WebSearch` and `WebFetch`, and nothing else. */
+  webAccess?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
   cwd?: string;
@@ -65,11 +67,19 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
   // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
-  // The agent's own callbacks have to be allowed by name: in print mode anything that would prompt is denied, and
-  // `acceptEdits` covers file edits only — a live 2.1.269 run answered "Claude requested permissions to use
-  // mcp__hindsight_os__hos_report_progress" and the task never heard from its agent. One token (the CLI takes a comma
-  // or space separated list) and the server prefix, so every tool the MCP server exposes is covered.
-  args.push("--allowedTools", `mcp__${AGENT_MCP_SERVER_NAME}`);
+  // Everything the agent is meant to reach has to be named here: in print mode there is nobody to answer a prompt,
+  // so an un-allowed tool is a denied tool, and `acceptEdits` covers file edits alone. A live 2.1.269 run answered
+  // "Claude requested permissions to use mcp__hindsight_os__hos_report_progress" and the task never heard from its
+  // agent; the server prefix covers every tool the MCP server exposes.
+  //
+  // Web access is its own switch rather than part of the permission mode, because the mode's only way to say yes
+  // is `bypassPermissions`, which says yes to everything — shell included. An agent hired to research could not
+  // read a page without also being handed the machine. A researcher reported exactly that and named what it
+  // needed: "this needs a run with web permissions granted, not a different assignee". It is off by default:
+  // `WebFetch` takes a URL an agent composes, which is a way out for anything the agent has read, and that is a
+  // decision for the operator to make per agent rather than a default we make for them.
+  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : [])];
+  args.push("--allowedTools", allowed.join(","));
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
   // `--strict-mcp-config` only covers MCP servers. The operator's own `~/.claude/settings.json` carries
   // `enabledPlugins` and `hooks`, and those loaded on every run: an agent hired to write marketing copy was running
