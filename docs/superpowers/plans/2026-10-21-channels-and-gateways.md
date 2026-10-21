@@ -59,6 +59,23 @@ Independent of the channels; it is the tool layer, not a person.
 
 ---
 
+## Merging branches that each added a migration
+
+**Run `node scripts/restamp-migrations.mjs` after the merge, before `pnpm db:migrate`.** This is not tidiness; a
+migration goes permanently unapplied without it, and nothing fails loudly.
+
+Drizzle's migrator does not apply migrations in journal order. It walks the array once and applies every entry
+whose `when` is greater than the newest `when` already in the database — so an entry with a *smaller* `when` than
+one applied before it is skipped for good. `when` is the moment of generation, which tracks the numbering only
+while one branch generates at a time.
+
+Found on 2026-10-21 with four agents generating in parallel: `0019_email_channels` was stamped 37 seconds *after*
+`0022_which_apps_are_authorized` on another branch. Merging the two would have applied 0019, moved the watermark
+past 0022, and left `connector_app_snapshots` and `connector_app_syncs` permanently uncreated — with a journal
+that looks correct, a `drizzle-kit` that is happy, and `EXPECTED_TABLES` failing somewhere unrelated much later.
+
+The script reports what is out of order and `--write` fixes it, moving only the entries that need moving.
+
 ## Standing rules for every task here
 
 - **Paperclip is the specification.** `/Users/christopher/repos/paperclip`, and the running instance on `localhost:3100`. Every "how should this behave" is answered by reading it. Never copy its code, prose, names or assets — this is a clean-room reimplementation.
