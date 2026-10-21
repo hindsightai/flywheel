@@ -9,6 +9,7 @@ import { findCompanyById } from "../repos/companies";
 import { AGGREGATOR_DESCRIPTORS, PROBE_TIMEOUT_MS, probeAggregator, type AggregatorProbe } from "./aggregator-providers";
 import { createAggregatorOAuthProvider, newOAuthState, oauthRedirectUri, oauthSecretKeys, type AggregatorOAuthStore } from "./aggregator-oauth";
 import type { ToolConnectionsService } from "./tool-connections";
+import type { ToolProfilesService } from "./tool-profiles";
 
 export interface AggregatorsServiceDeps {
   db: Database;
@@ -27,6 +28,12 @@ export interface AggregatorsServiceDeps {
    * aggregator *is* a tool connection — see `publish` below — and these are the calls that make it one.
    */
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "createConnection" | "patchConnection" | "deleteConnection" | "refreshCatalog">;
+  /**
+   * Only the seed. A company whose rulebook is empty denies every tool with `no_profile`, so the first
+   * connection it makes brings one allow-all profile with it — otherwise this page's own promise, that
+   * connecting an aggregator makes its tools available to the agents, is not true.
+   */
+  toolProfiles: Pick<ToolProfilesService, "ensureDefault">;
   log: { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void };
   /** The same connector the tool layer uses: an aggregator is an MCP server, and this is how we open one. */
   mcp: McpConnector;
@@ -209,6 +216,8 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       await deps.secrets.bind(companyId, { key: credential.secretKey, scope: "company", targetType: "tool_connection", targetId: connection.id, configPath: credential.configPath, versionSelector: "latest", required: true, label: descriptor.label }, null);
     }
     await deps.toolConnections.refreshCatalog(companyId, connection.id);
+    // After the catalogue, so the profile it seeds is bound over tools that already exist.
+    await deps.toolProfiles.ensureDefault(companyId);
   }
 
   /** Every write lands in one upsert, so a provider is never half-connected: the address, the state and the check move together. */

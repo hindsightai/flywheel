@@ -1,5 +1,5 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { ConnectorPage, type ConnectorCategory, type ConnectorSource } from "@hindsight-os/shared";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConnectorConnectResult, ConnectorPage, type AggregatorProvider, type ConnectorCategory, type ConnectorSource } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -25,5 +25,36 @@ export function useConnectors(companyId: string, filters: ConnectorFilters) {
       return apiFetch(`/companies/${companyId}/connectors?${params.toString()}`, { schema: ConnectorPage, signal });
     },
     getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/**
+ * Connect one service through one aggregator.
+ *
+ * The answer is a status and, where the aggregator wants a sign-in, a link. The link is opened by the click that
+ * asked for it rather than here: a window opened from a settled promise is a window the browser blocks.
+ */
+export function useConnectConnector(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ identity, provider }: { identity: string; provider: AggregatorProvider }) =>
+      apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/connect`, { method: "POST", body: { provider }, schema: ConnectorConnectResult }),
+    onSuccess: (result) => {
+      // A newly authorized toolkit changes what the aggregator's connection offers, so its catalogue is stale.
+      if (result.status === "connected") {
+        void client.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
+        void client.invalidateQueries({ queryKey: ["company", companyId, "connectors"] });
+      }
+    },
+  });
+}
+
+/** What the aggregator already holds for a service. Polled while the operator is away authorizing it. */
+export function useConnectorStatus(companyId: string, identity: string, provider: AggregatorProvider | null, poll: boolean) {
+  return useQuery({
+    queryKey: ["company", companyId, "connector-status", identity, provider],
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/status?provider=${provider}`, { schema: ConnectorConnectResult, signal }),
+    enabled: provider !== null && poll,
+    refetchInterval: poll ? 2500 : false,
   });
 }

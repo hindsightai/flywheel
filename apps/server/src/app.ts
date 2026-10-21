@@ -238,14 +238,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
   // methods rather than the vault, because storing one well-known key per provider and naming it on the
   // connection it opens is the whole of what it may do with secrets.
-  const aggregators = createAggregatorsService({
-    db: deps.db,
-    log: deps.log,
-    secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove, bind: secrets.bind, bindings: secrets.bindings },
-    toolConnections,
-    mcp: deps.mcp ?? defaultConnector,
-    publicUrl: config.publicUrl,
-  });
   // Connecting one catalogue entry, which for most of the catalogue means authorizing a toolkit *inside* an
   // aggregator rather than making a connection of its own. Built after the tool layer because the aggregator's
   // account is a tool connection, and that connection is the session this goes through.
@@ -253,6 +245,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
+  const aggregators = createAggregatorsService({
+    db: deps.db,
+    log: deps.log,
+    secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove, bind: secrets.bind, bindings: secrets.bindings },
+    toolConnections,
+    toolProfiles,
+    mcp: deps.mcp ?? defaultConnector,
+    publicUrl: config.publicUrl,
+  });
   // The ordered rulebook, and the one place a tool decision is made. Built after the profiles because a decision
   // reads them; the profiles read the policies back through `repos/tool-policies.ts`, so there is one reader of the
   // enabled rules and no cycle between the two services.

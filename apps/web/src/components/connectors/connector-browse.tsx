@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type ConnectorCategory, type ConnectorListItem, type ConnectorSource } from "@hindsight-os/shared";
+import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource } from "@hindsight-os/shared";
 import { Badge, Button, Input } from "@hindsight-os/ui";
-import { useConnectors } from "@/lib/api/connectors";
+import { useConnectConnector, useConnectorStatus, useConnectors } from "@/lib/api/connectors";
+import { useErrorToast } from "@/lib/api/errors";
+import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { TableSkeleton } from "@/components/page-skeleton";
@@ -97,20 +99,70 @@ function FilterChip({ active, onClick, label, count }: { active: boolean; onClic
   );
 }
 
+/**
+ * One service, and the one control that matters on it.
+ *
+ * A service offered by both aggregators is two routes to the same thing, so Connect goes through whichever one
+ * this company actually has an account with — and where it has both, the first that offers this service. The
+ * operator is choosing a service here, not a route to it.
+ */
 function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
   const t = useTranslations("connectors.browse");
+  const tc = useTranslations("connectors.setup");
+  const company = useCompany();
+  const toastError = useErrorToast();
+  const connect = useConnectConnector(company.id);
+  const [awaiting, setAwaiting] = useState(false);
+
+  // Only an aggregator this company has connected can authorize anything, so a service it does not offer has no
+  // route and no button. `builtin` is a description, not a way in.
+  const route = (connector.sources.find((source) => source === "composio" || source === "arcade") ?? null) as AggregatorProvider | null;
+  const status = useConnectorStatus(company.id, connector.identity, route, awaiting);
+  const live = status.data?.status ?? (connect.data?.status ?? null);
+
+  useEffect(() => {
+    // The authorization finishes in another tab, the way the aggregator sign-in does. Stop waiting when it lands.
+    if (awaiting && live === "connected") setAwaiting(false);
+  }, [awaiting, live]);
+
+  const connected = connector.connected || live === "connected";
+
   return (
     <li className="flex items-start gap-3 rounded-[10px] border border-border/60 bg-card p-3">
       <ConnectorLogo slug={connector.slug} name={connector.name} logo={connector.branding.logo} treatment={connector.branding.treatment} size={32} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-[13px] font-medium text-foreground">{connector.name}</span>
-          {connector.connected ? <Badge variant="success">{t("connected")}</Badge> : null}
+          {connected ? <Badge variant="success">{t("connected")}</Badge> : null}
         </div>
         {/* Most of the catalogue has no description. An empty line is better than a filler one that says nothing. */}
         {connector.description ? <p className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">{connector.description}</p> : null}
         <p className="mt-1 text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</p>
+        {connect.data && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${connect.data.messageCode}`, { ...connect.data.messageParams, service: connector.name })}</p> : null}
       </div>
+      {route && !connected ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={connect.isPending || awaiting}
+          onClick={() =>
+            connect.mutate(
+              { identity: connector.identity, provider: route },
+              {
+                onSuccess: (result) => {
+                  if (result.status !== "authorization_required" || !result.authorizationUrl) return;
+                  // Opened in this handler so the browser treats it as the operator's own doing.
+                  window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
+                  setAwaiting(true);
+                },
+                onError: (err) => toastError(err),
+              },
+            )
+          }
+        >
+          {awaiting ? tc("waiting") : connect.isPending ? tc("connecting") : tc("connect")}
+        </Button>
+      ) : null}
     </li>
   );
 }

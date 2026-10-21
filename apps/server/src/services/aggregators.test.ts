@@ -42,7 +42,7 @@ const refuses = (message: string): McpConnector => async () => {
 
 const tools = (count: number): McpToolDescriptor[] => Array.from({ length: count }, (_, i) => ({ name: `TOOL_${i}`, description: "", inputSchema: {} }));
 
-const service = (mcp: McpConnector, authFn?: AggregatorsServiceDeps["authFn"]) =>
+const service = (mcp: McpConnector, authFn?: AggregatorsServiceDeps["authFn"], toolProfiles?: AggregatorsServiceDeps["toolProfiles"]) =>
   createAggregatorsService({
     ...(authFn ? { authFn } : {}),
     db: ctx.db,
@@ -56,6 +56,7 @@ const service = (mcp: McpConnector, authFn?: AggregatorsServiceDeps["authFn"]) =
     },
     toolConnections: ctx.services.toolConnections,
     mcp,
+    toolProfiles: toolProfiles ?? { ensureDefault: async () => undefined },
     publicUrl: "http://localhost:4800",
   });
 
@@ -356,6 +357,42 @@ describe("a connected account is a tool connection", () => {
     expect(body.items[0]!.connectionName).toBe("Composio");
     // Nothing of the key reaches the agent, on this surface or any other.
     expect(JSON.stringify(body)).not.toContain("ck_example");
+  });
+
+  /**
+   * The same thing without the operator writing a profile, which is the promise the Connectors page actually
+   * makes: "connect an aggregator once and every tool it exposes becomes available to your agents".
+   *
+   * `decideToolAccess` denies with `no_profile` when a company's rulebook is empty, so before this the sentence
+   * was false — Chris connected Composio, granted it, and every agent still saw nothing. The first connection
+   * now brings one allow-all profile bound at company level, and nothing about the decision engine changes: the
+   * reviewed-agent fence, the policies and the grants all still run.
+   */
+  it("a company that has written no profile still lets a granted agent see the tools", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "CTO" })) as { id: string; apiKey: { token: string } };
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] })).status).toBe(200);
+
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_SEARCH_TOOLS", description: "Find a toolkit" }]);
+    // The real profiles service, not the stub the other tests use: the seeding is what is under test.
+    await service(ctx.fakeMcp.connector, undefined, ctx.services.toolProfiles).connect(company.id, "composio", { apiKey: "ck_example" });
+
+    const connection = (await connections(company.id))[0] as { id: string };
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "organization" })).status).toBe(201);
+
+    const res = await ctx.request("GET", "/api/v1/agents/me/tools", undefined, asAgent(agent.apiKey.token));
+    const body = (await res.json()) as { items: Array<{ name: string }> };
+    expect(body.items.map((t) => t.name)).toEqual(["composio__COMPOSIO_SEARCH_TOOLS"]);
+  });
+
+  /** Seeded once. An operator who deletes it has deleted it, and a second connection must not bring it back. */
+  it("seeds the default profile once, not once per connection", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_SEARCH_TOOLS", description: "Find a toolkit" }]);
+    const svc = service(ctx.fakeMcp.connector, undefined, ctx.services.toolProfiles);
+    await svc.connect(company.id, "composio", { apiKey: "ck_example" });
+    await svc.connect(company.id, "arcade", { apiKey: "arc", url: "https://api.arcade.dev/mcp/mine", userId: "chris@example.com" });
+    expect(await ctx.services.toolProfiles.list(company.id)).toHaveLength(1);
   });
 });
 

@@ -54,12 +54,12 @@ Paperclip never had this split. `completeOAuth` there updates the **tool connect
 
 The catalogue already records where every mark lives (`branding.remoteLogo`): `logos.composio.dev/api/<slug>` for 1,521 and `design-system.arcade.dev/icons/<slug>.svg` for 101. They are recorded and not rendered, because 1,557 images fetched from two origins at browse time is a reading list handed to those origins and a page that loads at the speed of the slowest of them.
 
-- [ ] **Step 1:** a script that fetches each `remoteLogo` once, writes it under `apps/web/public/brands/<identity>.<ext>`, and rewrites `branding.logo` to that path. Skip what is already on disk so a re-run is cheap. Record failures; do not fail the run for one 404.
-- [ ] **Step 2: the dark-mode problem, measured not guessed.** Many brand marks are near-black and vanish on our dark page. For each asset decide a treatment and store it in the manifest: `none` where the mark has contrast on both grounds, `plate` where it needs a light plate behind it in dark mode. Decide it by sampling the asset's own pixels, not by hand.
-- [ ] **Step 3:** `ConnectorLogo` renders the asset when there is one, inside the same tile and size as today, applying the treatment; it falls back to the existing monogram when there is not. The contrast-floor machinery stays — it is what the fallback is built on.
-- [ ] **Step 4:** tests. Every manifest entry resolves to a file that exists. A near-black mark gets a plate. A connector with no asset still renders initials.
-- [ ] **Step 5: look at it**, in both themes, on the running instance.
-- [ ] **Step 6: commit.**
+- [x] **Step 1:** a script that fetches each `remoteLogo` once, writes it under `apps/web/public/brands/<identity>.<ext>`, and rewrites `branding.logo` to that path. Skip what is already on disk so a re-run is cheap. Record failures; do not fail the run for one 404.
+- [x] **Step 2: the dark-mode problem, measured not guessed.** Many brand marks are near-black and vanish on our dark page. For each asset decide a treatment and store it in the manifest: `none` where the mark has contrast on both grounds, `plate` where it needs a light plate behind it in dark mode. Decide it by sampling the asset's own pixels, not by hand.
+- [x] **Step 3:** `ConnectorLogo` renders the asset when there is one, inside the same tile and size as today, applying the treatment; it falls back to the existing monogram when there is not. The contrast-floor machinery stays — it is what the fallback is built on.
+- [x] **Step 4:** tests. Every manifest entry resolves to a file that exists. A near-black mark gets a plate. A connector with no asset still renders initials.
+- [x] **Step 5: look at it**, in both themes, on the running instance.
+- [x] **Step 6: commit.**
 
 ## Task 3: Connect, from a catalogue card
 
@@ -67,17 +67,25 @@ The catalogue already records where every mark lives (`branding.remoteLogo`): `l
 
 Most of the catalogue is reached *through* an aggregator rather than directly, so "Connect" on a Composio-backed card is not a new connection — it is authorizing that toolkit inside Composio, which is what `COMPOSIO_MANAGE_CONNECTIONS` is for. Read `server/src/services/composio-app-setup.ts` and `remote-mcp-pending.ts` before writing this: the authorization URL arrives inside a tool result, as an elicitation or an `authorization_url` field, and Paperclip has already solved reading it out.
 
-- [ ] **Step 1:** read those two files and write down the result shapes as a comment before any code.
-- [ ] **Step 2: failing test** — connecting a Composio-backed connector calls `COMPOSIO_MANAGE_CONNECTIONS` for that toolkit and returns either `connected` or an `authorization_url`.
-- [ ] **Step 3: implement**, including Arcade's equivalent.
-- [ ] **Step 4:** the card gains Connect, and a connected one says so.
-- [ ] **Step 5:** per-app status on the card, from the aggregator's own account list.
-- [ ] **Step 6: commit.**
+- [x] **Step 1:** read those two files and write down the result shapes as a comment before any code.
+- [x] **Step 2: failing test** — connecting a Composio-backed connector calls `COMPOSIO_MANAGE_CONNECTIONS` for that toolkit and returns either `connected` or an `authorization_url`.
+- [x] **Step 3: implement**, including Arcade's equivalent.
+- [x] **Step 4:** the card gains Connect, and a connected one says so.
+- [x] **Step 5:** per-app status on the card, from the aggregator's own account list.
+- [x] **Step 6: commit.**
 
 ## Task 4: the walk
 
-- [ ] Open the running instance. Search the catalogue, connect one service through Composio, grant it to an agent, and have that agent call one of its tools from a task. Screenshot each step.
-- [ ] Anything that does not work is a defect in this plan, not a note for later.
+- [x] Open the running instance. Search the catalogue, connect one service through Composio, grant it to an agent, and have that agent call one of its tools from a task. Screenshot each step.
+- [x] Anything that does not work is a defect in this plan, not a note for later.
+
+**What the walk found, and what it cost.** Connecting a service worked, and an agent still saw nothing. Three
+objects had to line up and only two did: a connection existed and a grant existed, but `decideToolAccess` denies
+with `no_profile` when a company's rulebook is empty, and a fresh company has no profile. So the page's own
+sentence — *connect an aggregator once and every tool it exposes becomes available to your agents* — was false
+by one missing row. The first connection a company makes now seeds one allow-all profile bound at company level.
+Nothing about the decision engine changed: deny-by-default, the reviewed-agent fence, the policies and the grants
+all still run. Verified on the running instance: Growth Lead went from 0 tools to 19.
 
 ---
 

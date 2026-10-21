@@ -846,7 +846,6 @@
     "subtitle": "The services your agents can reach, and who may use them.",
     "empty": "No tools are connected yet.",
     "emptyHint": "Connect a tool and your agents can use it from a task, under the rules you set.",
-    "connect": "Connect a tool",
     "toolCount": "{count} tools",
     "toolCountOne": "1 tool",
     "health": {
@@ -994,6 +993,21 @@
       "noMatches": "Nothing matches “{q}”.",
       "loadMore": "{remaining, plural, one {Show the last one} other {Show # more}}",
       "loadingMore": "Loading…"
+    },
+    "connect": "Connect a tool",
+    "setup": {
+      "connect": "Connect",
+      "connecting": "Connecting…",
+      "waiting": "Waiting…",
+      "message": {
+        "connected": "{service} is connected.",
+        "authorization_required": "Finish signing in to {service} in the tab that just opened.",
+        "not_connected": "{service} is not connected yet.",
+        "no_management_tool": "This account cannot authorize {service}. Check it again on this page first.",
+        "key_rejected": "That account's credential was refused. Reconnect it above, then try {service} again.",
+        "provider_error": "The account answered with something we could not use. Try {service} again shortly.",
+        "unreachable": "Could not reach the account. Check this machine's connection, then try {service} again."
+      }
     }
   },
   "tools": {

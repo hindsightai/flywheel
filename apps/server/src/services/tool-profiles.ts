@@ -149,6 +149,27 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
       return profileView(row);
     },
 
+    /**
+     * The profile a company has until it writes one of its own.
+     *
+     * `decideToolAccess` denies with `no_profile` when nothing is bound, which is the right default for a
+     * rulebook and the wrong default for a product: this page tells the operator that connecting an aggregator
+     * makes its tools available to their agents, and with no profile that sentence is false — they connect
+     * Composio, grant it, and every agent still sees nothing. Paperclip has no such step; there a grant is the
+     * gate. So the first connection a company makes seeds one allow-all profile bound at company level, and the
+     * operator narrows it from there.
+     *
+     * Created once and never recreated: it looks for *any* profile, not for its own key, so an operator who
+     * deletes it has deleted it. Nothing here weakens the decision engine — the reviewed-agent fence, the
+     * policies and the grants all still run, and this only stops the rulebook being empty.
+     */
+    async ensureDefault(companyId: string): Promise<void> {
+      if ((await profiles.listProfiles(db, companyId)).length > 0) return;
+      const profile = await service.create(companyId, { key: "default", name: "Everything connected", description: "Every tool on every connection this company has granted. Narrow it by adding rules, or replace it.", defaultAction: "allow" });
+      await service.bind(companyId, profile.id, { targetType: "company", targetId: null, priority: 100 });
+      deps.log.info("seeded the default tool profile", { companyId, profileId: profile.id });
+    },
+
     async get(companyId: string, id: string): Promise<ToolProfileDetail> {
       const row = await requireProfile(companyId, id);
       return {
