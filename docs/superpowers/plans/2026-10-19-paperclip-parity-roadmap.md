@@ -186,7 +186,18 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 **What is left in P5b, in the order it is worth doing:**
 
-- ~~**Channels**~~ *Six done 2026-10-21: Slack, GitHub (PR review), email (AgentMail), Discord, Telegram, Microsoft Teams.* One model, one door, one set of rules: `chat_endpoints` and friends, with a per-provider adapter supplying only how a request proves it came from that provider. **iMessage, voice and browser-use are not started.**
+- ~~**Channels**~~ *Six done 2026-10-21: Slack, GitHub (PR review), email (AgentMail), Discord, Telegram, Microsoft Teams.* One model, one door, one set of rules: `chat_endpoints` and friends, with a per-provider adapter supplying only how a request proves it came from that provider.
+
+  **Two channels remain, deliberately deferred (Chris, 2026-10-21: "I do want to do iMessage and the other one but they can wait"):**
+  - **iMessage**, which Paperclip reaches through **Photon** (`imessage-photon`): an API key over its `chat_sdk` transport.
+  - **Voice**, which Paperclip reaches through **Speko** (`speko`).
+
+  Both are paid third-party services needing an account before anything can be verified against them, which is the whole
+  reason they are last. Neither needs new model work: both are a provider value, an adapter supplying `verify`/`read`,
+  and a row in the install table — the shape the six existing channels already proved.
+
+  **`browser-use` is not a channel.** An earlier version of this list had it under channels; it is
+  `browser-use-cloud` in Paperclip, an `api_key` / `rest_api` **connector**, and it belongs with the catalogue.
 - ~~**The MCP gateways**~~ *Both done: outbound (tokens and sessions) and the inbound public server 2026-10-21.* The inbound one acts as **the consenting user**, not as an agent and not as a new principal kind — it is handed a surface call rather than a service, so a tool call runs the same middleware, routes, governance and activity rows as that person clicking in the web app. Event subscriptions, mutation receipts, file tickets and the device-code grant are deferred and named in `services/public-mcp.ts`.
 - ~~**Zapier and Executor** as aggregators, alongside Composio and Arcade.~~ *Done 2026-10-21 (migration 0023).* Zapier needed a capability this product lacked: its credential **is** its address, so a credential can now be placed at `url`, the connector dials it from the vault, and `config` keeps only the origin — with an origin-agreement check, because the vault is a store and not an authority on where a connection points.
 - **The 67 self-serve MCP servers** tier of the catalogue, which carries each server's URL, auth mode and risk tier (A6).
