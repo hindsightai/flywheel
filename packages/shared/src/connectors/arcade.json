@@ -1,0 +1,825 @@
+{
+  "source": "https://docs.arcade.dev/en/resources/integrations",
+  "verifiedAt": "2026-10-21",
+  "connectors": [
+    {
+      "slug": "airtable",
+      "name": "Airtable",
+      "remoteLogo": "https://design-system.arcade.dev/icons/airtable.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "asana",
+      "name": "Asana",
+      "remoteLogo": "https://design-system.arcade.dev/icons/asana.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "ashby",
+      "name": "Ashby",
+      "remoteLogo": "https://design-system.arcade.dev/icons/ashby.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "calendly",
+      "name": "Calendly",
+      "remoteLogo": "https://design-system.arcade.dev/icons/calendly.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "clickup",
+      "name": "Clickup",
+      "remoteLogo": "https://design-system.arcade.dev/icons/clickup.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "confluence",
+      "name": "Confluence",
+      "remoteLogo": "https://design-system.arcade.dev/icons/confluence.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "dropbox",
+      "name": "Dropbox",
+      "remoteLogo": "https://design-system.arcade.dev/icons/dropbox.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "figma",
+      "name": "Figma",
+      "remoteLogo": "https://design-system.arcade.dev/icons/figma.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "fireflies",
+      "name": "Fireflies",
+      "remoteLogo": "https://design-system.arcade.dev/icons/fireflies.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "forkable",
+      "name": "Forkable",
+      "remoteLogo": "https://design-system.arcade.dev/icons/forkable.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "gmail",
+      "name": "Gmail",
+      "remoteLogo": "https://design-system.arcade.dev/icons/gmail.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-calendar",
+      "name": "Google Calendar",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-calendar.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-contacts",
+      "name": "Google Contacts",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-contacts.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-docs",
+      "name": "Google Docs",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-docs.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-drive",
+      "name": "Google Drive",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-drive.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-sheets",
+      "name": "Google Sheets",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-sheets.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "google-slides",
+      "name": "Google Slides",
+      "remoteLogo": "https://design-system.arcade.dev/icons/google-slides.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "granola",
+      "name": "Granola",
+      "remoteLogo": "https://design-system.arcade.dev/icons/granola.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "jira",
+      "name": "Jira",
+      "remoteLogo": "https://design-system.arcade.dev/icons/jira.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "linear",
+      "name": "Linear",
+      "remoteLogo": "https://design-system.arcade.dev/icons/linear.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-excel",
+      "name": "Microsoft Excel",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-excel.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-onedrive",
+      "name": "Microsoft Onedrive",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-onedrive.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-outlook-calendar",
+      "name": "Microsoft Outlook Calendar",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-outlook-calendar.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-outlook-mail",
+      "name": "Microsoft Outlook Mail",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-outlook-mail.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-power-bi",
+      "name": "Microsoft Power Bi",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-power-bi.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-powerpoint",
+      "name": "Microsoft Powerpoint",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-powerpoint.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-sharepoint",
+      "name": "Microsoft Sharepoint",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-sharepoint.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-users",
+      "name": "Microsoft Users",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-users.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "microsoft-word",
+      "name": "Microsoft Word",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-word.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "notion",
+      "name": "Notion",
+      "remoteLogo": "https://design-system.arcade.dev/icons/notion.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "resend",
+      "name": "Resend",
+      "remoteLogo": "https://design-system.arcade.dev/icons/resend.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "workday",
+      "name": "Workday",
+      "remoteLogo": "https://design-system.arcade.dev/icons/workday.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "airtable-api",
+      "name": "Airtable Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/airtable-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "asana-api",
+      "name": "Asana Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/asana-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "ashby-api",
+      "name": "Ashby Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/ashby-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "box-api",
+      "name": "Box Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/box-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "calendly-api",
+      "name": "Calendly Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/calendly-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "clickup-api",
+      "name": "Clickup Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/clickup-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "figma-api",
+      "name": "Figma Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/figma-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "luma-api",
+      "name": "Luma Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/luma-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "mailchimp-marketing-api",
+      "name": "Mailchimp Marketing Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/mailchimp-marketing-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "miro-api",
+      "name": "Miro Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/miro-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "squareup-api",
+      "name": "Squareup Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/squareup-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "ticktick-api",
+      "name": "Ticktick Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/ticktick-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "trello-api",
+      "name": "Trello Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/trello-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "xero-api",
+      "name": "Xero Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/xero-api.svg",
+      "description": "",
+      "category": "productivity"
+    },
+    {
+      "slug": "discord-bot",
+      "name": "Discord Bot",
+      "remoteLogo": "https://design-system.arcade.dev/icons/discord-bot.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "linkedin",
+      "name": "Linkedin",
+      "remoteLogo": "https://design-system.arcade.dev/icons/linkedin.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "microsoft-teams",
+      "name": "Microsoft Teams",
+      "remoteLogo": "https://design-system.arcade.dev/icons/microsoft-teams.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "reddit",
+      "name": "Reddit",
+      "remoteLogo": "https://design-system.arcade.dev/icons/reddit.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "slack",
+      "name": "Slack",
+      "remoteLogo": "https://design-system.arcade.dev/icons/slack.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "telegram",
+      "name": "Telegram",
+      "remoteLogo": "https://design-system.arcade.dev/icons/telegram.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "x",
+      "name": "X",
+      "remoteLogo": "https://design-system.arcade.dev/icons/x.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "zoom",
+      "name": "Zoom",
+      "remoteLogo": "https://design-system.arcade.dev/icons/zoom.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "slack-api",
+      "name": "Slack Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/slack-api.svg",
+      "description": "",
+      "category": "social"
+    },
+    {
+      "slug": "imgflip",
+      "name": "Imgflip",
+      "remoteLogo": "https://design-system.arcade.dev/icons/imgflip.svg",
+      "description": "",
+      "category": "entertainment"
+    },
+    {
+      "slug": "spotify",
+      "name": "Spotify",
+      "remoteLogo": "https://design-system.arcade.dev/icons/spotify.svg",
+      "description": "",
+      "category": "entertainment"
+    },
+    {
+      "slug": "brightdata",
+      "name": "Brightdata",
+      "remoteLogo": "https://design-system.arcade.dev/icons/brightdata.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "cursor-agents",
+      "name": "Cursor Agents",
+      "remoteLogo": "https://design-system.arcade.dev/icons/cursor-agents.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "datadog",
+      "name": "Datadog",
+      "remoteLogo": "https://design-system.arcade.dev/icons/datadog.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "daytona",
+      "name": "Daytona",
+      "remoteLogo": "https://design-system.arcade.dev/icons/daytona.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "e2b",
+      "name": "E2b",
+      "remoteLogo": "https://design-system.arcade.dev/icons/e2b.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "firecrawl",
+      "name": "Firecrawl",
+      "remoteLogo": "https://design-system.arcade.dev/icons/firecrawl.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "fly-io",
+      "name": "Fly Io",
+      "remoteLogo": "https://design-system.arcade.dev/icons/fly-io.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "github",
+      "name": "Github",
+      "remoteLogo": "https://design-system.arcade.dev/icons/github.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "math",
+      "name": "Math",
+      "remoteLogo": "https://design-system.arcade.dev/icons/math.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "mixpanel",
+      "name": "Mixpanel",
+      "remoteLogo": "https://design-system.arcade.dev/icons/mixpanel.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "pagerduty",
+      "name": "Pagerduty",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pagerduty.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "posthog",
+      "name": "Posthog",
+      "remoteLogo": "https://design-system.arcade.dev/icons/posthog.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "postman",
+      "name": "Postman",
+      "remoteLogo": "https://design-system.arcade.dev/icons/postman.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "vercel",
+      "name": "Vercel",
+      "remoteLogo": "https://design-system.arcade.dev/icons/vercel.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "cursor-agents-api",
+      "name": "Cursor Agents Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/cursor-agents-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "datadog-api",
+      "name": "Datadog Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/datadog-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "github-api",
+      "name": "Github Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/github-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "posthog-api",
+      "name": "Posthog Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/posthog-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "vercel-api",
+      "name": "Vercel Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/vercel-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "zoho-creator-api",
+      "name": "Zoho Creator Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/zoho-creator-api.svg",
+      "description": "",
+      "category": "development"
+    },
+    {
+      "slug": "stripe",
+      "name": "Stripe",
+      "remoteLogo": "https://design-system.arcade.dev/icons/stripe.svg",
+      "description": "",
+      "category": "payments"
+    },
+    {
+      "slug": "zoho-books-api",
+      "name": "Zoho Books Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/zoho-books-api.svg",
+      "description": "",
+      "category": "payments"
+    },
+    {
+      "slug": "glean",
+      "name": "Glean",
+      "remoteLogo": "https://design-system.arcade.dev/icons/glean.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "walmart",
+      "name": "Walmart",
+      "remoteLogo": "https://design-system.arcade.dev/icons/walmart.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "youtube",
+      "name": "Youtube",
+      "remoteLogo": "https://design-system.arcade.dev/icons/youtube.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "exa-api",
+      "name": "Exa Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/exa-api.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "nimble",
+      "name": "Nimble",
+      "remoteLogo": "https://design-system.arcade.dev/icons/nimble.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "tavily",
+      "name": "Tavily",
+      "remoteLogo": "https://design-system.arcade.dev/icons/tavily.svg",
+      "description": "",
+      "category": "search"
+    },
+    {
+      "slug": "apollo",
+      "name": "Apollo",
+      "remoteLogo": "https://design-system.arcade.dev/icons/apollo.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "attio",
+      "name": "Attio",
+      "remoteLogo": "https://design-system.arcade.dev/icons/attio.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot",
+      "name": "Hubspot",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "insightly",
+      "name": "Insightly",
+      "remoteLogo": "https://design-system.arcade.dev/icons/insightly.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "salesforce",
+      "name": "Salesforce",
+      "remoteLogo": "https://design-system.arcade.dev/icons/salesforce.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-automation-api",
+      "name": "Hubspot Automation Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-automation-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-cms-api",
+      "name": "Hubspot Cms Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-cms-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-conversations-api",
+      "name": "Hubspot Conversations Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-conversations-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-crm-api",
+      "name": "Hubspot Crm Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-crm-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-events-api",
+      "name": "Hubspot Events Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-events-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-marketing-api",
+      "name": "Hubspot Marketing Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-marketing-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-meetings-api",
+      "name": "Hubspot Meetings Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-meetings-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "hubspot-users-api",
+      "name": "Hubspot Users Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/hubspot-users-api.svg",
+      "description": "",
+      "category": "sales"
+    },
+    {
+      "slug": "clickhouse",
+      "name": "Clickhouse",
+      "remoteLogo": "https://design-system.arcade.dev/icons/clickhouse.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "mongodb",
+      "name": "Mongodb",
+      "remoteLogo": "https://design-system.arcade.dev/icons/mongodb.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "postgres",
+      "name": "Postgres",
+      "remoteLogo": "https://design-system.arcade.dev/icons/postgres.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "snowflake",
+      "name": "Snowflake",
+      "remoteLogo": "https://design-system.arcade.dev/icons/snowflake.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "yugabytedb",
+      "name": "Yugabytedb",
+      "remoteLogo": "https://design-system.arcade.dev/icons/yugabytedb.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "weaviate-api",
+      "name": "Weaviate Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/weaviate-api.svg",
+      "description": "",
+      "category": "databases"
+    },
+    {
+      "slug": "customerio",
+      "name": "Customerio",
+      "remoteLogo": "https://design-system.arcade.dev/icons/customerio.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "freshdesk",
+      "name": "Freshdesk",
+      "remoteLogo": "https://design-system.arcade.dev/icons/freshdesk.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "freshservice",
+      "name": "Freshservice",
+      "remoteLogo": "https://design-system.arcade.dev/icons/freshservice.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "pylon",
+      "name": "Pylon",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pylon.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "servicenow",
+      "name": "Servicenow",
+      "remoteLogo": "https://design-system.arcade.dev/icons/servicenow.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "zendesk",
+      "name": "Zendesk",
+      "remoteLogo": "https://design-system.arcade.dev/icons/zendesk.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "customerio-api",
+      "name": "Customerio Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/customerio-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "customerio-pipelines-api",
+      "name": "Customerio Pipelines Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/customerio-pipelines-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "customerio-track-api",
+      "name": "Customerio Track Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/customerio-track-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "freshservice-api",
+      "name": "Freshservice Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/freshservice-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "intercom-api",
+      "name": "Intercom Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/intercom-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "pagerduty-api",
+      "name": "Pagerduty Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pagerduty-api.svg",
+      "description": "",
+      "category": "customer-support"
+    },
+    {
+      "slug": "pylon-api",
+      "name": "Pylon Api",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pylon-api.svg",
+      "description": "",
+      "category": "customer-support"
+    }
+  ]
+}

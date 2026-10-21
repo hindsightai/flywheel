@@ -1,20 +1,21 @@
-#!/usr/bin/env node
 /**
- * Build the connector catalogue from the providers' own catalogues.
+ * Build the connector catalogue from each provider's own **public** directory.
  *
- * The catalogue is vendored rather than fetched at render time, for two reasons that are not about speed. A
- * company browsing for something to connect has, by definition, not connected anything yet — a catalogue that
- * needs an account is a catalogue nobody can see on their first day. And neither provider's list is public:
- * both answer 401 without a key, so there is no runtime path to them that does not depend on a credential the
- * operator may not have.
+ * No key is required and none is accepted. That is the whole point: a company browsing for something to connect
+ * has, by definition, connected nothing yet, so a catalogue that needs an account is a catalogue nobody can see
+ * on their first day. The first version of this script asked for API keys, which was wrong twice over — the
+ * provider REST APIs do need keys, but the directories these pages render do not, and the catalogue has to ship
+ * with the product rather than arrive after a setup step.
  *
- * So this runs when somebody has a key, and its output is checked in. The files carry `source` and `verifiedAt`
- * so a stale catalogue is visible as a date rather than as a service that quietly went missing.
+ *   node scripts/ingest-connectors.mjs
  *
- *   COMPOSIO_API_KEY=... ARCADE_API_KEY=... node scripts/ingest-connectors.mjs
+ * Output is checked in, carrying `source` and `verifiedAt`, so a stale catalogue reads as a date rather than as
+ * services that quietly went missing. Re-run it to refresh.
  *
- * Either key may be omitted; that tier is then left as it was rather than emptied, because "we could not ask"
- * and "there is nothing there" are different facts and only one of them should change a file.
+ * What is taken is public fact about third-party services: the names they trade under, the slugs their own
+ * directories use, and the logo URLs those directories point at. A tier that cannot be reached is left exactly
+ * as it was, because "we could not ask" and "there is nothing there" are different facts and only one of them
+ * should change a file.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,67 +38,68 @@ const read = (name, fallback) => (existsSync(join(dir, name)) ? JSON.parse(readF
 const write = (name, value) => writeFileSync(join(dir, name), `${JSON.stringify(value, null, 2)}\n`);
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Every page, following whichever cursor the provider uses. Bounded, because an unbounded loop over somebody else's pagination is a hang. */
-async function pages(fetchPage, { cursorKey }) {
-  const items = [];
-  let cursor = null;
-  for (let page = 0; page < 200; page += 1) {
-    const body = await fetchPage(cursor);
-    const batch = Array.isArray(body.items) ? body.items : [];
-    items.push(...batch);
-    const next = cursorKey === "offset" ? (batch.length > 0 ? items.length : null) : (body.next_cursor ?? null);
-    const total = body.total_items ?? body.total_count ?? null;
-    if (!next || batch.length === 0 || (total !== null && items.length >= total)) return { items, total };
-    cursor = next;
+/** A page of HTML, or nothing. A directory that is down is not a catalogue that emptied. */
+async function page(url) {
+  const res = await fetch(url, { headers: { accept: "text/html", "user-agent": "hindsight-os-connector-ingest" } });
+  if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
+  return res.text();
+}
+
+/**
+ * Composio's public toolkit directory. Each row is an anchor to `/toolkits/<slug>`, an `<img>` at
+ * `logos.composio.dev/api/<slug>`, and the name the service trades under. Parsed rather than requested as JSON
+ * because there is no public JSON: the REST catalogue answers 401 without a project key.
+ */
+async function composio() {
+  const html = await page("https://docs.composio.dev/toolkits");
+  const found = new Map();
+  for (const block of html.split('href="/toolkits/').slice(1)) {
+    const slug = /^([a-z0-9_-]+)"/u.exec(block)?.[1];
+    if (!slug || found.has(slug)) continue;
+    const logo = /src="(https:\/\/logos\.composio\.dev\/api\/[^"]+)"/u.exec(block.slice(0, 1200))?.[1] ?? null;
+    const name = /<(?:h3|span|div)[^>]*>([A-Za-z0-9][^<]{0,60})<\//u.exec(block.slice(0, 2500))?.[1]?.trim();
+    // Rows that are documentation rather than a service: they have no logo and no toolkit behind them.
+    if (!logo) continue;
+    found.set(slug, { slug, name: name || slug, remoteLogo: logo, description: "" });
   }
-  throw new Error("The provider's catalogue did not end where its own total said it would");
+  console.log(`composio: ${found.size} toolkits`);
+  return [...found.values()];
 }
 
-async function composio(apiKey) {
-  const { items, total } = await pages(
-    async (cursor) => {
-      const url = new URL("https://backend.composio.dev/api/v3.1/toolkits");
-      url.searchParams.set("limit", "500");
-      if (cursor) url.searchParams.set("cursor", String(cursor));
-      const res = await fetch(url, { headers: { accept: "application/json", "x-api-key": apiKey } });
-      // Never the body: Composio's errors quote a masked fragment of the key back at you.
-      if (!res.ok) throw new Error(`Composio answered ${res.status} listing toolkits`);
-      return res.json();
-    },
-    { cursorKey: "cursor" },
-  );
-  console.log(`composio: ${items.length} toolkits${total ? ` of ${total}` : ""}`);
-  return items.map((item) => ({
-    slug: String(item.slug ?? ""),
-    name: String(item.name ?? item.slug ?? ""),
-    // `meta.logo` is a URL on Composio's own host. It is recorded, not rendered: see ConnectorBranding.
-    remoteLogo: typeof item?.meta?.logo === "string" ? item.meta.logo : null,
-    description: typeof item?.meta?.description === "string" ? item.meta.description.slice(0, 600) : "",
-  }));
-}
-
-async function arcade(apiKey) {
-  const { items, total } = await pages(
-    async (offset) => {
-      const url = new URL("https://api.arcade.dev/v1/apps");
-      url.searchParams.set("limit", "500");
-      if (offset) url.searchParams.set("offset", String(offset));
-      const res = await fetch(url, { headers: { accept: "application/json", authorization: `Bearer ${apiKey}` } });
-      if (!res.ok) throw new Error(`Arcade answered ${res.status} listing apps`);
-      return res.json();
-    },
-    { cursorKey: "offset" },
-  );
-  console.log(`arcade: ${items.length} apps${total ? ` of ${total}` : ""}`);
-  return items.map((item) => ({ slug: String(item.app_id ?? item.name ?? ""), name: String(item.name ?? item.app_id ?? ""), remoteLogo: null, description: "" }));
+/**
+ * Arcade's public integrations directory. Its rows are anchors into `/en/resources/integrations/<category>/<slug>`,
+ * so the category comes free, and its icons sit on `design-system.arcade.dev`.
+ */
+async function arcade() {
+  const html = await page("https://docs.arcade.dev/en/resources/integrations");
+  const found = new Map();
+  for (const match of html.matchAll(/href="\/en\/resources\/integrations\/([a-z0-9-]+)\/([a-z0-9-]+)"/gu)) {
+    const [, category, slug] = match;
+    if (found.has(slug)) continue;
+    found.set(slug, {
+      slug,
+      name: slug.replace(/-/gu, " ").replace(/\b[a-z]/gu, (c) => c.toUpperCase()),
+      remoteLogo: `https://design-system.arcade.dev/icons/${slug}.svg`,
+      description: "",
+      category,
+    });
+  }
+  console.log(`arcade: ${found.size} integrations`);
+  return [...found.values()];
 }
 
 const main = async () => {
-  if (process.env.COMPOSIO_API_KEY) write("composio.json", { source: "composio.dev", verifiedAt: today(), connectors: await composio(process.env.COMPOSIO_API_KEY) });
-  else console.log("composio: no COMPOSIO_API_KEY, leaving that tier as it is");
-
-  if (process.env.ARCADE_API_KEY) write("arcade.json", { source: "arcade.dev", verifiedAt: today(), connectors: await arcade(process.env.ARCADE_API_KEY) });
-  else console.log("arcade: no ARCADE_API_KEY, leaving that tier as it is");
+  for (const [file, source, fetchTier] of [
+    ["composio.json", "https://docs.composio.dev/toolkits", composio],
+    ["arcade.json", "https://docs.arcade.dev/en/resources/integrations", arcade],
+  ]) {
+    try {
+      write(file, { source, verifiedAt: today(), connectors: await fetchTier() });
+    } catch (error) {
+      // Leave the tier as it is. A directory being unreachable is not a directory that emptied.
+      console.log(`${file}: ${error instanceof Error ? error.message : String(error)} — leaving that tier as it is`);
+    }
+  }
 
   // The merge: one entry per service, however many catalogues offer it.
   const merged = new Map();
