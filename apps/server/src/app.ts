@@ -66,6 +66,9 @@ import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
 import { createSlackClient, type SlackClient } from "./services/slack";
+import { createDiscordClient, type DiscordClient } from "./services/discord";
+import { createTelegramClient, type TelegramClient } from "./services/telegram";
+import { createTeamsClient, type TeamsClient, type TeamsKeyStore } from "./services/teams";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
@@ -125,6 +128,16 @@ export type AppDeps = HealthDeps & {
   mcp?: McpConnector | undefined;
   /** Same seam for Slack: a test answers for a workspace, so no install ever leaves this process. */
   slack?: SlackClient | undefined;
+  /** And one for each of the other three channels, for the same reason: a test is the workspace, and nothing dials out. */
+  discord?: DiscordClient | undefined;
+  telegram?: TelegramClient | undefined;
+  teams?: TeamsClient | undefined;
+  /**
+   * Microsoft's published signing keys. A seam of its own rather than part of the Teams client, because inbound
+   * verification does not go through the client at all: a test hands over a key store holding a keypair it owns,
+   * signs its own tokens with it, and the production verification code runs unchanged against them.
+   */
+  teamsKeys?: TeamsKeyStore | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -276,6 +289,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     toolConnections,
     tasks,
     slack: deps.slack ?? createSlackClient(),
+    discord: deps.discord ?? createDiscordClient(),
+    telegram: deps.telegram ?? createTelegramClient(),
+    teams: deps.teams ?? createTeamsClient(),
+    ...(deps.teamsKeys ? { teamsKeys: deps.teamsKeys } : {}),
     publicUrl: config.publicUrl,
   });
   channelsRef.publishComment = channels.publishComment;
@@ -367,8 +384,9 @@ export function createApp({ config, deps, services = createServices({ config, de
     c.header("x-request-id", c.get("requestId"));
   });
 
-  // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's
-  // (`auth/agent-surface.ts`). Mounted ahead of every route, so a route added later needs no guard of its own.
+  // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's,
+  // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).
+  // Mounted ahead of every route, so a route added later needs no guard of its own.
   app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
 

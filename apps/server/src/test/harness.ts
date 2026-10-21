@@ -17,6 +17,9 @@ import type { PtyChild } from "../services/claude-login";
 import type { ExecResult, HarnessProbeDeps } from "../services/harnesses";
 import { createFakeMcp } from "./fake-mcp";
 import { createFakeSlack } from "./fake-slack";
+import { createFakeDiscord } from "./fake-discord";
+import { createFakeTelegram } from "./fake-telegram";
+import { createFakeTeams } from "./fake-teams";
 import { createFakeProvider } from "./fake-provider";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -87,6 +90,21 @@ export interface TestContext {
    * refused token, and read `posted` back to see what the agent actually said. Nothing leaves the process.
    */
   fakeSlack: ReturnType<typeof createFakeSlack>;
+  /**
+   * The Discord server every channel talks to. Owns a real Ed25519 keypair: `signRequest()` signs a body the way
+   * Discord does and `publicKeyHex` is what an install hands over, so the signature the door checks is a real one.
+   */
+  fakeDiscord: ReturnType<typeof createFakeDiscord>;
+  /**
+   * Telegram. `webhooks` is what `setWebhook` was given — the URL and the secret — and `webhookSecret` is the
+   * header value an inbound update has to carry back.
+   */
+  fakeTelegram: ReturnType<typeof createFakeTelegram>;
+  /**
+   * Microsoft. Owns a real RSA keypair: `signToken()` mints a bearer token the way Microsoft does and `keys` is
+   * served to the door as Microsoft's published key set, so the door's JWT check is the production one.
+   */
+  fakeTeams: ReturnType<typeof createFakeTeams>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -184,6 +202,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const fakeMcp = createFakeMcp();
   // The workspace on the other side of every channel, injected for the same reason the fake connector is.
   const fakeSlack = createFakeSlack();
+  const fakeDiscord = createFakeDiscord();
+  const fakeTelegram = createFakeTelegram();
+  const fakeTeams = createFakeTeams();
   const deps = {
     log: silentLog,
     db: t.db,
@@ -195,6 +216,10 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     spawnPty: () => claudePty,
     mcp: fakeMcp.connector,
     slack: fakeSlack.client,
+    discord: fakeDiscord.client,
+    telegram: fakeTelegram.client,
+    teams: fakeTeams.client,
+    teamsKeys: fakeTeams.keys,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
@@ -234,6 +259,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeMcp,
     fakeProvider,
     fakeSlack,
+    fakeDiscord,
+    fakeTelegram,
+    fakeTeams,
     claudePty,
     harnessesWith(...binaries) {
       const found = new Map(binaries.map((b) => [b.binary, b]));
@@ -261,6 +289,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       fakeMcp.reset();
       fakeProvider.reset();
       fakeSlack.reset();
+      fakeDiscord.reset();
+      fakeTelegram.reset();
+      fakeTeams.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
       ctx.claudePty = claudePty;

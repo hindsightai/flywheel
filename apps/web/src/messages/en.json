@@ -968,12 +968,15 @@
       "title": "Where your agents can be reached",
       "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this company, so each one says who may use it.",
       "add": "Add a channel",
-      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack.",
+      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram or Microsoft Teams.",
       "live": "Listening",
       "speaksAs": "{agent} answers here",
-      "inWorkspace": "In the {workspace} Slack workspace",
+      "inWorkspace": "In {workspace} on {provider}",
       "provider": {
-        "slack": "Slack"
+        "slack": "Slack",
+        "discord": "Discord",
+        "telegram": "Telegram",
+        "teams": "Microsoft Teams"
       },
       "status": {
         "draft": "Not finished",
@@ -983,10 +986,10 @@
         "archived": "Archived"
       },
       "message": {
-        "install_pending": "Finish the install in the Slack tab that opened. Nothing is read until you do.",
+        "install_pending": "Finish the install in the tab that opened. Nothing is read until you do.",
         "listening": "Listening. Messages here reach this agent, under the rules below.",
         "paused": "Paused. Nothing sent here is read.",
-        "token_rejected": "Slack refused this channel's token. Install it again to get a new one.",
+        "token_rejected": "This channel's credential was refused. Install it again to get a new one.",
         "last_event_failed": "The last message could not be handled ({code}). Newer ones are still being read.",
         "archived": "Archived. Its past conversations are kept."
       },
@@ -997,28 +1000,65 @@
         "allowGroupChats": "Take messages in channels"
       },
       "ruleHint": {
-        "allowUnlinkedPeople": "On, anyone in the workspace can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away.",
+        "allowUnlinkedPeople": "On, anyone in the account can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away.",
         "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there.",
         "allowDirectMessages": "A private message to the agent becomes a task of its own.",
-        "allowGroupChats": "A thread in a channel the agent is in becomes a task, and its replies become comments."
+        "allowGroupChats": "A thread in a channel or group the agent is in becomes a task, and its replies become comments."
       },
       "install": {
-        "heading": "Add a Slack channel",
-        "description": "Create a Slack app for your workspace, then copy its three details here. They go straight to your vault; this page never shows them again.",
+        "heading": "Add a channel",
+        "provider": "Where",
+        "providerHint": "The place your team already talks. One channel, one place, one agent.",
+        "providerPlaceholder": "Pick a place",
         "agent": "Who answers",
         "agentHint": "One agent speaks on a channel, so a message always gets one voice back.",
         "agentPlaceholder": "Pick an agent",
-        "clientId": "Client ID",
-        "clientIdHint": "From Basic Information in your Slack app.",
-        "clientSecret": "Client secret",
-        "signingSecret": "Signing secret",
-        "signingSecretHint": "Every message Slack sends is checked against this before it is read.",
-        "where": "Where to create the Slack app",
         "cancel": "Cancel",
-        "submit": "Continue to Slack",
         "submitting": "Starting…",
-        "waiting": "Waiting for Slack…"
-      }
+        "waiting": "Waiting for the other tab…",
+        "description": {
+          "slack": "Create a Slack app for your workspace, then copy its three details here. They go straight to your vault; this page never shows them again.",
+          "discord": "Create a Discord application, add a bot to it, then copy these four details here. They go straight to your vault; this page never shows them again.",
+          "telegram": "Ask BotFather for a bot and paste its token here. It goes straight to your vault, and we point the bot at this channel for you.",
+          "teams": "Register a bot in Azure, then copy its app id and a client secret here. Afterwards, paste this channel's address into the bot's messaging endpoint."
+        },
+        "submit": {
+          "slack": "Continue to Slack",
+          "discord": "Continue to Discord",
+          "telegram": "Add the channel",
+          "teams": "Add the channel"
+        },
+        "where": {
+          "slack": "Where to create the Slack app",
+          "discord": "Where to create the Discord application",
+          "telegram": "How to get a bot token from BotFather",
+          "teams": "Where to register the Teams bot"
+        },
+        "field": {
+          "clientId": "Client ID",
+          "clientSecret": "Client secret",
+          "signingSecret": "Signing secret",
+          "applicationId": "Application ID",
+          "publicKey": "Public key",
+          "botToken": "Bot token",
+          "appId": "Application (client) ID",
+          "appPassword": "Client secret",
+          "tenantId": "Directory (tenant) ID"
+        },
+        "fieldHint": {
+          "clientId": "From Basic Information in your Slack app.",
+          "signingSecret": "Every message Slack sends is checked against this before it is read.",
+          "applicationId": "From General Information in your Discord application.",
+          "publicKey": "Discord signs every message it sends with the matching private key. This public half is what we check it against.",
+          "botToken": "The credential your agent speaks with. It never leaves your vault and never appears in a URL.",
+          "appId": "Every message Microsoft sends must name this id, or it is turned away.",
+          "tenantId": "Leave this as it is for a bot any organisation can add."
+        }
+      },
+      "address": "This channel's address",
+      "addressHint": "Paste this into Discord's interactions endpoint, or your Teams bot's messaging endpoint. It is an address, not a secret.",
+      "copyAddress": "Copy",
+      "copied": "Copied"
     },
     "browse": {
       "title": "Browse",

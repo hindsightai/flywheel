@@ -8,20 +8,31 @@ import { SecretKey } from "./secrets";
  * Everything in this file exists to answer one question before a single byte of a payload is believed: who is
  * allowed to make this company's agents work. The four booleans on an endpoint are that answer, and they are
  * booleans rather than a policy document because an operator has to be able to read their own door at a glance.
+ *
+ * Four providers share every shape in it. Where a provider needs something the others do not, it goes in that
+ * provider's own install shape and nowhere else — there is one endpoint, one conversation and one delivery, and a
+ * provider-shaped variant of any of the three would be four rulebooks pretending to be one.
  */
 
 /**
- * One provider, because one is what this slice can actually serve. Naming GitHub and email here would put values
- * in a check constraint that no adapter answers, which reads as a promise on the Connectors page and is not one.
+ * The providers an adapter actually answers for. Four, and no fifth: naming one here puts its value in a check
+ * constraint and its name on the Connectors page, which reads as a promise, and a promise with no adapter behind
+ * it is the one kind of lie a connector list can tell.
+ *
+ * The four differ in exactly one interesting way — how a request proves it came from them — and in nothing else
+ * that reaches this file. Slack signs the bytes with a shared secret; Discord signs them with its own private key
+ * and hands us the public half; Telegram signs nothing and instead returns a secret we chose; Microsoft signs a
+ * bearer token with keys it publishes. Everything after that proof is one door with one set of rules.
  */
-export const CHAT_PROVIDERS = ["slack"] as const;
+export const CHAT_PROVIDERS = ["slack", "discord", "telegram", "teams"] as const;
 export const ChatProvider = z.enum(CHAT_PROVIDERS);
 export type ChatProvider = z.infer<typeof ChatProvider>;
 
 /**
  * Where an endpoint is in its life. `draft` is an install that has been started and not finished — the row exists
- * only to hold the state the browser carries to Slack and back — and it is the one status that accepts nothing
- * inbound. `attention` is a door that is still open but whose last event we could not complete.
+ * only to hold the state the browser carries to the provider and back, and only the two installs that go through a
+ * browser ever write one — and it is the one status that accepts nothing inbound. `attention` is a door that is
+ * still open but whose last event we could not complete.
  */
 export const CHAT_ENDPOINT_STATUSES = ["draft", "active", "paused", "attention", "archived"] as const;
 export const ChatEndpointStatus = z.enum(CHAT_ENDPOINT_STATUSES);
@@ -117,7 +128,7 @@ export const CHAT_MESSAGE_CODES = [
   "listening",
   /** The operator turned it off. Nothing inbound is read. */
   "paused",
-  /** Slack refused the bot token. Params: `provider`. */
+  /** The provider refused the credential this channel speaks with. Params: `provider`. */
   "token_rejected",
   /** The last inbound event could not be completed. Params: `code`. */
   "last_event_failed",
@@ -138,21 +149,33 @@ export const ChatEndpoint = z
   .object({
     id: Id,
     provider: ChatProvider,
-    /** The segment of this endpoint's own inbound URL. Public by construction: it is in a URL Slack holds. */
+    /** The segment of this endpoint's own inbound URL. Public by construction: it is in a URL the provider holds. */
     publicId: z.string(),
+    /**
+     * That URL, written out, because for two of the four providers an operator has to paste it somewhere: Discord
+     * wants it as the interactions endpoint and Microsoft as the bot's messaging endpoint. It is an address and
+     * not a credential — a request bearing it still has to prove itself — which is why a listing may carry it.
+     */
+    inboundUrl: z.url(),
     status: ChatEndpointStatus,
     /** The one agent that speaks on this channel. The Connectors page says this out loud, by name. */
     agentId: Id,
     agentName: z.string(),
     /** The tool connection this endpoint's credential is bound to, so the vault story is the same as every tool's. */
     connectionId: Id,
-    /** The Slack workspace, as Slack identifies and labels it. */
+    /** The account the channel is installed in — a Slack workspace, a Discord server, a Microsoft tenant, or, for
+     * Telegram, the bot itself, which is the only account Telegram has. As the provider identifies and labels it. */
     providerAccountId: z.string().nullable(),
     providerAccountLabel: z.string().nullable(),
     botExternalId: z.string().nullable(),
     botDisplayName: z.string().nullable(),
     botTokenSecretKey: SecretKey,
-    signingSecretKey: SecretKey,
+    /**
+     * The vault key naming whatever this provider's inbound requests are checked against, and null when the
+     * provider gives us nothing to hold: Microsoft signs its tokens with keys it publishes, so a Teams channel
+     * has no verification material of its own and the honest column value is nothing at all.
+     */
+    signingSecretKey: SecretKey.nullable(),
     capabilities: ChatCapabilities,
     /** The door. Four answers to "who may make this company's agents work", and nothing else decides it. */
     allowDirectMessages: z.boolean(),
@@ -172,6 +195,22 @@ export const ChatEndpointList = z.object({ items: z.array(ChatEndpoint) }).meta(
 export type ChatEndpointList = z.infer<typeof ChatEndpointList>;
 
 /**
+ * The door, chosen at install time rather than defaulted afterwards, and written once so four installs cannot
+ * drift apart. The defaults here are the closed ones: an operator who accepts them gets a channel only their own
+ * linked people can use, and only by name. Spread into each install shape rather than nested, because an operator
+ * filling in a form is choosing the door and the credentials in one breath.
+ */
+const doorRules = {
+  allowDirectMessages: z.boolean().default(true),
+  requireAtMention: z.boolean().default(true),
+  allowGroupChats: z.boolean().default(false),
+  allowUnlinkedPeople: z.boolean().default(false),
+} as const;
+
+/** The agent that will speak on a channel. Required everywhere: a channel with nobody behind it is a dead door. */
+const whoAnswers = { agentId: Id } as const;
+
+/**
  * Begin a Slack install.
  *
  * The three credentials come from the operator's own Slack app page and go straight to the vault. They are in a
@@ -179,20 +218,12 @@ export type ChatEndpointList = z.infer<typeof ChatEndpointList>;
  */
 export const ChatSlackInstallStart = z
   .object({
-    /** The agent that will speak on this channel. Required: a channel with nobody behind it is a dead door. */
-    agentId: Id,
+    ...whoAnswers,
     clientId: z.string().trim().min(1).max(200),
     clientSecret: z.string().trim().min(1).max(4096),
     /** What every inbound request is checked against, before its body is read. */
     signingSecret: z.string().trim().min(1).max(4096),
-    /**
-     * The door, chosen at install time rather than defaulted afterwards. Defaults here are the closed ones:
-     * an operator who accepts them gets a channel only their own linked people can use, and only by name.
-     */
-    allowDirectMessages: z.boolean().default(true),
-    requireAtMention: z.boolean().default(true),
-    allowGroupChats: z.boolean().default(false),
-    allowUnlinkedPeople: z.boolean().default(false),
+    ...doorRules,
   })
   .meta({ id: "ChatSlackInstallStart" });
 export type ChatSlackInstallStart = z.infer<typeof ChatSlackInstallStart>;
@@ -200,6 +231,83 @@ export type ChatSlackInstallStart = z.infer<typeof ChatSlackInstallStart>;
 /** Where to send the operator's browser, and the endpoint the callback will finish. */
 export const ChatSlackInstallStarted = z.object({ endpointId: Id, authorizationUrl: z.url() }).meta({ id: "ChatSlackInstallStarted" });
 export type ChatSlackInstallStarted = z.infer<typeof ChatSlackInstallStarted>;
+
+/**
+ * Begin a Discord install.
+ *
+ * Four things, because Discord splits what Slack keeps together: the application's id and client secret authorize
+ * the install, the bot token is what the agent speaks with, and the public key is what inbound requests are checked
+ * against. Discord signs its requests with the matching private key, which it never shares — so the thing we hold
+ * is genuinely public, and it is in the vault only because the inbound door has one place it looks for what it
+ * checks against.
+ */
+export const ChatDiscordInstallStart = z
+  .object({
+    ...whoAnswers,
+    /** Discord's application id, which is also its OAuth client id. A snowflake, not a credential. */
+    applicationId: z.string().trim().regex(/^[0-9]{15,20}$/, "A Discord application id is 15 to 20 digits"),
+    clientSecret: z.string().trim().min(1).max(4096),
+    botToken: z.string().trim().min(1).max(4096),
+    /** 64 hex characters: Ed25519's public half, as Discord's application page prints it. */
+    publicKey: z
+      .string()
+      .trim()
+      .regex(/^[0-9a-fA-F]{64}$/, "A Discord public key is 64 hexadecimal characters"),
+    ...doorRules,
+  })
+  .meta({ id: "ChatDiscordInstallStart" });
+export type ChatDiscordInstallStart = z.infer<typeof ChatDiscordInstallStart>;
+
+/** Where to send the operator's browser to add the bot to a server, and the endpoint the callback will finish. */
+export const ChatDiscordInstallStarted = z.object({ endpointId: Id, authorizationUrl: z.url() }).meta({ id: "ChatDiscordInstallStarted" });
+export type ChatDiscordInstallStarted = z.infer<typeof ChatDiscordInstallStarted>;
+
+/**
+ * Install a Telegram channel.
+ *
+ * One credential and one step, because Telegram has no OAuth and no browser to send anywhere: the token BotFather
+ * handed the operator *is* the install. We ask Telegram who the token belongs to, register this endpoint's URL as
+ * the bot's webhook with a secret of our own choosing, and the channel is listening.
+ *
+ * Nothing in this shape names the person doing the install, and Telegram will not tell us — so unlike Slack and
+ * Discord, nobody is linked by installing a Telegram channel. Either link somebody by hand afterwards or say so
+ * here with `allowUnlinkedPeople`.
+ */
+export const ChatTelegramInstallStart = z
+  .object({
+    ...whoAnswers,
+    /** `<digits>:<token>`, as BotFather prints it. Checked loosely: the shape, not the secret. */
+    botToken: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{5,20}:[A-Za-z0-9_-]{20,}$/, "A Telegram bot token looks like 123456789:AA…"),
+    ...doorRules,
+  })
+  .meta({ id: "ChatTelegramInstallStart" });
+export type ChatTelegramInstallStart = z.infer<typeof ChatTelegramInstallStart>;
+
+/**
+ * Install a Microsoft Teams channel.
+ *
+ * One credential and one step, as Telegram, but the other way round: Microsoft will not come to us, so there is
+ * nothing to register — the operator pastes this endpoint's own `inboundUrl` into their bot's messaging endpoint
+ * once the channel exists. The app password is the only secret; what proves an inbound request is Microsoft's own
+ * published signing keys, so this channel holds no verification material at all.
+ *
+ * Microsoft does not say who registered the application either, so no identity is linked by installing one.
+ */
+export const ChatTeamsInstallStart = z
+  .object({
+    ...whoAnswers,
+    /** The bot's application (client) id, which is also the audience every inbound token must name. */
+    appId: z.uuid(),
+    appPassword: z.string().trim().min(1).max(4096),
+    /** The directory the app lives in. `botframework.com` stands in for a multi-tenant app. */
+    tenantId: z.union([z.uuid(), z.literal("botframework.com")]).default("botframework.com"),
+    ...doorRules,
+  })
+  .meta({ id: "ChatTeamsInstallStart" });
+export type ChatTeamsInstallStart = z.infer<typeof ChatTeamsInstallStart>;
 
 /** Changing the door after the fact, or who answers it. Every field optional; nothing here can carry a credential. */
 export const ChatEndpointPatch = z
@@ -271,6 +379,6 @@ export type ChatExternalPrincipal = z.infer<typeof ChatExternalPrincipal>;
 export const ChatExternalPrincipalList = z.object({ items: z.array(ChatExternalPrincipal) }).meta({ id: "ChatExternalPrincipalList" });
 export type ChatExternalPrincipalList = z.infer<typeof ChatExternalPrincipalList>;
 
-/** An operator saying "this Slack account is this person". The only way a principal is ever named here. */
+/** An operator saying "this external account is this person". The only way a principal is ever named here. */
 export const ChatIdentityLinkCreate = z.object({ principalId: Id, userId: Id }).meta({ id: "ChatIdentityLinkCreate" });
 export type ChatIdentityLinkCreate = z.infer<typeof ChatIdentityLinkCreate>;

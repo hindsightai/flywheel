@@ -127,6 +127,13 @@
       "when": 1792615735584,
       "tag": "0017_link_the_installer",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1792617310162,
+      "tag": "0020_four_providers_one_door",
+      "breakpoints": true
     }
   ]
 }
