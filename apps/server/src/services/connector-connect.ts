@@ -272,12 +272,16 @@ export interface ConnectorConnectDeps {
   db: Database;
   log: Logger;
   /** The aggregator's own connection, its catalogue, and the one place a session on it is opened. */
-  toolConnections: Pick<ToolConnectionsService, "listConnections" | "listCatalog" | "openCallSession">;
+  toolConnections: Pick<ToolConnectionsService, "listConnections" | "listCatalog" | "openCallSession" | "refreshCatalog">;
   /** `resolveForTool` and nothing else: the credential is named on the connection and resolved by the vault, never held here. */
   secrets: Pick<SecretsService, "resolveForTool">;
 }
 
 export function createConnectorConnectService(deps: ConnectorConnectDeps) {
+  /** The company's own account with this aggregator, which is an ordinary tool connection keyed by its name. */
+  const aggregatorConnection = async (companyId: string, provider: AggregatorProvider) =>
+    (await deps.toolConnections.listConnections(companyId)).find((candidate) => candidate.applicationKey === provider && candidate.enabled);
+
   /**
    * One round trip to an aggregator about one toolkit.
    *
@@ -310,7 +314,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
 
     // An aggregator account *is* a tool connection (Task 1), so this is the connection — there is no second one
     // to make, and the whole of "connect Slack" happens inside the account the company already has.
-    const connection = (await deps.toolConnections.listConnections(companyId)).find((candidate) => candidate.applicationKey === provider && candidate.enabled);
+    const connection = await aggregatorConnection(companyId, provider);
     if (!connection) throw new ConflictError("No aggregator account is connected for this provider", { provider });
 
     // Which tool to call is read off the connection's own catalogue rather than assumed: a gateway that has not
@@ -367,7 +371,33 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
      * answers with the account, so the "already connected" case falls out of the same round trip rather than
      * costing a second one that could disagree with the first.
      */
-    connect: (companyId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> => ask(companyId, identity, provider, "add"),
+    async connect(companyId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
+      const result = await ask(companyId, identity, provider, "add");
+      /**
+       * A newly authorized service can change what the aggregator's connection offers, so its catalogue is read
+       * again — the same thing Paperclip does after an app setup. It matters for a gateway that exposes a tool
+       * per service, like Arcade's: without this, an operator authorizes Slack and the tools they just unlocked
+       * never appear to an agent.
+       *
+       * It changes nothing for Composio, whose endpoint offers a fixed set of meta-tools and reaches an
+       * authorized service *through* them rather than adding one. That difference is the aggregator's, not ours,
+       * and the refresh is cheap enough not to be worth branching on.
+       *
+       * A refresh that fails does not undo an authorization that succeeded: the account is connected either way,
+       * and the next check picks the catalogue up.
+       */
+      if (result.status === "connected") {
+        const connection = await aggregatorConnection(companyId, provider);
+        if (connection) {
+          try {
+            await deps.toolConnections.refreshCatalog(companyId, connection.id);
+          } catch (error) {
+            deps.log.warn("could not re-read the aggregator's catalogue after an authorization", { companyId, provider, identity, message: error instanceof Error ? error.message : String(error) });
+          }
+        }
+      }
+      return result;
+    },
 
     /** What the aggregator already holds for this service, so a card can show which account is authorized. */
     status: (companyId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> => ask(companyId, identity, provider, "list"),

@@ -74,6 +74,26 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
   });
 
   /** Composio's answer to `add`: a hosted link on its own domain, nested wherever it likes. */
+  /**
+   * An authorization that succeeds can change what the aggregator offers, and until the connection's catalogue is
+   * read again an agent cannot see it. It matters for a gateway with a tool per service, like Arcade's: authorize
+   * Slack, and without this the tools that unlocked never reach an agent. Paperclip refreshes after an app setup
+   * for the same reason.
+   */
+  it("re-reads the aggregator's catalogue once a service is connected", async () => {
+    const companyId = await withArcade([{ name: "Slack_ManageAuthorization" }]);
+    const before = (await ctx.services.toolConnections.listConnections(companyId))[0]!;
+    expect(before.toolCount).toBe(1);
+
+    // What authorizing Slack does upstream: the gateway now offers its tools too.
+    ctx.fakeMcp.serveAll([{ name: "Slack_ManageAuthorization" }, { name: "Slack_SendMessage" }, { name: "Slack_ListChannels" }]);
+    answers({ result: { structuredContent: { results: { slack: { toolkit: "slack", status: "ACTIVE" } } } } }, "Slack_ManageAuthorization");
+    expect(await connect(companyId, "slack", "arcade")).toMatchObject({ status: "connected" });
+
+    const after = (await ctx.services.toolConnections.listConnections(companyId))[0]!;
+    expect(after.toolCount).toBe(3);
+  });
+
   it("hands back Composio's hosted link as an authorization URL", async () => {
     const companyId = await withComposio();
     answers({ data: { results: { slack: { redirect_url: "https://connect.composio.dev/link/abc123" } } } });
