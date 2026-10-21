@@ -41,6 +41,7 @@ import { runRoutes } from "./routes/runs";
 import { secretProposalRoutes } from "./routes/secret-proposals";
 import { aggregatorRoutes } from "./routes/aggregators";
 import { chatChannelRoutes } from "./routes/chat-channels";
+import { chatEmailRoutes } from "./routes/chat-email";
 import { connectorRoutes } from "./routes/connectors";
 import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
@@ -66,6 +67,8 @@ import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
 import { createSlackClient, type SlackClient } from "./services/slack";
+import { createAgentMailClient, type AgentMailClient } from "./services/agentmail";
+import { createChatEmailService } from "./services/chat-email";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
@@ -125,6 +128,8 @@ export type AppDeps = HealthDeps & {
   mcp?: McpConnector | undefined;
   /** Same seam for Slack: a test answers for a workspace, so no install ever leaves this process. */
   slack?: SlackClient | undefined;
+  /** And for AgentMail, so no mail is ever sent and no inbox created by a test. */
+  agentmail?: AgentMailClient | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -278,7 +283,30 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     slack: deps.slack ?? createSlackClient(),
     publicUrl: config.publicUrl,
   });
-  channelsRef.publishComment = channels.publishComment;
+  /**
+   * The same model with a mailbox behind it. Built beside the Slack half rather than inside it because the two
+   * share the tables, the identity rules and the inbound helpers, and nothing else: a webhook signature, an
+   * install and a send are each entirely a provider's own business.
+   */
+  const emailChannels = createChatEmailService({
+    db: deps.db,
+    log: deps.log,
+    secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
+    toolConnections,
+    tasks,
+    channels,
+    agentmail: deps.agentmail ?? createAgentMailClient(),
+    publicUrl: config.publicUrl,
+  });
+  /**
+   * One comment, offered to every channel the task is on. Each publisher looks for a conversation of its own
+   * provider and returns without doing anything when there is none, so a task that is a Slack thread is answered
+   * in Slack, a task that is a mail thread is answered by mail, and a task that is neither costs two queries.
+   */
+  channelsRef.publishComment = async (companyId, taskId, comment) => {
+    await channels.publishComment(companyId, taskId, comment);
+    await emailChannels.publishComment(companyId, taskId, comment);
+  };
   // The ordered rulebook, and the one place a tool decision is made. Built after the profiles because a decision
   // reads them; the profiles read the policies back through `repos/tool-policies.ts`, so there is one reader of the
   // enabled rules and no cycle between the two services.
@@ -342,12 +370,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -397,6 +425,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
+  app.route("/", chatEmailRoutes({ email: emailChannels }));
   app.route("/", connectorRoutes({ connectors, connectorConnect }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));

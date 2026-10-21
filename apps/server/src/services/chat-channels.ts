@@ -15,6 +15,7 @@ import type {
   TaskComment,
 } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
+import { closeDelivery, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
 import { findCompanyById } from "../repos/companies";
 import { findAgent } from "../repos/agents";
 import { SlackApiError, slackAuthorizationUrl, verifySlackSignature, type SlackClient } from "./slack";
@@ -114,7 +115,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
 
   const toEndpoint = (row: EndpointRow, agentName: string): ChatEndpoint => ({
     id: row.id,
-    provider: "slack",
+    provider: row.provider as ChatEndpoint["provider"],
     publicId: row.publicId,
     status: row.status as ChatEndpoint["status"],
     agentId: row.agentId,
@@ -203,54 +204,6 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   };
 
   /**
-   * The speaker, remembered.
-   *
-   * Upsert rather than insert, because the same person says many things and because two events arriving at once
-   * would otherwise race on the unique index. Everything written here came out of a payload; the row is a record
-   * of a claim, not a statement that the claim is true.
-   */
-  async function upsertPrincipal(tx: Executor, companyId: string, teamId: string, userId: string, profile: { displayName: string | null; handle: string | null; isBot: boolean }): Promise<string> {
-    const now = new Date();
-    const [row] = await tx
-      .insert(chatExternalPrincipals)
-      .values({ id: newId(), companyId, provider: "slack", providerAccountId: teamId, externalId: userId, kind: profile.isBot ? "bot" : "user", displayName: profile.displayName, handle: profile.handle, isBot: profile.isBot, lastSeenAt: now, updatedAt: now })
-      .onConflictDoUpdate({
-        target: [chatExternalPrincipals.companyId, chatExternalPrincipals.provider, chatExternalPrincipals.providerAccountId, chatExternalPrincipals.externalId],
-        set: { displayName: profile.displayName, handle: profile.handle, isBot: profile.isBot, lastSeenAt: now, updatedAt: now },
-      })
-      .returning();
-    if (!row) throw new Error("upsert into chat_external_principals returned no row");
-    return row.id;
-  }
-
-  /**
-   * Is this person anybody here?
-   *
-   * `linked` and nothing else. A `pending` link is a link somebody proposed and nobody confirmed, and a `revoked`
-   * one keeps its user id so the history reads — treating either as linked would make a revocation cosmetic.
-   */
-  async function linkedUserId(tx: Executor, companyId: string, endpointId: string, principalId: string): Promise<string | null> {
-    const [link] = await tx
-      .select()
-      .from(chatIdentityLinks)
-      .where(and(eq(chatIdentityLinks.companyId, companyId), eq(chatIdentityLinks.endpointId, endpointId), eq(chatIdentityLinks.principalId, principalId), eq(chatIdentityLinks.status, "linked")));
-    return link?.userId ?? null;
-  }
-
-  /** The delivery row, written before any decision is acted on, so a replay of this event finds it already here. */
-  async function openDelivery(tx: Executor, companyId: string, endpointId: string, providerEventId: string): Promise<string | null> {
-    const [row] = await tx.insert(chatDeliveries).values({ id: newId(), companyId, endpointId, providerEventId, state: "received" }).onConflictDoNothing({ target: [chatDeliveries.endpointId, chatDeliveries.providerEventId] }).returning();
-    return row?.id ?? null;
-  }
-
-  async function closeDelivery(tx: Executor, deliveryId: string, state: "filtered" | "processed" | "failed", outcome: ChatDeliveryOutcomeCode, extra: { conversationId?: string; principalId?: string } = {}): Promise<void> {
-    await tx
-      .update(chatDeliveries)
-      .set({ state, outcomeCode: outcome, processedAt: new Date(), updatedAt: new Date(), ...(extra.conversationId ? { conversationId: extra.conversationId } : {}), ...(extra.principalId ? { principalId: extra.principalId } : {}) })
-      .where(eq(chatDeliveries.id, deliveryId));
-  }
-
-  /**
    * The thread this message belongs to, and the task it is.
    *
    * A thread that has not been seen before opens a task assigned to the endpoint's agent. That is the whole of
@@ -318,7 +271,12 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
    * which is the point of taking `rawBody` as a string.
    */
   async function handleSlackRequest(input: { publicId: string; rawBody: string; signature: string | undefined; timestamp: string | undefined; now?: Date }): Promise<InboundOutcome> {
-    const [endpoint] = await db.select().from(chatEndpoints).where(eq(chatEndpoints.publicId, input.publicId));
+    // `provider`, so this door only ever opens onto a Slack endpoint. A public id belonging to another provider
+    // is refused here exactly as an unknown one is, rather than being checked against the wrong signing secret.
+    const [endpoint] = await db
+      .select()
+      .from(chatEndpoints)
+      .where(and(eq(chatEndpoints.publicId, input.publicId), eq(chatEndpoints.provider, "slack")));
     /**
      * Every refusal below answers with the same body and no details. An unknown address, a channel with no signing
      * secret and a forged signature are three different facts about this instance, and telling them apart is how an
@@ -397,7 +355,13 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
           deps.log.warn("could not describe a slack speaker", { endpointId: endpoint.id, slackCode: err instanceof SlackApiError ? err.slackCode : "unknown" });
         }
       }
-      const principalId = await upsertPrincipal(tx, endpoint.companyId, envelope.team_id ?? endpoint.providerAccountId ?? "", event.user, profile);
+      const principalId = await upsertPrincipal(tx, {
+        companyId: endpoint.companyId,
+        provider: "slack",
+        providerAccountId: envelope.team_id ?? endpoint.providerAccountId ?? "",
+        externalId: event.user,
+        profile,
+      });
       if (profile.isBot) return refuse("author_is_a_bot", { principalId });
 
       const userId = await linkedUserId(tx, endpoint.companyId, endpoint.id, principalId);
@@ -458,14 +422,28 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
    */
   async function publishComment(companyId: string, taskId: string, comment: TaskComment): Promise<void> {
     try {
-      const [conversation] = await db
-        .select()
+      /**
+       * The conversation *this* adapter holds on the task, which is why the endpoint is joined rather than looked
+       * up afterwards. Without the provider in the where clause, a task that is a mail thread would hand its
+       * comment to `chat.postMessage` along with an AgentMail key as the bearer token — a credential sent to the
+       * wrong vendor, which is worse than a message that fails to send.
+       */
+      const [found] = await db
+        .select({ conversation: chatConversations, endpoint: chatEndpoints })
         .from(chatConversations)
-        .where(and(eq(chatConversations.companyId, companyId), eq(chatConversations.taskId, taskId), eq(chatConversations.state, "active")))
+        .innerJoin(chatEndpoints, eq(chatEndpoints.id, chatConversations.endpointId))
+        .where(
+          and(
+            eq(chatConversations.companyId, companyId),
+            eq(chatConversations.taskId, taskId),
+            eq(chatConversations.state, "active"),
+            eq(chatEndpoints.provider, "slack"),
+            eq(chatEndpoints.status, "active"),
+          ),
+        )
         .orderBy(asc(chatConversations.createdAt));
-      if (!conversation) return;
-      const [endpoint] = await db.select().from(chatEndpoints).where(eq(chatEndpoints.id, conversation.endpointId));
-      if (!endpoint || endpoint.status !== "active") return;
+      if (!found) return;
+      const { conversation, endpoint } = found;
       const authorization = await deps.secrets.readValue(companyId, endpoint.botTokenSecretKey);
       if (!authorization) return;
       const posted = await deps.slack.postMessage({
@@ -494,7 +472,9 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         await db
           .update(chatEndpoints)
           .set({ status: "attention", messageCode: "token_rejected", messageParams: { provider: "slack" }, updatedAt: new Date() })
-          .where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.status, "active")));
+          // `provider`, so a Slack token being refused does not put this company's mail channel on the same page
+          // asking an operator to reinstall Slack. One vendor's refusal is one vendor's problem.
+          .where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.provider, "slack"), eq(chatEndpoints.status, "active")));
       }
     }
   }
@@ -565,7 +545,9 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     async completeSlackInstall(state: string, code: string): Promise<{ endpointId: string; teamName: string }> {
       const [endpoint] = await db.select().from(chatEndpoints).where(and(eq(chatEndpoints.oauthState, state), eq(chatEndpoints.status, "draft")));
       if (!endpoint) throw new NotFoundError("No install is waiting for this", {});
-      const clientSecret = await deps.secrets.readValue(endpoint.companyId, endpoint.clientSecretKey);
+      // A Slack draft always names a client secret — `startSlackInstall` wrote one. The column is nullable for the
+      // providers that have no OAuth half, so a row without one here is a row this install cannot finish.
+      const clientSecret = endpoint.clientSecretKey ? await deps.secrets.readValue(endpoint.companyId, endpoint.clientSecretKey) : null;
       if (!clientSecret || !endpoint.providerClientId) throw new ConflictError("This install is missing what it needs to finish", { endpointId: endpoint.id });
       const installation = await deps.slack.completeInstall({ clientId: endpoint.providerClientId, clientSecret, code, redirectUri: slackCallbackUri() });
       // The whole header value, not the bare token: the connection opens its session with `Authorization` and
@@ -604,7 +586,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       if (installation.authedUserId && endpoint.installedByUserId) {
         await db.transaction(async (tx) => {
           const profile = { displayName: null, handle: null, isBot: false };
-          const principalId = await upsertPrincipal(tx, endpoint.companyId, installation.teamId, installation.authedUserId!, profile);
+          const principalId = await upsertPrincipal(tx, { companyId: endpoint.companyId, provider: "slack", providerAccountId: installation.teamId, externalId: installation.authedUserId!, profile });
           const now = new Date();
           await tx
             .insert(chatIdentityLinks)

@@ -127,6 +127,13 @@
       "when": 1792615735584,
       "tag": "0017_link_the_installer",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1792616952605,
+      "tag": "0019_email_channels",
+      "breakpoints": true
     }
   ]
 }
