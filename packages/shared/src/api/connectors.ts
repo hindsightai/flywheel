@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AggregatorProvider } from "./aggregators";
 
 /**
  * The connector catalogue: every service a company could reach, whatever it would reach it through.
@@ -150,3 +151,76 @@ export function connectorIdentity(value: string): string {
     .replace(/[^a-z0-9]/gu, "");
   return IDENTITY_ALIASES[stripped] ?? stripped;
 }
+
+/**
+ * What authorizing one catalogue entry *inside* an aggregator came back with.
+ *
+ * Most of the catalogue is reached through Composio or Arcade rather than directly, so connecting Slack is not a
+ * new tool connection — the company already has one, the aggregator account itself. It is authorizing the Slack
+ * toolkit inside that account, and the three answers below are the whole of what an aggregator can say about it.
+ */
+export const CONNECTOR_SETUP_STATUSES = ["connected", "authorization_required", "not_connected"] as const;
+export const ConnectorSetupStatus = z.enum(CONNECTOR_SETUP_STATUSES);
+export type ConnectorSetupStatus = z.infer<typeof ConnectorSetupStatus>;
+
+/**
+ * What the operator reads about the attempt, as a code the web renders from `en.json` — the server composes no
+ * copy here, for the same reason `AggregatorMessageCode` exists: Composio's refusals quote a masked fragment of
+ * the API key back at you, and an MCP transport error carries the whole response body. Nothing a provider says
+ * reaches the page.
+ */
+export const CONNECTOR_CONNECT_MESSAGE_CODES = [
+  /** The aggregator holds a live account for this toolkit. */
+  "connected",
+  /** The aggregator handed back a link; the operator finishes in their browser. Params: `service`. */
+  "authorization_required",
+  /** The aggregator answered, and holds nothing for this toolkit. */
+  "not_connected",
+  /** The aggregator's own connection offers no tool that could authorize a toolkit. Refresh its catalogue. */
+  "no_management_tool",
+  /** The aggregator answered and refused our credential. */
+  "key_rejected",
+  /** The aggregator answered with something we could not use, and it was not about the credential. */
+  "provider_error",
+  /** No answer at all: DNS, connection refused, or our own timeout. */
+  "unreachable",
+] as const;
+export const ConnectorConnectMessageCode = z.enum(CONNECTOR_CONNECT_MESSAGE_CODES);
+export type ConnectorConnectMessageCode = z.infer<typeof ConnectorConnectMessageCode>;
+
+/**
+ * One account an aggregator holds for a toolkit. Identity and state only: an aggregator's account record also
+ * carries the access token it is holding on the company's behalf, and that must not travel to a page.
+ */
+export const ConnectorAppAccount = z
+  .object({
+    id: z.string().max(200),
+    /** What the operator named it in the aggregator's own console, where they named it anything. */
+    alias: z.string().max(100).nullable(),
+    /** The aggregator's own word, upper-cased: ACTIVE, INITIATED, EXPIRED, and whatever else it invents. */
+    status: z.string().max(40),
+    isDefault: z.boolean(),
+  })
+  .meta({ id: "ConnectorAppAccount" });
+export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
+
+/** Which aggregator to go through. A service offered by both is two routes to the same thing, and the operator picks. */
+export const ConnectorConnectRequest = z.object({ provider: AggregatorProvider }).meta({ id: "ConnectorConnectRequest" });
+export type ConnectorConnectRequest = z.infer<typeof ConnectorConnectRequest>;
+
+export const ConnectorConnectResult = z
+  .object({
+    identity: z.string().min(1).max(120),
+    provider: AggregatorProvider,
+    /** What this aggregator calls the service. Worth answering, because it is what the operator sees in its console. */
+    toolkit: z.string().min(1).max(200),
+    status: ConnectorSetupStatus,
+    /** Where to send the browser, and null in every other case. Never a link the aggregator did not vouch for. */
+    authorizationUrl: z.url().max(2048).nullable(),
+    /** What the aggregator already holds for this toolkit, so a card can say which account is authorized. */
+    accounts: z.array(ConnectorAppAccount),
+    messageCode: ConnectorConnectMessageCode,
+    messageParams: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
+  })
+  .meta({ id: "ConnectorConnectResult" });
+export type ConnectorConnectResult = z.infer<typeof ConnectorConnectResult>;

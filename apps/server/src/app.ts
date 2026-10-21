@@ -79,6 +79,7 @@ import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretProposalService } from "./services/secret-proposals";
 import { createAggregatorsService } from "./services/aggregators";
+import { createConnectorConnectService } from "./services/connector-connect";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
@@ -245,6 +246,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     mcp: deps.mcp ?? defaultConnector,
     publicUrl: config.publicUrl,
   });
+  // Connecting one catalogue entry, which for most of the catalogue means authorizing a toolkit *inside* an
+  // aggregator rather than making a connection of its own. Built after the tool layer because the aggregator's
+  // account is a tool connection, and that connection is the session this goes through.
+  const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
@@ -307,12 +312,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, connectors, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, connectors, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -361,7 +366,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators }));
-  app.route("/", connectorRoutes({ connectors }));
+  app.route("/", connectorRoutes({ connectors, connectorConnect }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
