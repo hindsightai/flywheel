@@ -71,6 +71,18 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   // or space separated list) and the server prefix, so every tool the MCP server exposes is covered.
   args.push("--allowedTools", `mcp__${AGENT_MCP_SERVER_NAME}`);
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
+  // `--strict-mcp-config` only covers MCP servers. The operator's own `~/.claude/settings.json` carries
+  // `enabledPlugins` and `hooks`, and those loaded on every run: an agent hired to write marketing copy was running
+  // this machine's figma, supabase, superpowers, last30days and gitkraken plugins, and firing its session hooks.
+  //
+  // `--setting-sources project` is the line that matters. It drops the *user* scope — the operator's personal
+  // environment, which is theirs and not this agent's — while keeping the project scope, so a repository an agent is
+  // deliberately pointed at still gets its own conventions. Verified against claude 2.1.269: no plugin loaded, no
+  // hook fired, and `apiKeySource: none` with a successful turn, which is the subscription sign-in still working.
+  //
+  // Not `--bare`, which would also do it and is denied below: it reads neither OAuth nor the keychain, so it breaks
+  // the sign-in the operator already made.
+  args.push("--setting-sources", "project");
   args.push(...filterExtraArgs(config.extraArgs, CLAUDE_DENIED_ARGS));
   return args;
 }

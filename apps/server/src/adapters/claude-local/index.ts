@@ -149,7 +149,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       const config = ctx.config as ClaudeConfig;
       const path = binary(config);
       if (!path) return failed("configuration", "The claude CLI is not installed (not in the harness config, not at ~/.claude/local/claude, not on PATH)");
-      const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : process.cwd();
+      const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : ctx.defaultCwd;
       const mcpConfig = await writeClaudeMcpConfig(ctx.mcp);
       try {
         const resumed = shouldResumeClaude(ctx.session, cwd, ctx.forceFreshSession);

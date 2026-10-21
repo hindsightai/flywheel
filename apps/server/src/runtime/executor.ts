@@ -18,6 +18,7 @@ import { listCommentsForTask } from "../repos/task-comments";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
+import { ensureAgentWorkDir } from "./workdir";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
@@ -42,7 +43,7 @@ export interface RunMemory {
 export interface ExecutorDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "publicUrl" | "agentMcpBin">;
+  config: Pick<Config, "publicUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   /** The watchdog's scan, run by `sweep` after the deadline pass. */
   watchdog: Pick<Watchdog, "evaluate">;
@@ -197,6 +198,7 @@ export function createExecutor(deps: ExecutorDeps) {
         env,
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
+        defaultCwd: ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId }),
         forceFreshSession: run.forceFreshSession,
         exec: placement.backend,
         signal: controller.signal,
