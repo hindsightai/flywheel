@@ -1,6 +1,6 @@
 # Paperclip parity roadmap
 
-**Status:** P0, P1, P2, P3, P5a and P4a are shipped. P4b, P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
+**Status:** P0, P1, P2, P3, P5a and P4a are shipped. **P5b is about half done** (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
 
@@ -176,11 +176,21 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 **The catalogue is 1,576 services, not 104, and that changes the shape of the work.** 1,583 Composio toolkits (bare name/slug pairs, no logo), 133 Arcade apps (all with logos), 67 researched self-serve MCP servers, and 104 rich local definitions — merged on a normalised identity with 77 overlaps between the two aggregators. A hand-written catalogue is not a thing that can reach parity here; the data has to be ingested, and the three tiers have different metadata, which decides both the card design and the logo fallback.
 
-1. **The connector definition model.** A6's `AppDefinition` shape, ported: slug, name, description, categories, branding with a dark variant, and `methods[]` carrying `auth`, `transport`, `defaults` and the field list. Our two aggregator descriptors are a hand-rolled two-entry version of this and collapse into it.
-2. **Brand assets, shipped not hotlinked.** Local SVGs with a `-dark` variant where the mark needs one, a manifest, and one generic fallback — LobeHub's set, MIT, which is what Paperclip uses. This replaces the hand-drawn glyph table in `connector-brand.ts`; the contrast machinery there stays for the fallback monogram.
-3. **Browse.** Search, source and category filters, cards with logo, name, description and Connect — Paperclip's `ui/src/pages/apps/Browse.tsx` and `CatalogSourceFilters.tsx`.
-4. **Connect from a definition.** The chosen method drives the dialog: `auth: oauth` is the sign-in we already built, `auth: api_key` renders `credentialFields` with their placements. One dialog for every connector instead of one per provider.
-5. **Aggregator app discovery.** Composio's toolkits and Arcade's apps listed under their account, so a connected aggregator contributes its own catalogue entries (`services/aggregator-app-discovery.ts`).
+**Done on 2026-10-21** (`49e2811`, `c2fceee`, `9869623`, `ca0fcd5`): items 1–3 below, most of 4, and the part of 5 that reads a toolkit's accounts. An aggregator account is now an ordinary `tool_connections` row, so its tools reach `GET /agents/me/tools` — which they did not before, and which is why none of the catalogue worked when Chris walked it.
+
+1. ~~**The connector definition model.**~~ **Done.** A6's `AppDefinition` shape, ported: slug, name, description, categories, branding with a dark variant, and `methods[]` carrying `auth`, `transport`, `defaults` and the field list. Our two aggregator descriptors are a hand-rolled two-entry version of this and collapse into it.
+2. ~~**Brand assets, shipped not hotlinked.**~~ **Done**, and better than vendoring somebody else's set: 1,532 marks fetched from each provider's own public directory, with each one's dark-mode treatment decided by sampling its ink against the card it sits on rather than by eye. Local SVGs with a `-dark` variant where the mark needs one, a manifest, and one generic fallback — LobeHub's set, MIT, which is what Paperclip uses. This replaces the hand-drawn glyph table in `connector-brand.ts`; the contrast machinery there stays for the fallback monogram.
+3. ~~**Browse.**~~ **Done.** Search, source and category filters, cards with logo, name, description and Connect — Paperclip's `ui/src/pages/apps/Browse.tsx` and `CatalogSourceFilters.tsx`.
+4. **Connect from a definition.** *Partly done:* connecting through an aggregator works end to end, including the browser handoff. What is missing is the other half of the sentence — The chosen method drives the dialog: `auth: oauth` is the sign-in we already built, `auth: api_key` renders `credentialFields` with their placements. One dialog for every connector instead of one per provider.
+5. **Aggregator app discovery.** *Partly done:* a toolkit's accounts are read and returned, and the card does not show them yet. Composio's toolkits and Arcade's apps listed under their account, so a connected aggregator contributes its own catalogue entries (`services/aggregator-app-discovery.ts`).
+
+**What is left in P5b, in the order it is worth doing:**
+
+- **Channels**, which is the whole remaining half and the one the review criterion names: GitHub app and PR review ingestion, Slack, email (AgentMail), Discord, Telegram, Microsoft Teams, iMessage, voice, browser-use. None of it is started. An agent that cannot reach a person is an agent that can only act on things nobody asked for out loud.
+- **The MCP gateways**: outbound for agents with tokens and sessions, and the inbound public server with its OAuth device flow, consent, event subscriptions, mutation receipts and file tickets.
+- **Zapier and Executor** as aggregators, alongside Composio and Arcade.
+- **The 67 self-serve MCP servers** tier of the catalogue, which carries each server's URL, auth mode and risk tier (A6).
+- The two halves left open above: the method-driven connect dialog for a service reached directly rather than through an aggregator, and per-app account status on a card.
 
 - Apps: the connectable app catalog and the connect wizard, connect flows (OAuth with PKCE and the callback routes, generated URL), aggregators Composio, Arcade, Zapier, Executor with discovery, sync, freshness, per-toolkit setup and accounts.
 - MCP: outbound gateway for agents with tokens and sessions; inbound public MCP server with OAuth device flow, consent, event subscriptions, mutation receipts, file tickets.
