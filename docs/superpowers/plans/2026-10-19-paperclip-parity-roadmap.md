@@ -170,6 +170,23 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 ## P5b: connectors and channels
 
+**Next, and blocking: MCP OAuth.** An aggregator account can be connected with an API key today (Composio's
+consumer key works; Arcade's header path needs a key plus an `Arcade-User-ID`). But the way an operator actually
+connects Arcade — and the way Paperclip does it — is browser OAuth, with no key created at all. Paperclip
+implements the full MCP OAuth 2.1 flow in `server/src/services/tool-access.ts`: protected-resource and
+authorization-server discovery at the two `/.well-known/` documents, dynamic client registration as a public
+client (`token_endpoint_auth_method: "none"`), PKCE S256, a browser redirect, and a callback at
+`/api/tools/oauth/callback`; the tokens land in the vault at `oauth.access_token` / `oauth.refresh_token` and are
+sent as an ordinary header, so the transport does not change.
+
+We do not have to hand-roll it the way Paperclip did. Paperclip owns its MCP transport, so it owns the whole
+dance; we use `@modelcontextprotocol/sdk`, whose `client/auth.js` already ships `auth()`, discovery, dynamic
+registration, PKCE, exchange and refresh, and whose `StreamableHTTPClientTransport` takes an `authProvider`. What
+is actually ours is an `OAuthClientProvider` backed by the vault, two routes (start and callback), and the button
+that opens the browser.
+
+
+
 - Apps: the connectable app catalog and the connect wizard, connect flows (OAuth with PKCE and the callback routes, generated URL), aggregators Composio, Arcade, Zapier, Executor with discovery, sync, freshness, per-toolkit setup and accounts.
 - MCP: outbound gateway for agents with tokens and sessions; inbound public MCP server with OAuth device flow, consent, event subscriptions, mutation receipts, file tickets.
 - Channels: GitHub app and PR review ingestion, Slack, email (AgentMail), Discord, Telegram, Microsoft Teams, iMessage, voice, browser-use.
