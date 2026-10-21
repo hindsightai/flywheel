@@ -396,7 +396,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators }));
-  app.route("/", chatChannelRoutes({ channels }));
+  app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", connectorRoutes({ connectors, connectorConnect }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));

@@ -126,11 +126,15 @@ describe("the signature on an inbound request", () => {
    */
   it("refuses an unsigned request before reading the payload", async () => {
     const { company, endpoint } = await aChannel();
+    // The install links whoever authorized the app, so a principal already exists before any message arrives.
+    // What this test is about is that the *unsigned request* adds nothing, which is a delta, not a total.
+    const before = (await ctx.db.select().from(chatExternalPrincipals)).length;
     const rawBody = JSON.stringify(message());
     const res = await ctx.app.request(`/api/v1/chat/slack/events/${endpoint.publicId}`, { method: "POST", headers: { "content-type": "application/json" }, body: rawBody });
     expect(res.status).toBe(401);
     expect(await ctx.db.select().from(chatDeliveries)).toHaveLength(0);
-    expect(await ctx.db.select().from(chatExternalPrincipals)).toHaveLength(0);
+    expect(await ctx.db.select().from(chatExternalPrincipals)).toHaveLength(before);
+    expect((await ctx.db.select().from(chatExternalPrincipals)).some((p) => p.externalId === "U_HUMAN")).toBe(false);
     const tasks = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks`)).json()) as { items: unknown[] };
     expect(tasks.items).toHaveLength(0);
   });
@@ -196,6 +200,30 @@ describe("who may make these agents work", () => {
     // Knocking is recorded, so the operator can link the person they recognise.
     const principals = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/chat/endpoints/${endpoint.id}/principals`)).json()) as { items: Array<{ externalId: string }> };
     expect(principals.items.map((principal) => principal.externalId)).toEqual(["U_HUMAN"]);
+  });
+
+  /**
+   * The channel shipped unusable and this is the fix: with `allowUnlinkedPeople` off — the default — and no UI
+   * for linking, the operator who installed the channel was a stranger to it and their own first message was
+   * silently refused. Slack says who authorized the app; that person held enough authority in the workspace to
+   * add it, and they are the one person the install has evidence about.
+   */
+  it("links whoever finished the install, so the channel answers them without anyone calling an API", async () => {
+    const { company, endpoint } = await aChannel({ allowUnlinkedPeople: false });
+
+    // `U_INSTALLER` is who the fake workspace says authorized the app; no operator linked them.
+    await slackEvent(endpoint.publicId, message({ user: "U_INSTALLER" }));
+    const tasks = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks`)).json()) as { items: Array<{ createdBy: { kind: string; id: string } | null }> };
+    expect(tasks.items).toHaveLength(1);
+    expect(tasks.items[0]?.createdBy).toMatchObject({ kind: "user", id: ctx.operator.id });
+  });
+
+  /** And nobody else. Linking the installer must not be a door that happens to let the room in behind them. */
+  it("links only the installer, leaving everyone else in the workspace a stranger", async () => {
+    const { company, endpoint } = await aChannel({ allowUnlinkedPeople: false });
+    await slackEvent(endpoint.publicId, message({ user: "U_SOMEBODY_ELSE" }));
+    const tasks = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks`)).json()) as { items: unknown[] };
+    expect(tasks.items).toHaveLength(0);
   });
 
   /** And once an operator links them, the same message gets through — and arrives as that user. */

@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { ChatConversationList, ChatDeliveryList, ChatEndpoint, ChatEndpointList, ChatEndpointPatch, ChatExternalPrincipalList, ChatIdentityLinkCreate, ChatSlackInstallStart, ChatSlackInstallStarted } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ChatChannelsService } from "../services/chat-channels";
 import { toErrorResponse } from "../errors";
@@ -94,7 +95,7 @@ const callbackPage = (heading: string, detail: string): string =>
   `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
   `<div><h1>${heading}</h1><p>${detail}</p></div>`;
 
-export function chatChannelRoutes(deps: { channels: ChatChannelsService }) {
+export function chatChannelRoutes(deps: { channels: ChatChannelsService; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
 
   /**
@@ -145,7 +146,7 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService }) {
   });
 
   app.openapi(listRoute, async (c) => c.json({ items: await deps.channels.list(c.req.valid("param").companyId) }, 200));
-  app.openapi(installRoute, async (c) => c.json(await deps.channels.startSlackInstall(c.req.valid("param").companyId, c.req.valid("json")), 200));
+  app.openapi(installRoute, async (c) => c.json(await deps.channels.startSlackInstall(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 200));
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.channels.patch(companyId, id, c.req.valid("json")), 200);

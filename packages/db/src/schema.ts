@@ -1836,6 +1836,16 @@ export const chatEndpoints = hos.table(
     /** Not a credential: it travels in the authorization URL the operator's own browser follows. */
     providerClientId: text("provider_client_id"),
     /** The handle for an install in flight. It is the only thing about this row that travels through a browser. */
+    /**
+     * Who completed the install, so the callback can link their Slack account to them.
+     *
+     * The one person this product has evidence about in a workspace it has just met: they held enough authority
+     * in Slack to add an app, and they are sitting in front of the browser that is finishing the install. Without
+     * this the operator who set a channel up is an unlinked stranger to it, and with `allowUnlinkedPeople` off —
+     * the default — their first message is silently refused, which is indistinguishable from the product being
+     * broken.
+     */
+    installedByUserId: uuid("installed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     oauthState: text("oauth_state"),
     capabilities: jsonb("capabilities").$type<ChatCapabilities>().notNull(),
     allowDirectMessages: boolean("allow_direct_messages").notNull().default(true),

@@ -120,6 +120,13 @@
       "when": 1792612792183,
       "tag": "0016_chat_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1792615735584,
+      "tag": "0017_link_the_installer",
+      "breakpoints": true
     }
   ]
 }
