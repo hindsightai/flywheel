@@ -1203,9 +1203,9 @@ export const aggregatorAccounts = hos.table(
     provider: text("provider").notNull(),
     secretKey: text("secret_key").notNull(),
     status: text("status").notNull().default("not_connected"),
-    /** What the provider calls this account, in its own words, so the operator can tell which login they used. */
-    accountLabel: text("account_label"),
-    catalogCount: integer("catalog_count"),
+    /** The MCP endpoint checked against: Composio's fixed address, or the operator's own Arcade gateway. */
+    url: text("url"),
+    toolCount: integer("tool_count"),
     /**
      * How the last check went, as a code the web renders into a sentence. The server does not compose copy, so
      * there is no prose column here and no provider error string: a 401 from Composio becomes `key_rejected`.

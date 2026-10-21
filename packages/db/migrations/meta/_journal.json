@@ -78,6 +78,20 @@
       "when": 1792547438572,
       "tag": "0010_aggregator_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1792549255052,
+      "tag": "0011_aggregator_is_mcp_drop",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792549260746,
+      "tag": "0012_aggregator_is_mcp_add",
+      "breakpoints": true
     }
   ]
 }

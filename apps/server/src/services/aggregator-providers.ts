@@ -1,16 +1,16 @@
 import type { AggregatorMessageCode, AggregatorProvider } from "@hindsight-os/shared";
+import type { McpConnector, McpSession } from "../mcp/client";
 
 /**
  * What one check of an aggregator account came back with.
  *
- * The failure half carries a *code*, never the provider's own words, and that is a security property rather than
- * a stylistic one: Composio's 401 body is `{"error":{"message":"Invalid API key: bog**c123", ...}}` — it echoes a
- * masked fragment of the key you sent. Nothing a provider says about a credential is repeated into our logs, our
- * database or our page. The HTTP status survives as a message param, because "Composio answered 503" is worth
- * being told and worth retrying, while the body it arrived in is not.
+ * The failure half carries a *code*, never the provider's own words. That is a security property rather than a
+ * stylistic one: Composio's REST errors quote a masked fragment of the key you sent back at you, and an MCP
+ * transport error carries the whole response body. Nothing a provider says about a credential reaches our logs,
+ * our database or our page.
  */
 export type AggregatorProbe =
-  | { ok: true; accountLabel: string | null; catalogCount: number | null }
+  | { ok: true; toolCount: number }
   | { ok: false; code: Extract<AggregatorMessageCode, "key_rejected" | "provider_error" | "unreachable">; params: Record<string, string | number> };
 
 export interface AggregatorProviderDescriptor {
@@ -19,80 +19,92 @@ export interface AggregatorProviderDescriptor {
   label: string;
   /** Where the key lives in the vault. Fixed per provider, so this page and the Secrets page name the same thing. */
   secretKey: string;
+  /**
+   * The MCP endpoint, when the provider has one address for everybody. Composio does — every account reaches the
+   * same `connect.composio.dev` and the key is what identifies you. Arcade does not: a gateway is something the
+   * operator creates, with the tools they chose on it, so its URL is theirs and has to be supplied.
+   */
+  defaultUrl: string | null;
+  /** Shown in the URL field when there is no default to prefill. */
+  urlPlaceholder: string;
   /** Where the operator gets a key, so nobody has to go hunting for it mid-form. */
   apiKeyUrl: string;
-  check(apiKey: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<AggregatorProbe>;
+  /**
+   * How the key is presented to the MCP server, as the `headers.<name>` paths our connector turns into real
+   * headers. Composio names its own header on the page the key is copied from; Arcade uses a bearer token.
+   */
+  headers(apiKey: string): Record<string, string>;
 }
 
-/** A provider that cannot say hello inside this is not something to make an operator watch a spinner for. */
-export const PROBE_TIMEOUT_MS = 10_000;
-
-const asRecord = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
-const count = (source: Record<string, unknown>, key: string): number | null => (typeof source[key] === "number" && Number.isFinite(source[key]) ? (source[key] as number) : null);
+/** An MCP handshake that has not finished by now is not something to make an operator watch a spinner for. */
+export const PROBE_TIMEOUT_MS = 20_000;
 
 /**
- * One request, one reading of the answer. Every provider funnels through here so the three failure shapes are
- * decided in one place rather than once per provider: the key was refused, the provider answered with something
- * else, or no answer came at all. Neither provider has a `whoami` a project key may call, so a successful check
- * proves the key works and reports a count — it cannot report whose account it is. We say the count.
- */
-async function probe(
-  fetchImpl: typeof fetch,
-  signal: AbortSignal,
-  url: string,
-  headers: Record<string, string>,
-  read: (body: Record<string, unknown>) => number | null,
-): Promise<AggregatorProbe> {
-  let response: Response;
-  try {
-    response = await fetchImpl(url, { method: "GET", headers: { accept: "application/json", ...headers }, signal });
-  } catch {
-    // DNS, a refused connection, or our own timeout. Nothing was said, so nothing is claimed about the key.
-    return { ok: false, code: "unreachable", params: {} };
-  }
-  // Both providers answer 401 for a key that is wrong, missing or revoked. A 403 means the key is real but is not
-  // allowed here, which is still something only the operator can fix, so it reads the same way.
-  if (response.status === 401 || response.status === 403) return { ok: false, code: "key_rejected", params: {} };
-  if (!response.ok) return { ok: false, code: "provider_error", params: { status: response.status } };
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    // A 200 that is not JSON is the provider misbehaving, not the key being wrong.
-    return { ok: false, code: "provider_error", params: { status: response.status } };
-  }
-  return { ok: true, accountLabel: null, catalogCount: read(asRecord(body)) };
-}
-
-/**
- * Composio. `GET /toolkits` is the cheapest call that both proves the key and answers "what did connecting this
- * get me": its envelope carries `total_items`, the number of toolkits the project can reach. There is no public
- * toolkit list — the catalogue needs the key too — so this one call stands in for both questions.
+ * Whether a failed handshake was about the credential.
  *
- * v3.1 is current; v3.0 still answers and is documented as the previous version, so the version is pinned here
- * rather than left to a default that could move under us.
+ * This is the one genuinely awkward part of checking over MCP rather than over HTTP: there is no status code to
+ * read, only a transport error whose message quotes the response. So the message is *matched* and then thrown
+ * away — what survives is a code. Matching is deliberately narrow, and anything unrecognised becomes
+ * `provider_error`, which tells the operator to retry rather than sending them to rotate a key that was fine.
+ */
+export function classifyProbeFailure(error: unknown): Extract<AggregatorMessageCode, "key_rejected" | "provider_error" | "unreachable"> {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/\b401\b|\b403\b|unauthoriz|authorization required|invalid api key|forbidden/i.test(message)) return "key_rejected";
+  if (/econnrefused|enotfound|eai_again|etimedout|abort|fetch failed|socket hang up|network/i.test(message)) return "unreachable";
+  return "provider_error";
+}
+
+/**
+ * Composio. An MCP server, not a REST API — which is the whole correction in this file.
+ *
+ * The first build checked `GET /api/v3.1/toolkits` with an `x-api-key`, because that is what Composio's REST
+ * reference documents. It refuses the key an operator actually has: the one on Composio's own "Sessions & API
+ * Key" page is a *consumer* key for MCP clients, sent as `x-consumer-api-key`, and the REST backend does not
+ * recognise that header at all — it answers `Auth_NoAuthProvided`, as if nothing had been sent. Paperclip has
+ * always treated Composio as a remote MCP connector. Reading that first would have saved the round trip.
  */
 const composio: AggregatorProviderDescriptor = {
   provider: "composio",
   label: "Composio",
   secretKey: "COMPOSIO_API_KEY",
-  apiKeyUrl: "https://app.composio.dev/developers",
-  check: (apiKey, fetchImpl, signal) => probe(fetchImpl, signal, "https://backend.composio.dev/api/v3.1/toolkits?limit=1", { "x-api-key": apiKey }, (body) => count(body, "total_items")),
+  defaultUrl: "https://connect.composio.dev/mcp",
+  urlPlaceholder: "https://connect.composio.dev/mcp",
+  apiKeyUrl: "https://platform.composio.dev",
+  headers: (apiKey) => ({ "headers.x-consumer-api-key": apiKey }),
 };
 
 /**
- * Arcade. Three differences from Composio, all of them load-bearing:
- *
- * - it authenticates with a bearer token rather than a custom header;
- * - it has **no** `/toolkits` route, so `/apps` is the list of reachable services and `total_count` is its size;
- * - `/v1/health` exists but is unauthenticated, so it cannot be used to check a key, however cheap it looks.
+ * Arcade. The same shape with two differences: a bearer token rather than a named header, and no default address,
+ * because an Arcade gateway is created by the operator and only they know where it is.
  */
 const arcade: AggregatorProviderDescriptor = {
   provider: "arcade",
   label: "Arcade",
   secretKey: "ARCADE_API_KEY",
-  apiKeyUrl: "https://api.arcade.dev/dashboard/api-keys",
-  check: (apiKey, fetchImpl, signal) => probe(fetchImpl, signal, "https://api.arcade.dev/v1/apps?limit=1", { authorization: `Bearer ${apiKey}` }, (body) => count(body, "total_count")),
+  defaultUrl: null,
+  urlPlaceholder: "https://api.arcade.dev/mcp/your-gateway",
+  apiKeyUrl: "https://app.arcade.dev",
+  headers: (apiKey) => ({ "headers.authorization": `Bearer ${apiKey}` }),
 };
 
 export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProviderDescriptor> = { composio, arcade };
+
+/**
+ * Open a session, count what is on the other end, close it.
+ *
+ * The count is the answer to "what did connecting this get me", and it is the same number our tool catalogue
+ * would store for this connection, because it comes from the same handshake rather than from a second API.
+ */
+export async function probeAggregator(input: { provider: AggregatorProvider; apiKey: string; url: string; connector: McpConnector; signal: AbortSignal }): Promise<AggregatorProbe> {
+  const descriptor = AGGREGATOR_DESCRIPTORS[input.provider];
+  let session: McpSession | null = null;
+  try {
+    session = await input.connector({ transport: "mcp_http", config: { url: input.url }, credentials: descriptor.headers(input.apiKey), signal: input.signal });
+    return { ok: true, toolCount: (await session.listTools()).length };
+  } catch (error) {
+    return { ok: false, code: classifyProbeFailure(error), params: {} };
+  } finally {
+    // A session left open is a socket nobody closes, and a failure to close is not a failure of the check.
+    await session?.close().catch(() => undefined);
+  }
+}

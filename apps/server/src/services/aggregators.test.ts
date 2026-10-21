@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { aggregatorAccounts } from "@hindsight-os/db";
+import type { McpConnector, McpToolDescriptor } from "../mcp/client";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { createAggregatorsService } from "./aggregators";
+import { classifyProbeFailure } from "./aggregator-providers";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -11,92 +13,124 @@ beforeAll(async () => {
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
-interface Call {
-  url: string;
-  headers: Record<string, string>;
+interface Opened {
+  url: unknown;
+  credentials: Record<string, string>;
+  transport: string;
 }
 
-/** A provider that answers whatever the test says, and records exactly what it was asked. */
-function stubProvider(answer: () => Promise<Response> | Response) {
-  const calls: Call[] = [];
-  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({ url: String(input), headers: { ...((init?.headers ?? {}) as Record<string, string>) } });
-    return answer();
-  }) as unknown as typeof fetch;
-  return { calls, fetchImpl };
+/** An MCP server that answers however the test says, and records exactly how it was opened. */
+function stubMcp(answer: () => McpToolDescriptor[]) {
+  const opened: Opened[] = [];
+  let closed = 0;
+  const connector: McpConnector = async (input) => {
+    opened.push({ url: input.config.url, credentials: { ...input.credentials }, transport: input.transport });
+    return {
+      listTools: async () => answer(),
+      callTool: async () => ({}),
+      close: async () => {
+        closed += 1;
+      },
+    };
+  };
+  return { opened, connector, closedCount: () => closed };
 }
 
-const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const refuses = (message: string): McpConnector => async () => {
+  throw new Error(message);
+};
 
-const service = (fetchImpl: typeof fetch) =>
+const tools = (count: number): McpToolDescriptor[] => Array.from({ length: count }, (_, i) => ({ name: `TOOL_${i}`, description: "", inputSchema: {} }));
+
+const service = (mcp: McpConnector) =>
   createAggregatorsService({
     db: ctx.db,
     log: { info: () => undefined, warn: () => undefined },
     secrets: { put: ctx.services.secrets.put, readValue: ctx.services.secrets.readValue, remove: ctx.services.secrets.remove },
-    fetchImpl,
+    mcp,
   });
 
 const row = async (companyId: string) => (await ctx.db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, companyId)))[0];
 
 describe("connecting an aggregator account", () => {
-  it("lists both providers before either is connected, so the page shows what could be connected", async () => {
+  it("lists both providers before either is connected, with the address each one will use", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const accounts = await service(stubProvider(() => json(200, {})).fetchImpl).list(company.id);
+    const accounts = await service(stubMcp(() => []).connector).list(company.id);
     expect(accounts.map((a) => a.provider)).toEqual(["composio", "arcade"]);
     expect(accounts.every((a) => a.status === "not_connected" && a.messageCode === "not_connected")).toBe(true);
-    expect(accounts.map((a) => a.secretKey)).toEqual(["COMPOSIO_API_KEY", "ARCADE_API_KEY"]);
-  });
-
-  it("asks Composio for its toolkits with the key in x-api-key, and reports the count", async () => {
-    const company = (await createCompany(ctx)) as { id: string };
-    const provider = stubProvider(() => json(200, { items: [{ slug: "github" }], total_items: 312, total_pages: 312, current_page: 1 }));
-    const account = await service(provider.fetchImpl).connect(company.id, "composio", "ck_live_example");
-
-    expect(provider.calls).toHaveLength(1);
-    expect(provider.calls[0]!.url).toBe("https://backend.composio.dev/api/v3.1/toolkits?limit=1");
-    expect(provider.calls[0]!.headers["x-api-key"]).toBe("ck_live_example");
-    expect(account).toMatchObject({ status: "connected", messageCode: "connected", catalogCount: 312, messageParams: { services: 312 } });
-  });
-
-  /** Arcade has no toolkits route and authenticates with a bearer token. Both were got wrong before the docs were read. */
-  it("asks Arcade for its apps with a bearer token", async () => {
-    const company = (await createCompany(ctx)) as { id: string };
-    const provider = stubProvider(() => json(200, { items: [], limit: 1, offset: 0, total_count: 48 }));
-    const account = await service(provider.fetchImpl).connect(company.id, "arcade", "arc_example");
-
-    expect(provider.calls[0]!.url).toBe("https://api.arcade.dev/v1/apps?limit=1");
-    expect(provider.calls[0]!.headers.authorization).toBe("Bearer arc_example");
-    expect(account).toMatchObject({ status: "connected", catalogCount: 48 });
+    // Composio has one address for everybody; an Arcade gateway is the operator's and has none until they say.
+    expect(accounts.map((a) => a.url)).toEqual(["https://connect.composio.dev/mcp", null]);
   });
 
   /**
-   * The security property this file exists for. Composio's 401 body echoes a masked fragment of the key you sent
-   * (`"Invalid API key: bog**c123"`). Nothing a provider says about a credential may reach our database, so the
-   * stored row is checked field by field rather than trusting that we happen not to have written it.
+   * The correction this file was rewritten for. Composio is an MCP server, and the key an operator holds is the
+   * consumer key from its "Sessions & API Key" page, sent as `x-consumer-api-key`. The first build asked
+   * `backend.composio.dev` for toolkits with an `x-api-key` and was refused every time with a key that was fine.
+   */
+  it("opens Composio's MCP endpoint with the consumer-key header, and counts what is there", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const mcp = stubMcp(() => tools(11));
+    const account = await service(mcp.connector).connect(company.id, "composio", { apiKey: "ck_example" });
+
+    expect(mcp.opened).toHaveLength(1);
+    expect(mcp.opened[0]).toMatchObject({ transport: "mcp_http", url: "https://connect.composio.dev/mcp" });
+    expect(mcp.opened[0]!.credentials).toEqual({ "headers.x-consumer-api-key": "ck_example" });
+    expect(account).toMatchObject({ status: "connected", messageCode: "connected", toolCount: 11, messageParams: { tools: 11 } });
+  });
+
+  it("opens an Arcade gateway with a bearer token, at the address the operator gave", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const mcp = stubMcp(() => tools(4));
+    const account = await service(mcp.connector).connect(company.id, "arcade", { apiKey: "arc_example", url: "https://api.arcade.dev/mcp/mine" });
+
+    expect(mcp.opened[0]).toMatchObject({ url: "https://api.arcade.dev/mcp/mine" });
+    expect(mcp.opened[0]!.credentials).toEqual({ "headers.authorization": "Bearer arc_example" });
+    expect(account).toMatchObject({ status: "connected", toolCount: 4, url: "https://api.arcade.dev/mcp/mine" });
+  });
+
+  /** Guessing an address for Arcade would refuse the operator for a reason they cannot see. Ask instead. */
+  it("refuses to guess an Arcade gateway, and says which field is missing", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    await expect(service(stubMcp(() => []).connector).connect(company.id, "arcade", { apiKey: "arc_example" })).rejects.toMatchObject({ details: { fields: [{ path: "url" }] } });
+    expect(await row(company.id)).toBeUndefined();
+  });
+
+  it("remembers the gateway, so a recheck does not ask for it again", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const mcp = stubMcp(() => tools(4));
+    const svc = service(mcp.connector);
+    await svc.connect(company.id, "arcade", { apiKey: "arc", url: "https://api.arcade.dev/mcp/mine" });
+    await svc.recheck(company.id, "arcade");
+    expect(mcp.opened.map((o) => o.url)).toEqual(["https://api.arcade.dev/mcp/mine", "https://api.arcade.dev/mcp/mine"]);
+  });
+
+  /**
+   * The security property this file exists for. A provider's refusal carries its own prose, and over MCP it
+   * carries the whole response body; Composio's REST refusals quote a masked fragment of the key back at you.
+   * None of it may reach our database, so the stored row is checked field by field.
    */
   it("keeps nothing the provider said about the key, and nothing of the key itself", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const provider = stubProvider(() => json(401, { error: { message: "Invalid API key: sec**9999", code: 801, slug: "APIKey_InvalidAPIKey", status: 401 } }));
-    const account = await service(provider.fetchImpl).connect(company.id, "composio", "secret_key_9999");
+    const account = await service(refuses('Error POSTing to endpoint: {"error":"Invalid API key: sec**9999","status":401}')).connect(company.id, "composio", { apiKey: "secret_key_9999" });
 
     expect(account).toMatchObject({ status: "rejected", messageCode: "key_rejected", messageParams: {} });
     const stored = JSON.stringify(await row(company.id));
     expect(stored).not.toContain("secret_key_9999");
     expect(stored).not.toContain("sec**9999");
-    expect(stored).not.toContain("APIKey_InvalidAPIKey");
     expect(stored).not.toContain("Invalid API key");
+    expect(stored).not.toContain("POSTing");
   });
 
-  /** A refused key is still the operator's key: it stays stored so they can look at it, recheck it, or replace it. */
-  it("stores the key even when the check refuses it, so a recheck is possible", async () => {
+  /** A refused key is still the operator's key: it stays stored so they can recheck it or replace it. */
+  it("stores the key even when the handshake refuses it, so a recheck is possible", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    await service(stubProvider(() => json(401, {})).fetchImpl).connect(company.id, "composio", "wrong-at-first");
+    await service(refuses("401 Unauthorized")).connect(company.id, "composio", { apiKey: "wrong-at-first" });
     expect(await ctx.services.secrets.readValue(company.id, "COMPOSIO_API_KEY")).toBe("wrong-at-first");
 
-    const good = stubProvider(() => json(200, { total_items: 7 }));
-    const account = await service(good.fetchImpl).recheck(company.id, "composio");
-    expect(good.calls[0]!.headers["x-api-key"]).toBe("wrong-at-first");
-    expect(account).toMatchObject({ status: "connected", catalogCount: 7 });
+    const good = stubMcp(() => tools(7));
+    const account = await service(good.connector).recheck(company.id, "composio");
+    expect(good.opened[0]!.credentials).toEqual({ "headers.x-consumer-api-key": "wrong-at-first" });
+    expect(account).toMatchObject({ status: "connected", toolCount: 7 });
   });
 
   /**
@@ -105,42 +139,58 @@ describe("connecting an aggregator account", () => {
    */
   it("a later failure keeps the last good count rather than zeroing it", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const svc = service(stubProvider(() => json(200, { total_items: 312 })).fetchImpl);
-    await svc.connect(company.id, "composio", "k");
-
-    const down = service(
-      stubProvider(() => {
-        throw new TypeError("fetch failed");
-      }).fetchImpl,
-    );
-    const account = await down.recheck(company.id, "composio");
-    expect(account).toMatchObject({ status: "unreachable", messageCode: "unreachable", catalogCount: 312 });
+    await service(stubMcp(() => tools(11)).connector).connect(company.id, "composio", { apiKey: "k" });
+    const account = await service(refuses("fetch failed")).recheck(company.id, "composio");
+    expect(account).toMatchObject({ status: "unreachable", messageCode: "unreachable", toolCount: 11 });
   });
 
-  /** A provider that is up but unhappy is not a key that is wrong, and the operator must not be sent to rotate one. */
-  it("tells a 503 apart from a refused key", async () => {
+  it("closes the session it opened, success or failure", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const account = await service(stubProvider(() => json(503, { error: "down" })).fetchImpl).connect(company.id, "arcade", "k");
-    expect(account).toMatchObject({ status: "unreachable", messageCode: "provider_error", messageParams: { status: 503 } });
+    const mcp = stubMcp(() => tools(2));
+    await service(mcp.connector).connect(company.id, "composio", { apiKey: "k" });
+    expect(mcp.closedCount()).toBe(1);
   });
 
   it("disconnecting takes the key out of the vault and the row with it", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const svc = service(stubProvider(() => json(200, { total_items: 3 })).fetchImpl);
-    await svc.connect(company.id, "composio", "k");
+    const svc = service(stubMcp(() => tools(3)).connector);
+    await svc.connect(company.id, "composio", { apiKey: "k" });
 
     const account = await svc.disconnect(company.id, "composio");
-    expect(account).toMatchObject({ status: "not_connected", messageCode: "not_connected", catalogCount: null });
+    expect(account).toMatchObject({ status: "not_connected", messageCode: "not_connected", toolCount: null });
     expect(await ctx.services.secrets.readValue(company.id, "COMPOSIO_API_KEY")).toBeNull();
     expect(await row(company.id)).toBeUndefined();
   });
 
   it("connecting again replaces the key rather than making a second account", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    const svc = service(stubProvider(() => json(200, { total_items: 1 })).fetchImpl);
-    await svc.connect(company.id, "composio", "first");
-    await svc.connect(company.id, "composio", "second");
+    const svc = service(stubMcp(() => tools(1)).connector);
+    await svc.connect(company.id, "composio", { apiKey: "first" });
+    await svc.connect(company.id, "composio", { apiKey: "second" });
     expect(await ctx.db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, company.id))).toHaveLength(1);
     expect(await ctx.services.secrets.readValue(company.id, "COMPOSIO_API_KEY")).toBe("second");
+  });
+});
+
+/**
+ * Without a status code to read, the only signal is the transport's message. Being wrong in the careless
+ * direction — calling a provider outage a bad key — sends an operator to rotate a credential that works, so
+ * anything unrecognised has to land on `provider_error`.
+ */
+describe("reading a failed handshake", () => {
+  it.each([
+    ['Error POSTing to endpoint: {"error":"Authorization required"}', "key_rejected"],
+    ["HTTP 401", "key_rejected"],
+    ["Request failed with status 403", "key_rejected"],
+    ["Invalid API key: abc**def", "key_rejected"],
+    ["fetch failed", "unreachable"],
+    ["connect ECONNREFUSED 127.0.0.1:443", "unreachable"],
+    ["getaddrinfo ENOTFOUND connect.composio.dev", "unreachable"],
+    ["The operation was aborted", "unreachable"],
+    ["Error POSTing to endpoint: {\"error\":\"internal\"} 503", "provider_error"],
+    ["Unexpected end of JSON input", "provider_error"],
+    ["something nobody has seen before", "provider_error"],
+  ])("%s reads as %s", (message, expected) => {
+    expect(classifyProbeFailure(new Error(message))).toBe(expected);
   });
 });

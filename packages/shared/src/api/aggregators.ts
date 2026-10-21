@@ -26,11 +26,11 @@ export type AggregatorStatus = z.infer<typeof AggregatorStatus>;
 export const AGGREGATOR_MESSAGE_CODES = [
   /** Never checked, or the key was removed. */
   "not_connected",
-  /** The provider answered and the account is usable. Params: `services`. */
+  /** The handshake succeeded. Params: `tools`. */
   "connected",
-  /** The provider answered and refused the key: 401 or 403. */
+  /** The provider answered and refused the credential. */
   "key_rejected",
-  /** The provider answered with something else — a 500, a 429, a body we could not read. Params: `status`. */
+  /** The provider answered with something we could not use, and it was not about the key. */
   "provider_error",
   /** No answer at all: DNS, connection refused, or our own timeout. */
   "unreachable",
@@ -47,13 +47,13 @@ export const AggregatorAccount = z
     status: AggregatorStatus,
     /** Which vault key holds the credential. The name, so this page and the Secrets page agree; never the value. */
     secretKey: SecretKey,
-    /** What the provider calls this account, in its own words. Null until one check has succeeded. */
-    accountLabel: z.string().nullable(),
-    /**
-     * How many services the account can reach, as the provider last reported. Composio counts toolkits and Arcade
-     * counts apps; they are the same question asked of two catalogues, which is why this is not named after either.
+        /**
+     * The MCP endpoint this account was checked against. Composio has one address for everybody and it is
+     * prefilled; an Arcade gateway is created by the operator, so theirs is the only one that exists.
      */
-    catalogCount: z.number().int().nonnegative().nullable(),
+    url: z.string().nullable(),
+    /** How many tools the endpoint exposed at the last check — the same handshake a tool catalogue reads. */
+    toolCount: z.number().int().nonnegative().nullable(),
     messageCode: AggregatorMessageCode,
     messageParams: AggregatorMessageParams.default({}),
     checkedAt: z.iso.datetime().nullable(),
@@ -67,5 +67,11 @@ export const AggregatorAccountList = z.object({ items: z.array(AggregatorAccount
  * The one request in this file that carries a credential, and it is write-only: the key goes to the vault and the
  * response is an `AggregatorAccount`, which has no field it could come back in.
  */
-export const AggregatorAccountConnect = z.object({ apiKey: z.string().trim().min(1).max(4096) }).meta({ id: "AggregatorAccountConnect" });
+export const AggregatorAccountConnect = z
+  .object({
+    apiKey: z.string().trim().min(1).max(4096),
+    /** Omitted where the provider has a default. Required for Arcade, whose gateway only the operator knows. */
+    url: z.url().max(2048).optional(),
+  })
+  .meta({ id: "AggregatorAccountConnect" });
 export type AggregatorAccountConnect = z.infer<typeof AggregatorAccountConnect>;

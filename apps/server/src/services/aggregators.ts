@@ -1,32 +1,32 @@
 import { and, asc, eq } from "drizzle-orm";
 import { aggregatorAccounts, newId, type Database } from "@hindsight-os/db";
 import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus } from "@hindsight-os/shared";
-import { NotFoundError } from "../errors";
+import type { McpConnector } from "../mcp/client";
+import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
-import { AGGREGATOR_DESCRIPTORS, PROBE_TIMEOUT_MS, type AggregatorProbe } from "./aggregator-providers";
+import { AGGREGATOR_DESCRIPTORS, PROBE_TIMEOUT_MS, probeAggregator, type AggregatorProbe } from "./aggregator-providers";
 
 export interface AggregatorsServiceDeps {
   db: Database;
-  /** Only the two methods this needs, so nothing here can reach the rest of the vault. */
+  /** Only the three methods this needs, so nothing here can reach the rest of the vault. */
   secrets: { put(companyId: string, key: string, value: string): Promise<void>; readValue(companyId: string, key: string): Promise<string | null>; remove(companyId: string, key: string): Promise<void> };
   log: { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void };
-  /** Injected so a test can answer for Composio without a network, and so the timeout is ours rather than Node's. */
-  fetchImpl?: typeof fetch;
+  /** The same connector the tool layer uses: an aggregator is an MCP server, and this is how we open one. */
+  mcp: McpConnector;
 }
 
 type Row = typeof aggregatorAccounts.$inferSelect;
 
 /** A probe's outcome, turned into the two columns the page reads: a status and a message code. */
 function outcome(probe: AggregatorProbe): { status: AggregatorStatus; messageCode: AggregatorMessageCode; messageParams: Record<string, string | number> } {
-  if (probe.ok) return { status: "connected", messageCode: "connected", messageParams: { services: probe.catalogCount ?? 0 } };
-  // A refused key is the operator's problem; everything else is the provider's, and the two must not read alike.
+  if (probe.ok) return { status: "connected", messageCode: "connected", messageParams: { tools: probe.toolCount } };
+  // A refused credential is the operator's problem; everything else is the provider's, and the two must not read alike.
   if (probe.code === "key_rejected") return { status: "rejected", messageCode: "key_rejected", messageParams: {} };
   return { status: "unreachable", messageCode: probe.code, messageParams: probe.params };
 }
 
 export function createAggregatorsService(deps: AggregatorsServiceDeps) {
   const { db } = deps;
-  const fetchImpl = deps.fetchImpl ?? fetch;
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -36,8 +36,8 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     provider,
     status: (row?.status ?? "not_connected") as AggregatorStatus,
     secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey,
-    accountLabel: row?.accountLabel ?? null,
-    catalogCount: row?.catalogCount ?? null,
+    url: row?.url ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl,
+    toolCount: row?.toolCount ?? null,
     messageCode: (row?.messageCode ?? "not_connected") as AggregatorMessageCode,
     messageParams: row?.messageParams ?? {},
     checkedAt: row?.checkedAt?.toISOString() ?? null,
@@ -45,37 +45,41 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
   });
 
   const rows = async (companyId: string): Promise<Row[]> => db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, companyId)).orderBy(asc(aggregatorAccounts.provider));
+  const findRow = async (companyId: string, provider: AggregatorProvider): Promise<Row | undefined> =>
+    (await db.select().from(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.provider, provider))))[0];
 
-  async function check(companyId: string, provider: AggregatorProvider, apiKey: string): Promise<AggregatorProbe> {
+  /**
+   * Where to look. A provider with a fixed address needs nothing from the operator; a gateway is theirs, and
+   * asking for it is better than guessing an address that will refuse them for a reason they cannot see.
+   */
+  function resolveUrl(provider: AggregatorProvider, supplied: string | undefined, existing: string | null | undefined): string {
+    const url = supplied ?? existing ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl;
+    if (!url) throw new ValidationError("This provider needs the address of your own gateway", { fields: [{ path: "url", message: "Enter the MCP gateway URL from your account" }] });
+    return url;
+  }
+
+  async function check(provider: AggregatorProvider, apiKey: string, url: string): Promise<AggregatorProbe> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     try {
-      return await AGGREGATOR_DESCRIPTORS[provider].check(apiKey, fetchImpl, controller.signal);
+      return await probeAggregator({ provider, apiKey, url, connector: deps.mcp, signal: controller.signal });
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** Every write lands in one upsert so a provider is never half-connected: the key, the state and the check move together. */
-  async function save(companyId: string, provider: AggregatorProvider, probe: AggregatorProbe): Promise<AggregatorAccount> {
+  /** Every write lands in one upsert, so a provider is never half-connected: the address, the state and the check move together. */
+  async function save(companyId: string, provider: AggregatorProvider, url: string, probe: AggregatorProbe): Promise<AggregatorAccount> {
     const { status, messageCode, messageParams } = outcome(probe);
-    const values = {
-      status,
-      messageCode,
-      messageParams,
-      accountLabel: probe.ok ? probe.accountLabel : undefined,
-      catalogCount: probe.ok ? probe.catalogCount : undefined,
-      checkedAt: new Date(),
-      updatedAt: new Date(),
-    };
+    const common = { status, messageCode, messageParams, url, checkedAt: new Date(), updatedAt: new Date() };
     const [row] = await db
       .insert(aggregatorAccounts)
-      .values({ id: newId(), companyId, provider, secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey, ...values, accountLabel: values.accountLabel ?? null, catalogCount: values.catalogCount ?? null })
+      .values({ id: newId(), companyId, provider, secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey, toolCount: probe.ok ? probe.toolCount : null, ...common })
       .onConflictDoUpdate({
         target: [aggregatorAccounts.companyId, aggregatorAccounts.provider],
-        // A failed check leaves the last good label and count alone: they were true when they were written, and
-        // blanking them turns "we could not reach Composio" into "you have nothing", which is a different claim.
-        set: values.accountLabel === undefined ? { status, messageCode, messageParams, checkedAt: values.checkedAt, updatedAt: values.updatedAt } : values,
+        // A failed check leaves the last good count alone: it was true when it was written, and blanking it turns
+        // "we could not reach Composio" into "you have nothing", which is a different claim.
+        set: probe.ok ? { ...common, toolCount: probe.toolCount } : common,
       })
       .returning();
     return toAccount(provider, row);
@@ -95,13 +99,14 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
      * Checking first and storing on success would be tidier and is wrong: a key that works but cannot be saved
      * leaves the operator looking at a success they do not have, and a provider that is briefly down would refuse
      * a key that is perfectly good. So the key is kept — it is the operator's, and they typed it deliberately —
-     * and the state records what the check actually found.
+     * and the row records what the check actually found.
      */
-    async connect(companyId: string, provider: AggregatorProvider, apiKey: string): Promise<AggregatorAccount> {
+    async connect(companyId: string, provider: AggregatorProvider, input: { apiKey: string; url?: string | undefined }): Promise<AggregatorAccount> {
       await requireCompany(companyId);
-      await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, apiKey);
-      const probe = await check(companyId, provider, apiKey);
-      const account = await save(companyId, provider, probe);
+      const url = resolveUrl(provider, input.url, (await findRow(companyId, provider))?.url);
+      await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, input.apiKey);
+      const probe = await check(provider, input.apiKey, url);
+      const account = await save(companyId, provider, url, probe);
       // The key is not a field here and never will be; `ok` is the only thing about it worth recording.
       deps.log.info("aggregator account connected", { companyId, provider, ok: probe.ok, status: account.status });
       return account;
@@ -112,7 +117,8 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       await requireCompany(companyId);
       const apiKey = await deps.secrets.readValue(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey);
       if (!apiKey) throw new NotFoundError("No account is connected for this provider", { provider });
-      return save(companyId, provider, await check(companyId, provider, apiKey));
+      const url = resolveUrl(provider, undefined, (await findRow(companyId, provider))?.url);
+      return save(companyId, provider, url, await check(provider, apiKey, url));
     },
 
     /** Disconnect: the key leaves the vault and the row goes back to never-connected rather than to a failure. */

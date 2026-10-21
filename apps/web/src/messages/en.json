@@ -910,12 +910,15 @@
     },
     "accounts": {
       "title": "Your accounts",
-      "subtitle": "Connect an aggregator once and everything it offers becomes available to your agents.",
+      "subtitle": "Connect an aggregator once and every tool it exposes becomes available to your agents.",
       "provider": {
         "composio": "Composio",
         "arcade": "Arcade"
       },
-      "blurb": "Thousands of services, reached through your {name} account.",
+      "blurb": {
+        "composio": "Your apps, reached through Composio's MCP endpoint.",
+        "arcade": "The tools on your own Arcade gateway."
+      },
       "status": {
         "not_connected": "Not connected",
         "connected": "Connected",
@@ -924,9 +927,9 @@
       },
       "message": {
         "not_connected": "No account yet. Connect one to see what it offers.",
-        "connected": "{services, plural, =0 {Working, though this account reaches nothing yet.} one {Working. # service available.} other {Working. # services available.}}",
-        "key_rejected": "{name} refused that key. Check you copied all of it and that it has not been revoked.",
-        "provider_error": "{name} answered with an error ({status}). Your key is probably fine; try again shortly.",
+        "connected": "{tools, plural, =0 {Connected, though this endpoint exposes no tools yet.} one {Connected. # tool available.} other {Connected. # tools available.}}",
+        "key_rejected": "{name} refused that key. Check it is the right kind of key, copied whole, and not revoked.",
+        "provider_error": "{name} answered with something we could not use. Your key is probably fine; try again shortly.",
         "unreachable": "Could not reach {name}. Check this machine's connection, then try again."
       },
       "checkedAt": "Checked {when}",
@@ -937,14 +940,19 @@
       "disconnect": "Disconnect",
       "dialog": {
         "heading": "Connect {name}",
-        "description": "The key is stored in this company's vault and used by the server when an agent calls a tool. It is never shown again, and never reaches an agent.",
+        "description": "The key is stored in this company's vault and used by the server when it opens a session. It is never shown again, and never reaches an agent.",
         "apiKey": "{name} API key",
         "apiKeyPlaceholder": "Paste the key",
         "where": "Where do I find my key?",
         "cancel": "Cancel",
         "submit": "Connect",
         "submitting": "Connecting…"
-      }
+      },
+      "url": "MCP endpoint",
+      "urlHelpComposio": "Composio uses one address for every account. Change it only if Composio told you to.",
+      "urlHelpArcade": "Create a gateway in Arcade, choose its tools, and paste its URL here.",
+      "keyHelpComposio": "This is the key on Composio's Sessions & API Key page — the one it says to send as x-consumer-api-key. A project API key from the REST docs will not work here.",
+      "keyHelpArcade": "An Arcade API key, sent as a bearer token to your gateway."
     }
   },
   "tools": {

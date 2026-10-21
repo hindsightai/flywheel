@@ -21,7 +21,7 @@ const connectRoute = createRoute({
   method: "put",
   path: "/api/v1/companies/{companyId}/aggregators/{provider}",
   tags,
-  summary: "Store this company's key for an aggregator and check it",
+  summary: "Store this company's key for an aggregator and check it against its MCP endpoint",
   request: { params: ProviderParam, body: { required: true, content: { "application/json": { schema: AggregatorAccountConnect } } } },
   responses: {
     200: { description: "Stored, with what the check found", content: { "application/json": { schema: AggregatorAccount } } },
@@ -57,7 +57,7 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService }) {
   app.openapi(listRoute, async (c) => c.json({ items: await deps.aggregators.list(c.req.valid("param").companyId) }, 200));
   app.openapi(connectRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");
-    return c.json(await deps.aggregators.connect(companyId, provider, c.req.valid("json").apiKey), 200);
+    return c.json(await deps.aggregators.connect(companyId, provider, c.req.valid("json")), 200);
   });
   app.openapi(recheckRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");
