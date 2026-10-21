@@ -66,18 +66,38 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
   const patch = usePatchChatEndpoint(companyId);
   const set = (field: "allowDirectMessages" | "requireAtMention" | "allowGroupChats" | "allowUnlinkedPeople", next: boolean) =>
     patch.mutate({ id: endpoint.id, patch: { [field]: next } }, { onError: (err) => toastError(err) });
+  /**
+   * Which rules this provider actually has. Email has no mention to require, and a switch for a rule the server
+   * stores `false` and never reads would be a control that does nothing — worse than an absent one, because an
+   * operator would believe they had turned something on.
+   */
+  const rules = (
+    [
+      ["allowUnlinkedPeople", endpoint.allowUnlinkedPeople],
+      ["requireAtMention", endpoint.requireAtMention],
+      ["allowDirectMessages", endpoint.allowDirectMessages],
+      ["allowGroupChats", endpoint.allowGroupChats],
+    ] as const
+  ).filter(([field]) => !(endpoint.provider === "email" && field === "requireAtMention"));
 
   return (
     <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
       <div className="flex items-start gap-3">
-        <ConnectorLogo slug="slack" name={t("provider.slack")} />
+        <ConnectorLogo slug={endpoint.provider} name={t(`provider.${endpoint.provider}`)} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {/* Who speaks here, said in the heading rather than in a detail row. It is the point of the card. */}
             <span className="text-[14px] font-medium text-foreground">{t("speaksAs", { agent: endpoint.agentName })}</span>
             <Badge variant={TONE[endpoint.status]}>{t(`status.${endpoint.status}`)}</Badge>
           </div>
-          <p className="text-[13px] leading-[19px] text-muted-foreground">{endpoint.providerAccountLabel ? t("inWorkspace", { workspace: endpoint.providerAccountLabel }) : t("provider.slack")}</p>
+          {/* Where this door is, in the provider's own terms: a workspace, or the address mail arrives at. */}
+          <p className="text-[13px] leading-[19px] text-muted-foreground">
+            {!endpoint.providerAccountLabel
+              ? t(`provider.${endpoint.provider}`)
+              : endpoint.provider === "email"
+                ? t("inInbox", { address: endpoint.providerAccountLabel })
+                : t("inWorkspace", { workspace: endpoint.providerAccountLabel })}
+          </p>
         </div>
         <Switch
           id={`channel-${endpoint.id}-live`}
@@ -94,14 +114,7 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
         agents work, and "allow unlinked people" on its own does not say that.
       */}
       <ul className="flex flex-col gap-2 border-t border-border/60 pt-3">
-        {(
-          [
-            ["allowUnlinkedPeople", endpoint.allowUnlinkedPeople],
-            ["requireAtMention", endpoint.requireAtMention],
-            ["allowDirectMessages", endpoint.allowDirectMessages],
-            ["allowGroupChats", endpoint.allowGroupChats],
-          ] as const
-        ).map(([field, value]) => (
+        {rules.map(([field, value]) => (
           <li key={field} className="flex items-start gap-3">
             <Switch id={`channel-${endpoint.id}-${field}`} checked={value} disabled={patch.isPending} onCheckedChange={(next) => set(field, next)} />
             <div className="min-w-0">

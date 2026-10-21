@@ -11,10 +11,14 @@ import { SecretKey } from "./secrets";
  */
 
 /**
- * One provider, because one is what this slice can actually serve. Naming GitHub and email here would put values
- * in a check constraint that no adapter answers, which reads as a promise on the Connectors page and is not one.
+ * Two providers, because two is what this product can actually serve. Naming a third here would put a value in a
+ * check constraint that no adapter answers, which reads as a promise on the Connectors page and is not one.
+ *
+ * `email` is AgentMail, and it is a provider on this model rather than a system beside it: a mail thread is a
+ * conversation, an arriving message is a delivery, and the pairing of their message to our comment is a message
+ * link. The one thing it does not share is evidence of who is speaking — see `ChatEmailInstall`.
  */
-export const CHAT_PROVIDERS = ["slack"] as const;
+export const CHAT_PROVIDERS = ["slack", "email"] as const;
 export const ChatProvider = z.enum(CHAT_PROVIDERS);
 export type ChatProvider = z.infer<typeof ChatProvider>;
 
@@ -200,6 +204,45 @@ export type ChatSlackInstallStart = z.infer<typeof ChatSlackInstallStart>;
 /** Where to send the operator's browser, and the endpoint the callback will finish. */
 export const ChatSlackInstallStarted = z.object({ endpointId: Id, authorizationUrl: z.url() }).meta({ id: "ChatSlackInstallStarted" });
 export type ChatSlackInstallStarted = z.infer<typeof ChatSlackInstallStarted>;
+
+/**
+ * Connect an AgentMail inbox, in one request. There is no browser half: AgentMail is opened with an API key the
+ * operator already holds, not an OAuth dance, so there is nothing for a callback to finish.
+ *
+ * Two fields are missing on purpose.
+ *
+ * `requireAtMention` is absent because email has no mention. A message arrives addressed to this inbox or it does
+ * not arrive at all, and a rule matched against the body — a name in the text — would be a rule any sender can
+ * satisfy by typing a word. The endpoint stores it `false` and the page does not offer it.
+ *
+ * And nothing here links anybody. A Slack install knows who authorized the app and links that one person on that
+ * evidence; connecting a mailbox with an API key produces no such person — no mail has arrived, and an API key
+ * says which AgentMail account we hold, never which human is at a keyboard. So the operator's own first email is
+ * a stranger's until they link the address, and `allowUnlinkedPeople` is the only thing that decides whether a
+ * stranger's mail becomes work. Inventing an auto-link from, say, the operator's account email would be reading
+ * a forgeable `From` as proof of identity, which is the one thing this provider must never do.
+ */
+export const ChatEmailInstall = z
+  .object({
+    /** The agent that answers this mailbox. Required: a door with nobody behind it answers nobody. */
+    agentId: Id,
+    /** Straight to the vault and bound to this endpoint's tool connection. Never a column, never in a response. */
+    apiKey: z.string().trim().min(1).max(4096),
+    /** The AgentMail inbox this channel is. Replies come from it, and per-conversation addresses are built on it. */
+    address: z.email().max(254),
+    /**
+     * The door. For email these two read as "mail addressed to us alone" and "mail where other people are also
+     * on the thread" — being cc'd into somebody else's correspondence is a different decision from being written
+     * to, and an operator who wants one and not the other can have that.
+     */
+    allowDirectMessages: z.boolean().default(true),
+    allowGroupChats: z.boolean().default(false),
+    /** Off by default, as everywhere. On, mail from any address at all can open work here. */
+    allowUnlinkedPeople: z.boolean().default(false),
+  })
+  .strict()
+  .meta({ id: "ChatEmailInstall" });
+export type ChatEmailInstall = z.infer<typeof ChatEmailInstall>;
 
 /** Changing the door after the fact, or who answers it. Every field optional; nothing here can carry a credential. */
 export const ChatEndpointPatch = z

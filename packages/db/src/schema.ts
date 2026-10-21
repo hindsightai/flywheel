@@ -1825,14 +1825,28 @@ export const chatEndpoints = hos.table(
       .notNull()
       .references(() => agents.id, { onDelete: "restrict" }),
     status: text("status").notNull().default("draft"),
-    /** The Slack workspace, as Slack identifies and labels it. Metadata the operator reads, not a credential. */
+    /**
+     * The account this channel is installed into, as the provider identifies and labels it: a Slack workspace,
+     * or the AgentMail organization an inbox belongs to. Metadata the operator reads, not a credential.
+     */
     providerAccountId: text("provider_account_id"),
     providerAccountLabel: text("provider_account_label"),
+    /**
+     * The identity this channel speaks as, in the provider's own terms: a Slack bot user id, or the address of
+     * the AgentMail inbox. For email it is also the base the per-conversation reply address is built from, which
+     * is why one column serves both — "who this door answers as" is the same question in either provider.
+     */
     botExternalId: text("bot_external_id"),
     botDisplayName: text("bot_display_name"),
     botTokenSecretKey: text("bot_token_secret_key").notNull(),
     signingSecretKey: text("signing_secret_key").notNull(),
-    clientSecretKey: text("client_secret_key").notNull(),
+    /**
+     * Nullable, because only an OAuth install has one. Slack's three credentials include a client secret that
+     * mints the bot token; an email endpoint is opened with an API key the operator already holds, and there is
+     * no second credential behind it. A key name stored for a credential that does not exist would be a claim
+     * the vault cannot answer, so the column says "no such credential" rather than naming a missing one.
+     */
+    clientSecretKey: text("client_secret_key"),
     /** Not a credential: it travels in the authorization URL the operator's own browser follows. */
     providerClientId: text("provider_client_id"),
     /** The handle for an install in flight. It is the only thing about this row that travels through a browser. */
@@ -1865,7 +1879,7 @@ export const chatEndpoints = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_endpoints_provider", sql`${t.provider} in ('slack')`),
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'email')`),
     check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
     check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
     check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
@@ -1913,7 +1927,7 @@ export const chatExternalPrincipals = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_external_principals_provider", sql`${t.provider} in ('slack')`),
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'email')`),
     check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
     uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
   ],
@@ -1956,8 +1970,8 @@ export const chatIdentityLinks = hos.table(
 );
 
 /**
- * One thread or DM, and the task it is. A conversation is not a view onto a task — it is the binding that makes
- * a reply in Slack an event on that task, and a comment on that task a message in Slack.
+ * One thread, DM or mail thread, and the task it is. A conversation is not a view onto a task — it is the
+ * binding that makes a reply out there an event on that task, and a comment on that task a message out there.
  *
  * `external_thread_id` is `''` rather than null for a conversation with no thread above it, because the unique
  * index below is how a second message finds the first one's task, and null is not equal to null.
@@ -1976,6 +1990,21 @@ export const chatConversations = hos.table(
     externalConversationId: text("external_conversation_id").notNull(),
     externalThreadId: text("external_thread_id").notNull().default(""),
     externalLabel: text("external_label").notNull().default(""),
+    /**
+     * The thing a reply carries that says which task it belongs to, for a provider that has no thread of its own
+     * to carry it.
+     *
+     * Email is that provider. This token goes into the local part of the address an agent's reply comes *from*
+     * (`support+<token>@…`), so the addressing a mail client does on its own is the routing: a reply, a
+     * reply-all, and a reply to a forwarded copy all aim at the address they are answering, and that address
+     * holds the token. Null for Slack, which has `external_thread_id` and needs none.
+     *
+     * It is 26 hex characters of `randomBytes` and not the task id, for two reasons. It travels across the open
+     * internet in a header anybody downstream of the recipient can read, and an internal id in an address is a
+     * handle on a row; and a guessable one would let a stranger aim mail at a task they were never part of,
+     * which is the one thing the routing must not permit.
+     */
+    routingToken: text("routing_token"),
     providerUrl: text("provider_url"),
     isDirectMessage: boolean("is_direct_message").notNull().default(false),
     state: text("state").notNull().default("active"),
@@ -1986,6 +2015,13 @@ export const chatConversations = hos.table(
   (t) => [
     check("chat_conversations_state", sql`${t.state} in ('active', 'completed', 'unavailable')`),
     uniqueIndex("chat_conversations_thread_uq").on(t.endpointId, t.externalConversationId, t.externalThreadId),
+    /**
+     * The token is how an inbound address resolves to a conversation, so two conversations on one endpoint must
+     * never share one. Scoped to the endpoint rather than global because the lookup already knows its endpoint —
+     * the URL segment named it and its signature was checked — and a token that resolved across endpoints would
+     * let mail to one company's door land on another's task.
+     */
+    uniqueIndex("chat_conversations_routing_token_uq").on(t.endpointId, t.routingToken),
     index("chat_conversations_company_task_idx").on(t.companyId, t.taskId),
   ],
 );

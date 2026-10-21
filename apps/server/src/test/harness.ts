@@ -17,6 +17,7 @@ import type { PtyChild } from "../services/claude-login";
 import type { ExecResult, HarnessProbeDeps } from "../services/harnesses";
 import { createFakeMcp } from "./fake-mcp";
 import { createFakeSlack } from "./fake-slack";
+import { createFakeAgentMail } from "./fake-agentmail";
 import { createFakeProvider } from "./fake-provider";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -87,6 +88,12 @@ export interface TestContext {
    * refused token, and read `posted` back to see what the agent actually said. Nothing leaves the process.
    */
   fakeSlack: ReturnType<typeof createFakeSlack>;
+  /**
+   * The mail provider every email channel talks to: `failReplies()` a refused key, `failInstall()` a connect that
+   * does not finish, and read `replies` back to see what the agent actually sent and which address it came from.
+   * Nothing leaves the process and no mail is ever sent.
+   */
+  fakeAgentMail: ReturnType<typeof createFakeAgentMail>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -184,6 +191,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const fakeMcp = createFakeMcp();
   // The workspace on the other side of every channel, injected for the same reason the fake connector is.
   const fakeSlack = createFakeSlack();
+  // And the mailbox on the other side of every email channel, for the same reason.
+  const fakeAgentMail = createFakeAgentMail();
   const deps = {
     log: silentLog,
     db: t.db,
@@ -195,6 +204,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     spawnPty: () => claudePty,
     mcp: fakeMcp.connector,
     slack: fakeSlack.client,
+    agentmail: fakeAgentMail.client,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
@@ -234,6 +244,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeMcp,
     fakeProvider,
     fakeSlack,
+    fakeAgentMail,
     claudePty,
     harnessesWith(...binaries) {
       const found = new Map(binaries.map((b) => [b.binary, b]));
@@ -261,6 +272,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       fakeMcp.reset();
       fakeProvider.reset();
       fakeSlack.reset();
+      fakeAgentMail.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
       ctx.claudePty = claudePty;

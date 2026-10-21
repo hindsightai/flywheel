@@ -129,9 +129,16 @@
       "breakpoints": true
     },
     {
+      "idx": 19,
+      "version": "7",
+      "when": 1792616952605,
+      "tag": "0019_email_channels",
+      "breakpoints": true
+    },
+    {
       "idx": 22,
       "version": "7",
-      "when": 1792616915930,
+      "when": 1792616952606,
       "tag": "0022_which_apps_are_authorized",
       "breakpoints": true
     }

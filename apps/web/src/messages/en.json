@@ -972,8 +972,10 @@
       "live": "Listening",
       "speaksAs": "{agent} answers here",
       "inWorkspace": "In the {workspace} Slack workspace",
+      "inInbox": "Mail to {address} reaches this agent",
       "provider": {
-        "slack": "Slack"
+        "slack": "Slack",
+        "email": "Email"
       },
       "status": {
         "draft": "Not finished",
@@ -986,7 +988,7 @@
         "install_pending": "Finish the install in the Slack tab that opened. Nothing is read until you do.",
         "listening": "Listening. Messages here reach this agent, under the rules below.",
         "paused": "Paused. Nothing sent here is read.",
-        "token_rejected": "Slack refused this channel's token. Install it again to get a new one.",
+        "token_rejected": "This channel's credential was refused. Connect it again to get a new one.",
         "last_event_failed": "The last message could not be handled ({code}). Newer ones are still being read.",
         "archived": "Archived. Its past conversations are kept."
       },
@@ -997,10 +999,10 @@
         "allowGroupChats": "Take messages in channels"
       },
       "ruleHint": {
-        "allowUnlinkedPeople": "On, anyone in the workspace can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away.",
-        "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there.",
-        "allowDirectMessages": "A private message to the agent becomes a task of its own.",
-        "allowGroupChats": "A thread in a channel the agent is in becomes a task, and its replies become comments."
+        "allowUnlinkedPeople": "On, anyone who can reach this channel can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away. An email address is especially easy to put on a message, so leaving this off matters most on an inbox.",
+        "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there — and mail has no mention at all, so it does not apply to an inbox.",
+        "allowDirectMessages": "A message to the agent alone — a direct message, or mail written only to its inbox — becomes a task of its own.",
+        "allowGroupChats": "A conversation with other people on it — a thread in a channel, or mail you were copied into — becomes a task, and its replies become comments."
       },
       "install": {
         "heading": "Add a Slack channel",

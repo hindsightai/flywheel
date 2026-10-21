@@ -100,10 +100,23 @@ describe("the channels on the Connectors page", () => {
     expect(patch.body).toEqual({ allowUnlinkedPeople: true });
   });
 
-  it("says a token Slack refused is something to do something about", async () => {
+  /** The sentence is the provider's own no longer: a refused credential reads the same whoever refused it. */
+  it("says a refused credential is something to do something about", async () => {
     open([endpoint({ status: "attention", messageCode: "token_rejected" })]);
     expect(await screen.findByText("Needs attention")).toBeInTheDocument();
-    expect(screen.getByText(/Slack refused this channel's token/)).toBeInTheDocument();
+    expect(screen.getByText(/credential was refused/)).toBeInTheDocument();
+  });
+
+  /**
+   * An email channel is the same card with a different provider behind it: the address it answers at instead of
+   * a workspace, and no switch for a rule email does not have. A control for a mention rule on a mailbox would
+   * be a control that does nothing, which is worse than an absent one.
+   */
+  it("says where an email channel answers, and does not offer it a mention rule", async () => {
+    open([endpoint({ provider: "email", providerAccountLabel: "support@acme.test", botExternalId: "support@acme.test", requireAtMention: false })]);
+    expect(await screen.findByText("Mail to support@acme.test reaches this agent")).toBeInTheDocument();
+    expect(screen.queryByText("Only reply when the agent is named")).not.toBeInTheDocument();
+    expect(screen.getByText("Let people you have not linked use this")).toBeInTheDocument();
   });
 
   it("offers to add one when there are none, and says what a channel is for", async () => {
