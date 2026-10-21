@@ -78,13 +78,32 @@ export const ConnectorMethod = z
 export type ConnectorMethod = z.infer<typeof ConnectorMethod>;
 
 /**
+ * What a mark needs behind it to survive the page it is painted on.
+ *
+ * A brand mark is artwork somebody else drew for their own background, and roughly a tenth of the catalogue is
+ * drawn for one ground only: black line art that disappears on our dark page, and white-on-transparent marks
+ * that disappear on our light one. Recolouring somebody's logo is not an option, so the page puts a plate
+ * behind it instead. Which one is not a judgement call — `scripts/fetch-connector-logos.mjs` samples the
+ * asset's own ink and writes the answer here.
+ */
+export const CONNECTOR_LOGO_TREATMENTS = ["none", "plate", "inverse"] as const;
+export const ConnectorLogoTreatment = z.enum(CONNECTOR_LOGO_TREATMENTS);
+export type ConnectorLogoTreatment = z.infer<typeof ConnectorLogoTreatment>;
+
+/**
  * How a connector is drawn. `logo` and `darkLogo` are paths we serve, never a provider's own host: a catalogue
  * that fetches fifteen hundred images from fifteen hundred origins at render time is a catalogue that leaks a
  * browsing history and loads at the speed of the slowest of them. `remoteLogo` records where an aggregator said
  * its art lives, so an ingestion can fetch it once; nothing renders from it.
  */
 export const ConnectorBranding = z
-  .object({ logo: z.string().max(512).nullable().default(null), darkLogo: z.string().max(512).nullable().default(null), remoteLogo: z.string().max(2048).nullable().default(null) })
+  .object({
+    logo: z.string().max(512).nullable().default(null),
+    darkLogo: z.string().max(512).nullable().default(null),
+    remoteLogo: z.string().max(2048).nullable().default(null),
+    /** Absent for a connector with no asset, which has no mark to treat. */
+    treatment: ConnectorLogoTreatment.optional(),
+  })
   .meta({ id: "ConnectorBranding" });
 export type ConnectorBranding = z.infer<typeof ConnectorBranding>;
 
