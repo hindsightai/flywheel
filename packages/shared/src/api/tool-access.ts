@@ -163,7 +163,19 @@ const ToolCallEventItem = z.object({ id: Id, invocationId: Id, seq: z.number().i
 export const ToolInvocationDetail = z.object({ ...ToolInvocationSummary.shape, events: z.array(ToolCallEventItem) }).meta({ id: "ToolInvocationDetail" });
 export type ToolInvocationDetail = z.infer<typeof ToolInvocationDetail>;
 
-export const ToolAuditEventType = z.enum(["catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied", "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited", "runtime_started", "runtime_stopped", "connection_changed", "grant_changed", "gateway_changed", "gateway_auth_failed", "gateway_session_opened"]);
+/**
+ * Every kind of thing that reaches the audit page. The last four are the inbound public MCP server's, and they
+ * are in this list rather than a list of their own because an inbound call is the same kind of event as an
+ * agent's call — a thing somebody did, through something, with an outcome — and an operator reading what has
+ * happened in their company should not have to know which door it came through to find it.
+ */
+export const ToolAuditEventType = z.enum([
+  "catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied",
+  "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited",
+  "runtime_started", "runtime_stopped", "connection_changed", "grant_changed",
+  "gateway_changed", "gateway_auth_failed", "gateway_session_opened",
+  "public_mcp_consent", "public_mcp_auth_failed", "public_mcp_tool_called", "public_mcp_grant_revoked",
+]);
 export const ToolAuditEvent = z.object({ id: Id, companyId: Id, type: ToolAuditEventType, outcome: z.enum(["pending", "success", "failure", "denied"]), actor: z.string().nullable(), connectionId: Id.nullable(), toolName: z.string().nullable(), invocationId: Id.nullable(), reasonCode: z.string().nullable(), details: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime() }).meta({ id: "ToolAuditEvent" });
 export type ToolAuditEvent = z.infer<typeof ToolAuditEvent>;
 export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).meta({ id: "ToolAuditEventList" });

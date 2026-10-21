@@ -10,6 +10,11 @@ describe("OpenAPI document", () => {
   it("lists every foundation route and names every phase 3 response schema as a component", async () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
     expect(Object.keys(doc.paths).sort()).toEqual([
+      // P5b Task 5: the inbound door's discovery documents. At the instance root, not under /api/v1, because
+      // that is the one place an OAuth client is specified to look for them.
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource",
+      "/.well-known/oauth-protected-resource/mcp/public",
       "/api/v1/agents/me",
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/approvals/{id}/comments",
@@ -115,6 +120,10 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/projects/{id}",
       "/api/v1/companies/{companyId}/promotions",
       "/api/v1/companies/{companyId}/promotions/{id}/decide",
+      // P5b Task 5: the operator's own view of the inbound connections — what has been granted, and the one
+      // action that takes it back. Ordinary operator routes, so under /api/v1 with the rest of them.
+      "/api/v1/companies/{companyId}/public-mcp/connections",
+      "/api/v1/companies/{companyId}/public-mcp/connections/{id}",
       "/api/v1/companies/{companyId}/queued-comments/{id}",
       "/api/v1/companies/{companyId}/relations/{id}",
       "/api/v1/companies/{companyId}/runs",
@@ -211,6 +220,15 @@ describe("OpenAPI document", () => {
       "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
       "/mcp/gateways/{publicId}",
+      // P5b Task 5: the inbound door and its authorization server. Outside /api/v1 for the gateway's reason —
+      // the credential is neither the operator's nor an agent's — and the only paths in this document a person
+      // reaches with a browser rather than a client reaching with a token.
+      "/mcp/public",
+      "/mcp/public/oauth/authorize",
+      "/mcp/public/oauth/consent",
+      "/mcp/public/oauth/register",
+      "/mcp/public/oauth/revoke",
+      "/mcp/public/oauth/token",
     ]);
     const components = [
       "Actor",
@@ -508,6 +526,20 @@ describe("OpenAPI document", () => {
       "ToolMcpGatewaySessionList",
       "McpJsonRpcRequest",
       "McpJsonRpcResponse",
+      // P5b Task 5: the inbound public MCP server. Four protocol shapes (two discovery documents, the
+      // registration pair, the token request and its answer, the revocation), the consent form's own body, and
+      // the grant an operator reads back. `PublicMcpTokenResponse` is the only shape here with a credential on
+      // it; it is answered by the token exchange and by nothing else, and no endpoint reads one back.
+      "PublicMcpAuthorizationServerMetadata",
+      "PublicMcpProtectedResourceMetadata",
+      "PublicMcpClientRegistration",
+      "PublicMcpClientRegistered",
+      "PublicMcpConsent",
+      "PublicMcpTokenRequest",
+      "PublicMcpTokenResponse",
+      "PublicMcpRevocation",
+      "PublicMcpGrant",
+      "PublicMcpGrantList",
       // P4a Task 3: the places work runs. `SecretRef` arrives with them, because an environment's config shows a
       // credential as the vault key behind it and no endpoint anywhere returns what is behind that key.
       "Environment",

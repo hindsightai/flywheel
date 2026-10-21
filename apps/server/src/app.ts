@@ -51,6 +51,7 @@ import { toolActionRequestRoutes } from "./routes/tool-action-requests";
 import { toolAuditRoutes } from "./routes/tool-audit";
 import { toolGatewayRoutes } from "./routes/tool-gateways";
 import { mcpGatewayRoutes } from "./routes/mcp-gateway";
+import { publicMcpConnectionRoutes, publicMcpRoutes } from "./routes/public-mcp";
 import { toolRuntimeRoutes } from "./routes/tool-runtime";
 import { toolConnectionRoutes } from "./routes/tool-connections";
 import { toolPolicyRoutes } from "./routes/tool-policies";
@@ -100,6 +101,7 @@ import { createTaskService, type ChannelPublishSeam } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
+import { createPublicMcpService } from "./services/public-mcp";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { createToolRuntimeService } from "./services/tool-runtime";
@@ -356,6 +358,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // makes goes through `toolInvocations`, as the agent the gateway speaks as. See the comment at the top of
   // `services/tool-gateways.ts` for why that mapping is the only one that does not fork the rulebook.
   const toolGateways = createToolGatewaysService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, toolInvocations });
+  // P5b: the inbound door, and the mirror image of the one above. It is given no service at all — only the
+  // instance's public URL, and a way to ask who is at the browser. The surface it dispatches a tool call into is
+  // attached in `createApp`, because the surface *is* the app. See the long comment at the top of
+  // `services/public-mcp.ts` for why an inbound caller acts as the person who consented and nothing else.
+  const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl });
   toolApprovalRef.open = toolActionRequests.open;
   toolActionsRef.decideFromApproval = toolActionRequests.decideFromApproval;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
@@ -394,12 +401,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
+  runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -464,10 +473,15 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
   app.route("/", toolGatewayRoutes({ toolGateways }));
+  app.route("/", publicMcpConnectionRoutes({ publicMcp }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
   // Outside /api/v1, and so outside the agent-surface guard: a gateway token is neither the operator nor an
   // agent key, and `mcp-gateway.ts` is the only place it is ever verified.
   app.route("/", mcpGatewayRoutes({ toolGateways }));
+  // Outside /api/v1 for the same reason: an access token belonging to a grant is a third credential, verified
+  // in `public-mcp.ts` and nowhere else. The metadata documents it publishes are at `/.well-known/*`, which has
+  // to be the instance root because that is where an OAuth client looks.
+  app.route("/", publicMcpRoutes({ publicMcp, currentUser: deps.currentUser }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {
@@ -477,6 +491,46 @@ export function createApp({ config, deps, services = createServices({ config, de
 
   app.notFound((c) => c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404));
   app.onError((err, c) => toErrorResponse(err, c));
+
+  /**
+   * The inbound MCP door's one and only way to do anything: a request on this app's own `/api/v1`, as the person
+   * whose consent the caller is carrying.
+   *
+   * This is deliberately `app.request` and not a service call. A tool call from an outside assistant therefore
+   * runs the whole chain — `agentSurfaceGuard`, `companyGuard`, the route's own validation, `requireUser`, the
+   * service, the governance recompute, the activity row, `onError` — in exactly the order and with exactly the
+   * code that runs when that person clicks the same thing in the web app. Not "the same rules" by inspection;
+   * the same code, reached the same way. A second rulebook is not prevented by a convention here, it is
+   * unreachable: `services/public-mcp.ts` holds no service and no `Database` write path, so this function is the
+   * only verb it has.
+   *
+   * The principal travels in the third argument, which is Hono's `Bindings` — the object the server adapter
+   * builds per request from the connection it accepted, never from the bytes a client sent. So an HTTP request
+   * cannot carry one, and `createPrincipalResolver` reads it only when it is there (see `env.ts`).
+   *
+   * No `authorization` header is forwarded. The token the outside client presented was verified at the door and
+   * is not a credential on this surface; sending it on would make the agent-key resolver try to parse it.
+   */
+  publicMcp.attachSurface(async (actingAs, request) => {
+    const init: RequestInit = { method: request.method, headers: { accept: "application/json" } };
+    if (request.body !== undefined) {
+      init.headers = { ...(init.headers as Record<string, string>), "content-type": "application/json" };
+      init.body = JSON.stringify(request.body);
+    }
+    const response = await app.request(request.path, init, { actingPrincipal: { kind: "user", user: actingAs } });
+    const text = await response.text();
+    let body: unknown = null;
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Our own surface always answers JSON, so this is a bug rather than a protocol variation. The status is
+        // still the truth about what happened, and the assistant gets a sentence instead of a parse error.
+        body = { error: { code: "bad_response", message: `${request.method} ${request.path} answered ${response.status} with a body that is not JSON` } };
+      }
+    }
+    return { status: response.status, body };
+  });
 
   // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
   // `toolRuntime` rides along for one reason: shutdown has to stop the children this process started.

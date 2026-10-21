@@ -150,9 +150,16 @@
       "breakpoints": true
     },
     {
-      "idx": 22,
+      "idx": 21,
       "version": "7",
       "when": 1792618361261,
+      "tag": "0021_inbound_public_mcp",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1792618361262,
       "tag": "0022_which_apps_are_authorized",
       "breakpoints": true
     },

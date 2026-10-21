@@ -19,6 +19,7 @@ export * from "./api/tool-access";
 export * from "./api/aggregators";
 export * from "./api/connectors";
 export * from "./api/chat-channels";
+export * from "./api/public-mcp";
 export * from "./api/onboarding";
 export * from "./api/environments";
 export * from "./errors/describe";
