@@ -912,7 +912,9 @@
       "subtitle": "Connect an aggregator once and every tool it exposes becomes available to your agents.",
       "provider": {
         "composio": "Composio",
-        "arcade": "Arcade"
+        "arcade": "Arcade",
+        "zapier": "Zapier",
+        "executor": "Executor"
       },
       "blurb": {
         "composio": "Your apps, reached through Composio's MCP endpoint.",
@@ -962,7 +964,13 @@
       "useKeyInstead": "Use an API key instead",
       "gatewayFirst": "Gateway URL",
       "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in.",
-      "waitingForSignIn": "Waiting for {name}. This closes itself once you are signed in."
+      "waitingForSignIn": "Waiting for {name}. This closes itself once you are signed in.",
+      "keyHelpZapier": "Zapier issues no API key. Paste the generated MCP URL below instead.",
+      "keyHelpExecutor": "A token your Executor server accepts, sent as a bearer token. Sign in instead if it offers that.",
+      "urlHelpZapier": "The complete URL Zapier generated. It contains your token, so only its address is ever shown back to you.",
+      "urlHelpExecutor": "The address of your Executor MCP server.",
+      "generatedUrlZapier": "Generated MCP URL",
+      "generatedUrlHelpZapier": "Create a server in Zapier, choose which of your connected apps it exposes, and paste the complete URL it gives you. The token is inside that URL, so it is stored the way a key is and never shown again — this page will only ever display mcp.zapier.com."
     },
     "channels": {
       "title": "Where your agents can be reached",

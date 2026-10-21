@@ -66,13 +66,14 @@ const row = async (companyId: string) => (await ctx.db.select().from(aggregatorA
 const connections = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()) as { items: Array<Record<string, unknown>> }).items;
 
 describe("connecting an aggregator account", () => {
-  it("lists both providers before either is connected, with the address each one will use", async () => {
+  it("lists every provider before any is connected, with the address each one will use", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const accounts = await service(stubMcp(() => []).connector).list(company.id);
-    expect(accounts.map((a) => a.provider)).toEqual(["composio", "arcade"]);
+    expect(accounts.map((a) => a.provider)).toEqual(["composio", "arcade", "zapier", "executor"]);
     expect(accounts.every((a) => a.status === "not_connected" && a.messageCode === "not_connected")).toBe(true);
-    // Composio has one address for everybody; an Arcade gateway is the operator's and has none until they say.
-    expect(accounts.map((a) => a.url)).toEqual(["https://connect.composio.dev/mcp", null]);
+    // Composio has one address for everybody. The other three are the operator's own and have none until they
+    // say — Arcade's gateway, Zapier's generated URL, an Executor server.
+    expect(accounts.map((a) => a.url)).toEqual(["https://connect.composio.dev/mcp", null, null, null]);
   });
 
   /**
@@ -416,5 +417,113 @@ describe("reading a failed handshake", () => {
     ["something nobody has seen before", "provider_error"],
   ])("%s reads as %s", (message, expected) => {
     expect(classifyProbeFailure(new Error(message))).toBe(expected);
+  });
+});
+
+/**
+ * Zapier, whose credential is its address.
+ *
+ * Paperclip's own definition is one line — *"Use the complete provider-generated MCP URL from Zapier"*, auth
+ * `none`, risk tier S3 — and S3 is right because the token is inside the URL. There is no key to paste and no
+ * sign-in to complete; an operator builds a server in Zapier's console, chooses which of their connected apps it
+ * exposes, and is handed one string that opens it.
+ *
+ * Which makes the whole of this suite one question: does that string stay out of everywhere a string is read
+ * back from?
+ */
+describe("connecting Zapier, whose address is its credential", () => {
+  const GENERATED = "https://mcp.zapier.com/api/mcp/s/zap-secret-token/mcp";
+
+  it("dials the generated address, which nothing else knows", async () => {
+    const company = (await createCompany(ctx, { name: "Zap Co", slug: "zap-co" })) as { id: string };
+    const mcp = stubMcp(() => tools(7));
+    const account = await service(mcp.connector).connect(company.id, "zapier", { url: GENERATED });
+
+    expect(account).toMatchObject({ provider: "zapier", status: "connected", toolCount: 7, authKind: "api_key" });
+    expect(mcp.opened[0]?.credentials).toEqual({ url: GENERATED });
+  });
+
+  /**
+   * The assertion this provider exists to satisfy. `config` is read back by every page that lists connections
+   * and by the aggregator list itself, so the token-bearing URL may appear in neither — only the origin.
+   */
+  it("keeps the token out of the connection's config and out of the account row", async () => {
+    const company = (await createCompany(ctx, { name: "Zap Co", slug: "zap-co" })) as { id: string };
+    await service(stubMcp(() => tools(3)).connector).connect(company.id, "zapier", { url: GENERATED });
+
+    const stored = await row(company.id);
+    expect(stored?.url).toBe("https://mcp.zapier.com");
+
+    const [connection] = (await connections(company.id)).filter((item) => item.name === "Zapier");
+    expect(connection).toBeDefined();
+    expect(JSON.stringify(connection)).not.toContain("zap-secret-token");
+    expect((connection?.config as { url?: string } | undefined)?.url).toBe("https://mcp.zapier.com");
+  });
+
+  /** And the listing endpoint, which is a different serialisation of the same facts. */
+  it("never returns the generated address from the aggregator list", async () => {
+    const company = (await createCompany(ctx, { name: "Zap Co", slug: "zap-co" })) as { id: string };
+    const svc = service(stubMcp(() => tools(3)).connector);
+    await svc.connect(company.id, "zapier", { url: GENERATED });
+
+    const listed = await svc.list(company.id);
+    expect(JSON.stringify(listed)).not.toContain("zap-secret-token");
+    expect(listed.find((item) => item.provider === "zapier")).toMatchObject({ url: "https://mcp.zapier.com" });
+  });
+
+  /** Asking for a key would be asking for something Zapier does not issue; asking for the URL is the whole form. */
+  it("refuses a connect with no address, naming the field the operator can actually fill", async () => {
+    const company = (await createCompany(ctx, { name: "Zap Co", slug: "zap-co" })) as { id: string };
+    await expect(service(stubMcp(() => tools(1)).connector).connect(company.id, "zapier", {})).rejects.toMatchObject({
+      details: { fields: [{ path: "url" }] },
+    });
+  });
+
+  it("sends no header at all, because Zapier issues nothing to put in one", async () => {
+    const company = (await createCompany(ctx, { name: "Zap Co", slug: "zap-co" })) as { id: string };
+    const mcp = stubMcp(() => tools(2));
+    await service(mcp.connector).connect(company.id, "zapier", { url: GENERATED });
+    expect(Object.keys(mcp.opened[0]?.credentials ?? {}).filter((key) => key.startsWith("headers."))).toEqual([]);
+  });
+});
+
+/**
+ * Executor: an address the operator supplies and a sign-in, which is the plainest of the four.
+ *
+ * Nothing secret is in its URL and there is no key to paste — Paperclip offers it as a URL plus dynamic client
+ * registration, which is the OAuth path this product already had for Arcade.
+ */
+describe("connecting Executor", () => {
+  it("offers a sign-in, and takes the operator's own address", async () => {
+    const company = (await createCompany(ctx, { name: "Exec Co", slug: "exec-co" })) as { id: string };
+    const svc = service(stubMcp(() => tools(4)).connector);
+
+    const listed = await svc.list(company.id);
+    expect(listed.find((item) => item.provider === "executor")).toMatchObject({ supportsOAuth: true, url: null, status: "not_connected" });
+  });
+
+  it("has no gateway of its own, so a connect with no address is refused", async () => {
+    const company = (await createCompany(ctx, { name: "Exec Co", slug: "exec-co" })) as { id: string };
+    await expect(service(stubMcp(() => tools(1)).connector).connect(company.id, "executor", { apiKey: "tok" })).rejects.toMatchObject({
+      details: { fields: [{ path: "url" }] },
+    });
+  });
+
+  it("sends its token as a bearer, and shows its address because nothing in it is secret", async () => {
+    const company = (await createCompany(ctx, { name: "Exec Co", slug: "exec-co" })) as { id: string };
+    const mcp = stubMcp(() => tools(4));
+    const account = await service(mcp.connector).connect(company.id, "executor", { apiKey: "exec-token", url: "https://exec.example.com/mcp" });
+
+    expect(account).toMatchObject({ provider: "executor", status: "connected", toolCount: 4, url: "https://exec.example.com/mcp" });
+    expect(mcp.opened[0]?.credentials).toEqual({ "headers.authorization": "Bearer exec-token" });
+  });
+});
+
+/** Every provider the server can store must be a provider the page and the descriptors know about. */
+describe("the four providers", () => {
+  it("offers all of them, connected or not", async () => {
+    const company = (await createCompany(ctx, { name: "Four Co", slug: "four-co" })) as { id: string };
+    const listed = await service(stubMcp(() => tools(1)).connector).list(company.id);
+    expect(listed.map((item) => item.provider).sort()).toEqual(["arcade", "composio", "executor", "zapier"]);
   });
 });

@@ -17,9 +17,16 @@ import { ConnectorLogo } from "@/components/connectors/connector-logo";
  * prefilled and most operators never touch it; an Arcade gateway is created by the operator with the tools they
  * chose on it, so only they know where theirs is and the field starts empty.
  */
-const PROVIDER: Record<AggregatorProvider, { apiKeyUrl: string; defaultUrl: string; placeholder: string; needsUserId: boolean }> = {
+const PROVIDER: Record<AggregatorProvider, { apiKeyUrl: string; defaultUrl: string; placeholder: string; needsUserId: boolean; credentialIsUrl?: boolean }> = {
   composio: { apiKeyUrl: "https://platform.composio.dev", defaultUrl: "https://connect.composio.dev/mcp", placeholder: "https://connect.composio.dev/mcp", needsUserId: false },
   arcade: { apiKeyUrl: "https://app.arcade.dev", defaultUrl: "", placeholder: "https://api.arcade.dev/mcp/your-gateway", needsUserId: true },
+  /**
+   * The one provider with no key field, because Zapier issues no key. An operator builds a server in Zapier's
+   * console and is handed a single URL with the token inside it, so that URL is both the address and the
+   * credential: it is typed into a password field, stored in the vault, and only its origin is ever displayed.
+   */
+  zapier: { apiKeyUrl: "https://mcp.zapier.com", defaultUrl: "", placeholder: "https://mcp.zapier.com/api/mcp/s/.../mcp", needsUserId: false, credentialIsUrl: true },
+  executor: { apiKeyUrl: "https://executor.sh/docs/mcp-proxy", defaultUrl: "", placeholder: "https://your-executor.example.com/mcp", needsUserId: false },
 };
 
 /** `composio` → `Composio`, so one key name per provider rather than a lookup table of two entries. */
@@ -153,6 +160,8 @@ function ConnectDialog({
   const [url, setUrl] = useState(currentUrl ?? PROVIDER[provider].defaultUrl);
   const [userId, setUserId] = useState(currentUserId ?? "");
   const needsUserId = PROVIDER[provider].needsUserId;
+  // Zapier's address *is* its credential, so there is one field rather than two and it is not shown as you type.
+  const credentialIsUrl = PROVIDER[provider].credentialIsUrl === true;
   // Where a provider offers a sign-in it is the path an operator will already have used, so the key form is
   // behind a link rather than in front of it. Arcade never asked Chris for a key; we should not either.
   const [showKeyForm, setShowKeyForm] = useState(!supportsOAuth);
@@ -168,7 +177,7 @@ function ConnectDialog({
     // The whole point of the wait: the operator finished in the other tab, so get out of their way.
     if (awaitingSignIn && status === "connected") close(false);
   }, [awaitingSignIn, status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ready = apiKey.trim().length > 0 && url.trim().length > 0 && (!needsUserId || userId.trim().length > 0) && !connect.isPending;
+  const ready = (credentialIsUrl ? url.trim().length > 0 : apiKey.trim().length > 0 && url.trim().length > 0) && (!needsUserId || userId.trim().length > 0) && !connect.isPending;
 
   const close = (next: boolean) => {
     if (!next) {
@@ -183,7 +192,9 @@ function ConnectDialog({
     event.preventDefault();
     if (!ready) return;
     connect.mutate(
-      { provider, apiKey: apiKey.trim(), url: url.trim(), ...(needsUserId ? { userId: userId.trim() } : {}) },
+      // No `apiKey` at all for a url-credential provider: there is nothing to send, and sending an empty string
+      // would be sending a credential the operator never gave us.
+      { provider, ...(credentialIsUrl ? {} : { apiKey: apiKey.trim() }), url: url.trim(), ...(needsUserId ? { userId: userId.trim() } : {}) },
       {
         // The result is the whole point: a stored key that the provider refused still closes this dialog, because
         // what the operator needs next is on the card, not in here.
@@ -250,22 +261,45 @@ function ConnectDialog({
             one of them opens an MCP session. Composio's REST docs describe a project key that this endpoint does
             not accept, and a key refused for that reason looks identical to a key typed wrong.
           */}
-          <Field id="aggregator-key" label={t("apiKey", { name })} hint={help(`keyHelp${cap(provider)}`)}>
-            <Input
-              id="aggregator-key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              autoFocus
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder={t("apiKeyPlaceholder")}
-            />
-          </Field>
-          {supportsOAuth ? null : (
-            <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
-              <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
+          {credentialIsUrl ? (
+            /*
+              One field, and it is a password field even though it is a URL — because it is a credential. The
+              token is inside the address Zapier generated, so this is typed, stored and never read back, exactly
+              like a key. `type="password"` rather than `type="url"` for the same reason: a browser offering to
+              remember this in its URL history would be remembering the token.
+            */
+            <Field id="aggregator-generated-url" label={help(`generatedUrl${cap(provider)}`)} hint={help(`generatedUrlHelp${cap(provider)}`)}>
+              <Input
+                id="aggregator-generated-url"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder={PROVIDER[provider].placeholder}
+              />
             </Field>
+          ) : (
+            <>
+              <Field id="aggregator-key" label={t("apiKey", { name })} hint={help(`keyHelp${cap(provider)}`)}>
+                <Input
+                  id="aggregator-key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoFocus
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                  placeholder={t("apiKeyPlaceholder")}
+                />
+              </Field>
+              {supportsOAuth ? null : (
+                <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
+                  <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
+                </Field>
+              )}
+            </>
           )}
           {needsUserId ? (
             <Field id="aggregator-user" label={help("userId")} hint={help(`userIdHelp${cap(provider)}`)}>

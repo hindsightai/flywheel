@@ -5,7 +5,8 @@ import { SecretKey } from "./secrets";
  * The two tool aggregators a company can hold an account with. An aggregator is not a connector: it is the thing
  * that offers connectors, and the ones a company connects through it are its children.
  */
-export const AGGREGATOR_PROVIDERS = ["composio", "arcade"] as const;
+/** In the order the Connectors page offers them, which is Paperclip's own priority: the two with catalogues first. */
+export const AGGREGATOR_PROVIDERS = ["composio", "arcade", "zapier", "executor"] as const;
 export const AggregatorProvider = z.enum(AGGREGATOR_PROVIDERS);
 export type AggregatorProvider = z.infer<typeof AggregatorProvider>;
 
@@ -90,8 +91,15 @@ export type AggregatorOAuthStarted = z.infer<typeof AggregatorOAuthStarted>;
 
 export const AggregatorAccountConnect = z
   .object({
-    apiKey: z.string().trim().min(1).max(4096),
-    /** Omitted where the provider has a default. Required for Arcade, whose gateway only the operator knows. */
+    /**
+     * Omitted by a provider whose credential is its address.
+     *
+     * Zapier issues one generated URL with the token inside it and no key at all, so requiring this field would
+     * be requiring something the operator cannot produce. The server decides which of the two is the credential
+     * from the provider, and refuses when the one it needs is missing.
+     */
+    apiKey: z.string().trim().min(1).max(4096).optional(),
+    /** Omitted where the provider has a default. Required for Arcade, whose gateway only the operator knows, and for Zapier, where it is the credential. */
     url: z.url().max(2048).optional(),
     /** Required for Arcade, which has no notion of a request that is not on somebody's behalf. */
     userId: z.string().trim().min(1).max(500).optional(),

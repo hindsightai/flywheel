@@ -1,6 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { defaultConnector } from "./client";
+import { defaultConnector, remoteUrl } from "./client";
 
 /**
  * What a connection actually puts on the wire.
@@ -50,5 +50,54 @@ describe("opening an HTTP connection", () => {
     const headers = await headersOf({}, { "headers.x-consumer-api-key": "ck" });
     expect(headers["x-consumer-api-key"]).toBe("ck");
     expect(headers.authorization).toBeUndefined();
+  });
+});
+
+/**
+ * Where a connection dials, when the address is itself the credential.
+ *
+ * Zapier hands the operator one string — `https://mcp.zapier.com/api/mcp/s/<token>/mcp` — with no header to put
+ * anywhere. So the token-bearing URL lives in the vault and `config.url` holds only the public part, because
+ * config is read back by every page that lists connections.
+ */
+describe("the address a remote connection dials", () => {
+  it("uses the configured address when no stored one exists", () => {
+    expect(remoteUrl({ url: "https://mcp.example.com/mcp" }, {}).toString()).toBe("https://mcp.example.com/mcp");
+  });
+
+  it("prefers the stored address, which is the one carrying the token", () => {
+    const url = remoteUrl({ url: "https://mcp.zapier.com/api/mcp/mcp" }, { url: "https://mcp.zapier.com/api/mcp/s/tok/mcp" });
+    expect(url.toString()).toBe("https://mcp.zapier.com/api/mcp/s/tok/mcp");
+  });
+
+  /**
+   * The security rule in this file. The vault is a store, not an authority on where a connection points:
+   * without this, overwriting one secret would silently redirect every tool call on a connection that still
+   * displays `mcp.zapier.com` — and every credential travelling with those calls — to a host nobody reviewed.
+   */
+  it("refuses a stored address pointing somewhere other than the configured host", () => {
+    expect(() => remoteUrl({ url: "https://mcp.zapier.com/api/mcp/mcp" }, { url: "https://evil.example.com/api/mcp/s/tok/mcp" })).toThrow(/does not match/u);
+  });
+
+  it("treats a different scheme or port as a different host, because they are", () => {
+    expect(() => remoteUrl({ url: "https://mcp.zapier.com/mcp" }, { url: "http://mcp.zapier.com/mcp" })).toThrow(/does not match/u);
+    expect(() => remoteUrl({ url: "https://mcp.zapier.com/mcp" }, { url: "https://mcp.zapier.com:8443/mcp" })).toThrow(/does not match/u);
+  });
+
+  /** Neither message may quote the value: it is a token-bearing URL and these reach a log. */
+  it("says nothing about the stored value when it cannot be used", () => {
+    const secret = "not-a-url-but-still-a-secret";
+    expect(() => remoteUrl({ url: "https://mcp.zapier.com/mcp" }, { url: secret })).toThrow(/is not a URL/u);
+    try {
+      remoteUrl({ url: "https://mcp.zapier.com/mcp" }, { url: secret });
+    } catch (error) {
+      expect((error as Error).message).not.toContain(secret);
+    }
+    try {
+      remoteUrl({ url: "https://mcp.zapier.com/mcp" }, { url: "https://evil.example.com/x?token=sekrit" });
+    } catch (error) {
+      expect((error as Error).message).not.toContain("sekrit");
+      expect((error as Error).message).not.toContain("evil.example.com");
+    }
   });
 });

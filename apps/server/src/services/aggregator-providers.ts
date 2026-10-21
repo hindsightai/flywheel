@@ -58,6 +58,24 @@ export interface AggregatorProviderDescriptor {
    */
   connectionCredential: { secretKey: string; configPath: string; headerValue(credential: string): string };
   /**
+   * Whether the credential travels in a header or *is the address*.
+   *
+   * Zapier is the second kind and it is not an edge case, it is how Zapier works: an operator creates a server
+   * in Zapier's console and is handed one string, `https://mcp.zapier.com/api/mcp/s/<token>/mcp`, with no key to
+   * paste separately and nothing to put in a header. So the whole URL is the credential, it lives in the vault,
+   * and `publicUrl` below decides what may be shown instead.
+   */
+  credentialPlacement: "header" | "url";
+  /**
+   * What may be stored outside the vault and shown on a page, given what the operator supplied.
+   *
+   * For a header provider the address is not secret and this is the identity. For Zapier it is the origin alone:
+   * everything after the host is where the token lives, and `config` is read back by every page that lists
+   * connections. The connector checks the stored address against this one before dialling, so narrowing it to an
+   * origin is also what makes that check meaningful.
+   */
+  publicUrl(supplied: string): string;
+  /**
    * Headers the connection needs that are not credentials. They live in the connection's `config`, which is read
    * back by every page that lists connections and therefore may never hold a secret — an acting user is an
    * identifier the operator typed, and putting it in the vault would be claiming otherwise.
@@ -105,6 +123,8 @@ const composio: AggregatorProviderDescriptor = {
   headers: ({ apiKey }) => ({ "headers.x-consumer-api-key": apiKey }),
   connectionCredential: { secretKey: "COMPOSIO_API_KEY", configPath: "headers.x-consumer-api-key", headerValue: (credential) => credential },
   connectionHeaders: () => ({}),
+  credentialPlacement: "header",
+  publicUrl: (supplied) => supplied,
 };
 
 /**
@@ -134,9 +154,63 @@ const arcade: AggregatorProviderDescriptor = {
   // header: a pasted key on one, an access token on the other, and a connection should not have to know which.
   connectionCredential: { secretKey: "ARCADE_MCP_AUTHORIZATION", configPath: "headers.authorization", headerValue: (credential) => `Bearer ${credential}` },
   connectionHeaders: ({ userId }) => (userId ? { "Arcade-User-ID": userId } : {}),
+  credentialPlacement: "header",
+  publicUrl: (supplied) => supplied,
 };
 
-export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProviderDescriptor> = { composio, arcade };
+/**
+ * Zapier. The only provider whose credential is its address.
+ *
+ * There is no key and no sign-in: an operator builds a server in Zapier's console, choosing which of their
+ * connected apps it exposes, and Zapier hands back a URL with the token inside it. Paperclip's own definition
+ * says the same thing in one line — *"Use the complete provider-generated MCP URL from Zapier"*, auth `none`,
+ * risk S3 — and S3 is the right tier precisely because the address is the secret.
+ *
+ * Which is why `publicUrl` is the origin. Everything our own pages display about this connection is
+ * `https://mcp.zapier.com`; the string that can open it never leaves the vault.
+ */
+const zapier: AggregatorProviderDescriptor = {
+  provider: "zapier",
+  label: "Zapier",
+  secretKey: "ZAPIER_MCP_URL",
+  defaultUrl: null,
+  urlPlaceholder: "https://mcp.zapier.com/api/mcp/s/.../mcp",
+  apiKeyUrl: "https://mcp.zapier.com",
+  requiresUserId: false,
+  // Zapier's MCP endpoint has no authorization server; the token in the URL is the whole of its authentication.
+  supportsOAuth: false,
+  // Nothing. A header here would be a second credential Zapier does not issue.
+  headers: () => ({}),
+  connectionCredential: { secretKey: "ZAPIER_MCP_URL", configPath: "url", headerValue: (credential) => credential },
+  connectionHeaders: () => ({}),
+  credentialPlacement: "url",
+  publicUrl: (supplied) => new URL(supplied).origin,
+};
+
+/**
+ * Executor. An MCP server the operator hosts or is given, reached by signing in to it.
+ *
+ * Unlike Zapier its address carries nothing secret, and unlike Composio there is no key to paste: Paperclip
+ * offers it as a URL plus dynamic client registration, which is the OAuth path this product already has. So
+ * this descriptor is the plainest of the four — an address the operator supplies and a sign-in.
+ */
+const executor: AggregatorProviderDescriptor = {
+  provider: "executor",
+  label: "Executor",
+  secretKey: "EXECUTOR_MCP_AUTHORIZATION",
+  defaultUrl: null,
+  urlPlaceholder: "https://your-executor.example.com/mcp",
+  apiKeyUrl: "https://executor.sh/docs/mcp-proxy",
+  requiresUserId: false,
+  supportsOAuth: true,
+  headers: ({ apiKey }) => ({ "headers.authorization": `Bearer ${apiKey}` }),
+  connectionCredential: { secretKey: "EXECUTOR_MCP_AUTHORIZATION", configPath: "headers.authorization", headerValue: (credential) => `Bearer ${credential}` },
+  connectionHeaders: () => ({}),
+  credentialPlacement: "header",
+  publicUrl: (supplied) => supplied,
+};
+
+export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProviderDescriptor> = { composio, arcade, zapier, executor };
 
 /**
  * Open a session, count what is on the other end, close it.
@@ -159,8 +233,15 @@ export async function probeAggregator(input: {
   try {
     session = await input.connector({
       transport: "mcp_http",
-      config: { url: input.url },
-      credentials: input.apiKey === null ? {} : descriptor.headers({ apiKey: input.apiKey, userId: input.userId }),
+      config: { url: descriptor.publicUrl(input.url) },
+      // A url-placed credential is dialled, not sent: the connector resolves it and checks it against the
+      // configured origin, which is why the config above is narrowed first.
+      credentials:
+        input.apiKey === null
+          ? {}
+          : descriptor.credentialPlacement === "url"
+            ? { url: input.apiKey }
+            : descriptor.headers({ apiKey: input.apiKey, userId: input.userId }),
       ...(input.authProvider ? { authProvider: input.authProvider } : {}),
       signal: input.signal,
     });

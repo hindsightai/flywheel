@@ -257,21 +257,38 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
      * a key that is perfectly good. So the key is kept — it is the operator's, and they typed it deliberately —
      * and the row records what the check actually found.
      */
-    async connect(companyId: string, provider: AggregatorProvider, input: { apiKey: string; url?: string | undefined; userId?: string | undefined }): Promise<AggregatorAccount> {
+    async connect(companyId: string, provider: AggregatorProvider, input: { apiKey?: string | undefined; url?: string | undefined; userId?: string | undefined }): Promise<AggregatorAccount> {
       await requireCompany(companyId);
+      const descriptor = AGGREGATOR_DESCRIPTORS[provider];
       const existing = await findRow(companyId, provider);
-      // Both resolved before anything is written, so a missing field refuses the whole connect rather than
-      // storing a key against an account that cannot be opened.
-      const url = resolveUrl(provider, input.url, existing?.url);
+      /**
+       * What the operator actually pasted, which is not always a key.
+       *
+       * Zapier issues one string and it is a URL: there is no key field to fill, and asking for one would be
+       * asking for something that does not exist. So for a url-placed provider the address *is* the credential,
+       * and the stored address is deliberately not the one any page will show.
+       */
+      const secret = descriptor.credentialPlacement === "url" ? input.url : input.apiKey;
+      if (!secret) {
+        throw descriptor.credentialPlacement === "url"
+          ? new ValidationError("This provider is reached by its own generated address", { fields: [{ path: "url", message: "Paste the complete MCP URL from your account" }] })
+          : new ValidationError("This provider needs a key", { fields: [{ path: "apiKey", message: "Enter the API key from your account" }] });
+      }
+      // Resolved before anything is written, so a missing field refuses the whole connect rather than storing a
+      // credential against an account that cannot be opened. A url provider's own address is the secret, so the
+      // public form is what the row and the config keep.
+      const full = descriptor.credentialPlacement === "url" ? secret : resolveUrl(provider, input.url, existing?.url);
+      const url = descriptor.publicUrl(full);
       const userId = resolveUserId(provider, input.userId, existing?.userId);
-      await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, input.apiKey);
-      // The connection's credential is the whole header value, which for a bearer provider is not the key that
-      // was pasted. Where it is — Composio — this writes the same value to the same key and nothing happens.
-      const credential = AGGREGATOR_DESCRIPTORS[provider].connectionCredential;
-      await deps.secrets.put(companyId, credential.secretKey, credential.headerValue(input.apiKey));
-      const probe = await check(provider, input.apiKey, url, userId);
+      await deps.secrets.put(companyId, descriptor.secretKey, secret);
+      // The connection's credential is the whole value behind its binding, which for a bearer provider is not
+      // the key that was pasted and for Zapier is the entire address. Where it is the same — Composio — this
+      // writes the same value to the same key and nothing happens.
+      const credential = descriptor.connectionCredential;
+      await deps.secrets.put(companyId, credential.secretKey, credential.headerValue(secret));
+      const probe = await check(provider, secret, full, userId);
       const account = await save(companyId, provider, url, userId, probe, "api_key");
-      // The key is not a field here and never will be; `ok` is the only thing about it worth recording.
+      // Neither the key nor the address is a field here and never will be; `ok` is the only thing worth recording.
       deps.log.info("aggregator account connected", { companyId, provider, ok: probe.ok, status: account.status });
       return account;
     },

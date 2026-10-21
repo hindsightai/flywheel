@@ -40,9 +40,14 @@ function useAccountMutation<TVars>(companyId: string, run: (vars: TVars) => Prom
   });
 }
 
+/**
+ * `apiKey` is optional because one provider has none: Zapier issues a single generated URL with the token inside
+ * it, so the address is the credential and there is no key to send. It is omitted rather than sent empty — an
+ * empty string is a credential the operator never gave us, and the server would have to guess what it meant.
+ */
 export function useConnectAggregator(companyId: string) {
-  return useAccountMutation(companyId, ({ provider, apiKey, url, userId }: { provider: AggregatorProvider; apiKey: string; url: string; userId?: string }) =>
-    apiFetch(providerPath(companyId, provider), { method: "PUT", body: { apiKey, url, ...(userId ? { userId } : {}) }, schema: AggregatorAccount }),
+  return useAccountMutation(companyId, ({ provider, apiKey, url, userId }: { provider: AggregatorProvider; apiKey?: string; url: string; userId?: string }) =>
+    apiFetch(providerPath(companyId, provider), { method: "PUT", body: { ...(apiKey ? { apiKey } : {}), url, ...(userId ? { userId } : {}) }, schema: AggregatorAccount }),
   );
 }
 
