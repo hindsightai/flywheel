@@ -13,8 +13,8 @@ const account = (over: Partial<AggregatorAccount> = {}): AggregatorAccount => ({
   provider: "composio",
   status: "not_connected",
   secretKey: "COMPOSIO_API_KEY",
-  accountLabel: null,
-  catalogCount: null,
+  url: "https://connect.composio.dev/mcp",
+  toolCount: null,
   messageCode: "not_connected",
   messageParams: {},
   checkedAt: null,
@@ -40,7 +40,7 @@ describe("the aggregator accounts", () => {
   });
 
   it("offers a provider that is not connected yet, rather than hiding it", () => {
-    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY" })]);
+    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
     expect(screen.getByText("Composio")).toBeInTheDocument();
     expect(screen.getByText("Arcade")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(2);
@@ -48,15 +48,15 @@ describe("the aggregator accounts", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
   });
 
-  it("says how many services a working account reaches", () => {
-    open([account({ status: "connected", messageCode: "connected", messageParams: { services: 312 }, catalogCount: 312 })]);
-    expect(screen.getByText("Working. 312 services available.")).toBeInTheDocument();
+  it("says how many tools a connected endpoint exposes", () => {
+    open([account({ status: "connected", messageCode: "connected", messageParams: { tools: 312 }, toolCount: 312 })]);
+    expect(screen.getByText("Connected. 312 tools available.")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 
-  it("one service is one service, not 1 services", () => {
-    open([account({ status: "connected", messageCode: "connected", messageParams: { services: 1 } })]);
-    expect(screen.getByText("Working. 1 service available.")).toBeInTheDocument();
+  it("one tool is one tool, not 1 tools", () => {
+    open([account({ status: "connected", messageCode: "connected", messageParams: { tools: 1 } })]);
+    expect(screen.getByText("Connected. 1 tool available.")).toBeInTheDocument();
   });
 
   /**
@@ -68,13 +68,13 @@ describe("the aggregator accounts", () => {
     expect(screen.getByText(/Composio refused that key/)).toBeInTheDocument();
     unmount();
 
-    open([account({ status: "unreachable", messageCode: "provider_error", messageParams: { status: 503 } })]);
+    open([account({ status: "unreachable", messageCode: "provider_error", messageParams: {} })]);
     expect(screen.getByText(/Your key is probably fine/)).toBeInTheDocument();
-    expect(screen.getByText(/503/)).toBeInTheDocument();
+    expect(screen.getByText(/try again shortly/)).toBeInTheDocument();
   });
 
   it("a connected account can be rechecked, replaced or disconnected", () => {
-    open([account({ status: "connected", messageCode: "connected", messageParams: { services: 5 } })]);
+    open([account({ status: "connected", messageCode: "connected", messageParams: { tools: 5 } })]);
     expect(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
@@ -90,10 +90,37 @@ describe("the aggregator accounts", () => {
     expect(field).toHaveAttribute("autocomplete", "off");
   });
 
+  /**
+   * Composio has one address for every account, so prefilling it means most operators never think about it.
+   * An Arcade gateway is created by the operator with the tools they chose, so there is nothing to prefill and
+   * guessing would refuse them for a reason they could not see.
+   */
+  it("prefills Composio's endpoint and leaves Arcade's gateway empty", async () => {
+    open([account(), account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Connect" })[0]!);
+    expect(within(await screen.findByRole("dialog")).getByLabelText("MCP endpoint")).toHaveValue("https://connect.composio.dev/mcp");
+  });
+
+  it("will not submit an Arcade account with no gateway to open", async () => {
+    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("MCP endpoint")).toHaveValue("");
+    await userEvent.type(within(dialog).getByLabelText("Arcade API key"), "arc_key");
+    expect(within(dialog).getByRole("button", { name: "Connect" })).toBeDisabled();
+  });
+
+  /** Both providers issue more than one kind of key and only one kind opens a session. Say which. */
+  it("names the kind of Composio key that works here", async () => {
+    open([account()]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(within(await screen.findByRole("dialog")).getByText(/x-consumer-api-key/)).toBeInTheDocument();
+  });
+
   it("sends the key to that provider's endpoint, in the body, and nowhere else", async () => {
     const { calls } = open(
       [account()],
-      [{ path: api(`/companies/${ids.company}/aggregators/composio`), method: "PUT", body: account({ status: "connected", messageCode: "connected", messageParams: { services: 2 } }) }],
+      [{ path: api(`/companies/${ids.company}/aggregators/composio`), method: "PUT", body: account({ status: "connected", messageCode: "connected", messageParams: { tools: 2 } }) }],
     );
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     const dialog = await screen.findByRole("dialog");
@@ -103,7 +130,7 @@ describe("the aggregator accounts", () => {
     const put = calls.filter((call) => call.method === "PUT");
     expect(put).toHaveLength(1);
     expect(put[0]!.url).toBe(api(`/companies/${ids.company}/aggregators/composio`));
-    expect(put[0]!.body).toEqual({ apiKey: "ck_test_value" });
+    expect(put[0]!.body).toEqual({ apiKey: "ck_test_value", url: "https://connect.composio.dev/mcp" });
     // The key belongs in the body of that one request. It must never be in a URL, where it reaches an access log.
     expect(calls.every((call) => !call.url.includes("ck_test_value"))).toBe(true);
   });

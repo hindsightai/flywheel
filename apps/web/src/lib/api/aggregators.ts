@@ -32,8 +32,8 @@ function useAccountMutation<TVars>(companyId: string, run: (vars: TVars) => Prom
 }
 
 export function useConnectAggregator(companyId: string) {
-  return useAccountMutation(companyId, ({ provider, apiKey }: { provider: AggregatorProvider; apiKey: string }) =>
-    apiFetch(providerPath(companyId, provider), { method: "PUT", body: { apiKey }, schema: AggregatorAccount }),
+  return useAccountMutation(companyId, ({ provider, apiKey, url }: { provider: AggregatorProvider; apiKey: string; url: string }) =>
+    apiFetch(providerPath(companyId, provider), { method: "PUT", body: { apiKey, url }, schema: AggregatorAccount }),
   );
 }
 

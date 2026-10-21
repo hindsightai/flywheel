@@ -10,11 +10,20 @@ import { formatDateTime } from "@/lib/format";
 import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
-/** Where each provider's key is issued, so nobody has to go and find it mid-form. */
-const API_KEY_URL: Record<AggregatorProvider, string> = {
-  composio: "https://app.composio.dev/developers",
-  arcade: "https://api.arcade.dev/dashboard/api-keys",
+/**
+ * Where each provider's key is issued and where its endpoint lives.
+ *
+ * `defaultUrl` mirrors the server's descriptor: Composio has one address for every account, so the field is
+ * prefilled and most operators never touch it; an Arcade gateway is created by the operator with the tools they
+ * chose on it, so only they know where theirs is and the field starts empty.
+ */
+const PROVIDER: Record<AggregatorProvider, { apiKeyUrl: string; defaultUrl: string; placeholder: string }> = {
+  composio: { apiKeyUrl: "https://platform.composio.dev", defaultUrl: "https://connect.composio.dev/mcp", placeholder: "https://connect.composio.dev/mcp" },
+  arcade: { apiKeyUrl: "https://app.arcade.dev", defaultUrl: "", placeholder: "https://api.arcade.dev/mcp/your-gateway" },
 };
+
+/** `composio` → `Composio`, so one key name per provider rather than a lookup table of two entries. */
+const cap = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
 
 const TONE: Record<AggregatorAccount["status"], "neutral" | "success" | "warning" | "destructive"> = {
   not_connected: "neutral",
@@ -63,7 +72,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
             <span className="text-[14px] font-medium text-foreground">{name}</span>
             <Badge variant={TONE[account.status]}>{t(`status.${account.status}`)}</Badge>
           </div>
-          <p className="text-[13px] leading-[19px] text-muted-foreground">{t("blurb", { name })}</p>
+          <p className="text-[13px] leading-[19px] text-muted-foreground">{t(`blurb.${account.provider}`)}</p>
         </div>
       </div>
 
@@ -89,7 +98,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
           </>
         ) : null}
       </div>
-      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} onOpenChange={setDialogOpen} /> : null}
+      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} onOpenChange={setDialogOpen} /> : null}
     </li>
   );
 }
@@ -99,11 +108,16 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
  * autocomplete off so a browser does not keep a copy, and the value is dropped from state the moment the dialog
  * closes — the key's home is the vault, which the server writes before it checks anything.
  */
-function ConnectDialog({ companyId, provider, name, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; onOpenChange: (open: boolean) => void }) {
+function ConnectDialog({ companyId, provider, name, currentUrl, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("connectors.accounts.dialog");
+  // The field labels and hints live one level up, beside the card's own copy, because they describe the provider
+  // rather than the dialog.
+  const help = useTranslations("connectors.accounts");
   const toastError = useErrorToast();
   const connect = useConnectAggregator(companyId);
   const [apiKey, setApiKey] = useState("");
+  const [url, setUrl] = useState(currentUrl ?? PROVIDER[provider].defaultUrl);
+  const ready = apiKey.trim().length > 0 && url.trim().length > 0 && !connect.isPending;
 
   const close = (next: boolean) => {
     if (!next) {
@@ -115,9 +129,9 @@ function ConnectDialog({ companyId, provider, name, onOpenChange }: { companyId:
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (apiKey.trim().length === 0 || connect.isPending) return;
+    if (!ready) return;
     connect.mutate(
-      { provider, apiKey: apiKey.trim() },
+      { provider, apiKey: apiKey.trim(), url: url.trim() },
       {
         // The result is the whole point: a stored key that the provider refused still closes this dialog, because
         // what the operator needs next is on the card, not in here.
@@ -135,7 +149,12 @@ function ConnectDialog({ companyId, provider, name, onOpenChange }: { companyId:
           <DialogDescription>{t("description", { name })}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Field id="aggregator-key" label={t("apiKey", { name })}>
+          {/*
+            The key field says which *kind* of key this is, because both providers issue more than one and only
+            one of them opens an MCP session. Composio's REST docs describe a project key that this endpoint does
+            not accept, and a key refused for that reason looks identical to a key typed wrong.
+          */}
+          <Field id="aggregator-key" label={t("apiKey", { name })} hint={help(`keyHelp${cap(provider)}`)}>
             <Input
               id="aggregator-key"
               type="password"
@@ -147,8 +166,11 @@ function ConnectDialog({ companyId, provider, name, onOpenChange }: { companyId:
               placeholder={t("apiKeyPlaceholder")}
             />
           </Field>
+          <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
+            <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
+          </Field>
           <p className="text-[12px] leading-[17px] text-muted-foreground">
-            <a href={API_KEY_URL[provider]} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
+            <a href={PROVIDER[provider].apiKeyUrl} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
               {t("where", { name })}
             </a>
           </p>
@@ -156,7 +178,7 @@ function ConnectDialog({ companyId, provider, name, onOpenChange }: { companyId:
             <Button type="button" variant="outline" onClick={() => close(false)}>
               {t("cancel")}
             </Button>
-            <Button type="submit" variant="gradient" disabled={apiKey.trim().length === 0 || connect.isPending}>
+            <Button type="submit" variant="gradient" disabled={!ready}>
               {connect.isPending ? t("submitting") : t("submit")}
             </Button>
           </DialogFooter>
