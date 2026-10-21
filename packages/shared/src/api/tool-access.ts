@@ -163,7 +163,7 @@ const ToolCallEventItem = z.object({ id: Id, invocationId: Id, seq: z.number().i
 export const ToolInvocationDetail = z.object({ ...ToolInvocationSummary.shape, events: z.array(ToolCallEventItem) }).meta({ id: "ToolInvocationDetail" });
 export type ToolInvocationDetail = z.infer<typeof ToolInvocationDetail>;
 
-export const ToolAuditEventType = z.enum(["catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied", "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited", "runtime_started", "runtime_stopped", "connection_changed", "grant_changed"]);
+export const ToolAuditEventType = z.enum(["catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied", "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited", "runtime_started", "runtime_stopped", "connection_changed", "grant_changed", "gateway_changed", "gateway_auth_failed", "gateway_session_opened"]);
 export const ToolAuditEvent = z.object({ id: Id, companyId: Id, type: ToolAuditEventType, outcome: z.enum(["pending", "success", "failure", "denied"]), actor: z.string().nullable(), connectionId: Id.nullable(), toolName: z.string().nullable(), invocationId: Id.nullable(), reasonCode: z.string().nullable(), details: z.record(z.string(), z.unknown()), createdAt: z.iso.datetime() }).meta({ id: "ToolAuditEvent" });
 export type ToolAuditEvent = z.infer<typeof ToolAuditEvent>;
 export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).meta({ id: "ToolAuditEventList" });
@@ -200,3 +200,97 @@ export const AgentToolCall = z.object({ arguments: z.record(z.string(), z.unknow
  */
 export const AgentToolResult = z.object({ status: z.enum(["ok", "denied", "awaiting_approval", "rate_limited", "failed"]), message: z.string(), result: z.unknown().nullable(), invocationId: Id, retryAt: z.iso.datetime().nullable() }).meta({ id: "AgentToolResult" });
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
+
+// ---- P5b: the outbound MCP gateway ----
+
+/**
+ * A door an outside assistant is pointed at. `agentId` is the whole of what it says about access: a gateway speaks
+ * as that agent, so what it may reach is what that agent may reach. `url` is what the operator pastes into their
+ * assistant, built from the instance's public URL, and is the only field here anybody has to copy.
+ *
+ * Nothing on this shape is a credential. There is no token field, no hash, no prefix of a hash — a gateway's tokens
+ * are their own resource, and a listing of those answers `ToolMcpGatewayToken`, which has no plaintext either.
+ */
+export const ToolMcpGateway = z
+  .object({
+    id: Id,
+    companyId: Id,
+    publicId: z.string(),
+    name: Name,
+    description: Description,
+    status: z.enum(["active", "disabled"]),
+    agentId: Id,
+    agentName: z.string(),
+    url: z.string(),
+    tokenCount: z.number().int().nonnegative(),
+    sessionCount: z.number().int().nonnegative(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "ToolMcpGateway" });
+export type ToolMcpGateway = z.infer<typeof ToolMcpGateway>;
+export const ToolMcpGatewayList = z.object({ items: z.array(ToolMcpGateway) }).meta({ id: "ToolMcpGatewayList" });
+export const ToolMcpGatewayCreate = z.object({ name: Name, description: Description.default(""), agentId: Id }).meta({ id: "ToolMcpGatewayCreate" });
+export type ToolMcpGatewayCreate = z.infer<typeof ToolMcpGatewayCreate>;
+/**
+ * No `agentId`: re-pointing a live gateway at another agent would silently change what every token already handed
+ * out can reach. Pointing it somewhere else is making another gateway and disabling this one.
+ */
+export const ToolMcpGatewayPatch = z.object({ name: Name.optional(), description: Description.optional(), status: z.enum(["active", "disabled"]).optional() }).meta({ id: "ToolMcpGatewayPatch" });
+export type ToolMcpGatewayPatch = z.infer<typeof ToolMcpGatewayPatch>;
+
+/** One credential, as every read of it answers: the prefix tells two apart, and the rest is what happened to it. */
+export const ToolMcpGatewayToken = z
+  .object({
+    id: Id,
+    gatewayId: Id,
+    name: Name,
+    keyPrefix: z.string(),
+    expiresAt: z.iso.datetime().nullable(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    revokedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "ToolMcpGatewayToken" });
+export type ToolMcpGatewayToken = z.infer<typeof ToolMcpGatewayToken>;
+export const ToolMcpGatewayTokenList = z.object({ items: z.array(ToolMcpGatewayToken) }).meta({ id: "ToolMcpGatewayTokenList" });
+/** `expiresInDays` absent means a token that does not expire, which is the operator's call to make and not ours. */
+export const ToolMcpGatewayTokenCreate = z.object({ name: Name, expiresInDays: z.number().int().min(1).max(3650).optional() }).meta({ id: "ToolMcpGatewayTokenCreate" });
+export type ToolMcpGatewayTokenCreate = z.infer<typeof ToolMcpGatewayTokenCreate>;
+/** The one and only shape with a plaintext token on it, answered by the create and by nothing else, ever. */
+export const ToolMcpGatewayTokenIssued = z.object({ ...ToolMcpGatewayToken.shape, token: z.string() }).meta({ id: "ToolMcpGatewayTokenIssued" });
+export type ToolMcpGatewayTokenIssued = z.infer<typeof ToolMcpGatewayTokenIssued>;
+
+/** An MCP client that has opened this gateway. `clientName` is what it called itself: shown, never matched on. */
+export const ToolMcpGatewaySession = z
+  .object({
+    id: Id,
+    gatewayId: Id,
+    tokenId: Id,
+    clientName: z.string(),
+    protocolVersion: z.string(),
+    expiresAt: z.iso.datetime(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    revokedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "ToolMcpGatewaySession" });
+export type ToolMcpGatewaySession = z.infer<typeof ToolMcpGatewaySession>;
+export const ToolMcpGatewaySessionList = z.object({ items: z.array(ToolMcpGatewaySession) }).meta({ id: "ToolMcpGatewaySessionList" });
+
+/**
+ * The protocol door's body. Deliberately loose about `params`: this is JSON-RPC 2.0 as MCP speaks it, the arguments
+ * of a `tools/call` are whatever the upstream tool's own schema says, and a gateway that validated them here would
+ * be a second opinion about a schema the catalog already carries and the connector already enforces.
+ */
+export const McpJsonRpcRequest = z
+  .object({
+    jsonrpc: z.literal("2.0").default("2.0"),
+    id: z.union([z.string(), z.number(), z.null()]).default(null),
+    method: z.string().min(1).max(100),
+    params: z.record(z.string(), z.unknown()).default({}),
+  })
+  .meta({ id: "McpJsonRpcRequest" });
+export type McpJsonRpcRequest = z.infer<typeof McpJsonRpcRequest>;
+/** One envelope for every method's answer, because JSON-RPC's own answer shape is `result` xor `error`. */
+export const McpJsonRpcResponse = z.record(z.string(), z.unknown()).meta({ id: "McpJsonRpcResponse" });

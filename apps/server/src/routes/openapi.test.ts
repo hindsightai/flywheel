@@ -163,6 +163,11 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations",
       "/api/v1/companies/{companyId}/tool-connections/{id}/grants/{grantId}/delegations/{delegationId}",
       "/api/v1/companies/{companyId}/tool-connections/{id}/health-check",
+      "/api/v1/companies/{companyId}/tool-gateways",
+      "/api/v1/companies/{companyId}/tool-gateways/{id}",
+      "/api/v1/companies/{companyId}/tool-gateways/{id}/sessions",
+      "/api/v1/companies/{companyId}/tool-gateways/{id}/tokens",
+      "/api/v1/companies/{companyId}/tool-gateways/{id}/tokens/{tokenId}",
       "/api/v1/companies/{companyId}/tool-invocations",
       "/api/v1/companies/{companyId}/tool-invocations/{id}",
       "/api/v1/companies/{companyId}/tool-policies",
@@ -198,6 +203,9 @@ describe("OpenAPI document", () => {
       "/api/v1/instance/harnesses/claude_local/login/{id}/cancel",
       "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
+      // P5b Task 4: the one surface in this document that is not under /api/v1, because the credential it takes is
+      // neither the operator's nor an agent's. An outside assistant is handed exactly this URL.
+      "/mcp/gateways/{publicId}",
     ]);
     const components = [
       "Actor",
@@ -469,6 +477,21 @@ describe("OpenAPI document", () => {
       "ToolStdioTemplate",
       "ToolStdioTemplateList",
       "ToolStdioTemplateCreate",
+      // P5b Task 4: the outbound MCP gateway — the door, its tokens, who has opened it, and the JSON-RPC envelope
+      // the protocol door speaks. `ToolMcpGatewayTokenIssued` is the one shape in this whole document with a
+      // credential on it, and it is answered by the create and by nothing else.
+      "ToolMcpGateway",
+      "ToolMcpGatewayList",
+      "ToolMcpGatewayCreate",
+      "ToolMcpGatewayPatch",
+      "ToolMcpGatewayToken",
+      "ToolMcpGatewayTokenList",
+      "ToolMcpGatewayTokenCreate",
+      "ToolMcpGatewayTokenIssued",
+      "ToolMcpGatewaySession",
+      "ToolMcpGatewaySessionList",
+      "McpJsonRpcRequest",
+      "McpJsonRpcResponse",
       // P4a Task 3: the places work runs. `SecretRef` arrives with them, because an environment's config shows a
       // credential as the vault key behind it and no endpoint anywhere returns what is behind that key.
       "Environment",

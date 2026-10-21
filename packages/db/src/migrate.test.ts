@@ -26,7 +26,8 @@ export const EXPECTED_TABLES = [
   "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals",
   "task_interactions", "task_read_states", "task_relations", "tasks", "tool_access_audit_events",
   "tool_action_requests", "tool_applications", "tool_call_events", "tool_catalog_entries", "tool_connections",
-  "tool_invocations", "tool_policies", "tool_profile_bindings", "tool_profile_entries", "tool_profiles",
+  "tool_invocations", "tool_mcp_gateway_sessions", "tool_mcp_gateway_tokens", "tool_mcp_gateways",
+  "tool_policies", "tool_profile_bindings", "tool_profile_entries", "tool_profiles",
   "tool_rate_limit_counters", "tool_runtime_slots", "tool_stdio_templates", "user_secret_definitions", "users",
 ];
 

@@ -1584,6 +1584,103 @@ export const toolAuditEvents = hos.table(
   ],
 );
 
+// ---- P5b: the outbound MCP gateway ----
+// Three tables and no fourth: a gateway, the credentials that open it, and the clients that have opened it.
+// There is deliberately no gateway-shaped permission anywhere in here. `agent_id` is the whole of what a gateway
+// says about access, because the decision engine reasons about an agent and nothing else — see the long comment
+// in `apps/server/src/services/tool-gateways.ts`.
+
+/**
+ * A door an outside assistant can be pointed at. `public_id` is what goes in the URL the operator pastes into
+ * Claude Desktop, so it is unguessable and separate from `id`: the id is ours, the public id is theirs, and
+ * rotating the latter one day must not mean rewriting every foreign key.
+ *
+ * `agent_id` is `not null` and cascades. A gateway with no agent would be a subject the decision cannot reason
+ * about, and a gateway whose agent has been deleted is a door onto nothing — so it goes when the agent goes
+ * rather than lingering as a token that authenticates against an empty subject.
+ */
+export const toolMcpGateways = hos.table(
+  "tool_mcp_gateways",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    publicId: text("public_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status").notNull().default("active"),
+    /** The agent this gateway speaks as. Every decision about a call through it is a decision about this agent. */
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("tool_mcp_gateways_status", sql`${t.status} in ('active', 'disabled')`),
+    uniqueIndex("tool_mcp_gateways_public_id_uq").on(t.publicId),
+    uniqueIndex("tool_mcp_gateways_company_name_uq").on(t.companyId, t.name),
+    index("tool_mcp_gateways_company_status_idx").on(t.companyId, t.status),
+    index("tool_mcp_gateways_agent_idx").on(t.companyId, t.agentId),
+  ],
+);
+
+/**
+ * One credential for one gateway. Stored exactly as `agent_api_keys` stores one: the prefix so a list can tell two
+ * tokens apart, the sha256 of the plaintext so a presented token is a lookup, and the plaintext nowhere.
+ *
+ * `expires_at` is nullable because a token the operator never wants to rotate is a decision they are allowed to
+ * make, and a column that forced a date would only be filled in with the year 2099.
+ */
+export const toolMcpGatewayTokens = hos.table(
+  "tool_mcp_gateway_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    gatewayId: uuid("gateway_id")
+      .notNull()
+      .references(() => toolMcpGateways.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    /** sha256 hex of the plaintext; the plaintext is answered once at issue and never stored. */
+    keyHash: text("key_hash").notNull().unique(),
+    expiresAt: tz("expires_at"),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("tool_mcp_gateway_tokens_gateway_idx").on(t.companyId, t.gatewayId)],
+);
+
+/**
+ * One MCP client that has opened this gateway, so the operator can see who is connected and cut one of them off
+ * without revoking the token every other client shares.
+ *
+ * The session id is hashed like the token is. It is not a credential on its own — every request still presents the
+ * bearer token — but it travels in a header on every request, and anything that travels is treated as one.
+ */
+export const toolMcpGatewaySessions = hos.table(
+  "tool_mcp_gateway_sessions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    gatewayId: uuid("gateway_id")
+      .notNull()
+      .references(() => toolMcpGateways.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id")
+      .notNull()
+      .references(() => toolMcpGatewayTokens.id, { onDelete: "cascade" }),
+    /** What the client called itself in `initialize`. Untrusted text: it is displayed and never matched on. */
+    clientName: text("client_name").notNull().default(""),
+    protocolVersion: text("protocol_version").notNull().default(""),
+    sessionHash: text("session_hash").notNull().unique(),
+    expiresAt: tz("expires_at").notNull(),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("tool_mcp_gateway_sessions_gateway_idx").on(t.companyId, t.gatewayId, t.createdAt)],
+);
+
 // ---- P4a environments and sandboxes ----
 // Every status is `text` with a `check`, matching the P5a convention: the migrator runs one file in one
 // transaction, so a Postgres enum label cannot be used by data or by a column default in the file that adds it.

@@ -1,5 +1,5 @@
 {
-  "id": "a70540fb-d247-49a7-a219-543e8f7f6d5a",
+  "id": "5bd7a88f-ddc9-48e6-b57f-e94c36cd40d2",
   "prevId": "37f7e563-ba4a-4200-a3cf-89c1baafd450",
   "version": "7",
   "dialect": "postgresql",
@@ -1722,1278 +1722,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_conversations": {
-      "name": "chat_conversations",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "endpoint_id": {
-          "name": "endpoint_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_conversation_id": {
-          "name": "external_conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_thread_id": {
-          "name": "external_thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "external_label": {
-          "name": "external_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "provider_url": {
-          "name": "provider_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_direct_message": {
-          "name": "is_direct_message",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "last_activity_at": {
-          "name": "last_activity_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_conversations_thread_uq": {
-          "name": "chat_conversations_thread_uq",
-          "columns": [
-            {
-              "expression": "endpoint_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_conversations_company_task_idx": {
-          "name": "chat_conversations_company_task_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "task_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_conversations_company_id_companies_id_fk": {
-          "name": "chat_conversations_company_id_companies_id_fk",
-          "tableFrom": "chat_conversations",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_conversations_endpoint_id_chat_endpoints_id_fk": {
-          "name": "chat_conversations_endpoint_id_chat_endpoints_id_fk",
-          "tableFrom": "chat_conversations",
-          "tableTo": "chat_endpoints",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "endpoint_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_conversations_task_id_tasks_id_fk": {
-          "name": "chat_conversations_task_id_tasks_id_fk",
-          "tableFrom": "chat_conversations",
-          "tableTo": "tasks",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_conversations_state": {
-          "name": "chat_conversations_state",
-          "value": "\"hindsight_os\".\"chat_conversations\".\"state\" in ('active', 'completed', 'unavailable')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_deliveries": {
-      "name": "chat_deliveries",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "endpoint_id": {
-          "name": "endpoint_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "principal_id": {
-          "name": "principal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_event_id": {
-          "name": "provider_event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'received'"
-        },
-        "outcome_code": {
-          "name": "outcome_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "received_at": {
-          "name": "received_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "processed_at": {
-          "name": "processed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_deliveries_event_uq": {
-          "name": "chat_deliveries_event_uq",
-          "columns": [
-            {
-              "expression": "endpoint_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_deliveries_endpoint_received_idx": {
-          "name": "chat_deliveries_endpoint_received_idx",
-          "columns": [
-            {
-              "expression": "endpoint_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "received_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_deliveries_company_id_companies_id_fk": {
-          "name": "chat_deliveries_company_id_companies_id_fk",
-          "tableFrom": "chat_deliveries",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_deliveries_endpoint_id_chat_endpoints_id_fk": {
-          "name": "chat_deliveries_endpoint_id_chat_endpoints_id_fk",
-          "tableFrom": "chat_deliveries",
-          "tableTo": "chat_endpoints",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "endpoint_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_deliveries_conversation_id_chat_conversations_id_fk": {
-          "name": "chat_deliveries_conversation_id_chat_conversations_id_fk",
-          "tableFrom": "chat_deliveries",
-          "tableTo": "chat_conversations",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "chat_deliveries_principal_id_chat_external_principals_id_fk": {
-          "name": "chat_deliveries_principal_id_chat_external_principals_id_fk",
-          "tableFrom": "chat_deliveries",
-          "tableTo": "chat_external_principals",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "principal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_deliveries_state": {
-          "name": "chat_deliveries_state",
-          "value": "\"hindsight_os\".\"chat_deliveries\".\"state\" in ('received', 'filtered', 'processed', 'failed')"
-        },
-        "chat_deliveries_outcome_code": {
-          "name": "chat_deliveries_outcome_code",
-          "value": "\"hindsight_os\".\"chat_deliveries\".\"outcome_code\" is null or \"hindsight_os\".\"chat_deliveries\".\"outcome_code\" in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_endpoints": {
-      "name": "chat_endpoints",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "public_id": {
-          "name": "public_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_account_label": {
-          "name": "provider_account_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_external_id": {
-          "name": "bot_external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_display_name": {
-          "name": "bot_display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bot_token_secret_key": {
-          "name": "bot_token_secret_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signing_secret_key": {
-          "name": "signing_secret_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_secret_key": {
-          "name": "client_secret_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_client_id": {
-          "name": "provider_client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "oauth_state": {
-          "name": "oauth_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "capabilities": {
-          "name": "capabilities",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "allow_direct_messages": {
-          "name": "allow_direct_messages",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "require_at_mention": {
-          "name": "require_at_mention",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "allow_group_chats": {
-          "name": "allow_group_chats",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "allow_unlinked_people": {
-          "name": "allow_unlinked_people",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "concurrency_policy": {
-          "name": "concurrency_policy",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queue'"
-        },
-        "message_code": {
-          "name": "message_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'install_pending'"
-        },
-        "message_params": {
-          "name": "message_params",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "last_event_at": {
-          "name": "last_event_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_endpoints_public_id_uq": {
-          "name": "chat_endpoints_public_id_uq",
-          "columns": [
-            {
-              "expression": "public_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_endpoints_oauth_state_uq": {
-          "name": "chat_endpoints_oauth_state_uq",
-          "columns": [
-            {
-              "expression": "oauth_state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_endpoints_connection_uq": {
-          "name": "chat_endpoints_connection_uq",
-          "columns": [
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_endpoints_live_bot_uq": {
-          "name": "chat_endpoints_live_bot_uq",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "bot_external_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "status in ('active', 'paused', 'attention') and provider_account_id is not null and bot_external_id is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_endpoints_company_status_idx": {
-          "name": "chat_endpoints_company_status_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_endpoints_company_agent_idx": {
-          "name": "chat_endpoints_company_agent_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_endpoints_company_id_companies_id_fk": {
-          "name": "chat_endpoints_company_id_companies_id_fk",
-          "tableFrom": "chat_endpoints",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_endpoints_connection_id_tool_connections_id_fk": {
-          "name": "chat_endpoints_connection_id_tool_connections_id_fk",
-          "tableFrom": "chat_endpoints",
-          "tableTo": "tool_connections",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "chat_endpoints_agent_id_agents_id_fk": {
-          "name": "chat_endpoints_agent_id_agents_id_fk",
-          "tableFrom": "chat_endpoints",
-          "tableTo": "agents",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_endpoints_provider": {
-          "name": "chat_endpoints_provider",
-          "value": "\"hindsight_os\".\"chat_endpoints\".\"provider\" in ('slack')"
-        },
-        "chat_endpoints_status": {
-          "name": "chat_endpoints_status",
-          "value": "\"hindsight_os\".\"chat_endpoints\".\"status\" in ('draft', 'active', 'paused', 'attention', 'archived')"
-        },
-        "chat_endpoints_concurrency": {
-          "name": "chat_endpoints_concurrency",
-          "value": "\"hindsight_os\".\"chat_endpoints\".\"concurrency_policy\" in ('queue', 'drop')"
-        },
-        "chat_endpoints_message_code": {
-          "name": "chat_endpoints_message_code",
-          "value": "\"hindsight_os\".\"chat_endpoints\".\"message_code\" in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_external_principals": {
-      "name": "chat_external_principals",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'user'"
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "handle": {
-          "name": "handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_bot": {
-          "name": "is_bot",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_external_principals_external_uq": {
-          "name": "chat_external_principals_external_uq",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_external_principals_company_id_companies_id_fk": {
-          "name": "chat_external_principals_company_id_companies_id_fk",
-          "tableFrom": "chat_external_principals",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_external_principals_provider": {
-          "name": "chat_external_principals_provider",
-          "value": "\"hindsight_os\".\"chat_external_principals\".\"provider\" in ('slack')"
-        },
-        "chat_external_principals_kind": {
-          "name": "chat_external_principals_kind",
-          "value": "\"hindsight_os\".\"chat_external_principals\".\"kind\" in ('user', 'bot', 'app')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_identity_links": {
-      "name": "chat_identity_links",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "endpoint_id": {
-          "name": "endpoint_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "principal_id": {
-          "name": "principal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_identity_links_endpoint_principal_uq": {
-          "name": "chat_identity_links_endpoint_principal_uq",
-          "columns": [
-            {
-              "expression": "endpoint_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "principal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_identity_links_user_idx": {
-          "name": "chat_identity_links_user_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_identity_links_company_id_companies_id_fk": {
-          "name": "chat_identity_links_company_id_companies_id_fk",
-          "tableFrom": "chat_identity_links",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_identity_links_endpoint_id_chat_endpoints_id_fk": {
-          "name": "chat_identity_links_endpoint_id_chat_endpoints_id_fk",
-          "tableFrom": "chat_identity_links",
-          "tableTo": "chat_endpoints",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "endpoint_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_identity_links_principal_id_chat_external_principals_id_fk": {
-          "name": "chat_identity_links_principal_id_chat_external_principals_id_fk",
-          "tableFrom": "chat_identity_links",
-          "tableTo": "chat_external_principals",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "principal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_identity_links_user_id_users_id_fk": {
-          "name": "chat_identity_links_user_id_users_id_fk",
-          "tableFrom": "chat_identity_links",
-          "tableTo": "users",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_identity_links_status": {
-          "name": "chat_identity_links_status",
-          "value": "\"hindsight_os\".\"chat_identity_links\".\"status\" in ('pending', 'linked', 'revoked')"
-        },
-        "chat_identity_links_linked_needs_user": {
-          "name": "chat_identity_links_linked_needs_user",
-          "value": "\"hindsight_os\".\"chat_identity_links\".\"status\" <> 'linked' or \"hindsight_os\".\"chat_identity_links\".\"user_id\" is not null"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "hindsight_os.chat_message_links": {
-      "name": "chat_message_links",
-      "schema": "hindsight_os",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "company_id": {
-          "name": "company_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "endpoint_id": {
-          "name": "endpoint_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivery_id": {
-          "name": "delivery_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "comment_id": {
-          "name": "comment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_message_id": {
-          "name": "provider_message_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "direction": {
-          "name": "direction",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_message_links_provider_message_uq": {
-          "name": "chat_message_links_provider_message_uq",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "chat_message_links_comment_idx": {
-          "name": "chat_message_links_comment_idx",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "comment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_message_links_company_id_companies_id_fk": {
-          "name": "chat_message_links_company_id_companies_id_fk",
-          "tableFrom": "chat_message_links",
-          "tableTo": "companies",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_message_links_endpoint_id_chat_endpoints_id_fk": {
-          "name": "chat_message_links_endpoint_id_chat_endpoints_id_fk",
-          "tableFrom": "chat_message_links",
-          "tableTo": "chat_endpoints",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "endpoint_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_message_links_conversation_id_chat_conversations_id_fk": {
-          "name": "chat_message_links_conversation_id_chat_conversations_id_fk",
-          "tableFrom": "chat_message_links",
-          "tableTo": "chat_conversations",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_message_links_delivery_id_chat_deliveries_id_fk": {
-          "name": "chat_message_links_delivery_id_chat_deliveries_id_fk",
-          "tableFrom": "chat_message_links",
-          "tableTo": "chat_deliveries",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "delivery_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "chat_message_links_comment_id_task_comments_id_fk": {
-          "name": "chat_message_links_comment_id_task_comments_id_fk",
-          "tableFrom": "chat_message_links",
-          "tableTo": "task_comments",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "comment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_message_links_direction": {
-          "name": "chat_message_links_direction",
-          "value": "\"hindsight_os\".\"chat_message_links\".\"direction\" in ('inbound', 'outbound')"
-        }
-      },
       "isRLSEnabled": false
     },
     "hindsight_os.companies": {
@@ -10475,6 +9203,484 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "hindsight_os.tool_mcp_gateway_sessions": {
+      "name": "tool_mcp_gateway_sessions",
+      "schema": "hindsight_os",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gateway_id": {
+          "name": "gateway_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_id": {
+          "name": "token_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "client_name": {
+          "name": "client_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "protocol_version": {
+          "name": "protocol_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "session_hash": {
+          "name": "session_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "tool_mcp_gateway_sessions_gateway_idx": {
+          "name": "tool_mcp_gateway_sessions_gateway_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "gateway_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tool_mcp_gateway_sessions_company_id_companies_id_fk": {
+          "name": "tool_mcp_gateway_sessions_company_id_companies_id_fk",
+          "tableFrom": "tool_mcp_gateway_sessions",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_mcp_gateway_sessions_gateway_id_tool_mcp_gateways_id_fk": {
+          "name": "tool_mcp_gateway_sessions_gateway_id_tool_mcp_gateways_id_fk",
+          "tableFrom": "tool_mcp_gateway_sessions",
+          "tableTo": "tool_mcp_gateways",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "gateway_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_mcp_gateway_sessions_token_id_tool_mcp_gateway_tokens_id_fk": {
+          "name": "tool_mcp_gateway_sessions_token_id_tool_mcp_gateway_tokens_id_fk",
+          "tableFrom": "tool_mcp_gateway_sessions",
+          "tableTo": "tool_mcp_gateway_tokens",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "token_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tool_mcp_gateway_sessions_session_hash_unique": {
+          "name": "tool_mcp_gateway_sessions_session_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "session_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "hindsight_os.tool_mcp_gateway_tokens": {
+      "name": "tool_mcp_gateway_tokens",
+      "schema": "hindsight_os",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gateway_id": {
+          "name": "gateway_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_prefix": {
+          "name": "key_prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_hash": {
+          "name": "key_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "tool_mcp_gateway_tokens_gateway_idx": {
+          "name": "tool_mcp_gateway_tokens_gateway_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "gateway_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tool_mcp_gateway_tokens_company_id_companies_id_fk": {
+          "name": "tool_mcp_gateway_tokens_company_id_companies_id_fk",
+          "tableFrom": "tool_mcp_gateway_tokens",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_mcp_gateway_tokens_gateway_id_tool_mcp_gateways_id_fk": {
+          "name": "tool_mcp_gateway_tokens_gateway_id_tool_mcp_gateways_id_fk",
+          "tableFrom": "tool_mcp_gateway_tokens",
+          "tableTo": "tool_mcp_gateways",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "gateway_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tool_mcp_gateway_tokens_key_hash_unique": {
+          "name": "tool_mcp_gateway_tokens_key_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "key_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "hindsight_os.tool_mcp_gateways": {
+      "name": "tool_mcp_gateways",
+      "schema": "hindsight_os",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "tool_mcp_gateways_public_id_uq": {
+          "name": "tool_mcp_gateways_public_id_uq",
+          "columns": [
+            {
+              "expression": "public_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tool_mcp_gateways_company_name_uq": {
+          "name": "tool_mcp_gateways_company_name_uq",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tool_mcp_gateways_company_status_idx": {
+          "name": "tool_mcp_gateways_company_status_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tool_mcp_gateways_agent_idx": {
+          "name": "tool_mcp_gateways_agent_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tool_mcp_gateways_company_id_companies_id_fk": {
+          "name": "tool_mcp_gateways_company_id_companies_id_fk",
+          "tableFrom": "tool_mcp_gateways",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_mcp_gateways_agent_id_agents_id_fk": {
+          "name": "tool_mcp_gateways_agent_id_agents_id_fk",
+          "tableFrom": "tool_mcp_gateways",
+          "tableTo": "agents",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tool_mcp_gateways_status": {
+          "name": "tool_mcp_gateways_status",
+          "value": "\"hindsight_os\".\"tool_mcp_gateways\".\"status\" in ('active', 'disabled')"
+        }
+      },
       "isRLSEnabled": false
     },
     "hindsight_os.tool_policies": {

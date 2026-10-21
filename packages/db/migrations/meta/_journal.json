@@ -110,8 +110,15 @@
     {
       "idx": 15,
       "version": "7",
-      "when": 1792608286254,
-      "tag": "0015_chat_channels",
+      "when": 1792607899043,
+      "tag": "0015_mcp_gateways",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792612792183,
+      "tag": "0016_chat_channels",
       "breakpoints": true
     }
   ]

@@ -256,6 +256,55 @@ export async function aGrantedCatalog(ctx: TestContext, toolNames: string[], opt
   return { ...base, profile, run, key };
 }
 
+// ---- P5b Task 4: the outbound door, and a token that opens it ----
+
+export interface AGatewayResult {
+  gateway: { id: string; publicId: string; name: string; agentId: string; url: string };
+  /** The plaintext, which exists only in the create response and only this once. */
+  token: string;
+  tokenId: string;
+  /** What an outside assistant sends: the URL path and the bearer header, nothing else. */
+  path: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * A gateway onto one agent, plus one token, both through their own routes — so every test that uses this also
+ * exercises the create validation and proves the plaintext is answered exactly once.
+ */
+export async function aGateway(ctx: TestContext, companyId: string, agentId: string, over: { name?: string; expiresInDays?: number } = {}): Promise<AGatewayResult> {
+  const name = over.name ?? "Chris's laptop";
+  const created = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-gateways`, { name, agentId });
+  if (created.status !== 201) throw new Error(`aGateway: create answered ${created.status}: ${await created.text()}`);
+  const gateway = (await created.json()) as AGatewayResult["gateway"];
+  const issued = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-gateways/${gateway.id}/tokens`, {
+    name: "desktop",
+    ...(over.expiresInDays === undefined ? {} : { expiresInDays: over.expiresInDays }),
+  });
+  if (issued.status !== 201) throw new Error(`aGateway: token answered ${issued.status}: ${await issued.text()}`);
+  const token = (await issued.json()) as { id: string; token: string };
+  return {
+    gateway,
+    token: token.token,
+    tokenId: token.id,
+    path: `/mcp/gateways/${gateway.publicId}`,
+    headers: { authorization: `Bearer ${token.token}` },
+  };
+}
+
+/** One JSON-RPC request at a gateway, as an outside assistant makes it. */
+export async function rpc(ctx: TestContext, gw: { path: string; headers: Record<string, string> }, method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  return ctx.request("POST", gw.path, { jsonrpc: "2.0", id: 1, method, params }, { ...gw.headers, ...headers });
+}
+
+/** The `result` of a JSON-RPC answer that must have succeeded; throws loudly on an `error` so the failure is legible. */
+export async function rpcResult(res: Response): Promise<Record<string, unknown>> {
+  const body = (await res.json()) as { result?: Record<string, unknown>; error?: unknown };
+  if (body.error) throw new Error(`rpcResult: the gateway answered an error: ${JSON.stringify(body.error)}`);
+  if (!body.result) throw new Error("rpcResult: no result and no error");
+  return body.result;
+}
+
 // ---- P5a Task 5: a run-bound agent key, which is four lines nobody should retype ----
 
 export interface AnAgentOnATaskOptions {
