@@ -37,6 +37,36 @@ export type McpConnector = (input: {
   signal: AbortSignal;
 }) => Promise<McpSession>;
 
+/**
+ * The address to dial, which is usually configuration and occasionally a credential.
+ *
+ * Zapier's MCP endpoint carries its token *in the URL*: an operator creates a server in Zapier and is given
+ * `https://mcp.zapier.com/api/mcp/s/<token>/mcp`, with no header to put anywhere and no key to paste separately.
+ * So a credential bound at the path `url` replaces the configured address, and `config.url` holds only the part
+ * that is safe to show — because config is read back by every page that lists connections and may never hold a
+ * secret.
+ *
+ * **The origin must agree, and that is a security rule rather than a validation.** A connection that displays
+ * `mcp.zapier.com` must not dial somewhere else because a stored value said so. The vault is a store, not an
+ * authority on where a connection points: without this check, overwriting one secret would silently redirect
+ * every tool call on that connection — and every credential that travels with them — to a host nobody reviewed.
+ * A disagreement is a configuration fault, so it refuses rather than picking one.
+ */
+export function remoteUrl(config: Record<string, unknown>, credentials: Record<string, string>): URL {
+  const configured = new URL(String(config.url ?? ""));
+  const secret = credentials.url;
+  if (!secret) return configured;
+  let resolved: URL;
+  try {
+    resolved = new URL(secret);
+  } catch {
+    // Deliberately says nothing about the value: it is a token-bearing URL and this message reaches a log.
+    throw new Error("The stored address for this connection is not a URL");
+  }
+  if (resolved.origin !== configured.origin) throw new Error("The stored address for this connection does not match the one it is configured for");
+  return resolved;
+}
+
 export const defaultConnector: McpConnector = async (input) => {
   const client = new Client({ name: "hindsight-os", version: "0.0.0" }, { capabilities: {} });
   if (input.transport === "local_stdio") {
@@ -51,7 +81,7 @@ export const defaultConnector: McpConnector = async (input) => {
     for (const [path, value] of Object.entries(input.credentials)) if (path.startsWith("env.")) env[path.slice("env.".length)] = value;
     await client.connect(new StdioClientTransport({ command: input.command.command, args: input.command.args, env }));
   } else {
-    const url = new URL(String(input.config.url ?? ""));
+    const url = remoteUrl(input.config, input.credentials);
     // `config.headers` is for the headers a server needs that are not credentials — the acting user an Arcade
     // gateway resolves its authorizations against, say. They sit in config because config is read back by every
     // page that lists connections and so may never hold a secret; a resolved credential at the same name wins,

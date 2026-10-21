@@ -141,6 +141,13 @@
       "when": 1792616952606,
       "tag": "0022_which_apps_are_authorized",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1792620187631,
+      "tag": "0023_two_more_aggregators",
+      "breakpoints": true
     }
   ]
 }

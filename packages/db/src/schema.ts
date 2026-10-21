@@ -1228,7 +1228,9 @@ export const aggregatorAccounts = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("aggregator_accounts_provider", sql`${t.provider} in ('composio', 'arcade')`),
+    // Four, in the order the page offers them. Zapier and Executor arrived later and the constraint is why that
+    // needed a migration rather than a constant: the database is the thing that actually refuses a fifth.
+    check("aggregator_accounts_provider", sql`${t.provider} in ('composio', 'arcade', 'zapier', 'executor')`),
     check("aggregator_accounts_status", sql`${t.status} in ('not_connected', 'connected', 'unreachable', 'rejected')`),
     check("aggregator_accounts_message_code", sql`${t.messageCode} in ('not_connected', 'connected', 'key_rejected', 'provider_error', 'unreachable')`),
     check("aggregator_accounts_auth_kind", sql`${t.authKind} in ('api_key', 'oauth')`),
