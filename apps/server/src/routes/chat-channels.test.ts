@@ -327,15 +327,13 @@ describe("a message becoming work, and work becoming a message", () => {
     const [conversation] = await ctx.db.select().from(chatConversations);
     const comment = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversation!.taskId}/comments`, { body: "Restarting the deploy now." })).json()) as { id: string };
 
-    // publishComment is fired and not awaited by the comment write, so give the microtask queue its turn.
-    await vi.waitFor(() => expect(ctx.fakeSlack.posted).toHaveLength(1));
+    // The comment write awaits the publish, so by the time it has answered the message is already in Slack.
+    expect(ctx.fakeSlack.posted).toHaveLength(1);
     expect(ctx.fakeSlack.posted[0]).toMatchObject({ channel: "C_GENERAL", text: "Restarting the deploy now.", threadTs: "17000000.000100" });
-    await vi.waitFor(async () => {
-      const links = await ctx.db.select().from(chatMessageLinks).where(eq(chatMessageLinks.direction, "outbound"));
-      expect(links).toHaveLength(1);
-      expect(links[0]).toMatchObject({ commentId: comment.id, conversationId: conversation!.id });
-      expect(links[0]?.providerMessageId).toMatch(/^17000000\./);
-    });
+    const links = await ctx.db.select().from(chatMessageLinks).where(eq(chatMessageLinks.direction, "outbound"));
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ commentId: comment.id, conversationId: conversation!.id });
+    expect(links[0]?.providerMessageId).toMatch(/^17000000\./);
     expect(agent.id).toBeTruthy();
   });
 
@@ -344,7 +342,7 @@ describe("a message becoming work, and work becoming a message", () => {
     const { endpoint } = await aChannel();
     await slackEvent(endpoint.publicId, message());
     await slackEvent(endpoint.publicId, message({ ts: "17000000.000800", thread_ts: "17000000.000100", text: "still stuck" }));
-    await vi.waitFor(() => expect(ctx.fakeSlack.described.length).toBeGreaterThan(0));
+    expect(ctx.fakeSlack.described.length).toBeGreaterThan(0);
     expect(ctx.fakeSlack.posted).toHaveLength(0);
   });
 
@@ -354,10 +352,8 @@ describe("a message becoming work, and work becoming a message", () => {
     const [conversation] = await ctx.db.select().from(chatConversations);
     ctx.fakeSlack.failPosts("invalid_auth");
     await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversation!.taskId}/comments`, { body: "anyone there?" });
-    await vi.waitFor(async () => {
-      const list = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/chat/endpoints`)).json()) as { items: ChatEndpoint[] };
-      expect(list.items[0]).toMatchObject({ status: "attention", messageCode: "token_rejected", messageParams: { provider: "slack" } });
-    });
+    const list = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/chat/endpoints`)).json()) as { items: ChatEndpoint[] };
+    expect(list.items[0]).toMatchObject({ status: "attention", messageCode: "token_rejected", messageParams: { provider: "slack" } });
     expect(endpoint.id).toBeTruthy();
   });
 });

@@ -541,8 +541,15 @@ export function createTaskService(deps: TaskServiceDeps) {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
       void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);
-      // A quarantined comment is not published anywhere until an operator promotes it, least of all off this machine.
-      if (!options.sourceTrust) void deps.channels?.publishComment(companyId, taskId, comment);
+      /**
+       * A quarantined comment is not published anywhere until an operator promotes it, least of all off this machine.
+       *
+       * Awaited, unlike the memory retain above it. `publishComment` never throws, so there is nothing to guard
+       * against, and floating it was measurably wrong: it leaves a read against `chat_conversations` in flight after
+       * the request has answered, and the next thing that wants an ACCESS EXCLUSIVE lock on that table — a test
+       * suite's TRUNCATE, a migration — waits behind a query nobody is holding a handle to.
+       */
+      if (!options.sourceTrust) await deps.channels?.publishComment(companyId, taskId, comment);
       return comment;
     },
     addCommentInTx,
