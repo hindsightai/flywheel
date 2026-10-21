@@ -174,6 +174,8 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 **Build order, and it comes from A6 rather than from memory.** The three facts that cost a whole evening — aggregators are remote MCP connectors, Arcade's discovery setup is `{ apiKey, userId }`, and `tool_oauth_states` is the OAuth connect flow — were all already written in A6. Read that row before touching any of this.
 
+**The catalogue is 1,576 services, not 104, and that changes the shape of the work.** 1,583 Composio toolkits (bare name/slug pairs, no logo), 133 Arcade apps (all with logos), 67 researched self-serve MCP servers, and 104 rich local definitions — merged on a normalised identity with 77 overlaps between the two aggregators. A hand-written catalogue is not a thing that can reach parity here; the data has to be ingested, and the three tiers have different metadata, which decides both the card design and the logo fallback.
+
 1. **The connector definition model.** A6's `AppDefinition` shape, ported: slug, name, description, categories, branding with a dark variant, and `methods[]` carrying `auth`, `transport`, `defaults` and the field list. Our two aggregator descriptors are a hand-rolled two-entry version of this and collapse into it.
 2. **Brand assets, shipped not hotlinked.** Local SVGs with a `-dark` variant where the mark needs one, a manifest, and one generic fallback — LobeHub's set, MIT, which is what Paperclip uses. This replaces the hand-drawn glyph table in `connector-brand.ts`; the contrast machinery there stays for the fallback monogram.
 3. **Browse.** Search, source and category filters, cards with logo, name, description and Connect — Paperclip's `ui/src/pages/apps/Browse.tsx` and `CatalogSourceFilters.tsx`.
