@@ -169,13 +169,17 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 ## P6a: live feedback
 
-Small, and ahead of the rest of P6 because an operator hits it in the first five minutes. Three things, all found by walking the product rather than by a test.
+Small, and ahead of the rest of P6 because an operator hits it in the first five minutes. Four things, all found by walking the product rather than by a test — the first three by walking ours, the fourth by then walking Paperclip's.
 
 - **Toasts for work the operator is part of.** Paperclip's rule is the valuable part and is worth copying exactly: a toast is personal, not a company feed. A task qualifies when the viewer created it, is its assignee, has commented on it, or is explicitly mentioned. The viewer's own actions stay quiet, the task already on screen stays quiet, a failed or cancelled run toasts and a successful one does not. Eligibility is a gate, not a promise that every event shows.
 - **A standing signal that something is running.** Today the live-run list exists on the Overview and nowhere else, and the sidebar carries one badge for the inbox. From any other page the product looks idle while agents work.
 - **The handoff after an answer.** Answering clears the decision and enqueues the wake, and then nothing says so. The operator is left asking the question this whole project exists to kill: is it my move? The answer is already in the data — the wake is queued — so this is a matter of showing it, not of computing it.
 
-The last one is the one to do first. It is the smallest, and it closes the gap the operator actually reported.
+- **The place the operator acts, pinned.** Paperclip puts everything that needs a decision in a fixed strip between the thread and the composer, and it never scrolls: the blocker banner first, then the approval card. The banner is two lines and a button — what is true ("CMO is paused."), what follows ("New runs will not start until the agent is resumed. It was paused manually."), and the fix in place (`Resume agent`). The dashboard carries the company-wide version of the same shape. Ours writes the sentence into the task header and the activity line, where it scrolls away and leaves the operator to go find the remedy themselves.
+
+This fourth one is the half of the flagship promise we have not built. "Every stall shows one plain sentence; the system resolves it or asks exactly one question" is not kept by a sentence alone — a sentence with no control attached neither resolves nor asks. P7 decides *which* remedy a cause gets and when it is safe to apply it without being told; P6a builds the one place a remedy appears, and starts with the causes whose fix is already a single existing call (resume the agent, retry the run, raise the budget, release the claim).
+
+Order: the answer-to-wake handoff first — it is the smallest and it closes the gap the operator actually reported — then the pinned strip, then the standing signal, then toasts.
 
 **Not a toast for everything.** The reason to copy Paperclip's eligibility rules rather than announce all activity is that a feed of everything is the same as no feed: it gets ignored, and then a real one is missed. The same reasoning as the stall sentence — say it only when it is true and only to the person it is true for.
 
