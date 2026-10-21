@@ -39,6 +39,7 @@ import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { secretProposalRoutes } from "./routes/secret-proposals";
+import { aggregatorRoutes } from "./routes/aggregators";
 import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
@@ -76,6 +77,7 @@ import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
 import { createSecretProposalService } from "./services/secret-proposals";
+import { createAggregatorsService } from "./services/aggregators";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
@@ -139,6 +141,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
   });
+  // The company's own Composio and Arcade logins. It is given three vault methods rather than the vault, because
+  // storing, reading and removing one well-known key per provider is the whole of what it may do with secrets.
+  const aggregators = createAggregatorsService({ db: deps.db, log: deps.log, secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove } });
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
@@ -289,12 +294,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -342,6 +347,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
+  app.route("/", aggregatorRoutes({ aggregators }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));

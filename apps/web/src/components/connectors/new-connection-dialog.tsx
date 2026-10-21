@@ -22,7 +22,7 @@ const APPLICATION_TYPE = { mcp_http: "mcp_http", local_stdio: "mcp_stdio", rest_
  * through this form at all.
  */
 export function NewConnectionDialog({ companyId, open, onOpenChange }: { companyId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const t = useTranslations("apps.newDialog");
+  const t = useTranslations("connectors.newDialog");
   const toastError = useErrorToast();
   const create = useCreateToolConnection(companyId);
   const secrets = useSecrets(companyId);

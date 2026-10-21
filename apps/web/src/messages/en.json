@@ -25,7 +25,7 @@
     "approvals": "Approvals",
     "overview": "Overview",
     "agents": "Agents",
-    "apps": "Apps",
+    "connectors": "Connectors",
     "org": "Org chart",
     "tasks": "Tasks",
     "projects": "Projects",
@@ -841,9 +841,9 @@
     "empty": "Nothing has been spent yet",
     "emptyHint": "Once an agent runs, what it cost shows up here."
   },
-  "apps": {
-    "title": "Apps",
-    "subtitle": "The tools your agents can use, and who may use them.",
+  "connectors": {
+    "title": "Connectors",
+    "subtitle": "The services your agents can reach, and who may use them.",
     "empty": "No tools are connected yet.",
     "emptyHint": "Connect a tool and your agents can use it from a task, under the rules you set.",
     "connect": "Connect a tool",
@@ -907,6 +907,44 @@
       "submit": "Connect",
       "submitting": "Connecting…",
       "connected": "{name} is connected."
+    },
+    "accounts": {
+      "title": "Your accounts",
+      "subtitle": "Connect an aggregator once and everything it offers becomes available to your agents.",
+      "provider": {
+        "composio": "Composio",
+        "arcade": "Arcade"
+      },
+      "blurb": "Thousands of services, reached through your {name} account.",
+      "status": {
+        "not_connected": "Not connected",
+        "connected": "Connected",
+        "unreachable": "Unreachable",
+        "rejected": "Key refused"
+      },
+      "message": {
+        "not_connected": "No account yet. Connect one to see what it offers.",
+        "connected": "{services, plural, =0 {Working, though this account reaches nothing yet.} one {Working. # service available.} other {Working. # services available.}}",
+        "key_rejected": "{name} refused that key. Check you copied all of it and that it has not been revoked.",
+        "provider_error": "{name} answered with an error ({status}). Your key is probably fine; try again shortly.",
+        "unreachable": "Could not reach {name}. Check this machine's connection, then try again."
+      },
+      "checkedAt": "Checked {when}",
+      "connect": "Connect",
+      "replace": "Replace key",
+      "check": "Check again",
+      "checking": "Checking…",
+      "disconnect": "Disconnect",
+      "dialog": {
+        "heading": "Connect {name}",
+        "description": "The key is stored in this company's vault and used by the server when an agent calls a tool. It is never shown again, and never reaches an agent.",
+        "apiKey": "{name} API key",
+        "apiKeyPlaceholder": "Paste the key",
+        "where": "Where do I find my key?",
+        "cancel": "Cancel",
+        "submit": "Connect",
+        "submitting": "Connecting…"
+      }
     }
   },
   "tools": {

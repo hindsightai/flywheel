@@ -14,7 +14,7 @@ const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destruct
  * is one link away rather than a support question.
  */
 export function ConnectionCard({ connection, slug }: { connection: ToolConnection; slug: string }) {
-  const t = useTranslations("apps");
+  const t = useTranslations("connectors");
   const missingKey = connection.health === "missing_secret" ? connection.credentialKeys[0] : undefined;
 
   return (

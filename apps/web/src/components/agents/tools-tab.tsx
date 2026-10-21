@@ -23,7 +23,7 @@ const RISK_TONE: Record<ToolRiskLevel, "neutral" | "warning" | "destructive"> = 
 export function ToolsTab({ companyId, agentId }: { companyId: string; agentId: string }) {
   const t = useTranslations("tools");
   // The effect badge reads exactly as it does on the connection's catalog, from the same key.
-  const ta = useTranslations("apps");
+  const ta = useTranslations("connectors");
   const tools = useToolsForAgent(companyId, agentId);
   const trust = useAgentTrust(companyId, agentId);
   const connections = useToolConnections(companyId);

@@ -120,7 +120,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
 
     await test.step("they connect a tool and refresh what it can reach", async () => {
-      await page.goto(`/c/${company.slug}/apps`);
+      await page.goto(`/c/${company.slug}/connectors`);
       await page.getByRole("button", { name: "Connect a tool" }).click();
       await page.getByLabel("Name").fill("Notion");
       await page.getByLabel("Address").fill("https://notion.example/mcp");
@@ -129,7 +129,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await page.getByRole("button", { name: "Connect", exact: true }).click();
 
       await page.getByRole("link", { name: "Notion" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/apps/[0-9a-f-]+$`));
+      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/connectors/[0-9a-f-]+$`));
       connectionId = page.url().split("/").pop() ?? "";
       expect(connectionId).toMatch(/^[0-9a-f-]+$/);
 
@@ -168,7 +168,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     await test.step("the agent reads, and it just works: no approval, one audit row", async () => {
       const read = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__search_pages", { q: "roadmap" });
       expect(read.status).toBe("ok");
-      await page.goto(`/c/${company.slug}/apps/${connectionId}`);
+      await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
       await expect(page.getByText("Allowed")).toBeVisible();
     });
 

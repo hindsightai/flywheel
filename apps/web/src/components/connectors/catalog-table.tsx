@@ -16,7 +16,7 @@ const RISK_TONE: Record<ToolRiskLevel, "neutral" | "warning" | "destructive"> = 
  * In its own `overflow-x` container: a table of tool names is the one thing on this page wider than a phone.
  */
 export function CatalogTable({ companyId, connectionId, entries }: { companyId: string; connectionId: string; entries: ToolCatalogEntry[] }) {
-  const t = useTranslations("apps");
+  const t = useTranslations("connectors");
   const toastError = useErrorToast();
   const patch = usePatchCatalogEntry(companyId, connectionId);
 

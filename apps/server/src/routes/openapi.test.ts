@@ -50,6 +50,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/agents/{id}/trust",
       "/api/v1/companies/{companyId}/agents/{id}/wakes",
       "/api/v1/companies/{companyId}/agents/{id}/wakeup",
+      "/api/v1/companies/{companyId}/aggregators",
+      "/api/v1/companies/{companyId}/aggregators/{provider}",
+      "/api/v1/companies/{companyId}/aggregators/{provider}/check",
       "/api/v1/companies/{companyId}/approvals",
       "/api/v1/companies/{companyId}/approvals/{id}",
       "/api/v1/companies/{companyId}/approvals/{id}/approve",
@@ -187,6 +190,9 @@ describe("OpenAPI document", () => {
     ]);
     const components = [
       "Actor",
+      "AggregatorAccount",
+      "AggregatorAccountConnect",
+      "AggregatorAccountList",
       "Goal",
       "GoalDetail",
       "GoalList",

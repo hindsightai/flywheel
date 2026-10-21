@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
+import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
-import { ConnectionCard } from "@/components/apps/connection-card";
-import { NewConnectionDialog } from "@/components/apps/new-connection-dialog";
+import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
+import { ConnectionCard } from "@/components/connectors/connection-card";
+import { NewConnectionDialog } from "@/components/connectors/new-connection-dialog";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -17,10 +19,11 @@ import { TableSkeleton } from "@/components/page-skeleton";
  * What your agents can reach, and whether it is working. One primary action — Connect a tool — in the header,
  * so the empty state can say what a connection is for without offering a second copy of the same button.
  */
-export function AppsPage() {
+export function ConnectorsPage() {
   const company = useCompany();
-  const t = useTranslations("apps");
+  const t = useTranslations("connectors");
   const connections = useToolConnections(company.id);
+  const aggregators = useAggregators(company.id);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   return (
@@ -34,6 +37,11 @@ export function AppsPage() {
           </Button>
         }
       />
+      {/*
+        The aggregator accounts come first and never wait on the connection list: nothing below them can be
+        connected until one of them is, so a slow or failed connections query must not hide them.
+      */}
+      {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} /> : null}
       {connections.isPending ? (
         <TableSkeleton rows={3} />
       ) : connections.error ? (

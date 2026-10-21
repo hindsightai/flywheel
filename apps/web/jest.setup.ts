@@ -8,19 +8,22 @@ const mockGet = (obj: Node, path: string): Node | undefined =>
   path.split(".").reduce<Node | undefined>((cur, k) => (cur && typeof cur === "object" ? cur[k] : undefined), obj);
 
 /**
- * `{count, plural, one {# comment} other {# comments}}` — the one ICU form the catalogue uses.
+ * `{count, plural, =0 {none} one {# comment} other {# comments}}` — the ICU forms the catalogue uses, exact-value
+ * arms included.
  *
  * Without this the mock renders the pattern itself, so a test sees a wall of braces while the product renders
  * English. A mock that answers differently from the thing it stands in for is worse than no mock: the first ICU
  * message added to this catalogue was caught only because its test printed the raw pattern, and the next one would
- * have been "fixed" by writing the pattern into the expectation.
+ * have been "fixed" by writing the pattern into the expectation. The `=0` arm was added for the same reason — the
+ * tempting fix was to drop `=0` from the message so the mock could cope, which would have changed the product to
+ * suit the test.
  */
 const mockPlural = (template: string, values: Record<string, string | number>): string =>
-  template.replace(/\{(\w+),\s*plural\s*,\s*((?:\w+\s*\{[^{}]*\}\s*)+)\}/g, (whole, name: string, arms: string) => {
+  template.replace(/\{(\w+),\s*plural\s*,\s*((?:=?\w+\s*\{[^{}]*\}\s*)+)\}/g, (whole, name: string, arms: string) => {
     const count = values[name];
     if (typeof count !== "number") return whole;
     const branches = new Map<string, string>();
-    for (const match of arms.matchAll(/(\w+)\s*\{([^{}]*)\}/g)) branches.set(match[1] ?? "", match[2] ?? "");
+    for (const match of arms.matchAll(/(=?\w+)\s*\{([^{}]*)\}/g)) branches.set(match[1] ?? "", match[2] ?? "");
     const exact = branches.get(`=${count}`);
     const chosen = exact ?? (count === 1 ? branches.get("one") : undefined) ?? branches.get("other") ?? "";
     return chosen.replace(/#/g, String(count));

@@ -1185,6 +1185,46 @@ export const toolConnections = hos.table(
   ],
 );
 
+/**
+ * An aggregator account: the company's own Composio or Arcade login, held once.
+ *
+ * It is deliberately not a `tool_connections` row. A connection is one reachable service; an aggregator is the
+ * thing that *offers* services, and the connections a company makes through it are its children. Folding the two
+ * together would have given every aggregator a tool catalogue it does not have and every connection a toolkit
+ * count it does not have.
+ *
+ * `secret_key` names a vault key. There is no column here that can hold a credential, in this shape or any other.
+ */
+export const aggregatorAccounts = hos.table(
+  "aggregator_accounts",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull(),
+    secretKey: text("secret_key").notNull(),
+    status: text("status").notNull().default("not_connected"),
+    /** What the provider calls this account, in its own words, so the operator can tell which login they used. */
+    accountLabel: text("account_label"),
+    catalogCount: integer("catalog_count"),
+    /**
+     * How the last check went, as a code the web renders into a sentence. The server does not compose copy, so
+     * there is no prose column here and no provider error string: a 401 from Composio becomes `key_rejected`.
+     */
+    messageCode: text("message_code").notNull().default("not_connected"),
+    messageParams: jsonb("message_params").$type<Record<string, string | number>>().notNull().default({}),
+    checkedAt: tz("checked_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("aggregator_accounts_provider", sql`${t.provider} in ('composio', 'arcade')`),
+    check("aggregator_accounts_status", sql`${t.status} in ('not_connected', 'connected', 'unreachable', 'rejected')`),
+    check("aggregator_accounts_message_code", sql`${t.messageCode} in ('not_connected', 'connected', 'key_rejected', 'provider_error', 'unreachable')`),
+    /** One account per provider per company: connecting again replaces the key rather than making a second login. */
+    uniqueIndex("aggregator_accounts_company_provider_uq").on(t.companyId, t.provider),
+  ],
+);
+
 export const toolCatalogEntries = hos.table(
   "tool_catalog_entries",
   {
