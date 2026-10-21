@@ -26,7 +26,7 @@ function diffLines(body: string, previous: string): { text: string; change: "add
 export function ApprovalSubject({ approval, compact = false }: { approval: Approval | ApprovalDetail; compact?: boolean | undefined }) {
   const t = useTranslations("approvals");
   // The effect badge and the "no arguments" line are the tool vocabulary; they read the same here as on the Tools page.
-  const ta = useTranslations("apps");
+  const ta = useTranslations("connectors");
   const tt = useTranslations("tools");
   const subject = approval.subject;
 

@@ -15,7 +15,7 @@ import { useCreateConnectionGrant, useRevokeConnectionGrant } from "@/lib/api/to
  * places to keep one sentence true.
  */
 export function ConnectionGrants({ companyId, connectionId, grants, agents }: { companyId: string; connectionId: string; grants: ConnectionGrant[]; agents: Agent[] }) {
-  const t = useTranslations("apps.grants");
+  const t = useTranslations("connectors.grants");
   const message = useApiErrorMessage();
   const grant = useCreateConnectionGrant(companyId, connectionId);
   const revoke = useRevokeConnectionGrant(companyId, connectionId);

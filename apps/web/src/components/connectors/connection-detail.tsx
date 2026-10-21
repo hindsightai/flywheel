@@ -9,8 +9,8 @@ import { useErrorToast } from "@/lib/api/errors";
 import { useConnectionGrants, usePatchToolConnection, useRefreshToolCatalog, useToolCatalog, useToolConnection } from "@/lib/api/tool-access";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
-import { CatalogTable } from "@/components/apps/catalog-table";
-import { ConnectionGrants } from "@/components/apps/connection-grants";
+import { CatalogTable } from "@/components/connectors/catalog-table";
+import { ConnectionGrants } from "@/components/connectors/connection-grants";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { companyHref } from "@/components/nav-items";
@@ -25,7 +25,7 @@ const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destruct
  */
 export function ConnectionDetail({ connectionId }: { connectionId: string }) {
   const company = useCompany();
-  const t = useTranslations("apps");
+  const t = useTranslations("connectors");
   const tt = useTranslations("tools");
   const toastError = useErrorToast();
   const connection = useToolConnection(company.id, connectionId);
@@ -49,7 +49,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
 
   return (
     <PageContainer>
-      <Link href={companyHref(company.slug, "apps")} className="text-[13px] text-muted-foreground underline-offset-4 hover:underline">
+      <Link href={companyHref(company.slug, "connectors")} className="text-[13px] text-muted-foreground underline-offset-4 hover:underline">
         {t("back")}
       </Link>
       <PageHeader

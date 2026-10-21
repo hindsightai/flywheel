@@ -3,11 +3,11 @@ import { api, company, ids, toolConnection } from "@/test/fixtures";
 import { expectOneGradientButton } from "@/test/helpers";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { AppsPage } from "./apps-page";
+import { ConnectorsPage } from "./connectors-page";
 
 const co = company();
 const connections = (items: unknown[]): MockRoute[] => [{ path: api(`/companies/${ids.company}/tool-connections`), body: { items } }];
-const open = () => renderWithProviders(<AppsPage />, { company: co });
+const open = () => renderWithProviders(<ConnectorsPage />, { company: co });
 
 describe("the Apps page", () => {
   it("shows each connection with its health and how many tools it offers", async () => {

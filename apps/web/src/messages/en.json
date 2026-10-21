@@ -25,7 +25,7 @@
     "approvals": "Approvals",
     "overview": "Overview",
     "agents": "Agents",
-    "apps": "Apps",
+    "connectors": "Connectors",
     "org": "Org chart",
     "tasks": "Tasks",
     "projects": "Projects",
@@ -841,9 +841,9 @@
     "empty": "Nothing has been spent yet",
     "emptyHint": "Once an agent runs, what it cost shows up here."
   },
-  "apps": {
-    "title": "Apps",
-    "subtitle": "The tools your agents can use, and who may use them.",
+  "connectors": {
+    "title": "Connectors",
+    "subtitle": "The services your agents can reach, and who may use them.",
     "empty": "No tools are connected yet.",
     "emptyHint": "Connect a tool and your agents can use it from a task, under the rules you set.",
     "connect": "Connect a tool",
