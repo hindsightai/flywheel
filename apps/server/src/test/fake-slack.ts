@@ -11,7 +11,7 @@ export function createFakeSlack() {
   const posted: Array<{ channel: string; text: string; threadTs: string | undefined; authorization: string }> = [];
   const installs: Array<{ clientId: string; code: string; redirectUri: string; clientSecret: string }> = [];
   const described: Array<{ userId: string; authorization: string }> = [];
-  let installation: SlackInstallation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1" };
+  let installation: SlackInstallation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1", authedUserId: "U_INSTALLER" };
   let profiles = new Map<string, { displayName: string | null; handle: string | null; isBot: boolean }>();
   let postFailure: string | null = null;
   let describeFailure: string | null = null;
@@ -63,7 +63,7 @@ export function createFakeSlack() {
       postFailure = null;
       describeFailure = null;
       nextTs = 1;
-      installation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1" };
+      installation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1", authedUserId: "U_INSTALLER" };
     },
   };
 }

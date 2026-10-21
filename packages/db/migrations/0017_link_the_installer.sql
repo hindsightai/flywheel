@@ -1,0 +1,2 @@
+ALTER TABLE "hindsight_os"."chat_endpoints" ADD COLUMN "installed_by_user_id" uuid;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."chat_endpoints" ADD CONSTRAINT "chat_endpoints_installed_by_user_id_users_id_fk" FOREIGN KEY ("installed_by_user_id") REFERENCES "hindsight_os"."users"("id") ON DELETE set null ON UPDATE no action;

@@ -18,6 +18,7 @@ import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from
 import { findCompanyById } from "../repos/companies";
 import { findAgent } from "../repos/agents";
 import { SlackApiError, slackAuthorizationUrl, verifySlackSignature, type SlackClient } from "./slack";
+import type { RequestActor } from "../auth/current-actor";
 import type { TaskService } from "./tasks";
 import type { ToolConnectionsService } from "./tool-connections";
 
@@ -517,7 +518,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
      * state Slack carries through the browser has to be findable when it comes back. A draft accepts nothing
      * inbound, so a half-finished install is a row and not a door.
      */
-    async startSlackInstall(companyId: string, input: ChatSlackInstallStart): Promise<ChatSlackInstallStarted> {
+    async startSlackInstall(companyId: string, input: ChatSlackInstallStart, installedBy: RequestActor | null): Promise<ChatSlackInstallStarted> {
       await requireCompany(companyId);
       const agent = await findAgent(db, companyId, input.agentId);
       if (!agent) throw new NotFoundError("Agent not found", { agentId: input.agentId });
@@ -542,6 +543,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         signingSecretKey: keys.signingSecret,
         clientSecretKey: keys.clientSecret,
         providerClientId: input.clientId,
+        // Who to link once Slack says who authorized the app.
+        installedByUserId: installedBy?.kind === "user" ? installedBy.id : null,
         oauthState: state,
         capabilities: SLACK_CAPABILITIES,
         allowDirectMessages: input.allowDirectMessages,
@@ -585,6 +588,34 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         })
         .where(eq(chatEndpoints.id, endpoint.id));
       await deps.toolConnections.patchConnection(endpoint.companyId, endpoint.connectionId, { enabled: true, status: "active" });
+      /**
+       * Link whoever just finished the install.
+       *
+       * Decided with Chris on 2026-10-21 after the channel shipped unusable: `allowUnlinkedPeople` is off by
+       * default, nothing links a person except an operator calling an API by hand, and there is no UI for it — so
+       * the operator who installed the channel was a stranger to it and their first message was silently refused.
+       *
+       * This is the narrowest fix that makes it work, and deliberately not the general one: it links exactly one
+       * person, on evidence this product actually has — Slack says who authorized the app, and that person held
+       * enough authority in the workspace to add it. Nobody else in the channel is linked by this, the default
+       * stays closed, and an operator still has to decide about everyone else. The holistic pass is recorded in
+       * `docs/superpowers/research/2026-10-21-who-may-do-what.md`.
+       */
+      if (installation.authedUserId && endpoint.installedByUserId) {
+        await db.transaction(async (tx) => {
+          const profile = { displayName: null, handle: null, isBot: false };
+          const principalId = await upsertPrincipal(tx, endpoint.companyId, installation.teamId, installation.authedUserId!, profile);
+          const now = new Date();
+          await tx
+            .insert(chatIdentityLinks)
+            .values({ id: newId(), companyId: endpoint.companyId, endpointId: endpoint.id, principalId, userId: endpoint.installedByUserId, status: "linked", confirmedAt: now, updatedAt: now })
+            .onConflictDoUpdate({
+              target: [chatIdentityLinks.endpointId, chatIdentityLinks.principalId],
+              set: { userId: endpoint.installedByUserId, status: "linked", confirmedAt: now, revokedAt: null, updatedAt: now },
+            });
+        });
+        deps.log.info("linked the installer to their slack account", { companyId: endpoint.companyId, endpointId: endpoint.id });
+      }
       deps.log.info("slack install completed", { companyId: endpoint.companyId, endpointId: endpoint.id, teamId: installation.teamId });
       return { endpointId: endpoint.id, teamName: installation.teamName };
     },

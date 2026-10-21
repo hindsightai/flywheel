@@ -50,6 +50,13 @@ export interface SlackInstallation {
   teamId: string;
   teamName: string;
   appId: string | null;
+  /**
+   * The Slack user who completed the install. Slack calls it `authed_user`, and it is the one person in the
+   * workspace this product has evidence about: they held admin enough to add an app. That evidence is what the
+   * install uses to link them, so the operator who set the channel up can talk to it without first calling an
+   * API by hand. Null if Slack omits it — then nobody is linked and the channel behaves as it did before.
+   */
+  authedUserId: string | null;
 }
 
 /** Where a posted message landed, so the pair can be recorded. */
@@ -115,7 +122,7 @@ export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackCli
     async completeInstall({ clientId, clientSecret, code, redirectUri }) {
       // The client secret travels in the body rather than a query string: a URL is logged by things we do not own.
       const body = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri });
-      const payload = await call<{ access_token?: string; bot_user_id?: string; app_id?: string; team?: { id?: string; name?: string } }>("oauth.v2.access", body, null);
+      const payload = await call<{ access_token?: string; bot_user_id?: string; app_id?: string; team?: { id?: string; name?: string }; authed_user?: { id?: string } }>("oauth.v2.access", body, null);
       if (!payload.access_token || !payload.bot_user_id || !payload.team?.id) throw new SlackApiError("incomplete_installation");
       return {
         botToken: payload.access_token,
@@ -123,6 +130,7 @@ export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackCli
         teamId: payload.team.id,
         teamName: payload.team.name ?? payload.team.id,
         appId: payload.app_id ?? null,
+        authedUserId: payload.authed_user?.id ?? null,
       };
     },
 
