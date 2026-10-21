@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
 import { migrate } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -109,6 +109,38 @@ describe("migrate", () => {
       select table_name from information_schema.tables
       where table_schema = 'hindsight_os' and table_type = 'BASE TABLE' order by table_name`;
     expect(rows.map((r) => r.table_name)).toEqual(EXPECTED_TABLES);
+  });
+
+  /**
+   * Every `CHECK … IN (…)` the live database holds, against the list `schema.ts` declares.
+   *
+   * This exists because of a defect it would have caught, and that nothing else did. Two branches each rewrote
+   * `chat_endpoints_provider` from its own base — 0019 to ('slack','email'), 0020 to ('slack','discord',
+   * 'telegram','teams') — and the second one applied silently removed the first one's provider. Nothing
+   * conflicted in the merge, because the two never touched the same line of SQL; `drizzle-kit` was happy;
+   * typecheck was happy; `EXPECTED_TABLES` was happy. An email install simply failed on a check constraint with
+   * every line of its own code correct.
+   *
+   * A constraint rewritten wholesale by two branches is the shape that does this, so the assertion is
+   * membership rather than exact text: the live constraint must accept every value the enum in `schema.ts`
+   * names. A narrowing merge fails here instead of in production.
+   */
+  it("every value the code can store is a value the database accepts", async () => {
+    const declared: Record<string, readonly string[]> = {
+      chat_endpoints_provider: CHAT_PROVIDERS,
+      chat_external_principals_provider: CHAT_PROVIDERS,
+      aggregator_accounts_provider: AGGREGATOR_PROVIDERS,
+    };
+    const rows = await t.sql<{ conname: string; def: string }[]>`
+      select conname, pg_get_constraintdef(oid) as def from pg_constraint
+      where connamespace = 'hindsight_os'::regnamespace and contype = 'c' order by conname`;
+    const found = new Map(rows.map((row) => [row.conname, row.def]));
+    for (const [name, values] of Object.entries(declared)) {
+      const def = found.get(name);
+      expect(def, `${name} is not in the database`).toBeDefined();
+      // Named one at a time so a failure says which value went missing rather than printing two SQL strings.
+      for (const value of values) expect(def, `${name} must accept '${value}'`).toContain(`'${value}'`);
+    }
   });
 
   it("is idempotent", async () => {

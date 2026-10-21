@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChatEndpoint, ChatEndpointList, ChatExternalPrincipalList, ChatSlackInstallStarted, type ChatEndpointPatch, type ChatIdentityLinkCreate } from "@hindsight-os/shared";
+import { ChatDiscordInstallStarted, ChatEndpoint, ChatEndpointList, ChatExternalPrincipalList, ChatSlackInstallStarted, type ChatEndpointPatch, type ChatIdentityLinkCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -26,11 +26,42 @@ export function useChatEndpoints(companyId: string, options: { poll?: boolean } 
   });
 }
 
+/** The four rules every install chooses, written once so four forms cannot drift apart. */
+type DoorRules = { allowDirectMessages: boolean; requireAtMention: boolean; allowGroupChats: boolean; allowUnlinkedPeople: boolean };
+
 /** Begin an install. The answer is a URL; the caller's own click opens it, because a popup from a promise is blocked. */
 export function useStartSlackInstall(companyId: string) {
   return useMutation({
-    mutationFn: (body: { agentId: string; clientId: string; clientSecret: string; signingSecret: string; allowDirectMessages: boolean; requireAtMention: boolean; allowGroupChats: boolean; allowUnlinkedPeople: boolean }) =>
+    mutationFn: (body: { agentId: string; clientId: string; clientSecret: string; signingSecret: string } & DoorRules) =>
       apiFetch(`${path(companyId)}/slack/install`, { method: "POST", body, schema: ChatSlackInstallStarted }),
+  });
+}
+
+/** The same two-step shape, because Discord's install also finishes in a tab the operator's own click opened. */
+export function useStartDiscordInstall(companyId: string) {
+  return useMutation({
+    mutationFn: (body: { agentId: string; applicationId: string; clientSecret: string; botToken: string; publicKey: string } & DoorRules) =>
+      apiFetch(`${path(companyId)}/discord/install`, { method: "POST", body, schema: ChatDiscordInstallStarted }),
+  });
+}
+
+/**
+ * Telegram and Teams finish in one call, so both answer with the channel itself and the list is replaced rather
+ * than polled: there is no second tab to wait on.
+ */
+export function useInstallTelegram(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { agentId: string; botToken: string } & DoorRules) => apiFetch(`${path(companyId)}/telegram/install`, { method: "POST", body, schema: ChatEndpoint }),
+    onSuccess: (endpoint) => client.setQueryData<ChatEndpoint[]>(queryKeys.chatEndpoints(companyId), (current) => [...(current ?? []), endpoint]),
+  });
+}
+
+export function useInstallTeams(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { agentId: string; appId: string; appPassword: string; tenantId: string } & DoorRules) => apiFetch(`${path(companyId)}/teams/install`, { method: "POST", body, schema: ChatEndpoint }),
+    onSuccess: (endpoint) => client.setQueryData<ChatEndpoint[]>(queryKeys.chatEndpoints(companyId), (current) => [...(current ?? []), endpoint]),
   });
 }
 

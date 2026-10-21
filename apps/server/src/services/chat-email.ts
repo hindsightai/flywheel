@@ -366,7 +366,11 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
       throw new UnauthorizedError("This request was not accepted");
     }
 
-    const webhookSecret = await deps.secrets.readValue(endpoint.companyId, endpoint.signingSecretKey);
+    // `signingSecretKey` is nullable since the channel model grew a provider that has no verification material of
+    // its own (Teams, verified against keys Microsoft publishes). An email channel always has one, so a null here
+    // is a broken install rather than a provider difference — and either way the door treats "no key named" and
+    // "no value behind the key" as one answer, because both mean nothing can be verified.
+    const webhookSecret = endpoint.signingSecretKey === null ? null : await deps.secrets.readValue(endpoint.companyId, endpoint.signingSecretKey);
     if (!webhookSecret) {
       deps.log.warn("agentmail request refused", { endpointId: endpoint.id, reason: "no_webhook_secret" });
       throw new UnauthorizedError("This request was not accepted");

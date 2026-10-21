@@ -13,6 +13,7 @@ const endpoint = (over: Partial<ChatEndpoint> = {}): ChatEndpoint => ({
   id: ids.endpoint,
   provider: "slack",
   publicId: "abc123",
+  inboundUrl: "https://hos.example/api/v1/chat/slack/events/abc123",
   status: "active",
   agentId: ids.cmo,
   agentName: "Ada",
@@ -70,11 +71,32 @@ describe("the channels on the Connectors page", () => {
     expect(Object.keys(messages.connectors.channels.rule).sort()).toEqual(Object.keys(messages.connectors.channels.ruleHint).sort());
   });
 
-  it("says which agent speaks on the channel, and in which workspace", async () => {
+  it("says which agent speaks on the channel, and where", async () => {
     open([endpoint()]);
     expect(await screen.findByText("Ada answers here")).toBeInTheDocument();
-    expect(screen.getByText("In the Acme Slack workspace")).toBeInTheDocument();
+    expect(screen.getByText("In Acme on Slack")).toBeInTheDocument();
     expect(screen.getByText("Listening. Messages here reach this agent, under the rules below.")).toBeInTheDocument();
+  });
+
+  /** One card for four providers, so the name and the account line come off the row rather than out of the markup. */
+  it("names whichever provider the channel is on", async () => {
+    open([endpoint({ provider: "telegram", providerAccountLabel: "@acme_bot", botTokenSecretKey: "TELEGRAM_BOT_TOKEN_ABC123", signingSecretKey: "TELEGRAM_WEBHOOK_SECRET_ABC123" })]);
+    expect(await screen.findByText("In @acme_bot on Telegram")).toBeInTheDocument();
+  });
+
+  /**
+   * Discord and Microsoft do not come to us until an operator pastes this address into their own settings, so the
+   * card carries it. Slack and Telegram are told where to knock by the install itself, and theirs is not shown.
+   */
+  it("shows the inbound address for the two providers that need it pasted, and not for the two that do not", async () => {
+    open([endpoint({ provider: "teams", inboundUrl: "https://hos.example/api/v1/chat/teams/events/abc123", signingSecretKey: null })]);
+    expect(await screen.findByDisplayValue("https://hos.example/api/v1/chat/teams/events/abc123")).toBeInTheDocument();
+  });
+
+  it("does not show an address for a channel that registered its own", async () => {
+    open([endpoint()]);
+    await screen.findByText("Ada answers here");
+    expect(screen.queryByText("This channel's address")).not.toBeInTheDocument();
   });
 
   it("shows no credential of any kind, only that the channel exists", async () => {
@@ -101,7 +123,7 @@ describe("the channels on the Connectors page", () => {
   });
 
   /** The sentence is the provider's own no longer: a refused credential reads the same whoever refused it. */
-  it("says a refused credential is something to do something about", async () => {
+  it("says a credential the provider refused is something to do something about", async () => {
     open([endpoint({ status: "attention", messageCode: "token_rejected" })]);
     expect(await screen.findByText("Needs attention")).toBeInTheDocument();
     expect(screen.getByText(/credential was refused/)).toBeInTheDocument();
@@ -136,6 +158,34 @@ describe("the channels on the Connectors page", () => {
     await userEvent.type(screen.getByLabelText("Signing secret"), "also-sssh");
     // Still no agent.
     expect(submit).toBeDisabled();
+  });
+
+  /**
+   * One form, four providers, and the fields are the provider's own. Choosing Telegram must not leave Slack's
+   * three boxes on screen for somebody to fill in with a Telegram token.
+   */
+  it("asks each provider for its own credentials and nobody else's", async () => {
+    open([]);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    expect(await screen.findByLabelText("Signing secret")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("Where"));
+    await userEvent.click(await screen.findByRole("option", { name: "Telegram" }));
+    expect(await screen.findByLabelText("Bot token")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Signing secret")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Client ID")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add the channel" })).toBeDisabled();
+  });
+
+  /** Discord prints its public key for anyone to read. Masking it would say something untrue about it. */
+  it("masks every credential it is given and does not mask what is published", async () => {
+    open([]);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    await userEvent.click(screen.getByLabelText("Where"));
+    await userEvent.click(await screen.findByRole("option", { name: "Discord" }));
+    expect(await screen.findByLabelText("Bot token")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("Client secret")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("Public key")).not.toHaveAttribute("type", "password");
   });
 
   /** The door is chosen while it is being hung. Open by default for a week is still open for a week. */
@@ -248,7 +298,7 @@ describe("connecting a mailbox", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Casey Morgan" }));
     await userEvent.type(await screen.findByLabelText("Inbox address"), "support@acme.com");
     await userEvent.type(screen.getByLabelText("AgentMail API key"), "am_live_secret");
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add the channel" }));
 
     await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/email/install"))).toBeDefined());
     expect(calls.find((call) => call.url.endsWith("/email/install"))?.body).toEqual({
@@ -268,7 +318,7 @@ describe("connecting a mailbox", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Casey Morgan" }));
     await userEvent.type(await screen.findByLabelText("Inbox address"), "support@acme.com");
     await userEvent.type(screen.getByLabelText("AgentMail API key"), "am_live_secret");
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add the channel" }));
     await waitFor(() => expect(calls.find((call) => call.url.endsWith("/email/install"))).toBeDefined());
     expect(calls.find((call) => call.url.endsWith("/slack/install"))).toBeUndefined();
   });

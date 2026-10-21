@@ -76,6 +76,36 @@ that looks correct, a `drizzle-kit` that is happy, and `EXPECTED_TABLES` failing
 
 The script reports what is out of order and `--write` fixes it, moving only the entries that need moving.
 
+## What merging four parallel branches actually broke
+
+Four agents each built a provider on the shared channel model, each from the same base, each with a green gate.
+Merging them produced **three defects that no branch had and no merge conflict showed**, because in all three
+cases the two branches never touched the same line. Written down because the shapes recur.
+
+**1. A `CHECK … IN (…)` rewritten wholesale by two branches.** 0019 set `chat_endpoints_provider` to
+`('slack','email')`; 0020 set it to `('slack','discord','telegram','teams')`. Both applied, in order, and the
+second silently removed the first's provider. Every line of the email install was correct and it failed on a
+check constraint. Migration 0024 states the union once, and `migrate.test.ts` now asserts that every value
+`schema.ts` can store is one the live database accepts — the assertion that would have caught it, named per
+value so a failure says which one went missing.
+
+**2. Two doors claiming one path.** The generalised inbound route is `/api/v1/chat/:provider/events/:publicId`
+and email's own door has the same shape, so the first one mounted answered both. Refusing inside the handler
+makes it worse, not better: Hono does not try the next match once a handler has answered, so email webhooks got
+a 401 from the wrong door. Each door now names the providers it serves *in its path pattern*, and a last-resort
+route mounted after all of them keeps an unserved provider answering exactly what an unknown endpoint answers.
+
+**3. A publisher that found another provider's conversation.** `publishComment` took the task's oldest active
+conversation without filtering by provider, so a mail thread yielded `ADAPTERS["email"]` — `undefined` — and the
+catch then marked *the email channel* as the one whose credential was refused. The email publisher that ran next
+saw a channel no longer active and said nothing: the comment went nowhere and blamed the mailbox. Each publisher
+now joins `chat_endpoints` and restricts to its own providers, which is also what lets one task be on two
+channels at once.
+
+**The pattern in all three:** a shared list, a shared path, or a shared query that each branch widened correctly
+from its own base. Conflict detection is textual and these were not textual collisions. The defence is an
+assertion keyed on the shared thing — the constraint test above is one — rather than more careful reading.
+
 ## Standing rules for every task here
 
 - **Paperclip is the specification.** `/Users/christopher/repos/paperclip`, and the running instance on `localhost:3100`. Every "how should this behave" is answered by reading it. Never copy its code, prose, names or assets — this is a clean-room reimplementation.

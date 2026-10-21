@@ -1,9 +1,24 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ChatConversationList, ChatDeliveryList, ChatEndpoint, ChatEndpointList, ChatEndpointPatch, ChatExternalPrincipalList, ChatIdentityLinkCreate, ChatSlackInstallStart, ChatSlackInstallStarted } from "@hindsight-os/shared";
+import {
+  ChatConversationList,
+  ChatDeliveryList,
+  ChatDiscordInstallStart,
+  ChatDiscordInstallStarted,
+  ChatEndpoint,
+  ChatEndpointList,
+  ChatEndpointPatch,
+  ChatExternalPrincipalList,
+  ChatIdentityLinkCreate,
+  ChatProvider,
+  ChatSlackInstallStart,
+  ChatSlackInstallStarted,
+  ChatTeamsInstallStart,
+  ChatTelegramInstallStart,
+} from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import type { ChatChannelsService } from "../services/chat-channels";
-import { toErrorResponse } from "../errors";
+import { NATIVE_CHAT_PROVIDERS, type ChatChannelsService, type NativeChatProvider } from "../services/chat-channels";
+import { toErrorResponse, UnauthorizedError } from "../errors";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -28,6 +43,47 @@ const installRoute = createRoute({
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: ChatSlackInstallStarted } } },
     400: errorResponse("Validation failed"),
+    404: errorResponse("Company or agent not found"),
+  },
+});
+
+const discordInstallRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/chat/endpoints/discord/install",
+  tags,
+  summary: "Begin a Discord install: the credentials go to the vault and the operator gets a URL to add the bot to a server",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatDiscordInstallStart } } } },
+  responses: {
+    200: { description: "Where to send the browser", content: { "application/json": { schema: ChatDiscordInstallStarted } } },
+    400: errorResponse("Validation failed, or Discord did not accept the bot token"),
+    404: errorResponse("Company or agent not found"),
+  },
+});
+
+/** Telegram and Teams finish in one call, so both answer with the channel itself rather than a URL to visit. */
+const telegramInstallRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/chat/endpoints/telegram/install",
+  tags,
+  summary: "Install a Telegram channel: the bot token goes to the vault and the bot is pointed at this channel's address",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatTelegramInstallStart } } } },
+  responses: {
+    200: { description: "The channel, listening", content: { "application/json": { schema: ChatEndpoint } } },
+    400: errorResponse("Validation failed, or Telegram did not accept the bot token"),
+    404: errorResponse("Company or agent not found"),
+    409: errorResponse("Telegram would not accept this channel's address"),
+  },
+});
+
+const teamsInstallRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/chat/endpoints/teams/install",
+  tags,
+  summary: "Install a Microsoft Teams channel: the app password goes to the vault and the channel's address is returned to paste into Azure",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatTeamsInstallStart } } } },
+  responses: {
+    200: { description: "The channel, listening", content: { "application/json": { schema: ChatEndpoint } } },
+    400: errorResponse("Validation failed, or Microsoft did not accept the app id and password"),
     404: errorResponse("Company or agent not found"),
   },
 });
@@ -82,7 +138,7 @@ const linkRoute = createRoute({
 });
 
 /**
- * What the browser lands on when Slack is finished with it.
+ * What the browser lands on when a provider is finished with it.
  *
  * A dead end rather than a redirect, for the reason the aggregator callback is: this handler knows a company id
  * and not the slug its pages live under, and inventing a URL to bounce to is one more thing to get wrong. Nothing
@@ -95,31 +151,55 @@ const callbackPage = (heading: string, detail: string): string =>
   `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
   `<div><h1>${heading}</h1><p>${detail}</p></div>`;
 
+/** A provider's own name for an account, on a page a browser renders. Its characters are not ours to trust. */
+const plainText = (value: string): string => value.replace(/[<>&"']/g, "");
+
 export function chatChannelRoutes(deps: { channels: ChatChannelsService; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
 
   /**
-   * The inbound door. Outside the OpenAPI surface, and outside the zod body parsing, on purpose.
+   * The inbound door, for all four providers. Outside the OpenAPI surface, and outside the zod body parsing, on
+   * purpose, and one handler rather than four.
    *
-   * Slack signs the bytes it sent. A validated-and-reserialized body is a different sequence of bytes, so a route
-   * that parses before it verifies cannot verify at all — which is why this reads `c.req.text()` and hands the raw
-   * string to the service. There is no authentication middleware in front of it either: the signature *is* the
-   * authentication, and it is checked inside, before the body is looked at.
+   * Three of the four providers sign the bytes they sent. A validated-and-reserialized body is a different
+   * sequence of bytes, so a route that parses before it verifies cannot verify at all — which is why this reads
+   * `c.req.text()` and hands the raw string to the service. There is no authentication middleware in front of it
+   * either: the proof the provider offers *is* the authentication, and it is checked inside, before the body is
+   * looked at. The headers are passed as a lookup rather than a shape, so each adapter asks for the ones it needs
+   * and this handler stays ignorant of which provider proves itself how.
    */
-  app.post("/api/v1/chat/slack/events/:publicId", async (c) => {
+  /**
+   * The path pattern names the providers this door serves, rather than matching any provider and refusing the
+   * rest. Email's door is a different route with this same shape, and a handler that *ran* and refused would
+   * claim the path — Hono does not try the next match once a handler has answered — so an email webhook would
+   * get a 401 from the wrong door. Naming them in the pattern means this route is never asked.
+   */
+  app.post(`/api/v1/chat/:provider{${NATIVE_CHAT_PROVIDERS.join("|")}}/events/:publicId`, async (c) => {
+    const provider = ChatProvider.safeParse(c.req.param("provider"));
     try {
-      const result = await deps.channels.handleSlackRequest({
+      // An address with no provider behind it answers exactly as an address with no channel behind it does. Which
+      // providers this instance serves is not a thing to hand out at the door.
+      // The pattern above already excluded every provider this service has no adapter for, so an unparseable one
+      // here is impossible rather than merely unexpected. Refused the same way regardless: which providers this
+      // instance serves is not a thing to hand out at the door.
+      if (!provider.success || !NATIVE_CHAT_PROVIDERS.includes(provider.data as NativeChatProvider)) throw new UnauthorizedError("This request was not accepted");
+      const result = await deps.channels.handleInbound(provider.data as NativeChatProvider, {
         publicId: c.req.param("publicId"),
         rawBody: await c.req.text(),
-        signature: c.req.header("x-slack-signature"),
-        timestamp: c.req.header("x-slack-request-timestamp"),
+        header: (name) => c.req.header(name),
       });
       // Slack's URL check wants the nonce back as plain text and nothing else around it.
       if (result.kind === "challenge") return c.text(result.challenge, 200);
       /**
-       * 200 for a refusal as much as for a delivery. Slack retries anything else, and a channel whose rules are
-       * working as configured must not look to Slack like a channel that is broken — the refusal is recorded in
-       * `chat_deliveries`, which is where an operator reads it.
+       * Discord's handshake. It posts a signed PING when an operator saves the endpoint's URL and refuses to accept
+       * the URL at all unless the answer is the PONG — so this is the one inbound answer that is not an
+       * acknowledgement, and it is why a Discord channel can be registered before it has ever seen a message.
+       */
+      if (result.kind === "answer") return result.payload === null ? c.body(null, 204) : c.json(result.payload as Record<string, unknown>, 200);
+      /**
+       * 200 for a refusal as much as for a delivery. Every one of these providers retries anything else, and a
+       * channel whose rules are working as configured must not look to the provider like a channel that is broken —
+       * the refusal is recorded in `chat_deliveries`, which is where an operator reads it.
        */
       return c.json({ ok: true }, 200);
     } catch (err) {
@@ -127,7 +207,7 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService; current
     }
   });
 
-  /** The browser's half of an install. HTML to a person, not JSON to a client, so it is not in the document. */
+  /** The browser's half of a Slack install. HTML to a person, not JSON to a client, so it is not in the document. */
   app.get("/api/v1/chat/slack/callback", async (c) => {
     const state = c.req.query("state");
     const code = c.req.query("code");
@@ -137,7 +217,7 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService; current
     }
     try {
       const { teamName } = await deps.channels.completeSlackInstall(state, code);
-      return c.html(callbackPage("Slack is connected", `Your agent can now talk to people in ${teamName.replace(/[<>&]/g, "")}. You can close this tab.`));
+      return c.html(callbackPage("Slack is connected", `Your agent can now talk to people in ${plainText(teamName)}. You can close this tab.`));
     } catch {
       // Slack's own words are not repeated here: this page is reached by a browser following a link from somewhere
       // we do not control, and it renders next to a freshly minted token.
@@ -145,8 +225,27 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService; current
     }
   });
 
+  /** And Discord's, which is the same page with the same silence about why anything failed. */
+  app.get("/api/v1/chat/discord/callback", async (c) => {
+    const state = c.req.query("state");
+    const code = c.req.query("code");
+    const error = c.req.query("error");
+    if (error || !state || !code) {
+      return c.html(callbackPage("Install did not finish", "Nothing was changed. Close this tab and start again from the Connectors page."), 400);
+    }
+    try {
+      const { guildName } = await deps.channels.completeDiscordInstall(state, code);
+      return c.html(callbackPage("Discord is connected", `Your agent can now talk to people in ${plainText(guildName)}. You can close this tab.`));
+    } catch {
+      return c.html(callbackPage("Install did not finish", "Close this tab and start again from the Connectors page."), 400);
+    }
+  });
+
   app.openapi(listRoute, async (c) => c.json({ items: await deps.channels.list(c.req.valid("param").companyId) }, 200));
   app.openapi(installRoute, async (c) => c.json(await deps.channels.startSlackInstall(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 200));
+  app.openapi(discordInstallRoute, async (c) => c.json(await deps.channels.startDiscordInstall(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 200));
+  app.openapi(telegramInstallRoute, async (c) => c.json(await deps.channels.installTelegram(c.req.valid("param").companyId, c.req.valid("json")), 200));
+  app.openapi(teamsInstallRoute, async (c) => c.json(await deps.channels.installTeams(c.req.valid("param").companyId, c.req.valid("json")), 200));
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.channels.patch(companyId, id, c.req.valid("json")), 200);
@@ -168,5 +267,21 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService; current
     await deps.channels.linkIdentity(companyId, id, c.req.valid("json"));
     return c.body(null, 204);
   });
+  return app;
+}
+
+/**
+ * The door for a provider nothing serves.
+ *
+ * Mounted after every real one, which is the whole of why it is a separate function: the routes above name the
+ * providers they serve in their path patterns so that no provider's door can shadow another's, and the cost of
+ * that precision is that an unserved provider matches nothing and would answer 404. A 404 here and a 401 next
+ * door is a way to ask this instance which providers it serves, one guess at a time.
+ *
+ * So this answers exactly what an unknown address answers, and says nothing else.
+ */
+export function chatUnknownProviderRoute() {
+  const app = new OpenAPIHono<AppEnv>();
+  app.all("/api/v1/chat/:provider/events/:publicId", (c) => toErrorResponse(new UnauthorizedError("This request was not accepted"), c));
   return app;
 }

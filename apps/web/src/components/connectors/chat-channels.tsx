@@ -2,20 +2,23 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import type { Agent, ChatEndpoint, ChatExternalPrincipal } from "@hindsight-os/shared";
+import { CHAT_PROVIDERS, type Agent, type ChatEndpoint, type ChatExternalPrincipal, type ChatProvider } from "@hindsight-os/shared";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
-import { useChatEndpoints, useChatPrincipals, useInstallEmailChannel, useLinkChatIdentity, usePatchChatEndpoint, useStartSlackInstall } from "@/lib/api/chat-channels";
+import { useChatEndpoints, useChatPrincipals, useInstallEmailChannel, useInstallTeams, useInstallTelegram, useLinkChatIdentity, usePatchChatEndpoint, useStartDiscordInstall, useStartSlackInstall } from "@/lib/api/chat-channels";
 import { useErrorToast } from "@/lib/api/errors";
 import { useMe } from "@/lib/api/me";
 import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
-/** Where an operator gets the three things Slack asks them to copy out of their own app's settings page. */
-const SLACK_APP_URL = "https://api.slack.com/apps";
-
-/** And where the one thing a mailbox needs comes from. */
-const AGENTMAIL_URL = "https://agentmail.to";
+/** Where an operator goes to get the details each provider asks them to copy out of its own settings page. */
+const PROVIDER_CONSOLE: Record<ChatProvider, string> = {
+  slack: "https://api.slack.com/apps",
+  discord: "https://discord.com/developers/applications",
+  telegram: "https://core.telegram.org/bots/features#botfather",
+  teams: "https://portal.azure.com/#view/Microsoft_Azure_BotService/BotServiceCreateBlade",
+  email: "https://agentmail.to",
+};
 
 const TONE: Record<ChatEndpoint["status"], "neutral" | "success" | "warning" | "destructive"> = {
   draft: "neutral",
@@ -24,6 +27,63 @@ const TONE: Record<ChatEndpoint["status"], "neutral" | "success" | "warning" | "
   attention: "warning",
   archived: "neutral",
 };
+
+/**
+ * One credential field, and whether a browser should be allowed to keep a copy of it.
+ *
+ * `secret` is what decides `type="password"`, and it is per field rather than per form because not everything a
+ * provider asks for is a secret: Discord's public key is, by design, public, and typing it into a masked box would
+ * tell an operator something untrue about it.
+ */
+type InstallField = { name: string; secret: boolean; hint?: boolean; placeholder?: string };
+
+/**
+ * What each install asks for, in the order the provider's own page lists it.
+ *
+ * A table rather than four forms. The dialog below renders whichever row this names and submits whichever shape
+ * the provider's route takes, so adding a fifth provider is a row here and a case in `submit` — and the four
+ * rules, the agent picker and the "nothing is kept when this closes" behaviour cannot drift between providers,
+ * because there is only one of each.
+ */
+const INSTALL_FIELDS: Record<ChatProvider, readonly InstallField[]> = {
+  slack: [
+    { name: "clientId", secret: false, hint: true, placeholder: "1234567890.1234567890" },
+    { name: "clientSecret", secret: true },
+    { name: "signingSecret", secret: true, hint: true },
+  ],
+  discord: [
+    { name: "applicationId", secret: false, hint: true, placeholder: "123456789012345678" },
+    { name: "clientSecret", secret: true },
+    { name: "botToken", secret: true, hint: true },
+    { name: "publicKey", secret: false, hint: true },
+  ],
+  telegram: [{ name: "botToken", secret: true, hint: true, placeholder: "123456789:AA…" }],
+  teams: [
+    { name: "appId", secret: false, hint: true },
+    { name: "appPassword", secret: true },
+    { name: "tenantId", secret: false, hint: true },
+  ],
+  /**
+   * The inbox is not a credential and the key is. Which is the reason this table is per field rather than per
+   * form: an address typed into a masked box would tell an operator something untrue about it, and a key typed
+   * into a plain one would let their browser keep a copy.
+   */
+  email: [
+    { name: "address", secret: false, hint: true, placeholder: "support@acme.com" },
+    { name: "apiKey", secret: true, hint: true },
+  ],
+};
+
+/**
+ * The installs that finish in a tab the operator's own click opened, and so have something to wait for.
+ *
+ * Telegram, Teams and email are not here: each is opened with a credential the operator already holds, so the
+ * request that creates the channel is the whole of it and the dialog closes itself.
+ */
+const THROUGH_A_BROWSER: ReadonlySet<ChatProvider> = new Set<ChatProvider>(["slack", "discord"]);
+
+/** What a field starts as. Only one has a sensible default, and it is the one most operators should not change. */
+const INITIAL_VALUES: Record<string, string> = { tenantId: "botframework.com" };
 
 /**
  * The channels this company has, and who answers them.
@@ -69,37 +129,32 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
   const patch = usePatchChatEndpoint(companyId);
   const set = (field: "allowDirectMessages" | "requireAtMention" | "allowGroupChats" | "allowUnlinkedPeople", next: boolean) =>
     patch.mutate({ id: endpoint.id, patch: { [field]: next } }, { onError: (err) => toastError(err) });
-  /**
-   * Which rules this provider actually has. Email has no mention to require, and a switch for a rule the server
-   * stores `false` and never reads would be a control that does nothing — worse than an absent one, because an
-   * operator would believe they had turned something on.
-   */
-  const rules = (
-    [
-      ["allowUnlinkedPeople", endpoint.allowUnlinkedPeople],
-      ["requireAtMention", endpoint.requireAtMention],
-      ["allowDirectMessages", endpoint.allowDirectMessages],
-      ["allowGroupChats", endpoint.allowGroupChats],
-    ] as const
-  ).filter(([field]) => !(endpoint.provider === "email" && field === "requireAtMention"));
+  const providerName = t(`provider.${endpoint.provider}`);
+  // Two of the four providers do not come to us until somebody pastes this address into their own settings, so
+  // the card carries it. It is an address and not a credential — a request bearing it still has to prove itself.
+  const showsAddress = endpoint.provider === "discord" || endpoint.provider === "teams";
 
   return (
     <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
       <div className="flex items-start gap-3">
-        <ConnectorLogo slug={endpoint.provider} name={t(`provider.${endpoint.provider}`)} />
+        <ConnectorLogo slug={endpoint.provider} name={providerName} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {/* Who speaks here, said in the heading rather than in a detail row. It is the point of the card. */}
             <span className="text-[14px] font-medium text-foreground">{t("speaksAs", { agent: endpoint.agentName })}</span>
             <Badge variant={TONE[endpoint.status]}>{t(`status.${endpoint.status}`)}</Badge>
           </div>
-          {/* Where this door is, in the provider's own terms: a workspace, or the address mail arrives at. */}
           <p className="text-[13px] leading-[19px] text-muted-foreground">
+            {/*
+              An inbox is not a workspace. "In support@acme.com on Email" is grammatical and tells an operator
+              nothing — what they need to know about a mail channel is the address that reaches it, so email
+              gets its own sentence rather than being squeezed into the one the other four share.
+            */}
             {!endpoint.providerAccountLabel
-              ? t(`provider.${endpoint.provider}`)
+              ? providerName
               : endpoint.provider === "email"
                 ? t("inInbox", { address: endpoint.providerAccountLabel })
-                : t("inWorkspace", { workspace: endpoint.providerAccountLabel })}
+                : t("inWorkspace", { workspace: endpoint.providerAccountLabel, provider: providerName })}
           </p>
         </div>
         <Switch
@@ -111,13 +166,33 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
         />
       </div>
       <p className="text-[13px] leading-[19px] text-foreground">{t(`message.${endpoint.messageCode}`, { ...endpoint.messageParams })}</p>
+      {showsAddress ? (
+        <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
+          <Label htmlFor={`channel-${endpoint.id}-address`} className="text-[13px] text-foreground">
+            {t("address")}
+          </Label>
+          <Input id={`channel-${endpoint.id}-address`} readOnly value={endpoint.inboundUrl} onFocus={(event) => event.currentTarget.select()} className="font-mono text-[12px]" />
+          <p className="text-[12px] leading-[17px] text-muted-foreground">{t("addressHint")}</p>
+        </div>
+      ) : null}
       {/*
         The door. Four switches, each with the sentence that says what it lets in — `allowUnlinkedPeople` most of
         all, because it is the one that decides whether somebody nobody here has vouched for can make these
         agents work, and "allow unlinked people" on its own does not say that.
       */}
       <ul className="flex flex-col gap-2 border-t border-border/60 pt-3">
-        {rules.map(([field, value]) => (
+        {(
+          [
+            ["allowUnlinkedPeople", endpoint.allowUnlinkedPeople],
+            ["requireAtMention", endpoint.requireAtMention],
+            ["allowDirectMessages", endpoint.allowDirectMessages],
+            ["allowGroupChats", endpoint.allowGroupChats],
+          ] as const
+        )
+          // Which rules this provider actually has. Email has no mention to require, and a switch for a rule the
+          // server will not apply is a control that does nothing — worse than an absent one.
+          .filter(([field]) => !(endpoint.provider === "email" && field === "requireAtMention"))
+          .map(([field, value]) => (
           <li key={field} className="flex items-start gap-3">
             <Switch id={`channel-${endpoint.id}-${field}`} checked={value} disabled={patch.isPending} onCheckedChange={(next) => set(field, next)} />
             <div className="min-w-0">
@@ -198,8 +273,9 @@ function UnlinkedPeople({ companyId, endpoint }: { companyId: string; endpoint: 
 }
 
 /**
- * The install. Three credentials and an agent, and the four rules chosen here rather than afterwards — a door is
- * hung open or shut, and asking later means it is open in the meantime.
+ * The install. One form for four providers: where, who answers, that provider's credentials, and the four rules
+ * chosen here rather than afterwards — a door is hung open or shut, and asking later means it is open in the
+ * meantime.
  *
  * The credential fields are `type="password"` with autocomplete off, the same as the one other place in this
  * product where a credential is typed: a browser should keep no copy, and state is dropped when the dialog closes.
@@ -209,29 +285,22 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
   const help = useTranslations("connectors.channels");
   const toastError = useErrorToast();
   const agents = useAgents(companyId);
-  const start = useStartSlackInstall(companyId);
-  const installEmail = useInstallEmailChannel(companyId);
-  /**
-   * Which kind of door this is, chosen first because it decides every field below it.
-   *
-   * Slack and a mailbox are the same object with the same rules on it, and they are asked for differently: Slack
-   * wants an app's three credentials and a round trip through Slack's own consent page, while a mailbox wants a
-   * key and an address and is finished when the request answers.
-   */
-  const [provider, setProvider] = useState<"slack" | "email">("slack");
+  const slack = useStartSlackInstall(companyId);
+  const discord = useStartDiscordInstall(companyId);
+  const telegram = useInstallTelegram(companyId);
+  const teams = useInstallTeams(companyId);
+  const email = useInstallEmailChannel(companyId);
+  const [provider, setProvider] = useState<ChatProvider>("slack");
   const [agentId, setAgentId] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [address, setAddress] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
-  const [signingSecret, setSigningSecret] = useState("");
+  const [values, setValues] = useState<Record<string, string>>(INITIAL_VALUES);
   const [requireAtMention, setRequireAtMention] = useState(true);
   const [allowUnlinkedPeople, setAllowUnlinkedPeople] = useState(false);
   const [allowDirectMessages, setAllowDirectMessages] = useState(true);
   const [allowGroupChats, setAllowGroupChats] = useState(false);
   const [awaiting, setAwaiting] = useState(false);
 
-  // The install finishes in Slack's own tab, so the page polls while we wait and closes when a channel appears.
+  // A two-step install finishes in the provider's own tab, so the page polls while we wait and closes when a
+  // channel appears. A one-step install has nothing to wait for and closes on its own answer.
   useEffect(() => {
     onInstallingChange(awaiting);
     return () => onInstallingChange(false);
@@ -241,69 +310,84 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
     if (awaiting && installed > installedAtOpen) close(false);
   }, [awaiting, installed, installedAtOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const fields = INSTALL_FIELDS[provider];
+  const pending = slack.isPending || discord.isPending || telegram.isPending || teams.isPending || email.isPending;
   const selectable = (agents.data ?? []).filter((agent: Agent) => agent.status === "active");
-  const pending = start.isPending || installEmail.isPending;
-  const ready =
-    agentId !== ""
-    && (provider === "email" ? apiKey.trim() !== "" && address.trim() !== "" : clientId.trim() !== "" && clientSecret.trim() !== "" && signingSecret.trim() !== "")
-    && !pending;
+  const rules = { requireAtMention, allowUnlinkedPeople, allowDirectMessages, allowGroupChats };
+  const value = (name: string) => (values[name] ?? "").trim();
+  const ready = agentId !== "" && fields.every((field) => value(field.name) !== "") && !pending;
 
   const close = (next: boolean) => {
     if (!next) {
-      // Every credential typed here is dropped when the dialog closes, whichever provider it was for.
-      setClientSecret("");
-      setSigningSecret("");
-      setApiKey("");
+      // Every credential that was typed, dropped. Nothing here is worth keeping once the dialog is gone.
+      setValues(INITIAL_VALUES);
       setAwaiting(false);
-      start.reset();
-      installEmail.reset();
+      slack.reset();
+      discord.reset();
+      telegram.reset();
+      teams.reset();
+      email.reset();
     }
     onOpenChange(next);
+  };
+
+  /** Opened in the submit handler, so the browser treats the window as the operator's own doing. */
+  const openAuthorization = ({ authorizationUrl }: { authorizationUrl: string }) => {
+    window.open(authorizationUrl, "_blank", "noopener,noreferrer");
+    setAwaiting(true);
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
-    if (provider === "email") {
-      // No tab to open and nothing to wait for: an AgentMail key authorises us directly, so the channel exists
-      // by the time this answers and the dialog has no reason to stay open.
-      installEmail.mutate(
-        { agentId, apiKey: apiKey.trim(), address: address.trim(), allowDirectMessages, allowGroupChats, allowUnlinkedPeople },
-        { onSuccess: () => close(false), onError: (err) => toastError(err) },
-      );
-      return;
+    const onError = (err: unknown) => toastError(err);
+    switch (provider) {
+      case "slack":
+        return slack.mutate({ agentId, clientId: value("clientId"), clientSecret: value("clientSecret"), signingSecret: value("signingSecret"), ...rules }, { onSuccess: openAuthorization, onError });
+      case "discord":
+        return discord.mutate(
+          { agentId, applicationId: value("applicationId"), clientSecret: value("clientSecret"), botToken: value("botToken"), publicKey: value("publicKey"), ...rules },
+          { onSuccess: openAuthorization, onError },
+        );
+      case "telegram":
+        return telegram.mutate({ agentId, botToken: value("botToken"), ...rules }, { onSuccess: () => close(false), onError });
+      case "teams":
+        return teams.mutate({ agentId, appId: value("appId"), appPassword: value("appPassword"), tenantId: value("tenantId"), ...rules }, { onSuccess: () => close(false), onError });
+      case "email":
+        // No `requireAtMention`: there is no mention in a mail message, and the route's schema does not take one.
+        return email.mutate(
+          { agentId, address: value("address"), apiKey: value("apiKey"), allowDirectMessages, allowGroupChats, allowUnlinkedPeople },
+          { onSuccess: () => close(false), onError },
+        );
     }
-    start.mutate(
-      { agentId, clientId: clientId.trim(), clientSecret: clientSecret.trim(), signingSecret: signingSecret.trim(), requireAtMention, allowUnlinkedPeople, allowDirectMessages, allowGroupChats },
-      {
-        // Opened in the submit handler, so the browser treats the window as the operator's own doing.
-        onSuccess: ({ authorizationUrl }) => {
-          window.open(authorizationUrl, "_blank", "noopener,noreferrer");
-          setAwaiting(true);
-        },
-        onError: (err) => toastError(err),
-      },
-    );
   };
 
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
-          {/* The heading and the button name the provider, because "Continue to Slack" on a mailbox form is a
-              sentence about the wrong product. */}
-          <DialogTitle>{provider === "email" ? t("headingEmail") : t("headingSlack")}</DialogTitle>
-          <DialogDescription>{provider === "email" ? t("descriptionEmail") : t("description")}</DialogDescription>
+          <DialogTitle>{t("heading")}</DialogTitle>
+          <DialogDescription>{t(`description.${provider}`)}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Field id="channel-provider" label={t("provider")} hint={t("providerHint")}>
-            <Select value={provider} onValueChange={(next) => setProvider(next as "slack" | "email")}>
+            <Select
+              value={provider}
+              onValueChange={(next) => {
+                setProvider(next as ChatProvider);
+                // A credential typed for one provider is not a credential for another, so the fields start over.
+                setValues(INITIAL_VALUES);
+              }}
+            >
               <SelectTrigger id="channel-provider">
-                <SelectValue />
+                <SelectValue placeholder={t("providerPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="slack">{help("provider.slack")}</SelectItem>
-                <SelectItem value="email">{help("provider.email")}</SelectItem>
+                {CHAT_PROVIDERS.map((candidate) => (
+                  <SelectItem key={candidate} value={candidate}>
+                    {help(`provider.${candidate}`)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </Field>
@@ -321,28 +405,19 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
               </SelectContent>
             </Select>
           </Field>
-          {provider === "email" ? (
-            <>
-              <Field id="channel-address" label={t("address")} hint={t("addressHint")}>
-                <Input id="channel-address" type="email" autoComplete="off" spellCheck={false} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="support@acme.com" />
-              </Field>
-              <Field id="channel-api-key" label={t("apiKey")} hint={t("apiKeyHint")}>
-                <Input id="channel-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-              </Field>
-            </>
-          ) : (
-            <>
-              <Field id="channel-client-id" label={t("clientId")} hint={t("clientIdHint")}>
-                <Input id="channel-client-id" autoComplete="off" spellCheck={false} value={clientId} onChange={(event) => setClientId(event.target.value)} placeholder="1234567890.1234567890" />
-              </Field>
-              <Field id="channel-client-secret" label={t("clientSecret")}>
-                <Input id="channel-client-secret" type="password" autoComplete="off" spellCheck={false} value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} />
-              </Field>
-              <Field id="channel-signing-secret" label={t("signingSecret")} hint={t("signingSecretHint")}>
-                <Input id="channel-signing-secret" type="password" autoComplete="off" spellCheck={false} value={signingSecret} onChange={(event) => setSigningSecret(event.target.value)} />
-              </Field>
-            </>
-          )}
+          {fields.map((field) => (
+            <Field key={field.name} id={`channel-${field.name}`} label={t(`field.${field.name}`)} {...(field.hint ? { hint: t(`fieldHint.${field.name}`) } : {})}>
+              <Input
+                id={`channel-${field.name}`}
+                {...(field.secret ? { type: "password" } : {})}
+                autoComplete="off"
+                spellCheck={false}
+                value={values[field.name] ?? ""}
+                onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                {...(field.placeholder ? { placeholder: field.placeholder } : {})}
+              />
+            </Field>
+          ))}
           <ul className="flex flex-col gap-2 border-t border-border/60 pt-3">
             {(
               [
@@ -352,12 +427,12 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
                 ["allowGroupChats", allowGroupChats, setAllowGroupChats],
               ] as const
             )
-              // There is no @mention in a mail message, so offering the switch would offer a rule with nothing
-              // to apply to — the same filter the channel card already makes.
+              // There is no @mention in a mail message, so offering the switch would offer a rule with nothing to
+              // apply to — the same filter the channel card makes for an email endpoint.
               .filter(([field]) => !(provider === "email" && field === "requireAtMention"))
-              .map(([field, value, setValue]) => (
+              .map(([field, checked, setValue]) => (
               <li key={field} className="flex items-start gap-3">
-                <Switch id={`install-${field}`} checked={value} onCheckedChange={setValue} />
+                <Switch id={`install-${field}`} checked={checked} onCheckedChange={setValue} />
                 <div className="min-w-0">
                   <Label htmlFor={`install-${field}`} className="text-[13px] text-foreground">
                     {help(`rule.${field}`)}
@@ -368,8 +443,8 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
             ))}
           </ul>
           <p className="text-[12px] leading-[17px] text-muted-foreground">
-            <a href={provider === "email" ? AGENTMAIL_URL : SLACK_APP_URL} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
-              {provider === "email" ? t("whereEmail") : t("where")}
+            <a href={PROVIDER_CONSOLE[provider]} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
+              {t(`where.${provider}`)}
             </a>
           </p>
           <DialogFooter>
@@ -377,7 +452,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
               {t("cancel")}
             </Button>
             <Button type="submit" variant="gradient" disabled={!ready}>
-              {awaiting ? t("waiting") : pending ? t("submitting") : provider === "email" ? t("submitEmail") : t("submit")}
+              {awaiting && THROUGH_A_BROWSER.has(provider) ? t("waiting") : pending ? t("submitting") : t(`submit.${provider}`)}
             </Button>
           </DialogFooter>
         </form>

@@ -136,9 +136,16 @@
       "breakpoints": true
     },
     {
+      "idx": 20,
+      "version": "7",
+      "when": 1792617310162,
+      "tag": "0020_four_providers_one_door",
+      "breakpoints": true
+    },
+    {
       "idx": 22,
       "version": "7",
-      "when": 1792616952606,
+      "when": 1792617310163,
       "tag": "0022_which_apps_are_authorized",
       "breakpoints": true
     },
@@ -147,6 +154,13 @@
       "version": "7",
       "when": 1792620187631,
       "tag": "0023_two_more_aggregators",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1792620187632,
+      "tag": "0024_every_provider_in_one_constraint",
       "breakpoints": true
     }
   ]

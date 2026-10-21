@@ -1793,16 +1793,22 @@ export const environmentLeases = hos.table(
 // ---- P5b channels: a door an outside person can knock on ----
 
 /**
- * One channel: a provider, the workspace it is installed in, and the single agent that speaks on it.
+ * One channel: a provider, the account it is installed in, and the single agent that speaks on it.
  *
  * This is the only table in the schema whose rows decide what an unauthenticated request from the open internet
  * is allowed to do. Four booleans carry that decision — `allow_direct_messages`, `require_at_mention`,
  * `allow_group_chats`, `allow_unlinked_people` — and they are columns rather than a policy document because the
  * question they answer ("can a stranger in a Slack channel make my agents work?") has to be legible on a page.
  *
- * `bot_token_secret_key` and `signing_secret_key` name vault keys. There is no column here that can hold a
- * credential, in this shape or any other: the bot token is bound to `connection_id` the same way every tool's
- * credential is, and the signing secret is read once per inbound request and never stored outside the vault.
+ * One table for four providers, and it stays one table. Slack, Discord, Telegram and Microsoft Teams differ in how
+ * a request proves it came from them and in nothing else this row records, so the three credential-name columns are
+ * the whole of the variation: a provider that has no OAuth client secret leaves that one null, and a provider whose
+ * requests are proved against keys it publishes itself leaves the verification one null too.
+ *
+ * `bot_token_secret_key`, `signing_secret_key` and `client_secret_key` name vault keys. There is no column here
+ * that can hold a credential, in this shape or any other: the credential the channel speaks with is bound to
+ * `connection_id` the same way every tool's is, and whatever inbound requests are checked against is read once per
+ * request and never stored outside the vault.
  */
 export const chatEndpoints = hos.table(
   "chat_endpoints",
@@ -1828,8 +1834,9 @@ export const chatEndpoints = hos.table(
       .references(() => agents.id, { onDelete: "restrict" }),
     status: text("status").notNull().default("draft"),
     /**
-     * The account this channel is installed into, as the provider identifies and labels it: a Slack workspace,
-     * or the AgentMail organization an inbox belongs to. Metadata the operator reads, not a credential.
+     * The account this channel lives in, as the provider identifies and labels it: a Slack workspace, a Discord
+     * server, a Microsoft tenant, the inbox an AgentMail mailbox belongs to, or — for Telegram, which has no such
+     * thing — the bot itself. Metadata the operator reads, not a credential.
      */
     providerAccountId: text("provider_account_id"),
     providerAccountLabel: text("provider_account_label"),
@@ -1841,25 +1848,42 @@ export const chatEndpoints = hos.table(
     botExternalId: text("bot_external_id"),
     botDisplayName: text("bot_display_name"),
     botTokenSecretKey: text("bot_token_secret_key").notNull(),
-    signingSecretKey: text("signing_secret_key").notNull(),
     /**
-     * Nullable, because only an OAuth install has one. Slack's three credentials include a client secret that
-     * mints the bot token; an email endpoint is opened with an API key the operator already holds, and there is
-     * no second credential behind it. A key name stored for a credential that does not exist would be a claim
-     * the vault cannot answer, so the column says "no such credential" rather than naming a missing one.
+     * What this provider's inbound requests are checked against — Slack's signing secret, Discord's Ed25519 public
+     * key, the secret token Telegram hands back to us, AgentMail's webhook secret — and null when the provider
+     * gives us nothing to hold.
+     *
+     * Nullable, and that is the honest shape rather than a convenience: Microsoft signs its bearer tokens with keys
+     * it publishes, so a Teams channel has no verification material of its own, and a named key that can never hold
+     * a value would read as one that simply has not been filled in yet. The inbound door treats null and missing
+     * alike — it refuses — so nothing is softened by allowing it.
+     */
+    signingSecretKey: text("signing_secret_key"),
+    /**
+     * The OAuth client secret, for the providers whose install goes through a browser. Null for the ones that do
+     * not: an email endpoint is opened with an API key the operator already holds, and there is no second
+     * credential behind it. A key name stored for a credential that does not exist would be a claim the vault
+     * cannot answer, so the column says "no such credential" rather than naming a missing one.
      */
     clientSecretKey: text("client_secret_key"),
-    /** Not a credential: it travels in the authorization URL the operator's own browser follows. */
+    /**
+     * The provider's own id for this application. Not a credential: it travels in the authorization URL the
+     * operator's own browser follows, and for Teams it is also the audience every inbound token must name.
+     */
     providerClientId: text("provider_client_id"),
     /** The handle for an install in flight. It is the only thing about this row that travels through a browser. */
     /**
-     * Who completed the install, so the callback can link their Slack account to them.
+     * Who completed the install, so the callback can link their external account to them.
      *
-     * The one person this product has evidence about in a workspace it has just met: they held enough authority
-     * in Slack to add an app, and they are sitting in front of the browser that is finishing the install. Without
+     * The one person this product has evidence about in an account it has just met: they held enough authority
+     * there to add an app, and they are sitting in front of the browser that is finishing the install. Without
      * this the operator who set a channel up is an unlinked stranger to it, and with `allowUnlinkedPeople` off —
      * the default — their first message is silently refused, which is indistinguishable from the product being
      * broken.
+     *
+     * Written only by the two installs that go through a browser. Telegram hands over a bot token with nobody's
+     * name on it and Microsoft never says who registered an application, so a channel on either of those links
+     * nobody, and an operator has to link the first person by hand or open the door deliberately.
      */
     installedByUserId: uuid("installed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     oauthState: text("oauth_state"),
@@ -1881,7 +1905,7 @@ export const chatEndpoints = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'email')`),
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
     check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
     check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
     check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
@@ -1917,7 +1941,7 @@ export const chatExternalPrincipals = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     provider: text("provider").notNull(),
-    /** The workspace, so the same Slack user id in two workspaces is two principals rather than one. */
+    /** The account, so the same external user id in two workspaces is two principals rather than one. */
     providerAccountId: text("provider_account_id").notNull(),
     externalId: text("external_id").notNull(),
     kind: text("kind").notNull().default("user"),
@@ -1929,7 +1953,7 @@ export const chatExternalPrincipals = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'email')`),
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
     check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
     uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
   ],
@@ -2007,6 +2031,12 @@ export const chatConversations = hos.table(
      * which is the one thing the routing must not permit.
      */
     routingToken: text("routing_token"),
+    /**
+     * Where to reach this one conversation, when the provider tells us per conversation rather than once. Only
+     * Microsoft does: a Teams activity carries the service URL its own region answers on, and a reply posted to
+     * the wrong one is refused. It is provider-supplied text, so it is never interpolated anywhere but the URL of
+     * an outbound call whose host is checked first.
+     */
     providerUrl: text("provider_url"),
     isDirectMessage: boolean("is_direct_message").notNull().default(false),
     state: text("state").notNull().default("active"),
