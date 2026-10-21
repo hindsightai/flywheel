@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { chatConversations, chatEndpoints, chatMessageLinks, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { ChatDeliveryOutcomeCode, ChatEmailInstall, ChatEndpoint, CompanySecretBindingCreate, TaskComment } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -607,6 +607,16 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
       if (splitAddress(address)!.local.includes("+")) {
         throw new ValidationError("A mailbox for a channel cannot have a + in it", { fields: [{ path: "address", message: "Use the plain address; replies get their own suffix automatically" }] });
       }
+      /**
+       * One mailbox, one channel. `chat_endpoints_live_bot_uq` already refuses the second — but it would refuse it
+       * at the last write of the install, after a webhook had been registered against somebody else's inbox and
+       * with nothing to clean it up. Asked here, the answer costs one query and the operator gets a sentence.
+       */
+      const [taken] = await db
+        .select({ id: chatEndpoints.id })
+        .from(chatEndpoints)
+        .where(and(eq(chatEndpoints.provider, "email"), eq(chatEndpoints.botExternalId, address), ne(chatEndpoints.status, "archived")));
+      if (taken) throw new ConflictError("That mailbox already answers a channel", { field: "address" });
 
       const publicId = newPublicId();
       const keys = emailSecretKeys(publicId);

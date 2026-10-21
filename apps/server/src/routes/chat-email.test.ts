@@ -123,6 +123,18 @@ describe("connecting a mailbox", () => {
     expect(res.status).toBe(400);
   });
 
+  /** One mailbox, one channel — asked before a webhook is registered, so nothing is left behind to clean up. */
+  it("refuses a mailbox that already answers a channel, and registers nothing for the second attempt", async () => {
+    await aChannel();
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Grace" })) as { id: string };
+    const webhooksBefore = ctx.fakeAgentMail.webhooks.length;
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/chat/endpoints/email/install`, installBody(agent.id));
+    expect(res.status).toBe(409);
+    expect(ctx.fakeAgentMail.webhooks).toHaveLength(webhooksBefore);
+    expect(await ctx.db.select().from(chatEndpoints)).toHaveLength(1);
+  });
+
   it("leaves no door behind when the provider refuses the key", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Ada" })) as { id: string };
