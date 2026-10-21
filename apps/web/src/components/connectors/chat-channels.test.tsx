@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHAT_ENDPOINT_STATUSES, CHAT_MESSAGE_CODES, CHAT_PROVIDERS, type ChatEndpoint } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
-import { agent as anAgent, api, company, ids } from "@/test/fixtures";
+import { agent as anAgent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ChatChannels } from "./chat-channels";
@@ -37,10 +37,20 @@ const endpoint = (over: Partial<ChatEndpoint> = {}): ChatEndpoint => ({
   ...over,
 });
 
-const open = (endpoints: ChatEndpoint[], extra: MockRoute[] = []) => {
+const principal = (over: Partial<{ id: string; externalId: string; displayName: string | null; handle: string | null }> = {}) => ({
+  id: ids.principal,
+  externalId: "U_COLLEAGUE",
+  displayName: "Sam Rivera",
+  handle: "sam",
+  ...over,
+});
+
+const open = (endpoints: ChatEndpoint[], extra: MockRoute[] = [], people: ReturnType<typeof principal>[] = []) => {
   const calls = mockFetch([
     { path: api(`/companies/${co.id}/chat/endpoints`), body: { items: endpoints } },
     { path: api(`/companies/${co.id}/agents`), body: { items: [anAgent()] } },
+    { path: /\/principals$/u, body: { items: people } },
+    { path: api("/me"), body: me() },
     ...extra,
   ]);
   return { ...renderWithProviders(<ChatChannels companyId={co.id} />, { company: co }), calls };
@@ -123,5 +133,60 @@ describe("the channels on the Connectors page", () => {
     expect(within(unlinked).getByRole("switch")).not.toBeChecked();
     const mention = screen.getByText("Only reply when the agent is named").closest("li")!;
     expect(within(mention).getByRole("switch")).toBeChecked();
+  });
+});
+
+/**
+ * The complaint this section answers, which is not a missing feature but an invisible one.
+ *
+ * A channel refuses an unlinked person, and that default is right — an unlinked person can inform these agents
+ * but never direct them. What was wrong is that it was silent: a colleague posts, nothing happens, and from the
+ * operator's chair that is indistinguishable from a broken install.
+ */
+describe("people in a channel nobody has linked", () => {
+  it("every sentence the people section needs exists", () => {
+    expect(Object.keys(messages.connectors.channels.people).sort()).toEqual(["hintAdmitted", "hintRefused", "linking", "oneOperator", "thisIsMe", "title"]);
+  });
+
+  it("names whoever has spoken here that nobody has vouched for", async () => {
+    open([endpoint()], [], [principal()]);
+    expect(await screen.findByText("Sam Rivera")).toBeInTheDocument();
+    expect(screen.getByText("1 person here is not linked to anyone in Hindsight")).toBeInTheDocument();
+  });
+
+  /** Falls back through the names the provider actually gave us, rather than rendering a blank row. */
+  it("uses a handle, then the external id, when there is no display name", async () => {
+    open([endpoint()], [], [principal({ displayName: null }), principal({ id: ids.comment, displayName: null, handle: null, externalId: "U_NOBODY" })]);
+    expect(await screen.findByText("@sam")).toBeInTheDocument();
+    expect(screen.getByText("U_NOBODY")).toBeInTheDocument();
+  });
+
+  /** The two outcomes differ, and the switch above decides which: saying the wrong one sends the operator the wrong way. */
+  it("says whether their messages are ignored or merely powerless", async () => {
+    open([endpoint({ allowUnlinkedPeople: false })], [], [principal()]);
+    expect(await screen.findByText("Their messages are being ignored. Link someone to let them direct this agent.")).toBeInTheDocument();
+
+    open([endpoint({ allowUnlinkedPeople: true })], [], [principal()]);
+    expect(await screen.findAllByText("Their messages reach this agent as context, but cannot direct it until they are linked.")).not.toHaveLength(0);
+  });
+
+  it("links a person to the operator, and says so to the server", async () => {
+    const { calls } = open([endpoint()], [{ method: "POST", path: /\/identity-links$/u, status: 204 }], [principal()]);
+    await userEvent.click(await screen.findByRole("button", { name: "This is me" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/identity-links"))).toBeDefined());
+    expect(calls.find((call) => call.url.endsWith("/identity-links"))?.body).toEqual({ principalId: ids.principal, userId: ids.operator });
+  });
+
+  /**
+   * Nobody unlinked means nothing to say, heading included. Asserting only the absent button would pass with the
+   * early return deleted — the list would simply render empty under "0 people here are not linked to anyone",
+   * which is a worse page than no section at all.
+   */
+  it("shows nothing at all when everyone who has spoken is linked", async () => {
+    open([endpoint()], [], []);
+    expect(await screen.findByText("Ada answers here")).toBeInTheDocument();
+    expect(screen.queryByText(/is not linked to anyone in Hindsight|are not linked to anyone in Hindsight/u)).not.toBeInTheDocument();
+    expect(screen.queryByText("You are the only person this instance knows about, so you are the only one to link to for now.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "This is me" })).not.toBeInTheDocument();
   });
 });

@@ -1018,6 +1018,14 @@
         "submit": "Continue to Slack",
         "submitting": "Starting…",
         "waiting": "Waiting for Slack…"
+      },
+      "people": {
+        "title": "{count, plural, one {1 person here is not linked to anyone in Hindsight} other {# people here are not linked to anyone in Hindsight}}",
+        "hintRefused": "Their messages are being ignored. Link someone to let them direct this agent.",
+        "hintAdmitted": "Their messages reach this agent as context, but cannot direct it until they are linked.",
+        "thisIsMe": "This is me",
+        "linking": "Linking…",
+        "oneOperator": "You are the only person this instance knows about, so you are the only one to link to for now."
       }
     },
     "browse": {
