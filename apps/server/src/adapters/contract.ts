@@ -17,6 +17,12 @@ export interface AdapterExecutionContext {
   mcp: { name: string; command: string; args: string[]; env: Record<string, string> };
   /** A previous session on this (agent, task), when the harness supports resuming. */
   session: { id: string; cwd: string | null } | null;
+  /**
+   * Where this run works unless its own configuration names somewhere else. Resolved by the executor so no adapter
+   * has to decide, because the one that decided for itself fell back to the server's own directory and put an agent
+   * inside the product's source tree. An adapter reads `config.cwd ?? ctx.defaultCwd` and never `process.cwd()`.
+   */
+  defaultCwd: string;
   forceFreshSession: boolean;
   /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
   exec: ExecutionBackend;

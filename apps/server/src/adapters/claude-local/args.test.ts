@@ -91,4 +91,28 @@ describe("a key the company chose", () => {
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-company");
     expect(buildClaudeEnv({ HOME: "/Users/me", ANTHROPIC_API_KEY: "sk-server" }, {}, {}).ANTHROPIC_API_KEY).toBeUndefined();
   });
+  /**
+   * `--strict-mcp-config` covers MCP servers and nothing else. The operator's own `~/.claude/settings.json` carries
+   * `enabledPlugins` and `hooks`, and those were loading on every run — an agent hired to write marketing copy was
+   * running this machine's figma, supabase, superpowers and gitkraken plugins, and firing its session hooks. Found
+   * in the stored output of a real run, not by a test.
+   *
+   * The user scope goes; the project scope stays, so a repository an agent is deliberately pointed at keeps its own
+   * conventions. `--bare` would also work and is refused, because it reads neither OAuth nor the keychain and would
+   * break the sign-in the operator already made.
+   */
+  it("loads no part of the operator's personal Claude environment, and still keeps their sign-in", () => {
+    const args = buildClaudeArgs({ config: {}, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false });
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
+    expect(args).not.toContain("--bare");
+  });
+
+  it("will not let the operator's environment back in through extraArgs", () => {
+    const args = buildClaudeArgs({ config: { extraArgs: ["--setting-sources", "user", "--settings", "/tmp/mine.json", "--bare"] }, mcpConfigPath: "/tmp/mcp.json", systemPrompt: null, session: null, cwd: "/w", forceFreshSession: false });
+    expect(args.filter((a) => a === "--setting-sources")).toHaveLength(1);
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
+    expect(args).not.toContain("user");
+    expect(args).not.toContain("--settings");
+    expect(args).not.toContain("--bare");
+  });
 });

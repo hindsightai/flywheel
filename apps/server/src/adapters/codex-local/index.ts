@@ -144,7 +144,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       const config = ctx.config as CodexConfig;
       const path = binary(config);
       if (!path) return failed("configuration", "The codex CLI is not on PATH");
-      const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : process.cwd();
+      const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : ctx.defaultCwd;
       const resumed = shouldResumeCodex(ctx.session, cwd, ctx.forceFreshSession);
       let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession);
       let resumeFallback = false;

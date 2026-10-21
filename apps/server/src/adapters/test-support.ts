@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createLocalBackend } from "../environments/local";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AdapterExecutionContext } from "./contract";
 
 export interface RecordingContext extends AdapterExecutionContext {
@@ -10,7 +13,7 @@ export interface RecordingContext extends AdapterExecutionContext {
 }
 
 /** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
-export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
@@ -36,6 +39,9 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     env,
     mcp: { name: "hindsight_os", command: process.execPath, args: ["-e", ""], env },
     session: overrides.session ?? null,
+    // A directory under the OS temp root, never the suite's own: an adapter that ignored this and reached for
+    // `process.cwd()` would run inside the repo, which is the bug this seam exists to make impossible.
+    defaultCwd: overrides.defaultCwd ?? mkdtempSync(join(tmpdir(), "hos-workdir-")),
     forceFreshSession: false,
     // The default is what every adapter did before the seam existed, so an existing adapter test needed no edit.
     exec: overrides.exec ?? createLocalBackend(),

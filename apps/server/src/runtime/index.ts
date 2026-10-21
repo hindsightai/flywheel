@@ -25,7 +25,7 @@ import { createWatchdog } from "./watchdog";
 export interface RuntimeDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "runtimeTickMs" | "publicUrl" | "agentMcpBin">;
+  config: Pick<Config, "runtimeTickMs" | "publicUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
