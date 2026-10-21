@@ -10,6 +10,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { useActorLabel } from "@/components/actor-chip";
 import { BlockedReasonLine } from "@/components/blocked-reason";
+import { Markdown } from "@/components/markdown";
 import { RunControls } from "@/components/runs/run-controls";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
@@ -66,13 +67,36 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
             {formatDateTime(run.finishedAt)}
           </time>
         ) : null}
-        {run.effects ? <span>· {t("comments", { count: run.effects.comments })}</span> : null}
+        {/*
+          What the run did, beyond the fact that it ended. Only the parts that happened: a run that wrote no
+          document should not say "0 documents", and a run that changed nothing says so once rather than listing
+          four zeroes. This row used to carry the comment count alone, so a run that created a subtask and a
+          document and moved the task looked identical to one that said something and stopped.
+        */}
+        {run.effects
+          ? (() => {
+              const did = [
+                run.effects.comments > 0 ? t("comments", { count: run.effects.comments }) : null,
+                run.effects.documents > 0 ? t("documents", { count: run.effects.documents }) : null,
+                run.effects.childTasks > 0 ? t("childTasks", { count: run.effects.childTasks }) : null,
+                run.effects.taskPatches > 0 ? t("taskPatches", { count: run.effects.taskPatches }) : null,
+              ].filter((part): part is string => part !== null);
+              return <span>· {did.length > 0 ? did.join(" · ") : t("noEffects")}</span>;
+            })()
+          : null}
         {run.billedCents !== null ? <span>· {formatMoney(run.billedCents)}</span> : null}
         <span className="ml-auto">
           <RunControls run={run} companyId={companyId} />
         </span>
       </header>
       {task.blockedReason && (run.status === "failed" || run.status === "scheduled_retry" || run.status === "running") ? <BlockedReasonLine reason={task.blockedReason} /> : null}
+      {/*
+        The agent's own account of what it did and why, which it writes at the end of every run. It was being
+        stored and never shown: the block said "Finished · 1 comment · $0.00" over a fold labelled "Run output",
+        so the one readable explanation of the run was the one thing not on screen. It is markdown, and it is the
+        subject of this row — the raw output below stays folded, because that is the evidence, not the account.
+      */}
+      {run.summary ? <Markdown>{run.summary}</Markdown> : null}
       {said.length > 0 ? (
         <ul className="flex flex-col gap-1 text-[13px] leading-[19px]">
           {said.map((e) => (

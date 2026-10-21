@@ -283,6 +283,10 @@
     "wake": "Wake",
     "woken": "{agent} woken",
     "comments": "{count, plural, one {# comment} other {# comments}}",
+    "documents": "{count, plural, one {# document} other {# documents}}",
+    "childTasks": "{count, plural, one {# subtask} other {# subtasks}}",
+    "taskPatches": "{count, plural, one {# task update} other {# task updates}}",
+    "noEffects": "changed nothing on this task",
     "status": {
       "queued": "Queued",
       "running": "Running",
