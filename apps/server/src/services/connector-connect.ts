@@ -75,6 +75,7 @@ import type { Logger } from "../log";
 import type { McpSession } from "../mcp/client";
 import { findCompanyById } from "../repos/companies";
 import { classifyProbeFailure } from "./aggregator-providers";
+import type { ConnectorAppsService } from "./connector-apps";
 import type { SecretsService } from "./secrets";
 import type { ToolConnectionsService } from "./tool-connections";
 
@@ -82,7 +83,7 @@ import type { ToolConnectionsService } from "./tool-connections";
 const BY_IDENTITY = new Map((catalogue as { connectors: ConnectorDefinition[] }).connectors.map((connector) => [connector.identity, connector]));
 
 /** Composio's one tool for this, and the only one it offers: listing, adding, renaming and removing accounts. */
-const COMPOSIO_MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
+export const COMPOSIO_MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
 
 /**
  * Arcade names a tool `<Toolkit>_ManageAuthorization` (or `<Toolkit>.ManageAuthorization`) where it offers one.
@@ -110,7 +111,7 @@ function record(value: unknown): Record<string, unknown> | null {
  * The `content[].text` branch is the one that matters: a gateway that answers in the text channel and is read
  * only through the structured one reports "not connected" for a toolkit that is live.
  */
-function payloadsOf(response: unknown): Record<string, unknown>[] {
+export function payloadsOf(response: unknown): Record<string, unknown>[] {
   const root = record(response);
   if (!root) return [];
   const result = record(root.result) ?? root;
@@ -178,7 +179,7 @@ function walk(payloads: Record<string, unknown>[], toolkit: string, visit: (entr
 }
 
 /** Whether the requested toolkit — and only it — is live. `gmail: ACTIVE` next to `slack: INITIATED` is not Slack. */
-function isConnected(payloads: Record<string, unknown>[], toolkit: string): boolean {
+export function isConnected(payloads: Record<string, unknown>[], toolkit: string): boolean {
   let connected = false;
   walk(payloads, toolkit, (entry, selected) => {
     if (!selected) return;
@@ -189,7 +190,7 @@ function isConnected(payloads: Record<string, unknown>[], toolkit: string): bool
 }
 
 /** Identity and state only. An aggregator's account record also holds the token it keeps on the company's behalf. */
-function accountsOf(payloads: Record<string, unknown>[], toolkit: string): ConnectorAppAccount[] {
+export function accountsOf(payloads: Record<string, unknown>[], toolkit: string): ConnectorAppAccount[] {
   const accounts = new Map<string, ConnectorAppAccount>();
   walk(payloads, toolkit, (entry, selected) => {
     if (!selected || !Array.isArray(entry.accounts)) return;
@@ -275,6 +276,14 @@ export interface ConnectorConnectDeps {
   toolConnections: Pick<ToolConnectionsService, "listConnections" | "listCatalog" | "openCallSession" | "refreshCatalog">;
   /** `resolveForTool` and nothing else: the credential is named on the connection and resolved by the vault, never held here. */
   secrets: Pick<SecretsService, "resolveForTool">;
+  /**
+   * Where what this check saw gets written down.
+   *
+   * `record` and nothing else. Every answer here is an observation the browse page needs: without it an operator
+   * authorizes Slack, watches this dialog say connected, closes it, and finds a card that still says nothing
+   * until the next background sweep.
+   */
+  apps: Pick<ConnectorAppsService, "record">;
 }
 
 export function createConnectorConnectService(deps: ConnectorConnectDeps) {
@@ -289,7 +298,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
    * which is why there is one reader: the difference between "what is the state" and "make it so" is an argument,
    * not a code path.
    */
-  async function ask(companyId: string, identity: string, provider: AggregatorProvider, action: "list" | "add"): Promise<ConnectorConnectResult> {
+  async function ask(companyId: string, userId: string, identity: string, provider: AggregatorProvider, action: "list" | "add"): Promise<ConnectorConnectResult> {
     if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Company not found", { companyId });
     const connector = BY_IDENTITY.get(identity);
     if (!connector) throw new NotFoundError("No such connector", { identity });
@@ -350,16 +359,45 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
 
     const payloads = payloadsOf(response);
     const accounts = accountsOf(payloads, toolkit);
+    const observed = isConnected(payloads, toolkit);
+
+    /**
+     * Write down what this answer established, so the service's card reflects it without waiting for a sweep.
+     *
+     * Awaited, not fired and forgotten. It is one local upsert, and the operator who just watched this dialog
+     * say "connected" is about to look at the card behind it: an answer that can arrive before its own evidence
+     * is a race that shows them the old state exactly when they are checking.
+     *
+     * The failure is swallowed, though. A note we could not take is not a reason to refuse to tell them what
+     * the aggregator said.
+     */
+    const note = async (status: "connected" | "not_connected") => {
+      try {
+        await deps.apps.record(companyId, provider, userId, toolkit, status, accounts);
+      } catch (error) {
+        deps.log.warn("could not record what the aggregator said about a service", { companyId, provider, identity, message: error instanceof Error ? error.message : String(error) });
+      }
+    };
+
     // The handoff is read before the refusal, because for Arcade they are the same answer: it reports "not
     // executed; authorize first" as an *errored* result whose only useful content is the sign-in URL. Reading
     // the error first would turn every Arcade authorization into a provider failure.
     const url = authorizationUrl(response, payloads, provider, toolkit);
-    if (url) return answer("authorization_required", "authorization_required", { authorizationUrl: url, accounts });
+    if (url) {
+      // A sign-in that has not happened yet is genuinely not connected, and recording that is how a card stops
+      // claiming a service the operator abandoned halfway through is live.
+      await note("not_connected");
+      return answer("authorization_required", "authorization_required", { authorizationUrl: url, accounts });
+    }
     if (refused(response, payloads)) {
+      // Deliberately records nothing. A refusal is not an observation of the account: it is the aggregator
+      // declining to look, and writing "not connected" for it would un-connect a live service on the strength
+      // of a bad request.
       deps.log.warn("aggregator refused a connector authorization", { companyId, provider, identity });
       return answer("not_connected", "provider_error");
     }
-    if (isConnected(payloads, toolkit)) return answer("connected", "connected", { accounts });
+    await note(observed ? "connected" : "not_connected");
+    if (observed) return answer("connected", "connected", { accounts });
     return answer("not_connected", "not_connected", { accounts });
   }
 
@@ -371,8 +409,8 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
      * answers with the account, so the "already connected" case falls out of the same round trip rather than
      * costing a second one that could disagree with the first.
      */
-    async connect(companyId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
-      const result = await ask(companyId, identity, provider, "add");
+    async connect(companyId: string, userId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
+      const result = await ask(companyId, userId, identity, provider, "add");
       /**
        * A newly authorized service can change what the aggregator's connection offers, so its catalogue is read
        * again — the same thing Paperclip does after an app setup. It matters for a gateway that exposes a tool
@@ -400,7 +438,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
     },
 
     /** What the aggregator already holds for this service, so a card can show which account is authorized. */
-    status: (companyId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> => ask(companyId, identity, provider, "list"),
+    status: (companyId: string, userId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> => ask(companyId, userId, identity, provider, "list"),
   };
 }
 

@@ -2,6 +2,7 @@ import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { ty
 import { and, eq } from "drizzle-orm";
 import { toolConnections, type Database } from "@hindsight-os/db";
 import { connectorIdentity, type ConnectorCategory, type ConnectorDefinition, type ConnectorPage, type ConnectorSource } from "@hindsight-os/shared";
+import type { ConnectorAppsService } from "./connector-apps";
 
 /**
  * The connector catalogue, read once at start-up and never written.
@@ -23,7 +24,7 @@ export interface ConnectorQuery {
   limit?: number | undefined;
 }
 
-export function createConnectorsService(deps: { db: Database }) {
+export function createConnectorsService(deps: { db: Database; apps: Pick<ConnectorAppsService, "connectedToolkits"> }) {
   return {
     /**
      * One page of the catalogue, with the counts the filter chips carry.
@@ -31,12 +32,27 @@ export function createConnectorsService(deps: { db: Database }) {
      * The counts are computed over everything the *other* filters leave, not over the page: an operator wants to
      * know how many Composio connectors match "mail", which is a different number from how many are on screen.
      */
-    async list(companyId: string, query: ConnectorQuery): Promise<ConnectorPage> {
+    async list(companyId: string, userId: string, query: ConnectorQuery): Promise<ConnectorPage> {
+      /**
+       * Two different facts, and the card needs both.
+       *
+       * A **tool connection** named after a service is that service: a builtin, or an MCP server the operator
+       * pointed at directly. That is what this read finds, and for a long time it was the only one — which meant
+       * a card could only ever report Composio and Arcade *themselves* as connected. GitHub, genuinely
+       * authorized inside the operator's Composio account, showed nothing, because no row is named "github".
+       *
+       * A **snapshot** is the other fact: what the aggregator says it holds, swept in the background and read
+       * here by toolkit. The two are unioned because a service can be reached either way, and an operator does
+       * not care which of our tables knows.
+       */
       const connectedRows = await deps.db
         .select({ name: toolConnections.name, applicationId: toolConnections.applicationId })
         .from(toolConnections)
         .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)));
-      const connected = new Set(connectedRows.map((row) => connectorIdentity(row.name)));
+      const directly = new Set(connectedRows.map((row) => connectorIdentity(row.name)));
+      const authorized = await deps.apps.connectedToolkits(companyId, userId);
+      const isConnected = (connector: ConnectorDefinition) =>
+        directly.has(connector.identity) || Object.values(connector.toolkits).some((toolkit) => typeof toolkit === "string" && authorized.has(toolkit.toLowerCase()));
 
       const needle = query.q?.trim().toLowerCase() ?? "";
       const matchesText = (entry: (typeof SEARCHABLE)[number]) => needle.length === 0 || entry.haystack.includes(needle);
@@ -55,7 +71,7 @@ export function createConnectorsService(deps: { db: Database }) {
       // Connected first, then the ones we wrote a description for, then alphabetically: a catalogue whose first
       // screen is fifteen hundred bare names sorted by accident is a catalogue nobody finds anything in.
       const ranked = [...filtered].sort((a, b) => {
-        const score = (connector: ConnectorDefinition) => (connected.has(connector.identity) ? 0 : connector.featured ? 1 : connector.description ? 2 : 3);
+        const score = (connector: ConnectorDefinition) => (isConnected(connector) ? 0 : connector.featured ? 1 : connector.description ? 2 : 3);
         return score(a) - score(b) || a.name.localeCompare(b.name);
       });
 
@@ -63,7 +79,7 @@ export function createConnectorsService(deps: { db: Database }) {
       const cursor = Math.max(query.cursor ?? 0, 0);
       const page = ranked.slice(cursor, cursor + limit);
       return {
-        items: page.map((connector) => ({ ...connector, connected: connected.has(connector.identity) })),
+        items: page.map((connector) => ({ ...connector, connected: isConnected(connector) })),
         total: ranked.length,
         nextCursor: cursor + limit < ranked.length ? cursor + limit : null,
         sourceCounts,

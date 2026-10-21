@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConnectorConnectResult, ConnectorPage, type AggregatorProvider, type ConnectorCategory, type ConnectorSource } from "@hindsight-os/shared";
+import { ConnectorAppSyncState, ConnectorConnectResult, ConnectorPage, type AggregatorProvider, type ConnectorCategory, type ConnectorSource } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -56,5 +56,39 @@ export function useConnectorStatus(companyId: string, identity: string, provider
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/status?provider=${provider}`, { schema: ConnectorConnectResult, signal }),
     enabled: provider !== null && poll,
     refetchInterval: poll ? 2500 : false,
+  });
+}
+
+/**
+ * Which services the company's aggregator account has already authorized.
+ *
+ * Polled while a sweep runs, because a sweep is tens of round trips to the provider and the cards fill in as it
+ * goes. Between sweeps it is a single read, and the `stale` flag it carries is what decides whether the page
+ * offers to check again.
+ */
+export function useConnectorAppSync(companyId: string, provider: AggregatorProvider | null) {
+  return useQuery({
+    queryKey: queryKeys.connectorAppSync(companyId, provider),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/apps/sync?provider=${provider}`, { schema: ConnectorAppSyncState, signal }),
+    enabled: provider !== null,
+    refetchInterval: (query) => (query.state.data?.status === "syncing" ? 1500 : false),
+  });
+}
+
+/**
+ * Ask the aggregator which services it holds, in the background.
+ *
+ * Answers `202` with the state rather than the result, so this resolves long before the sweep does; what the
+ * operator watches afterwards is the query above. The catalogue is invalidated on every poll that lands while a
+ * sweep is running, which is what makes cards turn green while they watch.
+ */
+export function useSyncConnectorApps(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ provider, force }: { provider: AggregatorProvider; force?: boolean }) =>
+      apiFetch(`/companies/${companyId}/connectors/apps/sync`, { method: "POST", body: { provider, force: force ?? false }, schema: ConnectorAppSyncState }),
+    onSuccess: (state) => {
+      void client.invalidateQueries({ queryKey: queryKeys.connectorAppSync(companyId, state.provider) });
+    },
   });
 }

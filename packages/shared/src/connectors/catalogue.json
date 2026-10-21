@@ -804,6 +804,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "ahrefs"
+      }
+    },
+    {
+      "slug": "ahrefs_mcp",
+      "name": "Ahrefs MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/ahrefs_mcp",
+      "branding": {
+        "logo": "/brands/ahrefsmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/ahrefs_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "ahrefsmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "ahrefs_mcp"
       }
     },
@@ -938,7 +961,7 @@
       ],
       "toolkits": {
         "composio": "airtable",
-        "arcade": "airtable-api"
+        "arcade": "airtable"
       },
       "branding": {
         "logo": "/brands/airtable.svg",
@@ -949,6 +972,28 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "airtable-api",
+      "name": "Airtable Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/airtable-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/airtable-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "airtableapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "airtable-api"
+      }
     },
     {
       "slug": "airtop",
@@ -1423,7 +1468,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "amplitude_mcp"
+        "composio": "amplitude"
       },
       "branding": {
         "logo": "/brands/amplitude.svg",
@@ -1434,6 +1479,29 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "amplitude_mcp",
+      "name": "Amplitude MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/amplitude_mcp",
+      "branding": {
+        "logo": "/brands/amplitudemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/amplitude_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "amplitudemcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "amplitude_mcp"
+      }
     },
     {
       "slug": "anakin_io",
@@ -1821,6 +1889,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "apify"
+      }
+    },
+    {
+      "slug": "apify_mcp",
+      "name": "Apify MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/apify_mcp",
+      "branding": {
+        "logo": "/brands/apifymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/apify_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "apifymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "apify_mcp"
       }
     },
@@ -2164,7 +2255,7 @@
       ],
       "toolkits": {
         "composio": "asana",
-        "arcade": "asana-api"
+        "arcade": "asana"
       },
       "branding": {
         "logo": "/brands/asana.svg",
@@ -2186,6 +2277,28 @@
       ],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "asana-api",
+      "name": "Asana Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/asana-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/asana-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "asanaapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "asana-api"
+      }
     },
     {
       "slug": "ascora",
@@ -2232,6 +2345,28 @@
       ],
       "toolkits": {
         "composio": "ashby",
+        "arcade": "ashby"
+      }
+    },
+    {
+      "slug": "ashby-api",
+      "name": "Ashby Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/ashby-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/ashby-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "ashbyapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
         "arcade": "ashby-api"
       }
     },
@@ -3118,6 +3253,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "betterstack",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "better_stack"
+      }
+    },
+    {
+      "slug": "better_stack_mcp",
+      "name": "Better Stack MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/better_stack_mcp",
+      "branding": {
+        "logo": "/brands/betterstackmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/better_stack_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "betterstackmcp",
       "sources": [
         "composio"
       ],
@@ -4149,7 +4307,7 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "box_mcp",
+        "composio": "box",
         "arcade": "box-api"
       },
       "branding": {
@@ -4161,6 +4319,29 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "box_mcp",
+      "name": "Box MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/box_mcp",
+      "branding": {
+        "logo": "/brands/boxmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/box_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "boxmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "box_mcp"
+      }
     },
     {
       "slug": "boxhero",
@@ -4571,6 +4752,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "browserbase",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "browserbase_tool"
+      }
+    },
+    {
+      "slug": "browserbase_mcp",
+      "name": "Browserbase MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/browserbase_mcp",
+      "branding": {
+        "logo": "/brands/browserbasemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/browserbase_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "browserbasemcp",
       "sources": [
         "composio"
       ],
@@ -5054,8 +5258,8 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "calendly_mcp",
-        "arcade": "calendly-api"
+        "composio": "calendly",
+        "arcade": "calendly"
       },
       "branding": {
         "logo": "/brands/calendly.svg",
@@ -5066,6 +5270,51 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "calendly-api",
+      "name": "Calendly Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/calendly-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/calendly-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "calendlyapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "calendly-api"
+      }
+    },
+    {
+      "slug": "calendly_mcp",
+      "name": "Calendly MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/calendly_mcp",
+      "branding": {
+        "logo": "/brands/calendlymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/calendly_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "calendlymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "calendly_mcp"
+      }
     },
     {
       "slug": "callback24",
@@ -5329,6 +5578,29 @@
       "sources": [
         "composio",
         "mcp"
+      ],
+      "toolkits": {
+        "composio": "canva"
+      }
+    },
+    {
+      "slug": "canva_mcp",
+      "name": "Canva MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/canva_mcp",
+      "branding": {
+        "logo": "/brands/canvamcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/canva_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "canvamcp",
+      "sources": [
+        "composio"
       ],
       "toolkits": {
         "composio": "canva_mcp"
@@ -6274,6 +6546,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "clay"
+      }
+    },
+    {
+      "slug": "clay_mcp",
+      "name": "Clay MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/clay_mcp",
+      "branding": {
+        "logo": "/brands/claymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/clay_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "claymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "clay_mcp"
       }
     },
@@ -6321,8 +6616,31 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "clickhouse_mcp",
+        "composio": "clickhouse",
         "arcade": "clickhouse"
+      }
+    },
+    {
+      "slug": "clickhouse_mcp",
+      "name": "ClickHouse MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/clickhouse_mcp",
+      "branding": {
+        "logo": "/brands/clickhousemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/clickhouse_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "clickhousemcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "clickhouse_mcp"
       }
     },
     {
@@ -6385,8 +6703,8 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "clickup_mcp",
-        "arcade": "clickup-api"
+        "composio": "clickup",
+        "arcade": "clickup"
       },
       "branding": {
         "logo": "/brands/clickup.svg",
@@ -6397,6 +6715,51 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "clickup-api",
+      "name": "Clickup Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/clickup-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/clickup-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "clickupapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "clickup-api"
+      }
+    },
+    {
+      "slug": "clickup_mcp",
+      "name": "ClickUp MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/clickup_mcp",
+      "branding": {
+        "logo": "/brands/clickupmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/clickup_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "clickupmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "clickup_mcp"
+      }
     },
     {
       "slug": "clientary",
@@ -6487,6 +6850,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "close"
+      }
+    },
+    {
+      "slug": "close_mcp",
+      "name": "Close MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/close_mcp",
+      "branding": {
+        "logo": "/brands/closemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/close_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "closemcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "close_mcp"
       }
     },
@@ -6548,7 +6934,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "cloudflare_mcp"
+        "composio": "cloudflare"
       },
       "branding": {
         "logo": "/brands/cloudflare.svg",
@@ -6581,6 +6967,29 @@
       ],
       "toolkits": {
         "composio": "cloudflare_browser_rendering"
+      }
+    },
+    {
+      "slug": "cloudflare_mcp",
+      "name": "Cloudflare MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/cloudflare_mcp",
+      "branding": {
+        "logo": "/brands/cloudflaremcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/cloudflare_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "cloudflaremcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "cloudflare_mcp"
       }
     },
     {
@@ -7363,6 +7772,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "consensus",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "consensus"
+      }
+    },
+    {
+      "slug": "consensus_mcp",
+      "name": "Consensus MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/consensus_mcp",
+      "branding": {
+        "logo": "/brands/consensusmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/consensus_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "consensusmcp",
       "sources": [
         "composio"
       ],
@@ -8370,6 +8802,28 @@
         "arcade"
       ],
       "toolkits": {
+        "arcade": "cursor-agents"
+      }
+    },
+    {
+      "slug": "cursor-agents-api",
+      "name": "Cursor Agents Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/cursor-agents-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/cursor-agents-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "cursoragentsapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
         "arcade": "cursor-agents-api"
       }
     },
@@ -8394,7 +8848,52 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "customerio_mcp",
+        "composio": "customerio",
+        "arcade": "customerio"
+      }
+    },
+    {
+      "slug": "customerio_mcp",
+      "name": "Customer.io MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/customerio_mcp",
+      "branding": {
+        "logo": "/brands/customeriomcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/customerio_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "customeriomcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "customerio_mcp"
+      }
+    },
+    {
+      "slug": "customerio-api",
+      "name": "Customerio Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/customerio-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/customerio-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "customerioapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
         "arcade": "customerio-api"
       }
     },
@@ -8733,8 +9232,8 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "datadog_mcp",
-        "arcade": "datadog-api"
+        "composio": "datadog",
+        "arcade": "datadog"
       },
       "branding": {
         "logo": "/brands/datadog.svg",
@@ -8745,6 +9244,51 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "datadog-api",
+      "name": "Datadog Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/datadog-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/datadog-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "datadogapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "datadog-api"
+      }
+    },
+    {
+      "slug": "datadog_mcp",
+      "name": "Datadog MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/datadog_mcp",
+      "branding": {
+        "logo": "/brands/datadogmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/datadog_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "datadogmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "datadog_mcp"
+      }
     },
     {
       "slug": "dataforseo",
@@ -11835,6 +12379,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "explorium"
+      }
+    },
+    {
+      "slug": "explorium_mcp",
+      "name": "Explorium MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/explorium_mcp",
+      "branding": {
+        "logo": "/brands/exploriummcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/explorium_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "exploriummcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "explorium_mcp"
       }
     },
@@ -12199,7 +12766,7 @@
       ],
       "toolkits": {
         "composio": "figma",
-        "arcade": "figma-api"
+        "arcade": "figma"
       },
       "branding": {
         "logo": "/brands/figma.svg",
@@ -12210,6 +12777,28 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "figma-api",
+      "name": "Figma Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/figma-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/figma-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "figmaapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "figma-api"
+      }
     },
     {
       "slug": "files_com",
@@ -13366,6 +13955,28 @@
       ],
       "toolkits": {
         "composio": "freshservice",
+        "arcade": "freshservice"
+      }
+    },
+    {
+      "slug": "freshservice-api",
+      "name": "Freshservice Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/freshservice-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/freshservice-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "freshserviceapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
         "arcade": "freshservice-api"
       }
     },
@@ -13408,6 +14019,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "fuseai",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "fuseai"
+      }
+    },
+    {
+      "slug": "fuseai_mcp",
+      "name": "FuseAI MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/fuseai_mcp",
+      "branding": {
+        "logo": "/brands/fuseaimcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/fuseai_mcp",
+        "treatment": "inverse"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "fuseaimcp",
       "sources": [
         "composio"
       ],
@@ -13844,8 +14478,8 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "github_mcp",
-        "arcade": "github-api"
+        "composio": "github",
+        "arcade": "github"
       },
       "branding": {
         "logo": "/brands/github.svg",
@@ -13867,6 +14501,51 @@
       ],
       "docsUrl": null,
       "featured": true
+    },
+    {
+      "slug": "github-api",
+      "name": "Github Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/github-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/github-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "githubapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "github-api"
+      }
+    },
+    {
+      "slug": "github_mcp",
+      "name": "GitHub MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/github_mcp",
+      "branding": {
+        "logo": "/brands/githubmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/github_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "githubmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "github_mcp"
+      }
     },
     {
       "slug": "gitlab",
@@ -15653,6 +16332,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "higgsfield"
+      }
+    },
+    {
+      "slug": "higgsfield_mcp",
+      "name": "Higgsfield MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/higgsfield_mcp",
+      "branding": {
+        "logo": "/brands/higgsfieldmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/higgsfield_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "higgsfieldmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "higgsfield_mcp"
       }
     },
@@ -16469,6 +17171,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "ignav_flights"
+      }
+    },
+    {
+      "slug": "ignav_flights_mcp",
+      "name": "Ignav Flights MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/ignav_flights_mcp",
+      "branding": {
+        "logo": "/brands/ignavflightsmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/ignav_flights_mcp",
+        "treatment": "plate"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "ignavflightsmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "ignav_flights_mcp"
       }
     },
@@ -16855,7 +17580,7 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "intercom_mcp",
+        "composio": "intercom",
         "arcade": "intercom-api"
       },
       "branding": {
@@ -16878,6 +17603,29 @@
       ],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "intercom_mcp",
+      "name": "Intercom MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/intercom_mcp",
+      "branding": {
+        "logo": "/brands/intercommcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/intercom_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "intercommcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "intercom_mcp"
+      }
     },
     {
       "slug": "interzoid",
@@ -18832,7 +19580,7 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "linear_mcp",
+        "composio": "linear",
         "arcade": "linear"
       },
       "branding": {
@@ -18855,6 +19603,29 @@
       ],
       "docsUrl": null,
       "featured": true
+    },
+    {
+      "slug": "linear_mcp",
+      "name": "Linear MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/linear_mcp",
+      "branding": {
+        "logo": "/brands/linearmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/linear_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "linearmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "linear_mcp"
+      }
     },
     {
       "slug": "linguapop",
@@ -21093,6 +21864,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "mintlify"
+      }
+    },
+    {
+      "slug": "mintlify_mcp",
+      "name": "Mintlify MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/mintlify_mcp",
+      "branding": {
+        "logo": "/brands/mintlifymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/mintlify_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "mintlifymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "mintlify_mcp"
       }
     },
@@ -21332,6 +22126,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "modem"
+      }
+    },
+    {
+      "slug": "modem_mcp",
+      "name": "Modem MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/modem_mcp",
+      "branding": {
+        "logo": "/brands/modemmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/modem_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "modemmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "modem_mcp"
       }
     },
@@ -21374,6 +22191,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "monday",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "monday"
+      }
+    },
+    {
+      "slug": "monday_mcp",
+      "name": "Monday MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/monday_mcp",
+      "branding": {
+        "logo": "/brands/mondaymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/monday_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "mondaymcp",
       "sources": [
         "composio"
       ],
@@ -21482,7 +22322,7 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "mongodb_mcp",
+        "composio": "mongodb",
         "arcade": "mongodb"
       },
       "branding": {
@@ -21494,6 +22334,29 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "mongodb_mcp",
+      "name": "MongoDB MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/mongodb_mcp",
+      "branding": {
+        "logo": "/brands/mongodbmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/mongodb_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "mongodbmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "mongodb_mcp"
+      }
     },
     {
       "slug": "moonclerk",
@@ -22067,6 +22930,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "neon"
+      }
+    },
+    {
+      "slug": "neon_mcp",
+      "name": "Neon MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/neon_mcp",
+      "branding": {
+        "logo": "/brands/neonmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/neon_mcp",
+        "treatment": "plate"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "neonmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "neon_mcp"
       }
     },
@@ -22568,7 +23454,7 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "notion_mcp",
+        "composio": "notion",
         "arcade": "notion"
       },
       "branding": {
@@ -22591,6 +23477,29 @@
       ],
       "docsUrl": null,
       "featured": true
+    },
+    {
+      "slug": "notion_mcp",
+      "name": "Notion MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/notion_mcp",
+      "branding": {
+        "logo": "/brands/notionmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/notion_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "notionmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "notion_mcp"
+      }
     },
     {
       "slug": "notra",
@@ -23904,7 +24813,7 @@
       ],
       "toolkits": {
         "composio": "pagerduty",
-        "arcade": "pagerduty-api"
+        "arcade": "pagerduty"
       },
       "branding": {
         "logo": "/brands/pagerduty.svg",
@@ -23915,6 +24824,28 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "pagerduty-api",
+      "name": "Pagerduty Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pagerduty-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/pagerduty-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "pagerdutyapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "pagerduty-api"
+      }
     },
     {
       "slug": "page_vitals",
@@ -23955,6 +24886,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "pandadoc",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "pandadoc"
+      }
+    },
+    {
+      "slug": "pandadoc_mcp",
+      "name": "PandaDoc MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/pandadoc_mcp",
+      "branding": {
+        "logo": "/brands/pandadocmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/pandadoc_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "pandadocmcp",
       "sources": [
         "composio"
       ],
@@ -25320,6 +26274,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "plain"
+      }
+    },
+    {
+      "slug": "plain_mcp",
+      "name": "Plain MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/plain_mcp",
+      "branding": {
+        "logo": "/brands/plainmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/plain_mcp",
+        "treatment": "plate"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "plainmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "plain_mcp"
       }
     },
@@ -25665,7 +26642,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "polymarket_us"
+        "composio": "polymarket"
       }
     },
     {
@@ -25910,8 +26887,8 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "posthog_mcp",
-        "arcade": "posthog-api"
+        "composio": "posthog",
+        "arcade": "posthog"
       },
       "branding": {
         "logo": "/brands/posthog.svg",
@@ -25922,6 +26899,51 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "posthog-api",
+      "name": "Posthog Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/posthog-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/posthog-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "posthogapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "posthog-api"
+      }
+    },
+    {
+      "slug": "posthog_mcp",
+      "name": "PostHog MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/posthog_mcp",
+      "branding": {
+        "logo": "/brands/posthogmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/posthog_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "posthogmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "posthog_mcp"
+      }
     },
     {
       "slug": "postiz_mcp",
@@ -26616,6 +27638,28 @@
       }
     },
     {
+      "slug": "pylon-api",
+      "name": "Pylon Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/pylon-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/pylon-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "pylonapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "pylon-api"
+      }
+    },
+    {
       "slug": "pylon_mcp",
       "name": "Pylon MCP",
       "description": "",
@@ -26637,7 +27681,7 @@
       ],
       "toolkits": {
         "composio": "pylon_mcp",
-        "arcade": "pylon-api"
+        "arcade": "pylon"
       }
     },
     {
@@ -26908,7 +27952,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "railway_mcp"
+        "composio": "railway"
       },
       "branding": {
         "logo": "/brands/railway.svg",
@@ -26919,6 +27963,29 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "railway_mcp",
+      "name": "Railway MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/railway_mcp",
+      "branding": {
+        "logo": "/brands/railwaymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/railway_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "railwaymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "railway_mcp"
+      }
     },
     {
       "slug": "raindrop",
@@ -26982,6 +28049,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "ramp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "ramp"
+      }
+    },
+    {
+      "slug": "ramp_mcp",
+      "name": "Ramp MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/ramp_mcp",
+      "branding": {
+        "logo": "/brands/rampmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/ramp_mcp",
+        "treatment": "inverse"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "rampmcp",
       "sources": [
         "composio"
       ],
@@ -27633,8 +28723,31 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "resend_mcp",
+        "composio": "resend",
         "arcade": "resend"
+      }
+    },
+    {
+      "slug": "resend_mcp",
+      "name": "Resend MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/resend_mcp",
+      "branding": {
+        "logo": "/brands/resendmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/resend_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "resendmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "resend_mcp"
       }
     },
     {
@@ -27818,7 +28931,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "rev_ai"
+        "composio": "rev"
       }
     },
     {
@@ -28950,6 +30063,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "semrush"
+      }
+    },
+    {
+      "slug": "semrush_mcp",
+      "name": "Semrush MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/semrush_mcp",
+      "branding": {
+        "logo": "/brands/semrushmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/semrush_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "semrushmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "semrush_mcp"
       }
     },
@@ -29198,7 +30334,7 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "sentry_mcp"
+        "composio": "sentry"
       },
       "branding": {
         "logo": "/brands/sentry.svg",
@@ -29220,6 +30356,29 @@
       ],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "sentry_mcp",
+      "name": "Sentry MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/sentry_mcp",
+      "branding": {
+        "logo": "/brands/sentrymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/sentry_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "sentrymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "sentry_mcp"
+      }
     },
     {
       "slug": "seqera",
@@ -29825,6 +30984,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "sideshow"
+      }
+    },
+    {
+      "slug": "sideshow_mcp",
+      "name": "Sideshow MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/composio",
+      "branding": {
+        "logo": "/brands/sideshowmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/composio",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "sideshowmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "sideshow_mcp"
       }
     },
@@ -30234,7 +31416,7 @@
       ],
       "toolkits": {
         "composio": "slack",
-        "arcade": "slack-api"
+        "arcade": "slack"
       },
       "branding": {
         "logo": "/brands/slack.svg",
@@ -30245,6 +31427,28 @@
       "methods": [],
       "docsUrl": null,
       "featured": true
+    },
+    {
+      "slug": "slack-api",
+      "name": "Slack Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/slack-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/slack-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "slackapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "slack-api"
+      }
     },
     {
       "slug": "slackbot",
@@ -31070,6 +32274,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "statsig"
+      }
+    },
+    {
+      "slug": "statsig_mcp",
+      "name": "Statsig MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/statsig_mcp",
+      "branding": {
+        "logo": "/brands/statsigmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/statsig_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "statsigmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "statsig_mcp"
       }
     },
@@ -31272,7 +32499,7 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "stripe_mcp",
+        "composio": "stripe",
         "arcade": "stripe"
       },
       "branding": {
@@ -31295,6 +32522,29 @@
       ],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "stripe_mcp",
+      "name": "Stripe MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/stripe_mcp",
+      "branding": {
+        "logo": "/brands/stripemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/stripe_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "stripemcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "stripe_mcp"
+      }
     },
     {
       "slug": "studio_by_ai21_labs",
@@ -31379,7 +32629,7 @@
         "composio"
       ],
       "toolkits": {
-        "composio": "supabase_mcp"
+        "composio": "supabase"
       },
       "branding": {
         "logo": "/brands/supabase.svg",
@@ -31390,6 +32640,29 @@
       "methods": [],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "slug": "supabase_mcp",
+      "name": "Supabase MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/supabase_mcp",
+      "branding": {
+        "logo": "/brands/supabasemcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/supabase_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "supabasemcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "supabase_mcp"
+      }
     },
     {
       "slug": "supabase_read_mcp",
@@ -31918,8 +33191,31 @@
         "arcade"
       ],
       "toolkits": {
-        "composio": "tavily_mcp",
+        "composio": "tavily",
         "arcade": "tavily"
+      }
+    },
+    {
+      "slug": "tavily_mcp",
+      "name": "Tavily MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/tavily_mcp",
+      "branding": {
+        "logo": "/brands/tavilymcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/tavily_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "tavilymcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "tavily_mcp"
       }
     },
     {
@@ -32661,6 +33957,29 @@
         "composio"
       ],
       "toolkits": {
+        "composio": "tinyfish"
+      }
+    },
+    {
+      "slug": "tinyfish_mcp",
+      "name": "TinyFish MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/tinyfish_mcp",
+      "branding": {
+        "logo": "/brands/tinyfishmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/tinyfish_mcp",
+        "treatment": "inverse"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "tinyfishmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
         "composio": "tinyfish_mcp"
       }
     },
@@ -32772,6 +34091,29 @@
       "docsUrl": null,
       "featured": false,
       "identity": "todoist",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "todoist"
+      }
+    },
+    {
+      "slug": "todoist_mcp",
+      "name": "Todoist MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/todoist_mcp",
+      "branding": {
+        "logo": "/brands/todoistmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/todoist_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "todoistmcp",
       "sources": [
         "composio"
       ],
@@ -34015,8 +35357,8 @@
         "mcp"
       ],
       "toolkits": {
-        "composio": "vercel_mcp",
-        "arcade": "vercel-api"
+        "composio": "vercel",
+        "arcade": "vercel"
       },
       "branding": {
         "logo": "/brands/vercel.svg",
@@ -34060,6 +35402,51 @@
       ],
       "toolkits": {
         "composio": "vercel_ai_gateway"
+      }
+    },
+    {
+      "slug": "vercel-api",
+      "name": "Vercel Api",
+      "description": "",
+      "remoteLogo": "https://design-system.arcade.dev/icons/vercel-api.svg",
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": "https://design-system.arcade.dev/icons/vercel-api.svg"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "vercelapi",
+      "sources": [
+        "arcade"
+      ],
+      "toolkits": {
+        "arcade": "vercel-api"
+      }
+    },
+    {
+      "slug": "vercel_mcp",
+      "name": "Vercel MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/vercel_mcp",
+      "branding": {
+        "logo": "/brands/vercelmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/vercel_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "vercelmcp",
+      "sources": [
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "vercel_mcp"
       }
     },
     {
@@ -35170,6 +36557,29 @@
       "sources": [
         "composio",
         "mcp"
+      ],
+      "toolkits": {
+        "composio": "wix"
+      }
+    },
+    {
+      "slug": "wix_mcp",
+      "name": "Wix MCP",
+      "description": "",
+      "remoteLogo": "https://logos.composio.dev/api/wix_mcp",
+      "branding": {
+        "logo": "/brands/wixmcp.svg",
+        "darkLogo": null,
+        "remoteLogo": "https://logos.composio.dev/api/wix_mcp",
+        "treatment": "none"
+      },
+      "categories": [],
+      "methods": [],
+      "docsUrl": null,
+      "featured": false,
+      "identity": "wixmcp",
+      "sources": [
+        "composio"
       ],
       "toolkits": {
         "composio": "wix_mcp"

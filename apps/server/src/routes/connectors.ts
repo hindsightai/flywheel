@@ -1,6 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorProvider, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorSource } from "@hindsight-os/shared";
+import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorSource } from "@hindsight-os/shared";
+import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
+import type { ConnectorAppsService } from "../services/connector-apps";
 import type { ConnectorConnectService } from "../services/connector-connect";
 import type { ConnectorsService } from "../services/connectors";
 import { CompanyIdParam } from "./params";
@@ -62,16 +64,68 @@ const statusRoute = createRoute({
   },
 });
 
-export function connectorRoutes(deps: { connectors: ConnectorsService; connectorConnect: ConnectorConnectService }) {
+/**
+ * What the aggregator says this company has already authorized, as progress rather than as an answer.
+ *
+ * A sweep is forty-eight round trips to Composio, so the `POST` starts one and answers `202` with the state;
+ * the page polls this `GET` and the cards fill in as rows land. Paperclip's connectors page does the same, for
+ * the same reason: there is no honest way to answer "which of these fifteen hundred services am I connected
+ * to?" inside one request.
+ */
+const appsStateRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/connectors/apps/sync",
+  tags,
+  summary: "How recently this company's aggregator accounts were checked, and how many services are authorized",
+  request: { params: CompanyIdParam, query: z.object({ provider: AggregatorProvider }) },
+  responses: { 200: { description: "The state of the last check", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
+});
+
+const appsSyncRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/connectors/apps/sync",
+  tags,
+  summary: "Ask the aggregator which services it has authorized, in the background",
+  request: {
+    params: CompanyIdParam,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          // `force` is the operator pressing "Check again". Without it a check that finished recently is a
+          // no-op, so opening the page does not re-ask Composio about fifteen hundred services.
+          schema: z.object({ provider: AggregatorProvider, force: z.boolean().default(false) }).meta({ id: "ConnectorAppSyncRequest" }),
+        },
+      },
+    },
+  },
+  responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
+});
+
+export function connectorRoutes(deps: { connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
-  app.openapi(listRoute, async (c) => c.json(await deps.connectors.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
+  app.openapi(listRoute, async (c) => {
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectors.list(c.req.valid("param").companyId, user.id, c.req.valid("query")), 200);
+  });
   app.openapi(connectRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
-    return c.json(await deps.connectorConnect.connect(companyId, identity, c.req.valid("json").provider), 200);
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectorConnect.connect(companyId, user.id, identity, c.req.valid("json").provider), 200);
   });
   app.openapi(statusRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
-    return c.json(await deps.connectorConnect.status(companyId, identity, c.req.valid("query").provider), 200);
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectorConnect.status(companyId, user.id, identity, c.req.valid("query").provider), 200);
+  });
+  app.openapi(appsStateRoute, async (c) => {
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectorApps.state(c.req.valid("param").companyId, c.req.valid("query").provider, user.id), 200);
+  });
+  app.openapi(appsSyncRoute, async (c) => {
+    const user = await deps.currentUser(c);
+    const { provider, force } = c.req.valid("json");
+    return c.json(await deps.connectorApps.sync(c.req.valid("param").companyId, provider, user.id, force), 202);
   });
   return app;
 }

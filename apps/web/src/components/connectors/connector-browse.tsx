@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2, RefreshCw, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource } from "@hindsight-os/shared";
 import { Badge, Button, Input } from "@hindsight-os/ui";
-import { useConnectConnector, useConnectorStatus, useConnectors } from "@/lib/api/connectors";
+import { useConnectConnector, useConnectorAppSync, useConnectorStatus, useConnectors, useSyncConnectorApps } from "@/lib/api/connectors";
+import { useAggregators } from "@/lib/api/aggregators";
 import { useErrorToast } from "@/lib/api/errors";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -38,6 +40,8 @@ export function ConnectorBrowse({ companyId }: { companyId: string }) {
         <h2 className="text-[14px] font-medium text-foreground">{t("title")}</h2>
         <p className="text-[13px] leading-[19px] text-muted-foreground">{first ? t("subtitle", { count: first.total }) : t("subtitleLoading")}</p>
       </div>
+
+      <AlreadyConnected companyId={companyId} />
 
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -164,5 +168,87 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
         </Button>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * What the company has already authorized upstream, and the one control that finds out.
+ *
+ * This exists because a catalogue of fifteen hundred cards cannot each ask Composio whether it is connected —
+ * that would be fifteen hundred round trips per page — so the answer is swept in the background and the cards
+ * read what the sweep recorded. Which means the page has to say when the sweep last ran, or a card saying
+ * nothing is indistinguishable from the product being broken.
+ *
+ * It starts the first sweep itself rather than asking the operator to. The server makes that safe: a sweep that
+ * finished inside its freshness window is a no-op, so this is one extra request on a page that has nothing to
+ * show yet, and the operator is spared a button whose only answer is yes.
+ */
+function AlreadyConnected({ companyId }: { companyId: string }) {
+  const t = useTranslations("connectors.apps");
+  const aggregators = useAggregators(companyId);
+  // One sweep per page, and Composio is the one with a sweep: Arcade lists accounts on a REST API that needs a
+  // project key an OAuth sign-in never issues, which the server says in so many words rather than guessing at.
+  const connected = aggregators.data?.find((account) => account.provider === "composio" && account.status === "connected") ?? null;
+  const provider = connected ? ("composio" as const) : null;
+  const sync = useConnectorAppSync(companyId, provider);
+  const start = useSyncConnectorApps(companyId);
+  const client = useQueryClient();
+  const asked = useRef(false);
+  const wasSyncing = useRef(false);
+
+  const state = sync.data ?? null;
+
+  useEffect(() => {
+    // Once, and only when there is nothing current to show. `asked` rather than a query flag because a refetch
+    // landing mid-sweep must not start a second one.
+    if (!provider || asked.current || !state || state.availability !== "available" || state.status === "syncing" || !state.stale) return;
+    asked.current = true;
+    start.mutate({ provider });
+  }, [provider, state, start]);
+
+  useEffect(() => {
+    // The cards are a different query, and they only change when the sweep writes rows. Invalidating on each
+    // poll while it runs is what makes them turn green while the operator watches; invalidating once at the end
+    // would leave a finished sweep looking like it did nothing for forty seconds.
+    if (state?.status === "syncing") {
+      wasSyncing.current = true;
+      void client.invalidateQueries({ queryKey: ["company", companyId, "connectors"] });
+    } else if (wasSyncing.current) {
+      wasSyncing.current = false;
+      void client.invalidateQueries({ queryKey: ["company", companyId, "connectors"] });
+    }
+  }, [state?.status, state?.checked, client, companyId]);
+
+  if (!provider || !state || state.availability === "not_configured") return null;
+
+  if (state.availability !== "available") {
+    return <p className="text-[12px] leading-[17px] text-muted-foreground">{state.messageCode ? t(`unavailable.${state.messageCode}`) : null}</p>;
+  }
+
+  if (state.status === "syncing") {
+    return (
+      <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        <Loader2 aria-hidden className="size-3.5 animate-spin" />
+        {t("checking", { checked: state.checked, total: state.total })}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+      <span>{state.lastCompletedAt ? t("connectedCount", { count: state.connectedCount }) : t("neverChecked")}</span>
+      {/* A sweep that could not read some of the catalogue says so as a count. Naming fourteen hundred toolkits
+          would be a wall of text about a provider's own gaps. */}
+      {state.failed > 0 ? <span>{t("someFailed", { count: state.failed })}</span> : null}
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 text-foreground underline-offset-2 hover:underline disabled:opacity-60"
+        disabled={start.isPending}
+        onClick={() => start.mutate({ provider, force: true })}
+      >
+        <RefreshCw aria-hidden className="size-3.5" />
+        {t("checkAgain")}
+      </button>
+    </div>
   );
 }

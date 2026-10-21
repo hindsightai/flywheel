@@ -2,11 +2,12 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import type { Agent, ChatEndpoint } from "@hindsight-os/shared";
+import type { Agent, ChatEndpoint, ChatExternalPrincipal } from "@hindsight-os/shared";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
-import { useChatEndpoints, usePatchChatEndpoint, useStartSlackInstall } from "@/lib/api/chat-channels";
+import { useChatEndpoints, useChatPrincipals, useLinkChatIdentity, usePatchChatEndpoint, useStartSlackInstall } from "@/lib/api/chat-channels";
 import { useErrorToast } from "@/lib/api/errors";
+import { useMe } from "@/lib/api/me";
 import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
@@ -112,7 +113,71 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
           </li>
         ))}
       </ul>
+      <UnlinkedPeople companyId={companyId} endpoint={endpoint} />
     </li>
+  );
+}
+
+/**
+ * Who has spoken here that nobody has vouched for, and the one act that vouches for them.
+ *
+ * The channel already refuses them, and that default is right: a link is what turns words in a channel into an
+ * instruction an agent will act on, so an unlinked person can inform these agents but never direct them. What
+ * was missing is that the refusal was *silent* — a colleague posts in `#marketing`, nothing happens, and nowhere
+ * in the product says why. From the operator's chair that is indistinguishable from a broken install.
+ *
+ * So this is mostly a visibility surface, and deliberately so. Linking is operator-only and has no self-service
+ * path, because a stranger who could link themselves could make themselves an operator.
+ */
+function UnlinkedPeople({ companyId, endpoint }: { companyId: string; endpoint: ChatEndpoint }) {
+  const t = useTranslations("connectors.channels.people");
+  const toastError = useErrorToast();
+  const principals = useChatPrincipals(companyId, endpoint.id);
+  const link = useLinkChatIdentity(companyId, endpoint.id);
+  const me = useMe();
+  const [linking, setLinking] = useState<string | null>(null);
+
+  const people = principals.data ?? [];
+  if (people.length === 0) return null;
+
+  const label = (person: ChatExternalPrincipal) => person.displayName ?? (person.handle ? `@${person.handle}` : person.externalId);
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+      <div>
+        <p className="text-[13px] font-medium text-foreground">{t("title", { count: people.length })}</p>
+        {/* Which of the two things is happening to them, because the switch above decides it and they differ. */}
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{endpoint.allowUnlinkedPeople ? t("hintAdmitted") : t("hintRefused")}</p>
+      </div>
+      <ul className="flex flex-col gap-1.5">
+        {people.map((person) => (
+          <li key={person.id} className="flex items-center gap-3">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{label(person)}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={link.isPending || !me.data}
+              onClick={() => {
+                if (!me.data) return;
+                setLinking(person.id);
+                link.mutate(
+                  { principalId: person.id, userId: me.data.user.id },
+                  { onError: (err) => toastError(err), onSettled: () => setLinking(null) },
+                );
+              }}
+            >
+              {linking === person.id ? t("linking") : t("thisIsMe")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {/*
+        One option, honestly labelled. There is one operator identity in the product today, so "this is me" is
+        the only true thing a picker could offer; when real sign-in lands (P6b) this becomes a list of people and
+        the button becomes a select. Offering an empty picker now would be a control that cannot be used.
+      */}
+      <p className="text-[12px] leading-[17px] text-muted-foreground">{t("oneOperator")}</p>
+    </div>
   );
 }
 

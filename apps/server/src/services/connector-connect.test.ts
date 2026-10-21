@@ -35,7 +35,7 @@ async function withArcade(tools: Array<{ name: string }>): Promise<string> {
 const answers = (result: unknown, tool = "COMPOSIO_MANAGE_CONNECTIONS"): void => ctx.fakeMcp.answer(tool, result);
 
 const connect = (companyId: string, identity = "slack", provider: "composio" | "arcade" = "composio"): Promise<ConnectorConnectResult> =>
-  ctx.services.connectorConnect.connect(companyId, identity, provider);
+  ctx.services.connectorConnect.connect(companyId, ctx.operator.id, identity, provider);
 
 /** The call the service made, as the fake recorded it: which tool, and with what arguments. */
 const lastCall = () => ctx.fakeMcp.calls.at(-1)!;
@@ -118,7 +118,8 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
     answers({ result: { isError: true, content: [{ type: "text", text: JSON.stringify({ authorization_url: "https://slack.com/oauth/v2/authorize?state=test", message: "Not executed; authorize first" }) }] } }, "Slack_ManageAuthorization");
 
     const result = await connect(companyId, "slack", "arcade");
-    expect(result).toMatchObject({ provider: "arcade", toolkit: "slack-api", status: "authorization_required", authorizationUrl: "https://slack.com/oauth/v2/authorize?state=test" });
+    // `slack`, not `slack-api`: Arcade publishes both as separate integrations and the Slack card is the first.
+    expect(result).toMatchObject({ provider: "arcade", toolkit: "slack", status: "authorization_required", authorizationUrl: "https://slack.com/oauth/v2/authorize?state=test" });
     // Arcade's own sentence about what it did not execute is not the operator's to read.
     expect(JSON.stringify(result)).not.toContain("Not executed");
   });
@@ -216,7 +217,7 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
     const companyId = await withComposio();
     answers({ results: { slack: { toolkit: "slack", status: "active", accounts: [{ id: "ca_3", alias: "Acme", status: "active", is_default: true }] } } });
 
-    const result = await ctx.services.connectorConnect.status(companyId, "slack", "composio");
+    const result = await ctx.services.connectorConnect.status(companyId, ctx.operator.id, "slack", "composio");
     expect(lastCall()).toMatchObject({ args: { toolkits: [{ name: "slack", action: "list" }] } });
     expect(result).toMatchObject({ status: "connected", accounts: [{ id: "ca_3", alias: "Acme", status: "ACTIVE", isDefault: true }] });
   });

@@ -128,6 +128,8 @@ export const ids = {
   lease2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f23",
   // P5b: the channels an outside person can reach an agent through.
   endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
+  /** An external person in a channel nobody here has linked yet. */
+  principal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";

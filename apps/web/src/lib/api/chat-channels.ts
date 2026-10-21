@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChatEndpoint, ChatEndpointList, ChatSlackInstallStarted, type ChatEndpointPatch } from "@hindsight-os/shared";
+import { ChatEndpoint, ChatEndpointList, ChatExternalPrincipalList, ChatSlackInstallStarted, type ChatEndpointPatch, type ChatIdentityLinkCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -41,6 +41,38 @@ export function usePatchChatEndpoint(companyId: string) {
     mutationFn: ({ id, patch }: { id: string; patch: ChatEndpointPatch }) => apiFetch(`${path(companyId)}/${id}`, { method: "PATCH", body: patch, schema: ChatEndpoint }),
     onSuccess: (endpoint) => {
       client.setQueryData<ChatEndpoint[]>(queryKeys.chatEndpoints(companyId), (current) => (current ?? []).map((item) => (item.id === endpoint.id ? endpoint : item)));
+    },
+  });
+}
+
+/**
+ * People on the other side nobody here has vouched for.
+ *
+ * This list is the point of the section it feeds. A channel refuses an unlinked person — that is the security
+ * rule and it is the right default — but until now it refused them *silently*, which from the operator's chair
+ * is indistinguishable from the product being broken: a colleague posts in `#marketing`, nothing happens, and
+ * nowhere in Hindsight says why. See `docs/superpowers/research/2026-10-21-who-may-do-what.md`, scenario 1.
+ */
+export function useChatPrincipals(companyId: string, endpointId: string) {
+  return useQuery({
+    queryKey: queryKeys.chatPrincipals(companyId, endpointId),
+    queryFn: ({ signal }) => apiFetch(`${path(companyId)}/${endpointId}/principals`, { schema: ChatExternalPrincipalList, signal }).then((page) => page.items),
+  });
+}
+
+/**
+ * "This Slack account is this person."
+ *
+ * Operator-created and nothing else, which is the whole security property: a link is what turns words in a
+ * channel into an instruction an agent will act on, so a stranger who could link themselves could make
+ * themselves an operator. There is no self-service path to this and there should not be one.
+ */
+export function useLinkChatIdentity(companyId: string, endpointId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ChatIdentityLinkCreate) => apiFetch(`${path(companyId)}/${endpointId}/identity-links`, { method: "POST", body }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.chatPrincipals(companyId, endpointId) });
     },
   });
 }
