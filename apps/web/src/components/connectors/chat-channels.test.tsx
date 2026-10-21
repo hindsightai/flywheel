@@ -203,3 +203,73 @@ describe("people in a channel nobody has linked", () => {
     expect(screen.queryByRole("button", { name: "This is me" })).not.toBeInTheDocument();
   });
 });
+
+/**
+ * Connecting a mailbox, which until now had no way in but curl.
+ *
+ * Slack and email are the same object with the same rules, asked for differently: Slack needs an app's three
+ * credentials and a round trip through Slack's consent page, a mailbox needs a key and an address and is
+ * finished when the request answers. So the dialog asks which first, and that answer decides the fields.
+ */
+describe("connecting a mailbox", () => {
+  const openDialog = async (extra: MockRoute[] = []) => {
+    const result = open([], extra);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    await userEvent.click(await screen.findByRole("combobox", { name: /Where/u }));
+    await userEvent.click(await screen.findByRole("option", { name: "Email" }));
+    return result;
+  };
+
+  it("asks for an address and a key instead of Slack's three credentials", async () => {
+    await openDialog();
+    expect(await screen.findByLabelText("Inbox address")).toBeInTheDocument();
+    expect(screen.getByLabelText("AgentMail API key")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Signing secret")).not.toBeInTheDocument();
+  });
+
+  /** The key is a credential and is typed like one: nothing offers to remember it and nothing reads it back. */
+  it("takes the key in a password field that nothing will autofill", async () => {
+    await openDialog();
+    const key = await screen.findByLabelText("AgentMail API key");
+    expect(key).toHaveAttribute("type", "password");
+    expect(key).toHaveAttribute("autocomplete", "off");
+  });
+
+  /** There is no @mention in a mail message, so a switch for it would be a rule with nothing to apply to. */
+  it("does not offer a mention rule for a mailbox", async () => {
+    await openDialog();
+    expect(await screen.findByText("Let people you have not linked use this")).toBeInTheDocument();
+    expect(screen.queryByText("Only reply when the agent is named")).not.toBeInTheDocument();
+  });
+
+  it("sends the key and address to the email install, with the closed defaults", async () => {
+    const { calls } = await openDialog([{ method: "POST", path: /\/chat\/endpoints\/email\/install$/u, status: 200, body: endpoint({ provider: "email", providerAccountLabel: "support@acme.com" }) }]);
+    await userEvent.click(await screen.findByRole("combobox", { name: /Who answers/u }));
+    await userEvent.click(await screen.findByRole("option", { name: "Casey Morgan" }));
+    await userEvent.type(await screen.findByLabelText("Inbox address"), "support@acme.com");
+    await userEvent.type(screen.getByLabelText("AgentMail API key"), "am_live_secret");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/email/install"))).toBeDefined());
+    expect(calls.find((call) => call.url.endsWith("/email/install"))?.body).toEqual({
+      agentId: ids.cmo,
+      apiKey: "am_live_secret",
+      address: "support@acme.com",
+      allowDirectMessages: true,
+      allowGroupChats: false,
+      allowUnlinkedPeople: false,
+    });
+  });
+
+  /** Nothing is sent to Slack's install, which would be three credentials this operator never typed. */
+  it("does not touch the Slack install", async () => {
+    const { calls } = await openDialog([{ method: "POST", path: /\/chat\/endpoints\/email\/install$/u, status: 200, body: endpoint({ provider: "email", providerAccountLabel: "support@acme.com" }) }]);
+    await userEvent.click(await screen.findByRole("combobox", { name: /Who answers/u }));
+    await userEvent.click(await screen.findByRole("option", { name: "Casey Morgan" }));
+    await userEvent.type(await screen.findByLabelText("Inbox address"), "support@acme.com");
+    await userEvent.type(screen.getByLabelText("AgentMail API key"), "am_live_secret");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/email/install"))).toBeDefined());
+    expect(calls.find((call) => call.url.endsWith("/slack/install"))).toBeUndefined();
+  });
+});

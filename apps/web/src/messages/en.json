@@ -1013,7 +1013,7 @@
         "allowGroupChats": "A conversation with other people on it — a thread in a channel, or mail you were copied into — becomes a task, and its replies become comments."
       },
       "install": {
-        "heading": "Add a Slack channel",
+        "heading": "Add a channel",
         "description": "Create a Slack app for your workspace, then copy its three details here. They go straight to your vault; this page never shows them again.",
         "agent": "Who answers",
         "agentHint": "One agent speaks on a channel, so a message always gets one voice back.",
@@ -1027,7 +1027,18 @@
         "cancel": "Cancel",
         "submit": "Continue to Slack",
         "submitting": "Starting…",
-        "waiting": "Waiting for Slack…"
+        "waiting": "Waiting for Slack…",
+        "provider": "Where",
+        "providerHint": "Which kind of door this is. The rules below are the same either way.",
+        "address": "Inbox address",
+        "addressHint": "The AgentMail inbox this channel is. Replies come from it, and each thread gets its own reply address built on it.",
+        "apiKey": "AgentMail API key",
+        "apiKeyHint": "Stored in the vault and used to read and send from that inbox. It is never shown again.",
+        "whereEmail": "Create an inbox and get a key at agentmail.to",
+        "headingSlack": "Add a Slack channel",
+        "headingEmail": "Connect a mailbox",
+        "descriptionEmail": "Create an inbox in AgentMail, then paste its address and key here. The key goes straight to your vault.",
+        "submitEmail": "Connect"
       },
       "people": {
         "title": "{count, plural, one {1 person here is not linked to anyone in Hindsight} other {# people here are not linked to anyone in Hindsight}}",

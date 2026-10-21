@@ -34,6 +34,27 @@ export function useStartSlackInstall(companyId: string) {
   });
 }
 
+/**
+ * Connect a mailbox, which unlike Slack finishes here.
+ *
+ * There is no third-party tab to visit and nothing to come back from: an AgentMail key authorises us directly,
+ * so this one request creates the channel and answers with it. Which is why it replaces the list rather than
+ * starting a poll — the thing the Slack flow needs a poll for has already happened.
+ */
+export function useInstallEmailChannel(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { agentId: string; apiKey: string; address: string; allowDirectMessages: boolean; allowGroupChats: boolean; allowUnlinkedPeople: boolean }) =>
+      apiFetch(`${path(companyId)}/email/install`, { method: "POST", body, schema: ChatEndpoint }),
+    onSuccess: (endpoint) => {
+      client.setQueryData<ChatEndpoint[]>(queryKeys.chatEndpoints(companyId), (current) => [...(current ?? []).filter((item) => item.id !== endpoint.id), endpoint]);
+      // The key landed in the vault, which the Secrets page lists, and the channel is a tool connection now.
+      void client.invalidateQueries({ queryKey: queryKeys.secretsVault(companyId) });
+      void client.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
+    },
+  });
+}
+
 /** The door, changed. Answers with the channel as it now stands, so the list is replaced rather than re-fetched. */
 export function usePatchChatEndpoint(companyId: string) {
   const client = useQueryClient();
