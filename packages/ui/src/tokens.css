@@ -116,6 +116,16 @@
   --chip-meta-border: #e7ebef;
   --chip-fg: #55677d;
   --chip-accent: var(--primary);
+
+  /* Brand-mark plates. A third party's logo is artwork drawn for their background, and roughly a tenth of the
+     connector catalogue is drawn for one ground only — black line art that disappears on the dark card, white
+     marks that disappear on the light one. Recolouring somebody's logo is not an option, so the tile puts a
+     plate behind it: --logo-plate is the light one, used in dark mode only, and --logo-plate-inverse the dark
+     one, used in light mode only. Each is defined once because each is used in exactly one theme. The values
+     are the opposite theme's own surfaces, so a plated tile reads as a tile from the other mode rather than as
+     a hole punched in this one. */
+  --logo-plate: #F3F5F9;
+  --logo-plate-inverse: #172036;
 }
 
 .dark {

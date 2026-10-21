@@ -101,7 +101,7 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
   const t = useTranslations("connectors.browse");
   return (
     <li className="flex items-start gap-3 rounded-[10px] border border-border/60 bg-card p-3">
-      <ConnectorLogo slug={connector.slug} name={connector.name} size={32} />
+      <ConnectorLogo slug={connector.slug} name={connector.name} logo={connector.branding.logo} treatment={connector.branding.treatment} size={32} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-[13px] font-medium text-foreground">{connector.name}</span>
