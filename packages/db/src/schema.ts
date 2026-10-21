@@ -2058,3 +2058,129 @@ export const chatMessageLinks = hos.table(
     index("chat_message_links_comment_idx").on(t.companyId, t.commentId),
   ],
 );
+
+// ---- P5b: the inbound public MCP server ----
+// Four tables: the client that registered, the authorization in flight, the consent that came out of it, and the
+// credentials that consent minted. There is no permission column in any of them. A grant names a **user** and a
+// company, and that pair is the whole of what it says about authority, because an inbound caller acts as that
+// person on the surface that person already has — see the long comment at the top of
+// `apps/server/src/services/public-mcp.ts` for why no other mapping works.
+
+/**
+ * An MCP client that registered itself (RFC 7591). Not company-scoped: a client registers before anybody has
+ * decided which company it may see, and the same desktop assistant may end up with grants in two of them.
+ *
+ * `redirect_uris` is the whole of its identity. There is no secret column: every client here is public and PKCE
+ * is what makes the exchange safe, so a secret column would be one that is always null and always tempting.
+ */
+export const publicMcpClients = hos.table(
+  "public_mcp_clients",
+  {
+    id: uuid("id").primaryKey(),
+    /** What goes in `client_id`. Unguessable, because it travels through a browser we do not control. */
+    clientId: text("client_id").notNull().unique(),
+    /** What the client called itself. Untrusted text: it is shown on the consent screen and never matched on. */
+    clientName: text("client_name").notNull().default(""),
+    redirectUris: jsonb("redirect_uris").$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index("public_mcp_clients_created_idx").on(t.createdAt)],
+);
+
+/**
+ * One authorization in flight: what the client asked for, what the browser was shown, and — once somebody has
+ * pressed a button — the single-use code that was minted for it.
+ *
+ * `code_challenge` is `not null` and there is no companion method column, which is the schema saying the only
+ * thing this server accepts is S256. A nullable challenge would be a column the token endpoint had to decide
+ * what to do with, and "nothing, let it through" is exactly how PKCE stops being mandatory.
+ *
+ * `consent_nonce_hash` is the one-time value the rendered page carried, hashed like every other value that
+ * travels. It is what makes an approval a decision taken on a page the person was looking at.
+ */
+export const publicMcpRequests = hos.table(
+  "public_mcp_requests",
+  {
+    id: uuid("id").primaryKey(),
+    /** What goes in the consent page's URL, so the browser never carries the row's own id. */
+    publicId: text("public_id").notNull().unique(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => publicMcpClients.id, { onDelete: "cascade" }),
+    redirectUri: text("redirect_uri").notNull(),
+    resource: text("resource").notNull().default(""),
+    state: text("state").notNull().default(""),
+    /** What the client asked for. A consent may narrow this and can never widen it. */
+    requestedScopes: jsonb("requested_scopes").$type<string[]>().notNull().default([]),
+    /** The PKCE challenge as sent. It is already the hash of the client's secret, so it is stored as it arrived. */
+    codeChallenge: text("code_challenge").notNull(),
+    consentNonceHash: text("consent_nonce_hash").notNull(),
+    /** Set once a person has decided. A row with a decision and no grant is a denial, and is kept as one. */
+    decidedAt: tz("decided_at"),
+    grantId: uuid("grant_id"),
+    /** sha256 of the authorization code, and null again the moment it is exchanged. */
+    codeHash: text("code_hash"),
+    consumedAt: tz("consumed_at"),
+    expiresAt: tz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("public_mcp_requests_code_hash_uq").on(t.codeHash), index("public_mcp_requests_expiry_idx").on(t.expiresAt)],
+);
+
+/**
+ * The consent, which is the durable record of a person lending their own authority to a piece of software.
+ *
+ * `user_id` is the subject. Not nullable, not a role, and not a set of permissions: everything a call through
+ * this grant may do is decided by asking the operator surface what that user may do, so a permission column
+ * here would be a second rulebook with nothing to keep it in step with the first.
+ *
+ * `consent_shown` is the list of sentences the person actually read, stored verbatim. The scopes alone would not
+ * survive an audit: if a scope is ever reworded, the record of what somebody agreed to must still say what they
+ * were shown, not what that scope means today.
+ */
+export const publicMcpGrants = hos.table(
+  "public_mcp_grants",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => publicMcpClients.id, { onDelete: "cascade" }),
+    resource: text("resource").notNull().default(""),
+    scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+    consentShown: jsonb("consent_shown").$type<string[]>().notNull().default([]),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("public_mcp_grants_company_user_idx").on(t.companyId, t.userId), index("public_mcp_grants_client_idx").on(t.clientId)],
+);
+
+/**
+ * An access or refresh token, stored the way `agent_api_keys` and `tool_mcp_gateway_tokens` store one: the
+ * sha256 of the plaintext and nothing else. There is no prefix column here, unlike those two, because nothing
+ * lists these to a person — a grant is what an operator revokes, so a prefix would be a field with no reader.
+ *
+ * `used_at` on a refresh token is the replay detector: a refresh is single-use, so a second presentation of one
+ * already spent means the value leaked, and the answer to that is to revoke the whole grant.
+ */
+export const publicMcpTokens = hos.table(
+  "public_mcp_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => publicMcpGrants.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: tz("expires_at"),
+    usedAt: tz("used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [check("public_mcp_tokens_kind", sql`${t.kind} in ('access', 'refresh')`), index("public_mcp_tokens_grant_idx").on(t.grantId, t.kind)],
+);

@@ -21,7 +21,9 @@ export const EXPECTED_TABLES = [
   "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
   "connection_grant_delegations", "connection_grants", "cost_events", "document_revisions", "documents",
   "environment_leases", "environments", "goals",
-  "hindsight_links", "projects", "queued_comments", "run_events", "run_logs", "run_usage_receipts",
+  "hindsight_links", "projects",
+  "public_mcp_clients", "public_mcp_grants", "public_mcp_requests", "public_mcp_tokens",
+  "queued_comments", "run_events", "run_logs", "run_usage_receipts",
   "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs", "supervisor_actions",
   "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals",
   "task_interactions", "task_read_states", "task_relations", "tasks", "tool_access_audit_events",
@@ -310,5 +312,37 @@ describe("0009 environments and sandboxes", () => {
       where kcu.table_schema = 'hindsight_os' and kcu.table_name = 'environment_leases' and kcu.column_name = 'environment_id'
     `;
     expect(column?.delete_rule).toBe("SET NULL");
+  });
+});
+
+describe("0021 the inbound public MCP server", () => {
+  it("makes a grant name a user, so an inbound caller cannot be a subject of its own", async () => {
+    const columns = await columnNames("public_mcp_grants");
+    expect(columns).toEqual(expect.arrayContaining(["company_id", "user_id", "client_id", "scopes", "consent_shown", "revoked_at"]));
+    // The point of the whole design, asserted as a schema fact: there is no permission, role, claim or boundary
+    // column on a grant. If one is ever added, this fails and whoever added it has to say why the subject's own
+    // authority was not enough.
+    expect(columns.filter((c) => /permission|role|claim|boundary|preset/.test(c))).toEqual([]);
+    // Not nullable: a grant with nobody behind it is a principal of its own, which is the thing this refuses to be.
+    const [userId] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'public_mcp_grants' and column_name = 'user_id'`;
+    expect(userId?.is_nullable).toBe("NO");
+  });
+
+  it("makes PKCE a schema fact: the challenge is not nullable and there is no method column to say 'plain'", async () => {
+    const [challenge] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'public_mcp_requests' and column_name = 'code_challenge'`;
+    expect(challenge?.is_nullable).toBe("NO");
+    expect(await columnNames("public_mcp_requests")).not.toContain("code_challenge_method");
+  });
+
+  it("stores a token as a hash and nothing else, with a kind the check constraint pins", async () => {
+    const columns = await columnNames("public_mcp_tokens");
+    expect(columns).toEqual(expect.arrayContaining(["token_hash", "kind", "expires_at", "used_at", "revoked_at"]));
+    // No column a plaintext could be put in, by any name. A token that can be read back is a token that leaks.
+    expect(columns.filter((c) => /^(token|access_token|refresh_token|secret|plaintext)$/.test(c))).toEqual([]);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["public_mcp_tokens_token_hash_unique", "public_mcp_requests_code_hash_uq"]));
   });
 });

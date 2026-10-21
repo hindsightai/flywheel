@@ -28,6 +28,16 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
   return async (c) => {
     const cached = c.get("principal");
     if (cached) return cached;
+    // An in-process dispatch that has already established who it is acting as: the inbound public MCP door, which
+    // calls this app's own `/api/v1` as the person whose consent it is carrying. Read before the Authorization
+    // header and instead of it, because such a dispatch never forwards one — the credential the outside client
+    // presented was verified at the door and is not a credential on this surface. Nothing over the wire can set
+    // this: `Bindings` is built by the server adapter from the connection, not from the request (see `env.ts`).
+    const acting = c.env?.actingPrincipal;
+    if (acting) {
+      c.set("principal", acting);
+      return acting;
+    }
     const token = parseBearer(c.req.header("authorization"));
     let principal: Principal;
     if (token === null) {

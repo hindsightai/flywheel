@@ -127,6 +127,13 @@
       "when": 1792615735584,
       "tag": "0017_link_the_installer",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1792617171637,
+      "tag": "0021_inbound_public_mcp",
+      "breakpoints": true
     }
   ]
 }
