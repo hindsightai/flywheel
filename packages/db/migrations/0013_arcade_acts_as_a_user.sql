@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."aggregator_accounts" ADD COLUMN "user_id" text;

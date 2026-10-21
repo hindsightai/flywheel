@@ -1205,6 +1205,8 @@ export const aggregatorAccounts = hos.table(
     status: text("status").notNull().default("not_connected"),
     /** The MCP endpoint checked against: Composio's fixed address, or the operator's own Arcade gateway. */
     url: text("url"),
+    /** Who the tools act as, sent to Arcade on every request. An identifier the operator typed, not a credential. */
+    userId: text("user_id"),
     toolCount: integer("tool_count"),
     /**
      * How the last check went, as a code the web renders into a sentence. The server does not compose copy, so

@@ -78,14 +78,37 @@ describe("connecting an aggregator account", () => {
     expect(account).toMatchObject({ status: "connected", messageCode: "connected", toolCount: 11, messageParams: { tools: 11 } });
   });
 
-  it("opens an Arcade gateway with a bearer token, at the address the operator gave", async () => {
+  /**
+   * Arcade as Paperclip sets it up: a key and a user. The user id is not decoration — every app authorization
+   * Arcade holds belongs to someone, so a gateway told nobody resolves nobody's accounts and reports success.
+   */
+  it("opens an Arcade gateway with a bearer token and the acting user", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const mcp = stubMcp(() => tools(4));
-    const account = await service(mcp.connector).connect(company.id, "arcade", { apiKey: "arc_example", url: "https://api.arcade.dev/mcp/mine" });
+    const account = await service(mcp.connector).connect(company.id, "arcade", { apiKey: "arc_example", url: "https://api.arcade.dev/mcp/mine", userId: "chris@example.com" });
 
     expect(mcp.opened[0]).toMatchObject({ url: "https://api.arcade.dev/mcp/mine" });
-    expect(mcp.opened[0]!.credentials).toEqual({ "headers.authorization": "Bearer arc_example" });
-    expect(account).toMatchObject({ status: "connected", toolCount: 4, url: "https://api.arcade.dev/mcp/mine" });
+    expect(mcp.opened[0]!.credentials).toEqual({ "headers.authorization": "Bearer arc_example", "headers.Arcade-User-ID": "chris@example.com" });
+    expect(account).toMatchObject({ status: "connected", toolCount: 4, url: "https://api.arcade.dev/mcp/mine", userId: "chris@example.com" });
+  });
+
+  it("refuses an Arcade account with no acting user, and says which field is missing", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    await expect(service(stubMcp(() => []).connector).connect(company.id, "arcade", { apiKey: "arc", url: "https://api.arcade.dev/mcp/mine" })).rejects.toMatchObject({
+      details: { fields: [{ path: "userId" }] },
+    });
+    // Nothing was written: a refused field must not leave a key stored against an account that cannot open.
+    expect(await row(company.id)).toBeUndefined();
+    expect(await ctx.services.secrets.readValue(company.id, "ARCADE_API_KEY")).toBeNull();
+  });
+
+  /** Composio identifies the account from the key alone; asking for a user there would be a field with no answer. */
+  it("does not ask Composio who its tools act as", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const mcp = stubMcp(() => tools(11));
+    const account = await service(mcp.connector).connect(company.id, "composio", { apiKey: "ck" });
+    expect(Object.keys(mcp.opened[0]!.credentials)).toEqual(["headers.x-consumer-api-key"]);
+    expect(account.userId).toBeNull();
   });
 
   /** Guessing an address for Arcade would refuse the operator for a reason they cannot see. Ask instead. */
@@ -99,9 +122,11 @@ describe("connecting an aggregator account", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const mcp = stubMcp(() => tools(4));
     const svc = service(mcp.connector);
-    await svc.connect(company.id, "arcade", { apiKey: "arc", url: "https://api.arcade.dev/mcp/mine" });
+    await svc.connect(company.id, "arcade", { apiKey: "arc", url: "https://api.arcade.dev/mcp/mine", userId: "chris@example.com" });
     await svc.recheck(company.id, "arcade");
     expect(mcp.opened.map((o) => o.url)).toEqual(["https://api.arcade.dev/mcp/mine", "https://api.arcade.dev/mcp/mine"]);
+    // The acting user is remembered too, or a recheck would quietly become a different request.
+    expect(mcp.opened[1]!.credentials["headers.Arcade-User-ID"]).toBe("chris@example.com");
   });
 
   /**

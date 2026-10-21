@@ -92,6 +92,13 @@
       "when": 1792549260746,
       "tag": "0012_aggregator_is_mcp_add",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1792550058056,
+      "tag": "0013_arcade_acts_as_a_user",
+      "breakpoints": true
     }
   ]
 }

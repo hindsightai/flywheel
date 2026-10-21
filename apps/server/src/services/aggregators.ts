@@ -37,6 +37,7 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     status: (row?.status ?? "not_connected") as AggregatorStatus,
     secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey,
     url: row?.url ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl,
+    userId: row?.userId ?? null,
     toolCount: row?.toolCount ?? null,
     messageCode: (row?.messageCode ?? "not_connected") as AggregatorMessageCode,
     messageParams: row?.messageParams ?? {},
@@ -58,20 +59,31 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     return url;
   }
 
-  async function check(provider: AggregatorProvider, apiKey: string, url: string): Promise<AggregatorProbe> {
+  /**
+   * Who the tools act as. Refused rather than defaulted, because a gateway asked to act for nobody answers for
+   * nobody: the handshake succeeds, no accounts resolve, and the operator is told everything is fine.
+   */
+  function resolveUserId(provider: AggregatorProvider, supplied: string | undefined, existing: string | null | undefined): string | null {
+    if (!AGGREGATOR_DESCRIPTORS[provider].requiresUserId) return null;
+    const userId = supplied ?? existing ?? null;
+    if (!userId) throw new ValidationError("This provider needs to know who its tools act as", { fields: [{ path: "userId", message: "Enter the Arcade user the agents should act as" }] });
+    return userId;
+  }
+
+  async function check(provider: AggregatorProvider, apiKey: string, url: string, userId: string | null): Promise<AggregatorProbe> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
     try {
-      return await probeAggregator({ provider, apiKey, url, connector: deps.mcp, signal: controller.signal });
+      return await probeAggregator({ provider, apiKey, userId, url, connector: deps.mcp, signal: controller.signal });
     } finally {
       clearTimeout(timer);
     }
   }
 
   /** Every write lands in one upsert, so a provider is never half-connected: the address, the state and the check move together. */
-  async function save(companyId: string, provider: AggregatorProvider, url: string, probe: AggregatorProbe): Promise<AggregatorAccount> {
+  async function save(companyId: string, provider: AggregatorProvider, url: string, userId: string | null, probe: AggregatorProbe): Promise<AggregatorAccount> {
     const { status, messageCode, messageParams } = outcome(probe);
-    const common = { status, messageCode, messageParams, url, checkedAt: new Date(), updatedAt: new Date() };
+    const common = { status, messageCode, messageParams, url, userId, checkedAt: new Date(), updatedAt: new Date() };
     const [row] = await db
       .insert(aggregatorAccounts)
       .values({ id: newId(), companyId, provider, secretKey: AGGREGATOR_DESCRIPTORS[provider].secretKey, toolCount: probe.ok ? probe.toolCount : null, ...common })
@@ -101,12 +113,16 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
      * a key that is perfectly good. So the key is kept — it is the operator's, and they typed it deliberately —
      * and the row records what the check actually found.
      */
-    async connect(companyId: string, provider: AggregatorProvider, input: { apiKey: string; url?: string | undefined }): Promise<AggregatorAccount> {
+    async connect(companyId: string, provider: AggregatorProvider, input: { apiKey: string; url?: string | undefined; userId?: string | undefined }): Promise<AggregatorAccount> {
       await requireCompany(companyId);
-      const url = resolveUrl(provider, input.url, (await findRow(companyId, provider))?.url);
+      const existing = await findRow(companyId, provider);
+      // Both resolved before anything is written, so a missing field refuses the whole connect rather than
+      // storing a key against an account that cannot be opened.
+      const url = resolveUrl(provider, input.url, existing?.url);
+      const userId = resolveUserId(provider, input.userId, existing?.userId);
       await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, input.apiKey);
-      const probe = await check(provider, input.apiKey, url);
-      const account = await save(companyId, provider, url, probe);
+      const probe = await check(provider, input.apiKey, url, userId);
+      const account = await save(companyId, provider, url, userId, probe);
       // The key is not a field here and never will be; `ok` is the only thing about it worth recording.
       deps.log.info("aggregator account connected", { companyId, provider, ok: probe.ok, status: account.status });
       return account;
@@ -117,8 +133,10 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       await requireCompany(companyId);
       const apiKey = await deps.secrets.readValue(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey);
       if (!apiKey) throw new NotFoundError("No account is connected for this provider", { provider });
-      const url = resolveUrl(provider, undefined, (await findRow(companyId, provider))?.url);
-      return save(companyId, provider, url, await check(provider, apiKey, url));
+      const existing = await findRow(companyId, provider);
+      const url = resolveUrl(provider, undefined, existing?.url);
+      const userId = resolveUserId(provider, undefined, existing?.userId);
+      return save(companyId, provider, url, userId, await check(provider, apiKey, url, userId));
     },
 
     /** Disconnect: the key leaves the vault and the row goes back to never-connected rather than to a failure. */

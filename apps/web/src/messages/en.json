@@ -952,7 +952,10 @@
       "urlHelpComposio": "Composio uses one address for every account. Change it only if Composio told you to.",
       "urlHelpArcade": "Create a gateway in Arcade, choose its tools, and paste its URL here.",
       "keyHelpComposio": "This is the key on Composio's Sessions & API Key page — the one it says to send as x-consumer-api-key. A project API key from the REST docs will not work here.",
-      "keyHelpArcade": "An Arcade API key, sent as a bearer token to your gateway."
+      "keyHelpArcade": "An Arcade API key, sent as a bearer token to your gateway.",
+      "userId": "Acts as",
+      "userIdHelpArcade": "The Arcade user your agents act as. Arcade holds each app authorization against a user, so a gateway that is not told one reaches nobody's accounts.",
+      "actingAs": "Acting as {user}"
     }
   },
   "tools": {

@@ -14,6 +14,7 @@ const account = (over: Partial<AggregatorAccount> = {}): AggregatorAccount => ({
   status: "not_connected",
   secretKey: "COMPOSIO_API_KEY",
   url: "https://connect.composio.dev/mcp",
+  userId: null,
   toolCount: null,
   messageCode: "not_connected",
   messageParams: {},
@@ -107,6 +108,8 @@ describe("the aggregator accounts", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("MCP endpoint")).toHaveValue("");
     await userEvent.type(within(dialog).getByLabelText("Arcade API key"), "arc_key");
+    await userEvent.type(within(dialog).getByLabelText("Acts as"), "chris@example.com");
+    // Key and user are both in; the gateway address is the one thing still missing, and it still refuses.
     expect(within(dialog).getByRole("button", { name: "Connect" })).toBeDisabled();
   });
 
@@ -115,6 +118,27 @@ describe("the aggregator accounts", () => {
     open([account()]);
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(within(await screen.findByRole("dialog")).getByText(/x-consumer-api-key/)).toBeInTheDocument();
+  });
+
+  /**
+   * Arcade holds each app authorization against a user, so a gateway that is not told one reaches nobody's
+   * accounts and still reports a successful handshake. Composio identifies the account from the key alone, and a
+   * field with no answer on its card would be a question nobody can act on.
+   */
+  it("asks Arcade who its tools act as, and does not ask Composio", async () => {
+    const { unmount } = open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null })]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(within(await screen.findByRole("dialog")).getByLabelText("Acts as")).toBeInTheDocument();
+    unmount();
+
+    open([account()]);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(within(await screen.findByRole("dialog")).queryByLabelText("Acts as")).not.toBeInTheDocument();
+  });
+
+  it("shows who a connected Arcade account acts as, because it decides what the tools can reach", () => {
+    open([account({ provider: "arcade", secretKey: "ARCADE_API_KEY", status: "connected", messageCode: "connected", messageParams: { tools: 9 }, userId: "chris@example.com" })]);
+    expect(screen.getByText("Acting as chris@example.com")).toBeInTheDocument();
   });
 
   it("sends the key to that provider's endpoint, in the body, and nowhere else", async () => {

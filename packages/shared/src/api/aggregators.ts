@@ -52,6 +52,11 @@ export const AggregatorAccount = z
      * prefilled; an Arcade gateway is created by the operator, so theirs is the only one that exists.
      */
     url: z.string().nullable(),
+    /**
+     * Who the tools act as. Arcade resolves every authorization against a user, so its gateway is told on every
+     * request; Composio identifies the account from the key alone and leaves this null.
+     */
+    userId: z.string().nullable(),
     /** How many tools the endpoint exposed at the last check — the same handshake a tool catalogue reads. */
     toolCount: z.number().int().nonnegative().nullable(),
     messageCode: AggregatorMessageCode,
@@ -72,6 +77,8 @@ export const AggregatorAccountConnect = z
     apiKey: z.string().trim().min(1).max(4096),
     /** Omitted where the provider has a default. Required for Arcade, whose gateway only the operator knows. */
     url: z.url().max(2048).optional(),
+    /** Required for Arcade, which has no notion of a request that is not on somebody's behalf. */
+    userId: z.string().trim().min(1).max(500).optional(),
   })
   .meta({ id: "AggregatorAccountConnect" });
 export type AggregatorAccountConnect = z.infer<typeof AggregatorAccountConnect>;

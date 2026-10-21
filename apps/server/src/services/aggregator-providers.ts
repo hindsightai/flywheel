@@ -30,10 +30,16 @@ export interface AggregatorProviderDescriptor {
   /** Where the operator gets a key, so nobody has to go hunting for it mid-form. */
   apiKeyUrl: string;
   /**
-   * How the key is presented to the MCP server, as the `headers.<name>` paths our connector turns into real
-   * headers. Composio names its own header on the page the key is copied from; Arcade uses a bearer token.
+   * Whether the provider needs to be told who the tools act as. Arcade does: every authorization it holds belongs
+   * to a user, and a request that names nobody resolves to nobody's accounts.
    */
-  headers(apiKey: string): Record<string, string>;
+  requiresUserId: boolean;
+  /**
+   * How the credential is presented to the MCP server, as the `headers.<name>` paths our connector turns into
+   * real headers. Composio names its own header on the page the key is copied from; Arcade uses a bearer token
+   * and the acting user beside it.
+   */
+  headers(input: { apiKey: string; userId: string | null }): Record<string, string>;
 }
 
 /** An MCP handshake that has not finished by now is not something to make an operator watch a spinner for. */
@@ -70,12 +76,22 @@ const composio: AggregatorProviderDescriptor = {
   defaultUrl: "https://connect.composio.dev/mcp",
   urlPlaceholder: "https://connect.composio.dev/mcp",
   apiKeyUrl: "https://platform.composio.dev",
-  headers: (apiKey) => ({ "headers.x-consumer-api-key": apiKey }),
+  requiresUserId: false,
+  headers: ({ apiKey }) => ({ "headers.x-consumer-api-key": apiKey }),
 };
 
 /**
- * Arcade. The same shape with two differences: a bearer token rather than a named header, and no default address,
- * because an Arcade gateway is created by the operator and only they know where it is.
+ * Arcade, as Paperclip sets it up: an API key and a user id, which is the whole of `arcadeDiscoverySetupSchema`
+ * there. Three differences from Composio, all of them load-bearing:
+ *
+ * - a bearer token rather than a named header;
+ * - no default address, because a gateway is created by the operator with the tools they chose on it;
+ * - **an acting user.** Arcade resolves every app authorization it holds against a user id, so a gateway asked
+ *   who it is working for by nobody answers for nobody. It goes on every request, the handshake included.
+ *
+ * Arcade's own setup screen offers OAuth first and API-key headers as the alternative for "an MCP client without
+ * OAuth". The OAuth choices there decide how *people* sign in to a gateway; this is a server opening a session on
+ * a company's behalf, which is the case the header option exists for, and the case Paperclip uses.
  */
 const arcade: AggregatorProviderDescriptor = {
   provider: "arcade",
@@ -84,7 +100,8 @@ const arcade: AggregatorProviderDescriptor = {
   defaultUrl: null,
   urlPlaceholder: "https://api.arcade.dev/mcp/your-gateway",
   apiKeyUrl: "https://app.arcade.dev",
-  headers: (apiKey) => ({ "headers.authorization": `Bearer ${apiKey}` }),
+  requiresUserId: true,
+  headers: ({ apiKey, userId }) => ({ "headers.authorization": `Bearer ${apiKey}`, ...(userId ? { "headers.Arcade-User-ID": userId } : {}) }),
 };
 
 export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProviderDescriptor> = { composio, arcade };
@@ -95,11 +112,11 @@ export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProvid
  * The count is the answer to "what did connecting this get me", and it is the same number our tool catalogue
  * would store for this connection, because it comes from the same handshake rather than from a second API.
  */
-export async function probeAggregator(input: { provider: AggregatorProvider; apiKey: string; url: string; connector: McpConnector; signal: AbortSignal }): Promise<AggregatorProbe> {
+export async function probeAggregator(input: { provider: AggregatorProvider; apiKey: string; userId: string | null; url: string; connector: McpConnector; signal: AbortSignal }): Promise<AggregatorProbe> {
   const descriptor = AGGREGATOR_DESCRIPTORS[input.provider];
   let session: McpSession | null = null;
   try {
-    session = await input.connector({ transport: "mcp_http", config: { url: input.url }, credentials: descriptor.headers(input.apiKey), signal: input.signal });
+    session = await input.connector({ transport: "mcp_http", config: { url: input.url }, credentials: descriptor.headers({ apiKey: input.apiKey, userId: input.userId }), signal: input.signal });
     return { ok: true, toolCount: (await session.listTools()).length };
   } catch (error) {
     return { ok: false, code: classifyProbeFailure(error), params: {} };

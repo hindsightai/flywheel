@@ -17,9 +17,9 @@ import { ConnectorLogo } from "@/components/connectors/connector-logo";
  * prefilled and most operators never touch it; an Arcade gateway is created by the operator with the tools they
  * chose on it, so only they know where theirs is and the field starts empty.
  */
-const PROVIDER: Record<AggregatorProvider, { apiKeyUrl: string; defaultUrl: string; placeholder: string }> = {
-  composio: { apiKeyUrl: "https://platform.composio.dev", defaultUrl: "https://connect.composio.dev/mcp", placeholder: "https://connect.composio.dev/mcp" },
-  arcade: { apiKeyUrl: "https://app.arcade.dev", defaultUrl: "", placeholder: "https://api.arcade.dev/mcp/your-gateway" },
+const PROVIDER: Record<AggregatorProvider, { apiKeyUrl: string; defaultUrl: string; placeholder: string; needsUserId: boolean }> = {
+  composio: { apiKeyUrl: "https://platform.composio.dev", defaultUrl: "https://connect.composio.dev/mcp", placeholder: "https://connect.composio.dev/mcp", needsUserId: false },
+  arcade: { apiKeyUrl: "https://app.arcade.dev", defaultUrl: "", placeholder: "https://api.arcade.dev/mcp/your-gateway", needsUserId: true },
 };
 
 /** `composio` → `Composio`, so one key name per provider rather than a lookup table of two entries. */
@@ -81,6 +81,8 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
         never here: Composio's 401 body quotes a masked fragment of the key back at you, so none of it is kept.
       */}
       <p className="text-[13px] leading-[19px] text-foreground">{t(`message.${account.messageCode}`, { ...account.messageParams, name })}</p>
+      {/* Who the agents act as is not a detail to hide: it decides which accounts the tools can reach. */}
+      {account.userId ? <p className="text-[12px] text-muted-foreground">{t("actingAs", { user: account.userId })}</p> : null}
       {account.checkedAt ? <p className="text-[12px] text-muted-foreground">{t("checkedAt", { when: formatDateTime(account.checkedAt) })}</p> : null}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -98,7 +100,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
           </>
         ) : null}
       </div>
-      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} onOpenChange={setDialogOpen} /> : null}
+      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} currentUserId={account.userId} onOpenChange={setDialogOpen} /> : null}
     </li>
   );
 }
@@ -108,7 +110,7 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
  * autocomplete off so a browser does not keep a copy, and the value is dropped from state the moment the dialog
  * closes — the key's home is the vault, which the server writes before it checks anything.
  */
-function ConnectDialog({ companyId, provider, name, currentUrl, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; onOpenChange: (open: boolean) => void }) {
+function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; currentUserId: string | null; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("connectors.accounts.dialog");
   // The field labels and hints live one level up, beside the card's own copy, because they describe the provider
   // rather than the dialog.
@@ -117,7 +119,9 @@ function ConnectDialog({ companyId, provider, name, currentUrl, onOpenChange }: 
   const connect = useConnectAggregator(companyId);
   const [apiKey, setApiKey] = useState("");
   const [url, setUrl] = useState(currentUrl ?? PROVIDER[provider].defaultUrl);
-  const ready = apiKey.trim().length > 0 && url.trim().length > 0 && !connect.isPending;
+  const [userId, setUserId] = useState(currentUserId ?? "");
+  const needsUserId = PROVIDER[provider].needsUserId;
+  const ready = apiKey.trim().length > 0 && url.trim().length > 0 && (!needsUserId || userId.trim().length > 0) && !connect.isPending;
 
   const close = (next: boolean) => {
     if (!next) {
@@ -131,7 +135,7 @@ function ConnectDialog({ companyId, provider, name, currentUrl, onOpenChange }: 
     event.preventDefault();
     if (!ready) return;
     connect.mutate(
-      { provider, apiKey: apiKey.trim(), url: url.trim() },
+      { provider, apiKey: apiKey.trim(), url: url.trim(), ...(needsUserId ? { userId: userId.trim() } : {}) },
       {
         // The result is the whole point: a stored key that the provider refused still closes this dialog, because
         // what the operator needs next is on the card, not in here.
@@ -169,6 +173,11 @@ function ConnectDialog({ companyId, provider, name, currentUrl, onOpenChange }: 
           <Field id="aggregator-url" label={help("url")} hint={help(`urlHelp${cap(provider)}`)}>
             <Input id="aggregator-url" type="url" inputMode="url" spellCheck={false} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={PROVIDER[provider].placeholder} />
           </Field>
+          {needsUserId ? (
+            <Field id="aggregator-user" label={help("userId")} hint={help(`userIdHelp${cap(provider)}`)}>
+              <Input id="aggregator-user" autoComplete="off" spellCheck={false} value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="you@example.com" />
+            </Field>
+          ) : null}
           <p className="text-[12px] leading-[17px] text-muted-foreground">
             <a href={PROVIDER[provider].apiKeyUrl} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
               {t("where", { name })}
