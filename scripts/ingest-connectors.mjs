@@ -88,6 +88,67 @@ async function arcade() {
   return [...found.values()];
 }
 
+/**
+ * Remote MCP servers a company can connect directly, without going through an aggregator at all.
+ *
+ * Curated by us and then **verified by asking each one**, because a catalogue that lists an address nobody
+ * answers is worse than one that lists nothing: the operator clicks Connect and gets a failure we could have
+ * known about when the file was written. Each candidate is sent a real `initialize` and classified by what comes
+ * back — `oauth` when it answers 401 with a `WWW-Authenticate: Bearer` challenge (which is the MCP OAuth
+ * discovery signal our own client already follows), `none` when it answers without asking for anything, and
+ * `api_key` when it refuses without offering a challenge. Anything that does not answer at all is dropped.
+ */
+const MCP_CANDIDATES = [
+  ["linear", "Linear", "https://mcp.linear.app/mcp", ["developer", "productivity"]],
+  ["sentry", "Sentry", "https://mcp.sentry.dev/mcp", ["developer", "analytics"]],
+  ["atlassian", "Atlassian", "https://mcp.atlassian.com/v1/sse", ["developer", "productivity"]],
+  ["notion", "Notion", "https://mcp.notion.com/mcp", ["productivity", "content"]],
+  ["asana", "Asana", "https://mcp.asana.com/sse", ["productivity"]],
+  ["intercom", "Intercom", "https://mcp.intercom.com/mcp", ["communication"]],
+  ["paypal", "PayPal", "https://mcp.paypal.com/mcp", ["commerce"]],
+  ["square", "Square", "https://mcp.squareup.com/sse", ["commerce"]],
+  ["hubspot", "HubSpot", "https://mcp.hubspot.com/anthropic", ["commerce", "data"]],
+  ["stripe", "Stripe", "https://mcp.stripe.com", ["commerce"]],
+  ["canva", "Canva", "https://mcp.canva.com/mcp", ["content"]],
+  ["webflow", "Webflow", "https://mcp.webflow.com/sse", ["content", "developer"]],
+  ["monday", "monday.com", "https://mcp.monday.com/sse", ["productivity"]],
+  ["zapier", "Zapier", "https://mcp.zapier.com/api/mcp/mcp", ["productivity"]],
+  ["github", "GitHub", "https://api.githubcopilot.com/mcp/", ["developer"]],
+  ["vercel", "Vercel", "https://mcp.vercel.com", ["developer"]],
+  ["plaid", "Plaid", "https://mcp.plaid.com/mcp", ["commerce", "data"]],
+  ["wix", "Wix", "https://mcp.wix.com/sse", ["content", "commerce"]],
+  ["globalping", "Globalping", "https://mcp.globalping.dev/sse", ["developer"]],
+  ["deepwiki", "DeepWiki", "https://mcp.deepwiki.com/mcp", ["developer", "ai"]],
+  ["context7", "Context7", "https://mcp.context7.com/mcp", ["developer", "ai"]],
+];
+
+async function mcpServers() {
+  const found = [];
+  await Promise.all(
+    MCP_CANDIDATES.map(async ([slug, name, serverUrl, categories]) => {
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "hindsight-os-connector-ingest", version: "1" } } });
+      try {
+        const res = await fetch(serverUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body,
+          signal: AbortSignal.timeout(10_000),
+        });
+        // A bearer challenge is the server telling us it speaks the OAuth flow we already implement.
+        const challenge = res.headers.get("www-authenticate");
+        const auth = res.ok ? "none" : challenge && /bearer/iu.test(challenge) ? "oauth" : res.status === 401 || res.status === 403 ? "api_key" : null;
+        if (auth === null) return;
+        found.push({ slug, name, serverUrl, categories, auth });
+      } catch {
+        // No answer is not a server. Dropped rather than listed as something that will fail on click.
+      }
+    }),
+  );
+  found.sort((a, b) => a.name.localeCompare(b.name));
+  console.log(`mcp: ${found.length} of ${MCP_CANDIDATES.length} servers answered`);
+  return found;
+}
+
 const main = async () => {
   for (const [file, source, fetchTier] of [
     ["composio.json", "https://docs.composio.dev/toolkits", composio],
@@ -100,6 +161,26 @@ const main = async () => {
       console.log(`${file}: ${error instanceof Error ? error.message : String(error)} — leaving that tier as it is`);
     }
   }
+
+  try {
+    write("mcp.json", { source: "probed at ingest", verifiedAt: today(), connectors: await mcpServers() });
+  } catch (error) {
+    console.log(`mcp.json: ${error instanceof Error ? error.message : String(error)} — leaving that tier as it is`);
+  }
+
+  /**
+   * What a previous run already learned and this one cannot: the local path a brand mark was fetched to and the
+   * dark-mode treatment measured from its pixels. Those live in `catalogue.json` and nowhere else, because they
+   * are facts about files on disk rather than about a provider's directory — so a rebuild that reads only the
+   * tiers would throw them away. It did exactly that once, and three logo tests caught it.
+   */
+  const carried = new Map(read("catalogue.json", { connectors: [] }).connectors.map((entry) => [entry.identity, entry.branding ?? {}]));
+  const withCarried = (entry) => {
+    const was = carried.get(entry.identity) ?? {};
+    const branding = { ...entry.branding, logo: was.logo ?? entry.branding?.logo ?? null, darkLogo: was.darkLogo ?? entry.branding?.darkLogo ?? null };
+    if (was.treatment) branding.treatment = was.treatment;
+    return { ...entry, branding };
+  };
 
   // The merge: one entry per service, however many catalogues offer it.
   const merged = new Map();
@@ -127,7 +208,31 @@ const main = async () => {
     }
   }
 
-  const connectors = [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // The MCP tier is folded last and is the only one that contributes a *method*: it is the only tier that knows
+  // an address and how to authenticate to it, which is the whole of what a connect dialog needs.
+  for (const entry of read("mcp.json", { connectors: [] }).connectors) {
+    const method = {
+      key: "remote_mcp",
+      label: "Connect directly",
+      auth: entry.auth,
+      transport: "mcp_http",
+      riskTier: "S2",
+      serverUrl: entry.serverUrl,
+      fields: entry.auth === "api_key" ? [{ key: "apiKey", label: `${entry.name} API key`, type: "password", required: true, secret: true }] : [],
+      whenToUse: "Reaches the service directly, without an aggregator in between.",
+    };
+    const id = identity(entry.name);
+    const existing = merged.get(id);
+    if (existing) {
+      if (!existing.sources.includes("mcp")) existing.sources.push("mcp");
+      existing.methods = [...(existing.methods ?? []), method];
+      if (existing.categories.length === 0) existing.categories = entry.categories;
+    } else {
+      merged.set(id, { identity: id, slug: entry.slug, name: entry.name, description: "", categories: entry.categories, sources: ["mcp"], toolkits: {}, branding: { logo: null, darkLogo: null, remoteLogo: null }, methods: [method], docsUrl: null, featured: false });
+    }
+  }
+
+  const connectors = [...merged.values()].map(withCarried).sort((a, b) => a.name.localeCompare(b.name));
   write("catalogue.json", { source: "merged", verifiedAt: today(), connectors });
   const bySource = {};
   for (const entry of connectors) for (const source of entry.sources) bySource[source] = (bySource[source] ?? 0) + 1;

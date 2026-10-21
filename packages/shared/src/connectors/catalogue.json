@@ -2159,7 +2159,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "asana",
@@ -2171,7 +2172,18 @@
         "remoteLogo": "https://logos.composio.dev/api/asana",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.asana.com/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -2326,13 +2338,28 @@
         "remoteLogo": "https://logos.composio.dev/api/atlassian_mcp",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.atlassian.com/v1/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "atlassian",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "atlassian_mcp"
@@ -5281,13 +5308,27 @@
         "remoteLogo": "https://logos.composio.dev/api/canva",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "content"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.canva.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "canva",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "canva_mcp"
@@ -7547,13 +7588,28 @@
         "remoteLogo": "https://logos.composio.dev/api/context7_mcp",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "developer",
+        "ai"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.context7.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "context7",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "context7_mcp"
@@ -8979,13 +9035,28 @@
         "remoteLogo": "https://logos.composio.dev/api/deepwiki_mcp",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "developer",
+        "ai"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.deepwiki.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "deepwiki",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "deepwiki_mcp"
@@ -13769,7 +13840,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "github_mcp",
@@ -13781,7 +13853,18 @@
         "remoteLogo": "https://logos.composio.dev/api/github",
         "treatment": "plate"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://api.githubcopilot.com/mcp/",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -13922,6 +14005,38 @@
       "toolkits": {
         "composio": "glide_mcp"
       }
+    },
+    {
+      "identity": "globalping",
+      "slug": "globalping",
+      "name": "Globalping",
+      "description": "",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "mcp"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.globalping.dev/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
     },
     {
       "identity": "gmail",
@@ -15944,7 +16059,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "hubspot",
@@ -15956,7 +16072,18 @@
         "remoteLogo": "https://logos.composio.dev/api/hubspot",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.hubspot.com/anthropic",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -16724,7 +16851,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "intercom_mcp",
@@ -16736,7 +16864,18 @@
         "remoteLogo": "https://logos.composio.dev/api/intercom",
         "treatment": "plate"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.intercom.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -18689,7 +18828,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "linear_mcp",
@@ -18701,7 +18841,18 @@
         "remoteLogo": "https://logos.composio.dev/api/linear",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.linear.app/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -21239,7 +21390,8 @@
         "productivity"
       ],
       "sources": [
-        "builtin"
+        "builtin",
+        "mcp"
       ],
       "toolkits": {},
       "branding": {
@@ -21247,7 +21399,26 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.monday.com/sse",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "monday.com API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -22393,7 +22564,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "notion_mcp",
@@ -22405,7 +22577,18 @@
         "remoteLogo": "https://logos.composio.dev/api/notion",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.notion.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -24158,13 +24341,27 @@
         "remoteLogo": "https://logos.composio.dev/api/paypal",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "commerce"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.paypal.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "paypal",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "paypal"
@@ -25076,13 +25273,28 @@
         "remoteLogo": "https://logos.composio.dev/api/plaid_mcp",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.plaid.com/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "plaid",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "plaid_mcp"
@@ -28982,7 +29194,8 @@
       ],
       "sources": [
         "builtin",
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "sentry_mcp"
@@ -28993,7 +29206,18 @@
         "remoteLogo": "https://logos.composio.dev/api/sentry",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.sentry.dev/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -30637,14 +30861,28 @@
         "remoteLogo": "https://logos.composio.dev/api/square",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "commerce"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.squareup.com/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "square",
       "sources": [
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "square",
@@ -31030,7 +31268,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "stripe_mcp",
@@ -31042,7 +31281,18 @@
         "remoteLogo": "https://logos.composio.dev/api/stripe",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.stripe.com",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -33761,7 +34011,8 @@
       "sources": [
         "builtin",
         "composio",
-        "arcade"
+        "arcade",
+        "mcp"
       ],
       "toolkits": {
         "composio": "vercel_mcp",
@@ -33773,7 +34024,18 @@
         "remoteLogo": "https://logos.composio.dev/api/vercel",
         "treatment": "none"
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.vercel.com",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -34434,13 +34696,28 @@
         "remoteLogo": "https://logos.composio.dev/api/webflow",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "content",
+        "developer"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.webflow.com/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "webflow",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "webflow"
@@ -34871,13 +35148,28 @@
         "remoteLogo": "https://logos.composio.dev/api/wix",
         "treatment": "none"
       },
-      "categories": [],
-      "methods": [],
+      "categories": [
+        "content",
+        "commerce"
+      ],
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.wix.com/sse",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
       "docsUrl": null,
       "featured": false,
       "identity": "wix",
       "sources": [
-        "composio"
+        "composio",
+        "mcp"
       ],
       "toolkits": {
         "composio": "wix_mcp"
@@ -35496,6 +35788,38 @@
       "toolkits": {
         "arcade": "yugabytedb"
       }
+    },
+    {
+      "identity": "zapier",
+      "slug": "zapier",
+      "name": "Zapier",
+      "description": "",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "mcp"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "remote_mcp",
+          "label": "Connect directly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.zapier.com/api/mcp/mcp",
+          "fields": [],
+          "whenToUse": "Reaches the service directly, without an aggregator in between."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
     },
     {
       "identity": "zendesk",
