@@ -89,6 +89,47 @@ describe("LiveRunBlock", () => {
     expect(within(block).queryByRole("status")).toBeNull();
   });
 
+  /**
+   * The run writes an account of what it did, and the block used to throw it away. An operator looking at a real
+   * task saw "Finished · Completed · 1 comment · $0.00" over a fold labelled "Run output", while the run itself
+   * had written two thousand words explaining what it delivered and what it could not do. The explanation was in
+   * the database the whole time.
+   */
+  it("shows the run's own account of what it did, as the body of the block", async () => {
+    mockFetch(routes());
+    const summary = "Marketing Team is staffed.\n\n**What I delivered**\n\n- Content Standards\n- A pilot brief\n";
+    renderWithProviders(<LiveRunBlock run={run({ summary })} task={taskDetail()} companyId={ids.company} />);
+    const block = await screen.findByRole("article", { name: "Finished" });
+    expect(block).toHaveTextContent("Marketing Team is staffed.");
+    expect(block).toHaveTextContent("Content Standards");
+  });
+
+  /**
+   * And what it changed, not only what it said. A run that wrote a document and opened a subtask used to look
+   * exactly like one that left a comment and stopped.
+   */
+  it("names every kind of thing the run changed, and nothing it did not", async () => {
+    mockFetch(routes());
+    const effects = { comments: 1, taskPatches: 1, documents: 2, childTasks: 1, blocked: false, reviewRequested: false, wakeScheduled: false };
+    renderWithProviders(<LiveRunBlock run={run({ effects })} task={taskDetail()} companyId={ids.company} />);
+    const block = await screen.findByRole("article", { name: "Finished" });
+    expect(block).toHaveTextContent("1 comment");
+    expect(block).toHaveTextContent("2 documents");
+    expect(block).toHaveTextContent("1 subtask");
+    expect(block).toHaveTextContent("1 task update");
+  });
+
+  it("says a run changed nothing rather than listing four zeroes", async () => {
+    mockFetch(routes());
+    const effects = { comments: 0, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false };
+    renderWithProviders(<LiveRunBlock run={run({ effects })} task={taskDetail()} companyId={ids.company} />);
+    const block = await screen.findByRole("article", { name: "Finished" });
+    expect(block).toHaveTextContent("changed nothing on this task");
+    // Not "0 comments · 0 documents · 0 subtasks · 0 task updates". The cost is still "$0.00", so this names the
+    // zeroes it must not print rather than looking for a bare zero anywhere on the row.
+    for (const zero of ["0 comment", "0 document", "0 subtask", "0 task update"]) expect(block).not.toHaveTextContent(zero);
+  });
+
   it("counts more than one comment as comments", async () => {
     mockFetch(routes());
     renderWithProviders(<LiveRunBlock run={run({ effects: { comments: 3, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: false }, costCents: 2, billedCents: 2 })} task={taskDetail()} companyId={ids.company} />);
