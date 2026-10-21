@@ -21,6 +21,26 @@ describe("buildClaudeArgs", () => {
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
+  /**
+   * A researcher said it plainly on MARKET-2: "No web access in my run — WebSearch, WebFetch, shell curl and the
+   * last30days skill are all permission-gated, so I cannot source a single citable quote or statistic… this needs
+   * a run with web permissions granted, not a different assignee."
+   *
+   * It was right, and until this switch the only way to grant that was `bypassPermissions`, which also hands over
+   * the shell. A sentence naming something the operator cannot do is the failure this product exists to prevent.
+   */
+  it("grants the web only when asked, and only the two read tools", () => {
+    const off = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    expect(off[off.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os");
+
+    const on = buildClaudeArgs({ config: { webAccess: true }, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false });
+    expect(on[on.indexOf("--allowedTools") + 1]).toBe("mcp__hindsight_os,WebSearch,WebFetch");
+    // The switch is about reading the web and nothing else: it must not quietly widen the permission mode.
+    expect(on[on.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(on).not.toContain("--dangerously-skip-permissions");
+    expect(on.join(" ")).not.toContain("Bash");
+  });
+
   it("resumes a session, skips the system prompt on resume, and honours model, effort, max turns, budget, and bypass", () => {
     const args = buildClaudeArgs({ config: { model: "sonnet", effort: "high", maxTurns: 40, maxBudgetUsd: 2.5, permissionMode: "bypassPermissions" }, mcpConfigPath, systemPrompt: "x", session, cwd: "/work", forceFreshSession: false });
     expect(args[args.indexOf("--resume") + 1]).toBe(session.id);
