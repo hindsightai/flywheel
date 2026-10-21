@@ -68,10 +68,14 @@ export interface SlackPostedMessage {
 export interface SlackClient {
   /** Exchange the code the operator's browser came back with for a bot token. */
   completeInstall(input: { clientId: string; clientSecret: string; code: string; redirectUri: string }): Promise<SlackInstallation>;
-  /** Say something in a channel, optionally inside a thread. */
-  postMessage(input: { botToken: string; channel: string; text: string; threadTs?: string | undefined }): Promise<SlackPostedMessage>;
+  /**
+   * Say something in a channel, optionally inside a thread. `authorization` is the complete header value, which is
+   * what the vault holds: the credential a connection opens with is the header, not the token inside it, so there
+   * is one stored string and nobody assembles it twice.
+   */
+  postMessage(input: { authorization: string; channel: string; text: string; threadTs?: string | undefined }): Promise<SlackPostedMessage>;
   /** Who a user id belongs to, as Slack describes them. Every field of the answer is Slack's claim, not ours. */
-  describeUser(input: { botToken: string; userId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean }>;
+  describeUser(input: { authorization: string; userId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean }>;
 }
 
 /** Slack answers 200 with `ok: false` for application failures, so the body decides, not the status. */
@@ -93,12 +97,12 @@ const SLACK_API = "https://slack.com/api";
 export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackClient {
   const doFetch = deps.fetch ?? fetch;
 
-  async function call<T>(method: string, body: URLSearchParams, botToken: string | null): Promise<T> {
+  async function call<T>(method: string, body: URLSearchParams, authorization: string | null): Promise<T> {
     const response = await doFetch(`${SLACK_API}/${method}`, {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded; charset=utf-8",
-        ...(botToken ? { authorization: `Bearer ${botToken}` } : {}),
+        ...(authorization ? { authorization } : {}),
       },
       body: body.toString(),
     });
@@ -122,15 +126,15 @@ export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackCli
       };
     },
 
-    async postMessage({ botToken, channel, text, threadTs }) {
+    async postMessage({ authorization, channel, text, threadTs }) {
       const body = new URLSearchParams({ channel, text, ...(threadTs ? { thread_ts: threadTs } : {}) });
-      const payload = await call<{ channel?: string; ts?: string }>("chat.postMessage", body, botToken);
+      const payload = await call<{ channel?: string; ts?: string }>("chat.postMessage", body, authorization);
       if (!payload.ts) throw new SlackApiError("no_message_id");
       return { channel: payload.channel ?? channel, ts: payload.ts };
     },
 
-    async describeUser({ botToken, userId }) {
-      const payload = await call<{ user?: { real_name?: string; name?: string; is_bot?: boolean; profile?: { display_name?: string } } }>("users.info", new URLSearchParams({ user: userId }), botToken);
+    async describeUser({ authorization, userId }) {
+      const payload = await call<{ user?: { real_name?: string; name?: string; is_bot?: boolean; profile?: { display_name?: string } } }>("users.info", new URLSearchParams({ user: userId }), authorization);
       const user = payload.user ?? {};
       return {
         displayName: user.profile?.display_name || user.real_name || null,

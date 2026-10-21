@@ -8,9 +8,9 @@ import { SlackApiError, type SlackClient, type SlackInstallation } from "../serv
  * somebody is on the other side of it, and this is that somebody.
  */
 export function createFakeSlack() {
-  const posted: Array<{ channel: string; text: string; threadTs: string | undefined; botToken: string }> = [];
+  const posted: Array<{ channel: string; text: string; threadTs: string | undefined; authorization: string }> = [];
   const installs: Array<{ clientId: string; code: string; redirectUri: string; clientSecret: string }> = [];
-  const described: Array<{ userId: string; botToken: string }> = [];
+  const described: Array<{ userId: string; authorization: string }> = [];
   let installation: SlackInstallation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1" };
   let profiles = new Map<string, { displayName: string | null; handle: string | null; isBot: boolean }>();
   let postFailure: string | null = null;
@@ -22,13 +22,13 @@ export function createFakeSlack() {
       installs.push(input);
       return installation;
     },
-    async postMessage({ botToken, channel, text, threadTs }) {
-      posted.push({ channel, text, threadTs, botToken });
+    async postMessage({ authorization, channel, text, threadTs }) {
+      posted.push({ channel, text, threadTs, authorization });
       if (postFailure) throw new SlackApiError(postFailure);
       return { channel, ts: `17000000.${String(nextTs++).padStart(6, "0")}` };
     },
-    async describeUser({ botToken, userId }) {
-      described.push({ userId, botToken });
+    async describeUser({ authorization, userId }) {
+      described.push({ userId, authorization });
       if (describeFailure) throw new SlackApiError(describeFailure);
       return profiles.get(userId) ?? { displayName: null, handle: null, isBot: false };
     },

@@ -154,9 +154,10 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   /**
    * Make the channel a tool connection, so its bot token is held the way every other credential in this product is.
    *
-   * The token is named on the connection (`credentialKeys`) and bound to a config path. `config` carries the
-   * workspace and nothing else: it is read back by every page that lists connections, so a credential in it would
-   * be a credential on a screen.
+   * The token is *named* here (`credentialKeys`) and bound further down, in `completeSlackInstall`: a binding is a
+   * claim that a vault key exists, and at install-start time this one does not — the workspace has not handed the
+   * token over yet. `config` carries the address and nothing else, because it is read back by every page that lists
+   * connections, so a credential in it would be a credential on a screen.
    */
   async function provisionConnection(companyId: string, publicId: string, label: string): Promise<string> {
     const keys = slackSecretKeys(publicId);
@@ -173,11 +174,14 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       credentialKeys: [keys.botToken],
       stdioTemplateKey: null,
     });
-    const bound = await deps.secrets.bindings(companyId, { targetType: "tool_connection", targetId: connection.id });
-    if (!bound.some((binding) => binding.configPath === "headers.Authorization")) {
-      await deps.secrets.bind(companyId, { key: keys.botToken, scope: "company", targetType: "tool_connection", targetId: connection.id, configPath: "headers.Authorization", versionSelector: "latest", required: true, label }, null);
-    }
     return connection.id;
+  }
+
+  /** The token, named on the connection it opens. Called once the workspace has actually handed one over. */
+  async function bindBotToken(companyId: string, connectionId: string, key: string, label: string): Promise<void> {
+    const bound = await deps.secrets.bindings(companyId, { targetType: "tool_connection", targetId: connectionId });
+    if (bound.some((binding) => binding.configPath === "headers.Authorization")) return;
+    await deps.secrets.bind(companyId, { key, scope: "company", targetType: "tool_connection", targetId: connectionId, configPath: "headers.Authorization", versionSelector: "latest", required: true, label }, null);
   }
 
   // ---- The inbound door ----
@@ -314,28 +318,38 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
    */
   async function handleSlackRequest(input: { publicId: string; rawBody: string; signature: string | undefined; timestamp: string | undefined; now?: Date }): Promise<InboundOutcome> {
     const [endpoint] = await db.select().from(chatEndpoints).where(eq(chatEndpoints.publicId, input.publicId));
-    // An unknown address is answered the same way a bad signature is: nothing about which endpoints exist leaks.
-    if (!endpoint) throw new UnauthorizedError("This request was not accepted", { reason: "unknown_endpoint" });
+    /**
+     * Every refusal below answers with the same body and no details. An unknown address, a channel with no signing
+     * secret and a forged signature are three different facts about this instance, and telling them apart is how an
+     * attacker finds a live endpoint to aim at — so `details` stays empty and the reason goes to the log instead.
+     */
+    if (!endpoint) {
+      deps.log.warn("slack request refused", { publicId: input.publicId, reason: "unknown_endpoint" });
+      throw new UnauthorizedError("This request was not accepted");
+    }
 
     const signingSecret = await deps.secrets.readValue(endpoint.companyId, endpoint.signingSecretKey);
-    if (!signingSecret) throw new UnauthorizedError("This request was not accepted", { reason: "no_signing_secret" });
+    if (!signingSecret) {
+      deps.log.warn("slack request refused", { endpointId: endpoint.id, reason: "no_signing_secret" });
+      throw new UnauthorizedError("This request was not accepted");
+    }
     const verified = verifySlackSignature({ rawBody: input.rawBody, signature: input.signature, timestamp: input.timestamp, signingSecret, ...(input.now ? { now: input.now } : {}) });
     if (!verified.ok) {
       // The reason is logged and never answered with: an attacker tuning a forgery learns nothing from our replies.
       deps.log.warn("slack request refused", { endpointId: endpoint.id, reason: verified.reason });
-      throw new UnauthorizedError("This request was not accepted", { reason: "bad_signature" });
+      throw new UnauthorizedError("This request was not accepted");
     }
 
     let envelope: SlackEventEnvelope;
     try {
       envelope = JSON.parse(input.rawBody) as SlackEventEnvelope;
     } catch {
-      throw new ValidationError("This request could not be read", {});
+      throw new ValidationError("This request could not be read");
     }
 
     // Slack proves it owns the URL by asking us to echo a nonce. It is signed like everything else, so it is checked above.
     if (envelope.type === "url_verification") {
-      if (typeof envelope.challenge !== "string") throw new ValidationError("This request could not be read", {});
+      if (typeof envelope.challenge !== "string") throw new ValidationError("This request could not be read");
       return { kind: "challenge", challenge: envelope.challenge };
     }
 
@@ -374,10 +388,10 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       // Who is speaking. The profile is fetched through Slack where we can, and a failure is not a refusal: the
       // principal is still recorded, under the id Slack gave, which is the part that matters for the link.
       let profile = { displayName: null as string | null, handle: null as string | null, isBot: false };
-      const botToken = await deps.secrets.readValue(endpoint.companyId, endpoint.botTokenSecretKey);
-      if (botToken) {
+      const authorization = await deps.secrets.readValue(endpoint.companyId, endpoint.botTokenSecretKey);
+      if (authorization) {
         try {
-          profile = await deps.slack.describeUser({ botToken, userId: event.user });
+          profile = await deps.slack.describeUser({ authorization, userId: event.user });
         } catch (err) {
           deps.log.warn("could not describe a slack speaker", { endpointId: endpoint.id, slackCode: err instanceof SlackApiError ? err.slackCode : "unknown" });
         }
@@ -451,10 +465,10 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       if (!conversation) return;
       const [endpoint] = await db.select().from(chatEndpoints).where(eq(chatEndpoints.id, conversation.endpointId));
       if (!endpoint || endpoint.status !== "active") return;
-      const botToken = await deps.secrets.readValue(companyId, endpoint.botTokenSecretKey);
-      if (!botToken) return;
+      const authorization = await deps.secrets.readValue(companyId, endpoint.botTokenSecretKey);
+      if (!authorization) return;
       const posted = await deps.slack.postMessage({
-        botToken,
+        authorization,
         channel: conversation.externalConversationId,
         text: comment.body,
         ...(conversation.externalThreadId ? { threadTs: conversation.externalThreadId } : {}),
@@ -551,7 +565,10 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       const clientSecret = await deps.secrets.readValue(endpoint.companyId, endpoint.clientSecretKey);
       if (!clientSecret || !endpoint.providerClientId) throw new ConflictError("This install is missing what it needs to finish", { endpointId: endpoint.id });
       const installation = await deps.slack.completeInstall({ clientId: endpoint.providerClientId, clientSecret, code, redirectUri: slackCallbackUri() });
+      // The whole header value, not the bare token: the connection opens its session with `Authorization` and
+      // nothing else, so what is bound has to be what goes on the wire.
       await deps.secrets.put(endpoint.companyId, endpoint.botTokenSecretKey, `Bearer ${installation.botToken}`);
+      await bindBotToken(endpoint.companyId, endpoint.connectionId, endpoint.botTokenSecretKey, `Slack (${installation.teamName})`);
       await db
         .update(chatEndpoints)
         .set({
