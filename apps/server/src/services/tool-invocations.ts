@@ -79,7 +79,13 @@ interface ExecutionTarget {
 export interface InvokeInput {
   companyId: string;
   agentId: string;
-  runId: string;
+  /**
+   * Null when the caller is not inside a run. An agent's own call always has one — `requireRun` sees to that, and
+   * an invocation with nothing to audit it against is not an invocation. P5b's outbound MCP gateway is the case
+   * where there genuinely is no run: an outside assistant holding a gateway token speaks *as* this agent but is
+   * not one of its heartbeats, and `tool_invocations.run_id` has always been nullable for exactly that.
+   */
+  runId: string | null;
   taskId: string | null;
   /** The harness-facing name: `<applicationKey>__<toolName>`. */
   name: string;
