@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { aggregatorAccounts } from "@hindsight-os/db";
 import type { McpConnector, McpToolDescriptor } from "../mcp/client";
-import { createCompany } from "../test/fixtures";
+import { asAgent, aProfile, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { createAggregatorsService, type AggregatorsServiceDeps } from "./aggregators";
 import { classifyProbeFailure } from "./aggregator-providers";
@@ -47,12 +47,22 @@ const service = (mcp: McpConnector, authFn?: AggregatorsServiceDeps["authFn"]) =
     ...(authFn ? { authFn } : {}),
     db: ctx.db,
     log: { info: () => undefined, warn: () => undefined },
-    secrets: { put: ctx.services.secrets.put, readValue: ctx.services.secrets.readValue, remove: ctx.services.secrets.remove },
+    secrets: {
+      put: ctx.services.secrets.put,
+      readValue: ctx.services.secrets.readValue,
+      remove: ctx.services.secrets.remove,
+      bind: ctx.services.secrets.bind,
+      bindings: ctx.services.secrets.bindings,
+    },
+    toolConnections: ctx.services.toolConnections,
     mcp,
     publicUrl: "http://localhost:4800",
   });
 
 const row = async (companyId: string) => (await ctx.db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, companyId)))[0];
+
+/** The connections the operator's own page reads — the surface that answered zero while two accounts were connected. */
+const connections = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()) as { items: Array<Record<string, unknown>> }).items;
 
 describe("connecting an aggregator account", () => {
   it("lists both providers before either is connected, with the address each one will use", async () => {
@@ -185,8 +195,12 @@ describe("connecting an aggregator account", () => {
    */
   it("records a completed sign-in as signed in, not as keyed", async () => {
     const company = (await createCompany(ctx)) as { id: string };
-    // The exchange itself is the SDK's; what is asserted here is what we record once it succeeds.
-    const svc = service(stubMcp(() => tools(8)).connector, async () => "AUTHORIZED");
+    // The exchange itself is the SDK's; what is asserted here is what we record once it succeeds. The stub saves
+    // tokens the way the real one does, because that is the only place the connection's bearer header comes from.
+    const svc = service(stubMcp(() => tools(8)).connector, async (provider) => {
+      await provider.saveTokens({ access_token: "arc-access-token", token_type: "Bearer" });
+      return "AUTHORIZED";
+    });
     await ctx.db.insert(aggregatorAccounts).values({
       id: "01a15b19-adc6-7561-b70f-444cd9e32800",
       companyId: company.id,
@@ -215,6 +229,9 @@ describe("connecting an aggregator account", () => {
     expect(account).toMatchObject({ status: "not_connected", messageCode: "not_connected", toolCount: null });
     expect(await ctx.services.secrets.readValue(company.id, "COMPOSIO_API_KEY")).toBeNull();
     expect(await row(company.id)).toBeUndefined();
+    // And the connection with them: a tool left behind is one an agent would list and could not open.
+    expect(await connections(company.id)).toEqual([]);
+    expect(await ctx.services.secrets.bindings(company.id, { targetType: "tool_connection" })).toEqual([]);
   });
 
   it("connecting again replaces the key rather than making a second account", async () => {
@@ -224,6 +241,121 @@ describe("connecting an aggregator account", () => {
     await svc.connect(company.id, "composio", { apiKey: "second" });
     expect(await ctx.db.select().from(aggregatorAccounts).where(eq(aggregatorAccounts.companyId, company.id))).toHaveLength(1);
     expect(await ctx.services.secrets.readValue(company.id, "COMPOSIO_API_KEY")).toBe("second");
+  });
+});
+
+/**
+ * The gap this file was rewritten to close.
+ *
+ * Composio connected with eleven tools, Arcade with eight, and `GET /tool-connections` answered zero rows — so
+ * nineteen tools existed and no agent could call one. A tool reaches an agent as a catalogue entry and a
+ * catalogue entry belongs to a connection, so an account that is not a connection is an account nobody sees.
+ * These tests assert the connection, and then the only thing that actually matters: that an agent lists the tool.
+ */
+describe("a connected account is a tool connection", () => {
+  it("connecting Composio writes one, turned on, with its catalogue read through it", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    // One fake server answers both the probe and the catalogue refresh, because upstream there is only one.
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_SEARCH_TOOLS" }, { name: "COMPOSIO_MANAGE_CONNECTIONS" }]);
+    const account = await service(ctx.fakeMcp.connector).connect(company.id, "composio", { apiKey: "ck_example" });
+    expect(account.status).toBe("connected");
+
+    const listed = await connections(company.id);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      applicationKey: "composio",
+      transport: "mcp_http",
+      config: { url: "https://connect.composio.dev/mcp" },
+      enabled: true,
+      status: "active",
+      credentialKeys: ["COMPOSIO_API_KEY"],
+      toolCount: 2,
+    });
+    // The key is named and never carried: `config` goes back to every page that lists connections.
+    expect(JSON.stringify(listed[0]!.config)).not.toContain("ck_example");
+    const bindings = await ctx.services.secrets.bindings(company.id, { targetType: "tool_connection" });
+    expect(bindings.map((b) => [b.key, b.configPath])).toEqual([["COMPOSIO_API_KEY", "headers.x-consumer-api-key"]]);
+  });
+
+  /**
+   * Arcade's header is a bearer token and its gateway resolves authorizations against an acting user, so the
+   * two travel differently: the credential through the vault, the user id through `config`, which may hold one
+   * and not the other.
+   */
+  it("connecting Arcade binds a bearer token and carries the acting user in config", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    ctx.fakeMcp.serveAll([{ name: "Gmail_ListEmails" }]);
+    await service(ctx.fakeMcp.connector).connect(company.id, "arcade", { apiKey: "arc_example", url: "https://api.arcade.dev/mcp/mine", userId: "chris@example.com" });
+
+    const listed = await connections(company.id);
+    expect(listed[0]).toMatchObject({
+      applicationKey: "arcade",
+      config: { url: "https://api.arcade.dev/mcp/mine", headers: { "Arcade-User-ID": "chris@example.com" } },
+      credentialKeys: ["ARCADE_MCP_AUTHORIZATION"],
+      enabled: true,
+      toolCount: 1,
+    });
+    expect(JSON.stringify(listed[0]!.config)).not.toContain("arc_example");
+    // The header value lives in the vault whole, because nothing between the vault and the socket adds a scheme.
+    expect(await ctx.services.secrets.readValue(company.id, "ARCADE_MCP_AUTHORIZATION")).toBe("Bearer arc_example");
+    // And the resolver, not this service, is what put it on the session the refresh opened.
+    expect(ctx.fakeMcp.opened.at(-1)!.credentials).toEqual({ "headers.authorization": "Bearer arc_example" });
+  });
+
+  it("a completed sign-in writes one too, with the access token as its bearer header", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    ctx.fakeMcp.serveAll([{ name: "Gmail_ListEmails" }, { name: "Slack_SendMessage" }]);
+    const svc = service(ctx.fakeMcp.connector, async (provider) => {
+      await provider.saveTokens({ access_token: "arc-access-token", token_type: "Bearer" });
+      return "AUTHORIZED";
+    });
+    await ctx.db.insert(aggregatorAccounts).values({
+      id: "01a15b19-adc6-7561-b70f-444cd9e32801",
+      companyId: company.id,
+      provider: "arcade",
+      secretKey: "ARCADE_API_KEY",
+      authKind: "oauth",
+      url: "https://api.arcade.dev/mcp/mine",
+      oauthState: "state-signed-in",
+      status: "not_connected",
+      messageCode: "not_connected",
+      messageParams: {},
+    });
+
+    await svc.completeOAuth("state-signed-in", "code-xyz");
+    expect(await connections(company.id)).toMatchObject([{ applicationKey: "arcade", enabled: true, status: "active", credentialKeys: ["ARCADE_MCP_AUTHORIZATION"], toolCount: 2 }]);
+    // No key was ever pasted here: the bearer header is the token the sign-in produced, read back from the vault.
+    expect(ctx.fakeMcp.opened.at(-1)!.credentials).toEqual({ "headers.authorization": "Bearer arc-access-token" });
+  });
+
+  /**
+   * The assertion that would have caught the whole gap, and the only one that matters to the person using this:
+   * an agent, granted the connection and inside a profile that reaches it, lists a Composio tool by its name.
+   */
+  it("and a granted agent lists one of its tools by name", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "CTO" })) as { id: string; apiKey: { token: string } };
+    const trusted = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
+    expect(trusted.status).toBe(200);
+
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_SEARCH_TOOLS", description: "Find a toolkit" }]);
+    await service(ctx.fakeMcp.connector).connect(company.id, "composio", { apiKey: "ck_example" });
+
+    // What the operator does next, through the same routes the page uses: give it to the company, and put it
+    // inside the profile this agent is bound to.
+    const connection = (await connections(company.id))[0] as { id: string };
+    const granted = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "organization" });
+    expect(granted.status).toBe(201);
+    const profile = await aProfile(ctx, company.id, { key: "bound", name: "Bound" }, { bindTo: agent.id });
+    const entry = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { applicationKey: "composio" } });
+    expect(entry.status).toBe(201);
+
+    const res = await ctx.request("GET", "/api/v1/agents/me/tools", undefined, asAgent(agent.apiKey.token));
+    const body = (await res.json()) as { items: Array<{ name: string; connectionName: string }> };
+    expect(body.items.map((t) => t.name)).toEqual(["composio__COMPOSIO_SEARCH_TOOLS"]);
+    expect(body.items[0]!.connectionName).toBe("Composio");
+    // Nothing of the key reaches the agent, on this surface or any other.
+    expect(JSON.stringify(body)).not.toContain("ck_example");
   });
 });
 

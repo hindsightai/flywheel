@@ -46,6 +46,23 @@ export interface AggregatorProviderDescriptor {
    * and the acting user beside it.
    */
   headers(input: { apiKey: string; userId: string | null }): Record<string, string>;
+  /**
+   * The vault key the account's *tool connection* binds, and the path it binds it at.
+   *
+   * A binding resolves to exactly what the header carries — nothing between the vault and the socket adds a
+   * scheme or a prefix — so what is stored under this key is the whole header value. Composio's header is the
+   * key the operator pasted, so there is nothing to derive and `headerValue` is the identity. Arcade's is a
+   * bearer token, so its key is its own and is rewritten wherever the credential behind it is: on `connect` for
+   * a pasted key, and in the OAuth store's `writeTokens` for a sign-in, which is also where the SDK's silent
+   * refresh lands.
+   */
+  connectionCredential: { secretKey: string; configPath: string; headerValue(credential: string): string };
+  /**
+   * Headers the connection needs that are not credentials. They live in the connection's `config`, which is read
+   * back by every page that lists connections and therefore may never hold a secret — an acting user is an
+   * identifier the operator typed, and putting it in the vault would be claiming otherwise.
+   */
+  connectionHeaders(input: { userId: string | null }): Record<string, string>;
 }
 
 /** An MCP handshake that has not finished by now is not something to make an operator watch a spinner for. */
@@ -86,6 +103,8 @@ const composio: AggregatorProviderDescriptor = {
   // Composio's consumer key *is* the credential its MCP endpoint wants, and signing in produces nothing else.
   supportsOAuth: false,
   headers: ({ apiKey }) => ({ "headers.x-consumer-api-key": apiKey }),
+  connectionCredential: { secretKey: "COMPOSIO_API_KEY", configPath: "headers.x-consumer-api-key", headerValue: (credential) => credential },
+  connectionHeaders: () => ({}),
 };
 
 /**
@@ -111,6 +130,10 @@ const arcade: AggregatorProviderDescriptor = {
   requiresUserId: true,
   supportsOAuth: true,
   headers: ({ apiKey, userId }) => ({ "headers.authorization": `Bearer ${apiKey}`, ...(userId ? { "headers.Arcade-User-ID": userId } : {}) }),
+  // Its own key rather than `ARCADE_API_KEY`, because the two paths put different credentials behind the same
+  // header: a pasted key on one, an access token on the other, and a connection should not have to know which.
+  connectionCredential: { secretKey: "ARCADE_MCP_AUTHORIZATION", configPath: "headers.authorization", headerValue: (credential) => `Bearer ${credential}` },
+  connectionHeaders: ({ userId }) => (userId ? { "Arcade-User-ID": userId } : {}),
 };
 
 export const AGGREGATOR_DESCRIPTORS: Record<AggregatorProvider, AggregatorProviderDescriptor> = { composio, arcade };

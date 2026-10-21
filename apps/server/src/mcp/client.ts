@@ -52,7 +52,13 @@ export const defaultConnector: McpConnector = async (input) => {
     await client.connect(new StdioClientTransport({ command: input.command.command, args: input.command.args, env }));
   } else {
     const url = new URL(String(input.config.url ?? ""));
+    // `config.headers` is for the headers a server needs that are not credentials — the acting user an Arcade
+    // gateway resolves its authorizations against, say. They sit in config because config is read back by every
+    // page that lists connections and so may never hold a secret; a resolved credential at the same name wins,
+    // which is why these are laid down first.
     const headers: Record<string, string> = {};
+    const configured = input.config.headers;
+    if (configured && typeof configured === "object") for (const [name, value] of Object.entries(configured as Record<string, unknown>)) if (typeof value === "string") headers[name] = value;
     for (const [path, value] of Object.entries(input.credentials)) if (path.startsWith("headers.")) headers[path.slice("headers.".length)] = value;
     // The SDK's `StreamableHTTPClientTransport` declares `sessionId: string | undefined` where `Transport`
     // declares it optional; under `exactOptionalPropertyTypes` those are different types, and that mismatch is
