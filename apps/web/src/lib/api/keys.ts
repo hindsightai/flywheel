@@ -61,6 +61,7 @@ export const queryKeys = {
   secretsVault: (companyId: string) => ["company", companyId, "secrets"] as const,
   secretProviders: (companyId: string) => ["company", companyId, "secrets", "providers"] as const,
   aggregators: (companyId: string) => ["company", companyId, "aggregators"] as const,
+  chatEndpoints: (companyId: string) => ["company", companyId, "chat-endpoints"] as const,
   connectors: (companyId: string, q: string, source: string | null, category: string | null) => ["company", companyId, "connectors", q, source, category] as const,
   secretVersions: (companyId: string, key: string) => ["company", companyId, "secrets", key, "versions"] as const,
   secretBindings: (companyId: string, key: string) => ["company", companyId, "secrets", key, "bindings"] as const,

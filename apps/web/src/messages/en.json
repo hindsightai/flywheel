@@ -964,6 +964,62 @@
       "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in.",
       "waitingForSignIn": "Waiting for {name}. This closes itself once you are signed in."
     },
+    "channels": {
+      "title": "Where your agents can be reached",
+      "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this company, so each one says who may use it.",
+      "add": "Add a channel",
+      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack.",
+      "live": "Listening",
+      "speaksAs": "{agent} answers here",
+      "inWorkspace": "In the {workspace} Slack workspace",
+      "provider": {
+        "slack": "Slack"
+      },
+      "status": {
+        "draft": "Not finished",
+        "active": "Listening",
+        "paused": "Paused",
+        "attention": "Needs attention",
+        "archived": "Archived"
+      },
+      "message": {
+        "install_pending": "Finish the install in the Slack tab that opened. Nothing is read until you do.",
+        "listening": "Listening. Messages here reach this agent, under the rules below.",
+        "paused": "Paused. Nothing sent here is read.",
+        "token_rejected": "Slack refused this channel's token. Install it again to get a new one.",
+        "last_event_failed": "The last message could not be handled ({code}). Newer ones are still being read.",
+        "archived": "Archived. Its past conversations are kept."
+      },
+      "rule": {
+        "allowUnlinkedPeople": "Let people you have not linked use this",
+        "requireAtMention": "Only reply when the agent is named",
+        "allowDirectMessages": "Take direct messages",
+        "allowGroupChats": "Take messages in channels"
+      },
+      "ruleHint": {
+        "allowUnlinkedPeople": "On, anyone in the workspace can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away.",
+        "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there.",
+        "allowDirectMessages": "A private message to the agent becomes a task of its own.",
+        "allowGroupChats": "A thread in a channel the agent is in becomes a task, and its replies become comments."
+      },
+      "install": {
+        "heading": "Add a Slack channel",
+        "description": "Create a Slack app for your workspace, then copy its three details here. They go straight to your vault; this page never shows them again.",
+        "agent": "Who answers",
+        "agentHint": "One agent speaks on a channel, so a message always gets one voice back.",
+        "agentPlaceholder": "Pick an agent",
+        "clientId": "Client ID",
+        "clientIdHint": "From Basic Information in your Slack app.",
+        "clientSecret": "Client secret",
+        "signingSecret": "Signing secret",
+        "signingSecretHint": "Every message Slack sends is checked against this before it is read.",
+        "where": "Where to create the Slack app",
+        "cancel": "Cancel",
+        "submit": "Continue to Slack",
+        "submitting": "Starting…",
+        "waiting": "Waiting for Slack…"
+      }
+    },
     "browse": {
       "title": "Browse",
       "subtitle": "{count, plural, =0 {Nothing to browse yet.} one {# service your agents could reach.} other {# services your agents could reach.}}",

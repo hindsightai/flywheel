@@ -40,6 +40,7 @@ import { projectRoutes } from "./routes/projects";
 import { runRoutes } from "./routes/runs";
 import { secretProposalRoutes } from "./routes/secret-proposals";
 import { aggregatorRoutes } from "./routes/aggregators";
+import { chatChannelRoutes } from "./routes/chat-channels";
 import { connectorRoutes } from "./routes/connectors";
 import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
@@ -63,6 +64,8 @@ import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
+import { createChatChannelsService } from "./services/chat-channels";
+import { createSlackClient, type SlackClient } from "./services/slack";
 import { createBudgetService } from "./services/budgets";
 import { createCompanyService } from "./services/companies";
 import { createCostService } from "./services/costs";
@@ -85,7 +88,7 @@ import { createConnectorConnectService } from "./services/connector-connect";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -120,6 +123,8 @@ export type AppDeps = HealthDeps & {
   spawnPty?: (() => PtyChild) | undefined;
   /** How an MCP session is opened; defaults to the real client. The test harness hands over an in-process fake, so no child is ever spawned and no socket opened. */
   mcp?: McpConnector | undefined;
+  /** Same seam for Slack: a test answers for a workspace, so no install ever leaves this process. */
+  slack?: SlackClient | undefined;
   runtime?: RuntimeOptions | undefined;
 };
 
@@ -186,6 +191,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // And the fourth: the invocation path opens an approval through the action-request service, which executes an
   // approved call back through the invocation path. One of the two references has to be filled in after both exist.
   const toolApprovalRef: ToolApprovalSeam = { open: notBuiltYet };
+  // And the fifth (P5b): a comment on a task reaches the Slack thread it belongs to, and the channel service that
+  // puts it there needs the task service to turn an arriving message into a task. One of the two is filled in late.
+  // A no-op rather than a thrower: a comment on a task that is not a conversation is the ordinary case.
+  const channelsRef: ChannelPublishSeam = { publishComment: async () => undefined };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -210,7 +219,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
@@ -257,6 +266,19 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     mcp: deps.mcp ?? defaultConnector,
     publicUrl: config.publicUrl,
   });
+  // A channel is a tool connection with a purpose, so it is built here with the aggregators for the same reason:
+  // the bot token is bound to that connection, and binding needs the tool layer. The seam above is closed straight
+  // after, which is what makes an agent's comment come out in Slack.
+  const channels = createChatChannelsService({
+    db: deps.db,
+    log: deps.log,
+    secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
+    toolConnections,
+    tasks,
+    slack: deps.slack ?? createSlackClient(),
+    publicUrl: config.publicUrl,
+  });
+  channelsRef.publishComment = channels.publishComment;
   // The ordered rulebook, and the one place a tool decision is made. Built after the profiles because a decision
   // reads them; the profiles read the policies back through `repos/tool-policies.ts`, so there is one reader of the
   // enabled rules and no cycle between the two services.
@@ -320,12 +342,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -374,6 +396,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators }));
+  app.route("/", chatChannelRoutes({ channels }));
   app.route("/", connectorRoutes({ connectors, connectorConnect }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
