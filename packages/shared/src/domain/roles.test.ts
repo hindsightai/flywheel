@@ -1,4 +1,4 @@
-import { AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, pickDefaultManager } from "./roles";
+import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, harnessConfigForRole, pickDefaultManager } from "./roles";
 
 describe("agent roles", () => {
   it("lists the twelve presets, each with a name, a title, and a charter headed by the title", () => {
@@ -26,5 +26,48 @@ describe("agent roles", () => {
     expect(pickDefaultManager("ceo", agents)).toBeNull();
     expect(pickDefaultManager("engineer", [agents[2]])).toBeNull();
     expect(pickDefaultManager("engineer", [])).toBeNull();
+  });
+});
+
+/**
+ * A researcher hired with no web access cannot research, and on MARKET-2 that was discovered a whole run too
+ * late. The role is the thing that knows what the role needs; the agent doing the hiring should not have to.
+ */
+describe("what a role needs to do its job", () => {
+  it("covers every role, so a new one cannot be added without deciding", () => {
+    expect(Object.keys(AGENT_ROLE_CAPABILITIES).sort()).toEqual([...AGENT_ROLES].sort());
+  });
+
+  it("gives the web to the roles whose charter is about reading the outside, and to no others", () => {
+    const withWeb = AGENT_ROLES.filter((role) => AGENT_ROLE_CAPABILITIES[role].webAccess).sort();
+    expect(withWeb).toEqual(["cmo", "researcher", "security"]);
+  });
+
+  /** The claim the list is built on, asserted rather than left in a comment: the charter says it first. */
+  it("the researcher's charter is the reason it has the web", () => {
+    expect(AGENT_ROLE_CHARTERS.researcher).toContain("Finding out what is true: sources, evidence");
+  });
+
+  const WEB = ["model", "webAccess"];
+
+  it("fills what a hire left unsaid", () => {
+    expect(harnessConfigForRole("researcher", {}, WEB)).toEqual({ webAccess: true });
+    expect(harnessConfigForRole("engineer", {}, WEB)).toEqual({ webAccess: false });
+    expect(harnessConfigForRole("researcher", { model: "opus" }, WEB)).toEqual({ model: "opus", webAccess: true });
+  });
+
+  /** A suggestion that overrode a decision would be a rule wearing a suggestion's name. */
+  it("never overrides a hire that decided for itself", () => {
+    expect(harnessConfigForRole("researcher", { webAccess: false }, WEB)).toEqual({ webAccess: false });
+    expect(harnessConfigForRole("engineer", { webAccess: true }, WEB)).toEqual({ webAccess: true });
+  });
+
+  /**
+   * A harness with no such option gets nothing — not even `false`. The executor tells "configured nothing" apart
+   * from "configured something that does not work", and a stray key makes every agent look like the second.
+   */
+  it("writes nothing into a harness that has no such option", () => {
+    expect(harnessConfigForRole("researcher", {}, ["model", "command"])).toEqual({});
+    expect(harnessConfigForRole("researcher", {}, [])).toEqual({});
   });
 });
