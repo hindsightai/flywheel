@@ -1188,10 +1188,12 @@ export const toolConnections = hos.table(
 /**
  * An aggregator account: the company's own Composio or Arcade login, held once.
  *
- * It is deliberately not a `tool_connections` row. A connection is one reachable service; an aggregator is the
- * thing that *offers* services, and the connections a company makes through it are its children. Folding the two
- * together would have given every aggregator a tool catalogue it does not have and every connection a toolkit
- * count it does not have.
+ * An aggregator is a connection whose catalogue happens to be large. This row used to say the opposite — that a
+ * connection is one reachable service and an aggregator is the thing that *offers* services, so the two should
+ * not be folded together — and the cost of that tidiness was that none of it worked: a tool reaches an agent as
+ * a catalogue entry, a catalogue entry belongs to a `tool_connections` row, and an account beside the tool model
+ * is an account no agent can see. So `services/aggregators.ts` writes one on every successful handshake, and
+ * this row is what the Connectors page reads: the address, the sign-in kind, and how the last check went.
  *
  * `secret_key` names a vault key. There is no column here that can hold a credential, in this shape or any other.
  */

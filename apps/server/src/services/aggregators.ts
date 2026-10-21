@@ -2,17 +2,31 @@ import { and, asc, eq } from "drizzle-orm";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { aggregatorAccounts, newId, type Database } from "@hindsight-os/db";
-import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorAuthKind, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus } from "@hindsight-os/shared";
+import { AGGREGATOR_PROVIDERS, type AggregatorAccount, type AggregatorAuthKind, type AggregatorMessageCode, type AggregatorProvider, type AggregatorStatus, type CompanySecretBindingCreate } from "@hindsight-os/shared";
 import type { McpConnector } from "../mcp/client";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { AGGREGATOR_DESCRIPTORS, PROBE_TIMEOUT_MS, probeAggregator, type AggregatorProbe } from "./aggregator-providers";
 import { createAggregatorOAuthProvider, newOAuthState, oauthRedirectUri, oauthSecretKeys, type AggregatorOAuthStore } from "./aggregator-oauth";
+import type { ToolConnectionsService } from "./tool-connections";
 
 export interface AggregatorsServiceDeps {
   db: Database;
-  /** Only the three methods this needs, so nothing here can reach the rest of the vault. */
-  secrets: { put(companyId: string, key: string, value: string): Promise<void>; readValue(companyId: string, key: string): Promise<string | null>; remove(companyId: string, key: string): Promise<void> };
+  /** Only the methods this needs, so nothing here can reach the rest of the vault. */
+  secrets: {
+    put(companyId: string, key: string, value: string): Promise<void>;
+    readValue(companyId: string, key: string): Promise<string | null>;
+    remove(companyId: string, key: string): Promise<void>;
+    /** The credential a connection opens its session with, named rather than handed over. */
+    bind(companyId: string, input: CompanySecretBindingCreate, actor: null): Promise<unknown>;
+    /** Which paths are already bound, so connecting a second time does not try to bind the same one twice. */
+    bindings(companyId: string, filter: { targetType?: string | undefined; targetId?: string | undefined }): Promise<Array<{ configPath: string }>>;
+  };
+  /**
+   * The tool layer, which is where a connected account becomes something an agent can actually call. An
+   * aggregator *is* a tool connection — see `publish` below — and these are the calls that make it one.
+   */
+  toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "createConnection" | "patchConnection" | "deleteConnection" | "refreshCatalog">;
   log: { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void };
   /** The same connector the tool layer uses: an aggregator is an MCP server, and this is how we open one. */
   mcp: McpConnector;
@@ -105,7 +119,14 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       readClient: () => read<OAuthClientInformationMixed>(keys.client),
       writeClient: (client) => deps.secrets.put(companyId, keys.client, JSON.stringify(client)),
       readTokens: () => read<OAuthTokens>(keys.tokens),
-      writeTokens: (tokens) => deps.secrets.put(companyId, keys.tokens, JSON.stringify(tokens)),
+      writeTokens: async (tokens) => {
+        await deps.secrets.put(companyId, keys.tokens, JSON.stringify(tokens));
+        // The connection opens its session with a bearer header and nothing else, so the token behind that
+        // header is rewritten wherever the tokens are. That includes the SDK's own silent refresh, which is the
+        // only other writer: derive it anywhere else and the connection goes stale an hour after a sign-in.
+        const credential = AGGREGATOR_DESCRIPTORS[provider].connectionCredential;
+        await deps.secrets.put(companyId, credential.secretKey, credential.headerValue(tokens.access_token));
+      },
       readVerifier: async () => (await deps.secrets.readValue(companyId, keys.verifier)) ?? undefined,
       writeVerifier: (verifier) => deps.secrets.put(companyId, keys.verifier, verifier),
     };
@@ -135,6 +156,61 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
     }
   }
 
+  /** The connection this company's account for a provider owns, if it has made one. One per application key. */
+  const connectionFor = async (companyId: string, provider: AggregatorProvider) => (await deps.toolConnections.listConnections(companyId)).find((connection) => connection.applicationKey === provider);
+
+  /**
+   * Make the account a tool connection, and read its catalogue through it.
+   *
+   * This is the correction at the centre of this file. An aggregator account used to be a row *beside* the tool
+   * model rather than inside it, on the reasoning that a connection is one reachable service and an aggregator
+   * is the thing that offers services. The consequence was nineteen connected tools nobody could call: a tool
+   * reaches an agent through `GET /agents/me/tools`, which reads catalogue entries, and a catalogue entry
+   * belongs to a connection. An account that is not a connection is an account no agent will ever see.
+   *
+   * So a successful handshake writes one: the application the tool names are prefixed with, the connection
+   * itself, a binding naming the vault key its header carries, and a refresh that turns the handshake into
+   * catalogue rows. None of it is new machinery — it is the same path an operator's own connection takes.
+   */
+  async function publish(companyId: string, provider: AggregatorProvider, url: string, userId: string | null): Promise<void> {
+    const descriptor = AGGREGATOR_DESCRIPTORS[provider];
+    const credential = descriptor.connectionCredential;
+    const headers = descriptor.connectionHeaders({ userId });
+    // `config` is read back by every page that lists connections, so the address and the acting user go here and
+    // the credential never does: `credentialKeys` names a vault key and the binding below says where it lands.
+    const config = { url, ...(Object.keys(headers).length > 0 ? { headers } : {}) };
+
+    const applications = await deps.toolConnections.listApplications(companyId);
+    const application =
+      applications.find((candidate) => candidate.key === provider)
+      ?? (await deps.toolConnections.createApplication(companyId, { key: provider, name: descriptor.label, description: "", type: "mcp_http", status: "active" }));
+
+    const existing = await connectionFor(companyId, provider);
+    const connection =
+      existing
+      ?? (await deps.toolConnections.createConnection(companyId, {
+        applicationId: application.id,
+        name: descriptor.label,
+        description: "",
+        transport: "mcp_http",
+        authKind: "api_key",
+        credentialPolicy: "shared",
+        config,
+        credentialKeys: [credential.secretKey],
+        stdioTemplateKey: null,
+      }));
+    // A create answers a draft that is turned off, which is right for a connection an operator is still filling
+    // in and wrong for one whose handshake just succeeded. The same patch re-states the address, because
+    // connecting again is how an operator moves an Arcade gateway or changes who its tools act as.
+    await deps.toolConnections.patchConnection(companyId, connection.id, { config, credentialKeys: [credential.secretKey], enabled: true, status: "active" });
+
+    const bound = await deps.secrets.bindings(companyId, { targetType: "tool_connection", targetId: connection.id });
+    if (!bound.some((binding) => binding.configPath === credential.configPath)) {
+      await deps.secrets.bind(companyId, { key: credential.secretKey, scope: "company", targetType: "tool_connection", targetId: connection.id, configPath: credential.configPath, versionSelector: "latest", required: true, label: descriptor.label }, null);
+    }
+    await deps.toolConnections.refreshCatalog(companyId, connection.id);
+  }
+
   /** Every write lands in one upsert, so a provider is never half-connected: the address, the state and the check move together. */
   async function save(companyId: string, provider: AggregatorProvider, url: string, userId: string | null, probe: AggregatorProbe, authKind: AggregatorAuthKind = "api_key"): Promise<AggregatorAccount> {
     const { status, messageCode, messageParams } = outcome(probe);
@@ -149,6 +225,10 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
         set: probe.ok ? { ...common, toolCount: probe.toolCount } : common,
       })
       .returning();
+    // A handshake that worked is the moment this account becomes callable, and it is callable as a tool
+    // connection or not at all. Every path that reaches a good probe — a pasted key, a recheck, a sign-in —
+    // goes through here, so there is one place that has to remember.
+    if (probe.ok) await publish(companyId, provider, url, userId);
     return toAccount(provider, row);
   }
 
@@ -176,6 +256,10 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       const url = resolveUrl(provider, input.url, existing?.url);
       const userId = resolveUserId(provider, input.userId, existing?.userId);
       await deps.secrets.put(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey, input.apiKey);
+      // The connection's credential is the whole header value, which for a bearer provider is not the key that
+      // was pasted. Where it is — Composio — this writes the same value to the same key and nothing happens.
+      const credential = AGGREGATOR_DESCRIPTORS[provider].connectionCredential;
+      await deps.secrets.put(companyId, credential.secretKey, credential.headerValue(input.apiKey));
       const probe = await check(provider, input.apiKey, url, userId);
       const account = await save(companyId, provider, url, userId, probe, "api_key");
       // The key is not a field here and never will be; `ok` is the only thing about it worth recording.
@@ -250,15 +334,24 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       return { companyId: row.companyId, provider, account };
     },
 
-    /** Disconnect: the key leaves the vault and the row goes back to never-connected rather than to a failure. */
+    /** Disconnect: the connection and the keys leave, and the row goes back to never-connected rather than to a failure. */
     async disconnect(companyId: string, provider: AggregatorProvider): Promise<AggregatorAccount> {
       await requireCompany(companyId);
-      try {
-        await deps.secrets.remove(companyId, AGGREGATOR_DESCRIPTORS[provider].secretKey);
-      } catch (error) {
-        // The vault refuses to drop a key something still needs. That is a real answer, and it belongs to the caller.
-        if (error instanceof NotFoundError) deps.log.warn("no stored key to remove", { companyId, provider });
-        else throw error;
+      // The connection goes first, and not only for tidiness: it holds a *required* binding on the credential,
+      // and the vault refuses to drop a key something still needs. Deleting it takes the catalogue entries, the
+      // grants and the bindings with it, so no agent is left holding a tool that cannot open.
+      const connection = await connectionFor(companyId, provider);
+      if (connection) await deps.toolConnections.deleteConnection(companyId, connection.id);
+      const descriptor = AGGREGATOR_DESCRIPTORS[provider];
+      const storedKeys = [descriptor.secretKey, descriptor.connectionCredential.secretKey].filter((key, index, all) => all.indexOf(key) === index);
+      for (const key of storedKeys) {
+        try {
+          await deps.secrets.remove(companyId, key);
+        } catch (error) {
+          // The vault refuses to drop a key something still needs. That is a real answer, and it belongs to the caller.
+          if (error instanceof NotFoundError) deps.log.warn("no stored key to remove", { companyId, provider });
+          else throw error;
+        }
       }
       await db.delete(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.provider, provider)));
       return toAccount(provider, undefined);

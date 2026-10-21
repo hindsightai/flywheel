@@ -143,9 +143,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
   });
-  // The company's own Composio and Arcade logins. It is given three vault methods rather than the vault, because
-  // storing, reading and removing one well-known key per provider is the whole of what it may do with secrets.
-  const aggregators = createAggregatorsService({ db: deps.db, log: deps.log, secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove }, mcp: deps.mcp ?? defaultConnector, publicUrl: config.publicUrl });
   // The catalogue is a file, not this company's data: one service for every company, read once.
   const connectors = createConnectorsService({ db: deps.db });
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
@@ -236,6 +233,18 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // on its environment and never on its command line.
   const toolRuntime = createToolRuntimeService({ db: deps.db, log: deps.log, connector, secrets, trust });
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime });
+  // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
+  // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
+  // methods rather than the vault, because storing one well-known key per provider and naming it on the
+  // connection it opens is the whole of what it may do with secrets.
+  const aggregators = createAggregatorsService({
+    db: deps.db,
+    log: deps.log,
+    secrets: { put: secrets.put, readValue: secrets.readValue, remove: secrets.remove, bind: secrets.bind, bindings: secrets.bindings },
+    toolConnections,
+    mcp: deps.mcp ?? defaultConnector,
+    publicUrl: config.publicUrl,
+  });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });

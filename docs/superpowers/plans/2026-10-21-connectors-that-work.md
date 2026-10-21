@@ -41,12 +41,12 @@ Paperclip never had this split. `completeOAuth` there updates the **tool connect
 
 **Files:** `apps/server/src/services/aggregators.ts`, `apps/server/src/services/aggregators.test.ts`
 
-- [ ] **Step 1: the failing test.** After `connect` and after `completeOAuth`, a `tool_connections` row exists for that company with `transport: "mcp_http"`, the account's URL, `enabled: true`, and its catalogue refreshed so `toolCount` matches what the handshake listed. Assert `GET /tool-connections` is non-empty, because that is the surface Chris read.
-- [ ] **Step 2: run it, watch it fail** — today it returns zero rows.
-- [ ] **Step 3: implement.** On a successful probe, upsert the application (`key: "composio" | "arcade"`) and the connection, then call the existing `toolConnections.refreshCatalog`. Credentials bind the way P5a already binds them: `credentialKeys` for the key path, and for OAuth a binding at `oauth.access_token` so the resolver, not this service, puts it in a header.
-- [ ] **Step 4: the agent's own view.** A test that `GET /agents/me/tools` for a granted agent lists a Composio tool by name. This is the assertion that would have caught the whole gap.
-- [ ] **Step 5: delete the comment that caused this**, and replace it with what is true: an aggregator is a connection whose catalogue happens to be large.
-- [ ] **Step 6: commit.**
+- [x] **Step 1: the failing test.** After `connect` and after `completeOAuth`, a `tool_connections` row exists for that company with `transport: "mcp_http"`, the account's URL, `enabled: true`, and its catalogue refreshed so `toolCount` matches what the handshake listed. Assert `GET /tool-connections` is non-empty, because that is the surface Chris read.
+- [x] **Step 2: run it, watch it fail** — today it returns zero rows.
+- [x] **Step 3: implement.** On a successful probe, upsert the application (`key: "composio" | "arcade"`) and the connection, then call the existing `toolConnections.refreshCatalog`. Credentials bind the way P5a already binds them: `credentialKeys` for the key path, and for OAuth a binding at `oauth.access_token` so the resolver, not this service, puts it in a header.
+- [x] **Step 4: the agent's own view.** A test that `GET /agents/me/tools` for a granted agent lists a Composio tool by name. This is the assertion that would have caught the whole gap.
+- [x] **Step 5: delete the comment that caused this**, and replace it with what is true: an aggregator is a connection whose catalogue happens to be large.
+- [x] **Step 6: commit.**
 
 ## Task 2: the real logos, in both themes
 
