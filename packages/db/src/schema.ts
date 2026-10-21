@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -1688,5 +1688,266 @@ export const environmentLeases = hos.table(
     index("environment_leases_run_idx").on(t.runId),
     index("environment_leases_company_expires_idx").on(t.companyId, t.expiresAt),
     index("environment_leases_cleanup_idx").on(t.status, t.cleanupAttempts),
+  ],
+);
+
+// ---- P5b channels: a door an outside person can knock on ----
+
+/**
+ * One channel: a provider, the workspace it is installed in, and the single agent that speaks on it.
+ *
+ * This is the only table in the schema whose rows decide what an unauthenticated request from the open internet
+ * is allowed to do. Four booleans carry that decision — `allow_direct_messages`, `require_at_mention`,
+ * `allow_group_chats`, `allow_unlinked_people` — and they are columns rather than a policy document because the
+ * question they answer ("can a stranger in a Slack channel make my agents work?") has to be legible on a page.
+ *
+ * `bot_token_secret_key` and `signing_secret_key` name vault keys. There is no column here that can hold a
+ * credential, in this shape or any other: the bot token is bound to `connection_id` the same way every tool's
+ * credential is, and the signing secret is read once per inbound request and never stored outside the vault.
+ */
+export const chatEndpoints = hos.table(
+  "chat_endpoints",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull(),
+    /**
+     * The segment of this endpoint's own inbound URL. Public by construction — Slack holds it — so it is an
+     * address and never a secret: a request bearing it still has to carry a valid signature.
+     */
+    publicId: text("public_id").notNull(),
+    /**
+     * `restrict`: deleting the connection that holds a channel's credential would leave a door with no key behind
+     * it, still listening. Archiving the endpoint is the way to close one, and the service does that first.
+     */
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "restrict" }),
+    /** `restrict` for the same reason: a channel with no agent behind it is a door that answers nobody. */
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "restrict" }),
+    status: text("status").notNull().default("draft"),
+    /** The Slack workspace, as Slack identifies and labels it. Metadata the operator reads, not a credential. */
+    providerAccountId: text("provider_account_id"),
+    providerAccountLabel: text("provider_account_label"),
+    botExternalId: text("bot_external_id"),
+    botDisplayName: text("bot_display_name"),
+    botTokenSecretKey: text("bot_token_secret_key").notNull(),
+    signingSecretKey: text("signing_secret_key").notNull(),
+    clientSecretKey: text("client_secret_key").notNull(),
+    /** Not a credential: it travels in the authorization URL the operator's own browser follows. */
+    providerClientId: text("provider_client_id"),
+    /** The handle for an install in flight. It is the only thing about this row that travels through a browser. */
+    oauthState: text("oauth_state"),
+    capabilities: jsonb("capabilities").$type<ChatCapabilities>().notNull(),
+    allowDirectMessages: boolean("allow_direct_messages").notNull().default(true),
+    requireAtMention: boolean("require_at_mention").notNull().default(true),
+    allowGroupChats: boolean("allow_group_chats").notNull().default(false),
+    /**
+     * Off by default, and that default is the whole security posture of this table. On, any Slack account in the
+     * workspace can open tasks here; off, only people an operator has linked to a user of this company can.
+     */
+    allowUnlinkedPeople: boolean("allow_unlinked_people").notNull().default(false),
+    concurrencyPolicy: text("concurrency_policy").notNull().default("queue"),
+    /** How it is doing, as a code the web renders. No prose column: a provider's words are not our copy. */
+    messageCode: text("message_code").notNull().default("install_pending"),
+    messageParams: jsonb("message_params").$type<Record<string, string | number>>().notNull().default({}),
+    lastEventAt: tz("last_event_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack')`),
+    check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
+    check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
+    check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
+    /** The inbound URL resolves an endpoint by this and nothing else, so it has to be unique across every company. */
+    uniqueIndex("chat_endpoints_public_id_uq").on(t.publicId),
+    /** One install in flight at a time, and the callback finds its row by this alone. */
+    uniqueIndex("chat_endpoints_oauth_state_uq").on(t.oauthState),
+    /** One endpoint per connection: the credential a channel opens with belongs to that channel and no other. */
+    uniqueIndex("chat_endpoints_connection_uq").on(t.connectionId),
+    /**
+     * One native bot identity backs at most one live endpoint. Without this, two endpoints in one workspace could
+     * each believe they are the agent that answers as that bot, and one message would be answered twice by two
+     * different agents. Archived rows are excluded so a workspace can be installed again later.
+     */
+    uniqueIndex("chat_endpoints_live_bot_uq")
+      .on(t.provider, t.providerAccountId, t.botExternalId)
+      .where(sql`status in ('active', 'paused', 'attention') and provider_account_id is not null and bot_external_id is not null`),
+    index("chat_endpoints_company_status_idx").on(t.companyId, t.status),
+    index("chat_endpoints_company_agent_idx").on(t.companyId, t.agentId),
+  ],
+);
+
+/**
+ * A person on the other side of a channel whom nobody here has vouched for.
+ *
+ * Rows arrive from inbound payloads, so every field but `company_id` is a stranger's claim about themselves. The
+ * table exists precisely so that claim has somewhere to live that is not a user record: a principal is not an
+ * actor in this product, and nothing reads this table to decide what may be done.
+ */
+export const chatExternalPrincipals = hos.table(
+  "chat_external_principals",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull(),
+    /** The workspace, so the same Slack user id in two workspaces is two principals rather than one. */
+    providerAccountId: text("provider_account_id").notNull(),
+    externalId: text("external_id").notNull(),
+    kind: text("kind").notNull().default("user"),
+    displayName: text("display_name"),
+    handle: text("handle"),
+    isBot: boolean("is_bot").notNull().default(false),
+    lastSeenAt: tz("last_seen_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack')`),
+    check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
+    uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
+  ],
+);
+
+/**
+ * An external person, joined to a user of this company.
+ *
+ * This row is the whole difference between a stranger and somebody whose message carries their name. `user_id`
+ * is nullable because a link can be proposed before it is confirmed, and `status` is what everything checks
+ * rather than the presence of the id: a revoked link keeps its user id so the history stays readable, and must
+ * grant nothing. Nothing here promotes a principal to an operator — the most a link does is let a comment be
+ * attributed to the user who owns it.
+ */
+export const chatIdentityLinks = hos.table(
+  "chat_identity_links",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+    principalId: uuid("principal_id")
+      .notNull()
+      .references(() => chatExternalPrincipals.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("pending"),
+    confirmedAt: tz("confirmed_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("chat_identity_links_status", sql`${t.status} in ('pending', 'linked', 'revoked')`),
+    /** A confirmed link to nobody would read as trust it does not carry, so the database refuses one. */
+    check("chat_identity_links_linked_needs_user", sql`${t.status} <> 'linked' or ${t.userId} is not null`),
+    uniqueIndex("chat_identity_links_endpoint_principal_uq").on(t.endpointId, t.principalId),
+    index("chat_identity_links_user_idx").on(t.companyId, t.userId),
+  ],
+);
+
+/**
+ * One thread or DM, and the task it is. A conversation is not a view onto a task — it is the binding that makes
+ * a reply in Slack an event on that task, and a comment on that task a message in Slack.
+ *
+ * `external_thread_id` is `''` rather than null for a conversation with no thread above it, because the unique
+ * index below is how a second message finds the first one's task, and null is not equal to null.
+ */
+export const chatConversations = hos.table(
+  "chat_conversations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    externalConversationId: text("external_conversation_id").notNull(),
+    externalThreadId: text("external_thread_id").notNull().default(""),
+    externalLabel: text("external_label").notNull().default(""),
+    providerUrl: text("provider_url"),
+    isDirectMessage: boolean("is_direct_message").notNull().default(false),
+    state: text("state").notNull().default("active"),
+    lastActivityAt: tz("last_activity_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("chat_conversations_state", sql`${t.state} in ('active', 'completed', 'unavailable')`),
+    uniqueIndex("chat_conversations_thread_uq").on(t.endpointId, t.externalConversationId, t.externalThreadId),
+    index("chat_conversations_company_task_idx").on(t.companyId, t.taskId),
+  ],
+);
+
+/**
+ * One inbound event, and what the door decided about it.
+ *
+ * Two jobs, and the second is why `filtered` is a state rather than a thrown-away request: a provider retries an
+ * event it got no answer for, so `provider_event_id` has to be unique and remembered; and an operator whose own
+ * rules are refusing messages deserves to see that happening rather than hear about it from the person being
+ * refused. `outcome_code` is a code, never a sentence — the text it would otherwise carry is a stranger's.
+ */
+export const chatDeliveries = hos.table(
+  "chat_deliveries",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").references(() => chatConversations.id, { onDelete: "set null" }),
+    principalId: uuid("principal_id").references(() => chatExternalPrincipals.id, { onDelete: "set null" }),
+    providerEventId: text("provider_event_id").notNull(),
+    state: text("state").notNull().default("received"),
+    outcomeCode: text("outcome_code"),
+    receivedAt: tz("received_at").notNull().defaultNow(),
+    processedAt: tz("processed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("chat_deliveries_state", sql`${t.state} in ('received', 'filtered', 'processed', 'failed')`),
+    check(
+      "chat_deliveries_outcome_code",
+      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event')`,
+    ),
+    /** The replay guard. A provider that retries an event it got no answer for must not produce a second task. */
+    uniqueIndex("chat_deliveries_event_uq").on(t.endpointId, t.providerEventId),
+    index("chat_deliveries_endpoint_received_idx").on(t.endpointId, t.receivedAt),
+  ],
+);
+
+/**
+ * The external message id beside our comment id, so the two sides of one sentence are one pair.
+ *
+ * This is the table that makes a channel a conversation rather than two monologues: without it an edit upstream
+ * has nothing here to edit, a reply has no parent, and an outbound message cannot be told apart from an inbound
+ * one when the provider echoes it back.
+ */
+export const chatMessageLinks = hos.table(
+  "chat_message_links",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, { onDelete: "cascade" }),
+    deliveryId: uuid("delivery_id").references(() => chatDeliveries.id, { onDelete: "set null" }),
+    commentId: uuid("comment_id").references(() => taskComments.id, { onDelete: "set null" }),
+    providerMessageId: text("provider_message_id").notNull(),
+    direction: text("direction").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("chat_message_links_direction", sql`${t.direction} in ('inbound', 'outbound')`),
+    uniqueIndex("chat_message_links_provider_message_uq").on(t.conversationId, t.providerMessageId),
+    index("chat_message_links_comment_idx").on(t.companyId, t.commentId),
   ],
 );
