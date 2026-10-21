@@ -59,6 +59,17 @@ export interface TaskServiceDeps {
   onTaskCancelled?: ((companyId: string, taskId: string) => Promise<void>) | undefined;
   /** Spec §7a: operator comments and verdicts on an agent's task are retained after the commit (Task 11). */
   memory?: MemoryService | undefined;
+  /**
+   * P5b channels: a task bound to a Slack thread has a person reading it. Called after the comment's own
+   * transaction commits, from `addComment` only — never from `addCommentInTx`, which is the path a message
+   * *arriving* from a channel takes, and a channel that published what it had just received would talk to itself.
+   */
+  channels?: ChannelPublishSeam | undefined;
+}
+
+/** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
+export interface ChannelPublishSeam {
+  publishComment(companyId: string, taskId: string, comment: TaskComment): Promise<void>;
 }
 
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
@@ -154,11 +165,18 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
   }
 
-  /** Spec §5: activity rows are written by the task service in the same transaction as the change. An agent bound to a run stamps `data.runId`. Returns the row's id. */
-  async function record(tx: Executor, companyId: string, taskId: string, actor: RequestActor, event: ActivityEvent): Promise<string> {
+  /**
+   * Spec §5: activity rows are written by the task service in the same transaction as the change. An agent bound to a
+   * run stamps `data.runId`. Returns the row's id.
+   *
+   * `null` is the actor a channel's inbound message has when the person who sent it is linked to nobody here (P5b).
+   * The actor pair is nullable in the schema for exactly this: a stranger's words are on the task, and the task says
+   * truthfully that nobody we know wrote them.
+   */
+  async function record(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null, event: ActivityEvent): Promise<string> {
     const id = newId();
-    const data = actor.runId ? { ...event.data, runId: actor.runId } : event.data;
-    await insertActivity(tx, { id, companyId, taskId, actorKind: actor.kind, actorId: actor.id, kind: event.kind, data });
+    const data = actor?.runId ? { ...event.data, runId: actor.runId } : event.data;
+    await insertActivity(tx, { id, companyId, taskId, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null, kind: event.kind, data });
     return id;
   }
 
@@ -249,23 +267,28 @@ export function createTaskService(deps: TaskServiceDeps) {
    * `addComment`'s body, callable inside another transaction. `silent: true` writes no wake: the run that delivers a
    * queued comment is already the wake (Task 7's deliverQueued).
    */
-  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor, options: AddCommentOptions = {}): Promise<TaskComment> {
+  async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor.kind, authorId: actor.id, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
-    const selfComment = actor.kind === "agent" && actor.id === assigneeAgent;
+    const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
     if (!silent && !selfComment && !isClosed(task.status)) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       }
-      for (const slug of extractMentions(input.body)) {
+      /**
+       * A mention wakes an agent nobody assigned, which is a privilege, and `extractMentions` reads it out of the
+       * comment body. An unattributed comment is one this company did not vouch for — in P5b, a stranger's message
+       * off a channel — so it may put words on a task and may not pick which agents those words reach.
+       */
+      for (const slug of actor ? extractMentions(input.body) : []) {
         const mentioned = await findAgentBySlug(tx, companyId, slug);
-        if (!mentioned || mentioned.id === assigneeAgent || (actor.kind === "agent" && actor.id === mentioned.id)) continue;
+        if (!mentioned || mentioned.id === assigneeAgent || (actor?.kind === "agent" && actor.id === mentioned.id)) continue;
         await deps.wakes.enqueue(tx, { companyId, agentId: mentioned.id, taskId, reason: "mentioned", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       }
     }
@@ -277,8 +300,12 @@ export function createTaskService(deps: TaskServiceDeps) {
    * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
    * assignment to an agent is. P1's onboarding calls this inside its own transaction, which is what makes the CEO
    * start working on the first task with nothing for the operator to trigger.
+   *
+   * A `null` actor is a task opened by a message from somebody this company has not linked to a user (P5b's
+   * channels). The task is real and the agent on the channel is woken for it; `created_by` says nobody, because
+   * nobody here did.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
@@ -299,9 +326,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       parentTaskId: input.parentTaskId,
       goalId: input.goalId,
       dueDate: input.dueDate,
-      createdByKind: actor.kind,
-      createdById: actor.id,
-      createdByRunId: actor.runId ?? null,
+      createdByKind: actor?.kind ?? null,
+      createdById: actor?.id ?? null,
+      createdByRunId: actor?.runId ?? null,
       completedAt: input.status === "done" ? new Date() : null,
     });
     await record(tx, companyId, id, actor, {
@@ -514,6 +541,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
       void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`);
+      // A quarantined comment is not published anywhere until an operator promotes it, least of all off this machine.
+      if (!options.sourceTrust) void deps.channels?.publishComment(companyId, taskId, comment);
       return comment;
     },
     addCommentInTx,

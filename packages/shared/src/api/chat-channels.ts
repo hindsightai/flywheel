@@ -256,3 +256,21 @@ export const ChatDelivery = z
 export type ChatDelivery = z.infer<typeof ChatDelivery>;
 export const ChatDeliveryList = z.object({ items: z.array(ChatDelivery) }).meta({ id: "ChatDeliveryList" });
 export type ChatDeliveryList = z.infer<typeof ChatDeliveryList>;
+
+/**
+ * Somebody on the other side whom nobody here has vouched for yet.
+ *
+ * Every field but the id came out of an inbound payload, so this shape is a record of what a stranger says about
+ * themselves. It is listed so an operator can link the person they recognise — and so they can see who has been
+ * knocking, which with `allowUnlinkedPeople` off is the whole of what an unlinked person achieves.
+ */
+export const ChatExternalPrincipal = z
+  .object({ id: Id, externalId: z.string(), displayName: z.string().nullable(), handle: z.string().nullable() })
+  .meta({ id: "ChatExternalPrincipal" });
+export type ChatExternalPrincipal = z.infer<typeof ChatExternalPrincipal>;
+export const ChatExternalPrincipalList = z.object({ items: z.array(ChatExternalPrincipal) }).meta({ id: "ChatExternalPrincipalList" });
+export type ChatExternalPrincipalList = z.infer<typeof ChatExternalPrincipalList>;
+
+/** An operator saying "this Slack account is this person". The only way a principal is ever named here. */
+export const ChatIdentityLinkCreate = z.object({ principalId: Id, userId: Id }).meta({ id: "ChatIdentityLinkCreate" });
+export type ChatIdentityLinkCreate = z.infer<typeof ChatIdentityLinkCreate>;
