@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { taskComments, type Executor } from "@hindsight-os/db";
 import type { TaskComment } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -34,9 +34,17 @@ export async function insertComment(db: Executor, row: NewCommentRow): Promise<C
   return inserted;
 }
 
-/** An edit stamps `edited_at` (spec §5) as well as `updated_at`. */
+/**
+ * An edit stamps `edited_at` (spec §5) as well as `updated_at`.
+ *
+ * Both come from the database's clock, not this process's. A row's `created_at` and `updated_at` default to
+ * `now()`, so stamping an edit with `new Date()` put two different clocks on one row — and a server a few
+ * milliseconds behind Postgres produced an edit that claimed to predate the insert it was editing. The test that
+ * asserts an edit is not older than its original failed twice on that, seven and fourteen milliseconds out, and
+ * was read as flake both times. A timestamp that is compared against another must come from whatever stamped it.
+ */
 export async function updateCommentBody(db: Executor, companyId: string, id: string, body: string): Promise<CommentRow | null> {
-  const now = new Date();
+  const now = sql`now()`;
   const [row] = await db
     .update(taskComments)
     .set({ body, editedAt: now, updatedAt: now })

@@ -53,7 +53,10 @@ describe("PATCH and DELETE .../comments/{id}", () => {
     const edited = await res.json();
     expect(edited).toMatchObject({ id: created.id, body: "v2", author: created.author });
     expect(typeof edited.editedAt).toBe("string");
+    // Both timestamps come from the database's clock, so this compares two readings of one clock rather than one
+    // of Postgres against one of this process. It failed twice when they were different clocks, by 7 ms and 14 ms.
     expect(new Date(edited.updatedAt).getTime()).toBeGreaterThanOrEqual(new Date(created.updatedAt).getTime());
+    expect(new Date(edited.editedAt as string).getTime()).toBeGreaterThanOrEqual(new Date(created.createdAt).getTime());
     expect((await ctx.request("PATCH", `${base()}/comments/${created.id}`, { body: " " })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/comments/${created.id}`, { body: "x", author: null })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/comments/${UNKNOWN_ID}`, { body: "x" })).status).toBe(404);
