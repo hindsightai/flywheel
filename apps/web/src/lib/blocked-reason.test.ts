@@ -23,6 +23,24 @@ describe("blocked reason sentences", () => {
     // scheduled a retry, and it names the place because the environment is resolved before the acquire that failed.
     expect(renderBlockedSentence({ code: "environment_unavailable", params: { agent: "Runner", environment: "Cloud", retryAt: "2026-10-19T16:04:56.361Z" }, since: at })).toContain("retries at Oct 19");
   });
+  /**
+   * Seen on a real task, in three places at once: the sentence under the title, the thread's activity line, and the
+   * inbox row all read "Growth Lead is waiting for an answer: Which product should the pilot point at?." An agent
+   * titles its question as a question, and the template adds the full stop every sentence here ends with.
+   */
+  it("does not end a sentence twice when the value brought its own punctuation", () => {
+    const at = "2026-10-19T00:00:00.000Z";
+    expect(renderBlockedSentence({ code: "question_pending", params: { agent: "Growth Lead", title: "Which product should the pilot point at?" }, since: at })).toBe(
+      "Growth Lead is waiting for an answer: Which product should the pilot point at?",
+    );
+    // A title with no punctuation of its own still gets the sentence's.
+    expect(renderBlockedSentence({ code: "question_pending", params: { agent: "Growth Lead", title: "Pick a headline" }, since: at })).toBe("Growth Lead is waiting for an answer: Pick a headline.");
+    // Mid-sentence too: a detail that ends in a stop must not double it before the next clause.
+    const mid = renderBlockedSentence({ code: "setup_invalid", params: { agent: "CEO", detail: "The model is not supported." }, since: at });
+    expect(mid).toContain("not supported. Change its setup");
+    expect(mid).not.toContain("..");
+  });
+
   it("fills placeholders and falls back to the agent's generic name", () => {
     expect(renderBlockedSentence({ code: "dependency", params: { blocker: "ACME-9" }, since: "2026-10-19T00:00:00.000Z" })).toBe("Blocked by ACME-9 until it is done.");
     expect(renderBlockedSentence({ code: "slot_full", params: {}, since: "2026-10-19T00:00:00.000Z" })).toBe("The agent is busy with another task; this one is queued behind it.");
