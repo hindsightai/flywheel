@@ -47,6 +47,8 @@ import { taskRoutes } from "./routes/tasks";
 import { toolApplicationRoutes } from "./routes/tool-applications";
 import { toolActionRequestRoutes } from "./routes/tool-action-requests";
 import { toolAuditRoutes } from "./routes/tool-audit";
+import { toolGatewayRoutes } from "./routes/tool-gateways";
+import { mcpGatewayRoutes } from "./routes/mcp-gateway";
 import { toolRuntimeRoutes } from "./routes/tool-runtime";
 import { toolConnectionRoutes } from "./routes/tool-connections";
 import { toolPolicyRoutes } from "./routes/tool-policies";
@@ -86,6 +88,7 @@ import { createSupervisorService } from "./services/supervisor";
 import { createTaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
+import { createToolGatewaysService } from "./services/tool-gateways";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
 import { createToolRuntimeService } from "./services/tool-runtime";
@@ -275,6 +278,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     toolPolicies,
     toolInvocations,
   });
+  // P5b: the outbound door. It owns a token, a session and a refusal, and not one access rule — every call it
+  // makes goes through `toolInvocations`, as the agent the gateway speaks as. See the comment at the top of
+  // `services/tool-gateways.ts` for why that mapping is the only one that does not fork the rulebook.
+  const toolGateways = createToolGatewaysService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, toolInvocations });
   toolApprovalRef.open = toolActionRequests.open;
   toolActionsRef.decideFromApproval = toolActionRequests.decideFromApproval;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
@@ -313,12 +320,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, connectors, connectorConnect, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -376,7 +383,11 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolAuditRoutes({ toolInvocations }));
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
+  app.route("/", toolGatewayRoutes({ toolGateways }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
+  // Outside /api/v1, and so outside the agent-surface guard: a gateway token is neither the operator nor an
+  // agent key, and `mcp-gateway.ts` is the only place it is ever verified.
+  app.route("/", mcpGatewayRoutes({ toolGateways }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {
