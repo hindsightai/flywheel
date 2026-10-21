@@ -21,6 +21,7 @@ import { createFakeAgentMail } from "./fake-agentmail";
 import { createFakeDiscord } from "./fake-discord";
 import { createFakeTelegram } from "./fake-telegram";
 import { createFakeTeams } from "./fake-teams";
+import { createFakeGithub } from "./fake-github";
 import { createFakeProvider } from "./fake-provider";
 
 export const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -112,6 +113,11 @@ export interface TestContext {
    * served to the door as Microsoft's published key set, so the door's JWT check is the production one.
    */
   fakeTeams: ReturnType<typeof createFakeTeams>;
+  /**
+   * The GitHub account every channel talks to: `registerAs()` an App, `installedOn()` an account, `failReplies()`
+   * a rejected key, and read `replies` back to see what the agent actually wrote on a pull request.
+   */
+  fakeGithub: ReturnType<typeof createFakeGithub>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -214,6 +220,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const fakeDiscord = createFakeDiscord();
   const fakeTelegram = createFakeTelegram();
   const fakeTeams = createFakeTeams();
+  const fakeGithub = createFakeGithub();
   const deps = {
     log: silentLog,
     db: t.db,
@@ -230,6 +237,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     telegram: fakeTelegram.client,
     teams: fakeTeams.client,
     teamsKeys: fakeTeams.keys,
+    github: fakeGithub.client,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     runtime: {
@@ -273,6 +281,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeDiscord,
     fakeTelegram,
     fakeTeams,
+    fakeGithub,
     claudePty,
     harnessesWith(...binaries) {
       const found = new Map(binaries.map((b) => [b.binary, b]));
@@ -304,6 +313,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       fakeDiscord.reset();
       fakeTelegram.reset();
       fakeTeams.reset();
+      fakeGithub.reset();
       probes = emptyMachine();
       claudePty = new FakePty();
       ctx.claudePty = claudePty;

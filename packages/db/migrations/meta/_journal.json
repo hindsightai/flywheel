@@ -129,23 +129,30 @@
       "breakpoints": true
     },
     {
+      "idx": 18,
+      "version": "7",
+      "when": 1792618361258,
+      "tag": "0018_chat_github",
+      "breakpoints": true
+    },
+    {
       "idx": 19,
       "version": "7",
-      "when": 1792616952605,
+      "when": 1792618361259,
       "tag": "0019_email_channels",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1792617310162,
+      "when": 1792618361260,
       "tag": "0020_four_providers_one_door",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1792617310163,
+      "when": 1792618361261,
       "tag": "0022_which_apps_are_authorized",
       "breakpoints": true
     },
@@ -161,6 +168,13 @@
       "version": "7",
       "when": 1792620187632,
       "tag": "0024_every_provider_in_one_constraint",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1792620187633,
+      "tag": "0025_github_in_the_constraint",
       "breakpoints": true
     }
   ]

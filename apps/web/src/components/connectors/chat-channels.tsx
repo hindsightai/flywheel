@@ -12,7 +12,7 @@ import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 
 /** Where an operator goes to get the details each provider asks them to copy out of its own settings page. */
-const PROVIDER_CONSOLE: Record<ChatProvider, string> = {
+const PROVIDER_CONSOLE: Record<InstallableProvider, string> = {
   slack: "https://api.slack.com/apps",
   discord: "https://discord.com/developers/applications",
   telegram: "https://core.telegram.org/bots/features#botfather",
@@ -45,7 +45,19 @@ type InstallField = { name: string; secret: boolean; hint?: boolean; placeholder
  * rules, the agent picker and the "nothing is kept when this closes" behaviour cannot drift between providers,
  * because there is only one of each.
  */
-const INSTALL_FIELDS: Record<ChatProvider, readonly InstallField[]> = {
+/**
+ * The providers this dialog can actually install, which is not every provider the product serves.
+ *
+ * GitHub is absent on purpose. Its install is three hops — we hand GitHub an app manifest, its own page creates
+ * the App, and it hands the credentials back exactly once — so it is not a form with fields and offering it here
+ * would be offering a control that cannot finish. A channel on GitHub is created through its route until that
+ * flow has a page of its own; the card renders one correctly once it exists.
+ */
+type InstallableProvider = Exclude<ChatProvider, "github">;
+
+const INSTALLABLE_PROVIDERS: readonly InstallableProvider[] = CHAT_PROVIDERS.filter((candidate): candidate is InstallableProvider => candidate !== "github");
+
+const INSTALL_FIELDS: Record<InstallableProvider, readonly InstallField[]> = {
   slack: [
     { name: "clientId", secret: false, hint: true, placeholder: "1234567890.1234567890" },
     { name: "clientSecret", secret: true },
@@ -137,6 +149,7 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
   return (
     <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
       <div className="flex items-start gap-3">
+        {/* The provider's own mark, from the row rather than the one this card was first written for. */}
         <ConnectorLogo slug={endpoint.provider} name={providerName} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -144,17 +157,13 @@ function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: Cha
             <span className="text-[14px] font-medium text-foreground">{t("speaksAs", { agent: endpoint.agentName })}</span>
             <Badge variant={TONE[endpoint.status]}>{t(`status.${endpoint.status}`)}</Badge>
           </div>
+          {/*
+            Where it is installed, in the provider's own terms, one sentence per provider rather than one shared
+            one with the provider's name substituted in. "In support@acme.com on Email" is grammatical and tells
+            an operator nothing; a Slack workspace is not a GitHub account, and a mailbox is neither.
+          */}
           <p className="text-[13px] leading-[19px] text-muted-foreground">
-            {/*
-              An inbox is not a workspace. "In support@acme.com on Email" is grammatical and tells an operator
-              nothing — what they need to know about a mail channel is the address that reaches it, so email
-              gets its own sentence rather than being squeezed into the one the other four share.
-            */}
-            {!endpoint.providerAccountLabel
-              ? providerName
-              : endpoint.provider === "email"
-                ? t("inInbox", { address: endpoint.providerAccountLabel })
-                : t("inWorkspace", { workspace: endpoint.providerAccountLabel, provider: providerName })}
+            {endpoint.providerAccountLabel ? t(`where.${endpoint.provider}`, { account: endpoint.providerAccountLabel }) : providerName}
           </p>
         </div>
         <Switch
@@ -290,7 +299,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
   const telegram = useInstallTelegram(companyId);
   const teams = useInstallTeams(companyId);
   const email = useInstallEmailChannel(companyId);
-  const [provider, setProvider] = useState<ChatProvider>("slack");
+  const [provider, setProvider] = useState<InstallableProvider>("slack");
   const [agentId, setAgentId] = useState("");
   const [values, setValues] = useState<Record<string, string>>(INITIAL_VALUES);
   const [requireAtMention, setRequireAtMention] = useState(true);
@@ -374,7 +383,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
             <Select
               value={provider}
               onValueChange={(next) => {
-                setProvider(next as ChatProvider);
+                setProvider(next as InstallableProvider);
                 // A credential typed for one provider is not a credential for another, so the fields start over.
                 setValues(INITIAL_VALUES);
               }}
@@ -383,7 +392,7 @@ function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange 
                 <SelectValue placeholder={t("providerPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                {CHAT_PROVIDERS.map((candidate) => (
+                {INSTALLABLE_PROVIDERS.map((candidate) => (
                   <SelectItem key={candidate} value={candidate}>
                     {help(`provider.${candidate}`)}
                   </SelectItem>

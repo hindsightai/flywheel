@@ -8,6 +8,9 @@ import {
   ChatEndpointList,
   ChatEndpointPatch,
   ChatExternalPrincipalList,
+  ChatGithubInstallStart,
+  ChatGithubInstallStarted,
+  ChatGithubRepositoryList,
   ChatIdentityLinkCreate,
   ChatProvider,
   ChatSlackInstallStart,
@@ -154,6 +157,35 @@ const callbackPage = (heading: string, detail: string): string =>
 /** A provider's own name for an account, on a page a browser renders. Its characters are not ours to trust. */
 const plainText = (value: string): string => value.replace(/[<>&"']/g, "");
 
+const githubInstallRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/chat/endpoints/github/install",
+  tags,
+  summary: "Begin a GitHub install: GitHub creates the App, and the operator gets a URL to submit it from",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ChatGithubInstallStart } } } },
+  responses: {
+    200: { description: "Where to send the browser", content: { "application/json": { schema: ChatGithubInstallStarted } } },
+    400: errorResponse("Validation failed"),
+    404: errorResponse("Company or agent not found"),
+  },
+});
+
+const githubRepositoriesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/chat/endpoints/{id}/repositories",
+  tags,
+  summary: "The repositories this channel's GitHub installation reaches, read live from GitHub",
+  request: { params: EndpointParam },
+  responses: {
+    200: { description: "Repositories", content: { "application/json": { schema: ChatGithubRepositoryList } } },
+    404: errorResponse("Company or channel not found"),
+    409: errorResponse("GitHub could not be reached"),
+  },
+});
+
+/** Every client-supplied string in the install page below goes through this: a form is markup, not a template. */
+const escapeHtml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
 export function chatChannelRoutes(deps: { channels: ChatChannelsService; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
 
@@ -266,6 +298,69 @@ export function chatChannelRoutes(deps: { channels: ChatChannelsService; current
     const { companyId, id } = c.req.valid("param");
     await deps.channels.linkIdentity(companyId, id, c.req.valid("json"));
     return c.body(null, 204);
+  });
+  app.openapi(githubInstallRoute, async (c) => c.json(await deps.channels.startGithubInstall(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 200));
+  app.openapi(githubRepositoriesRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.channels.githubRepositories(companyId, id), 200);
+  });
+  app.get("/api/v1/chat/github/registered", async (c) => {
+    const state = c.req.query("state");
+    const code = c.req.query("code");
+    if (!state || !code) {
+      return c.html(callbackPage("Install did not finish", "Nothing was changed. Close this tab and start again from the Connectors page."), 400);
+    }
+    try {
+      const { installUrl } = await deps.channels.completeGithubRegistration(state, code);
+      return c.redirect(installUrl, 302);
+    } catch {
+      // GitHub's own words are not repeated here: this page is reached by a browser following a link from
+      // somewhere we do not control, and it renders next to a freshly minted private key.
+      return c.html(callbackPage("Install did not finish", "Close this tab and start again from the Connectors page."), 400);
+    }
+  });
+  app.get("/api/v1/chat/github/installed/:publicId", async (c) => {
+    try {
+      const { accountLabel } = await deps.channels.completeGithubInstall(c.req.param("publicId"));
+      return c.html(callbackPage("GitHub is connected", `Your agent can now take part in review on ${accountLabel.replace(/[<>&]/g, "")}. You can close this tab.`));
+    } catch {
+      return c.html(callbackPage("Install did not finish", "If you were asked to wait for an owner to approve it, come back to this page once they have."), 400);
+    }
+  });
+  app.post("/api/v1/chat/github/events/:publicId", async (c) => {
+    try {
+      await deps.channels.handleGithubRequest({
+        publicId: c.req.param("publicId"),
+        rawBody: await c.req.text(),
+        signature: c.req.header("x-hub-signature-256"),
+        event: c.req.header("x-github-event"),
+        deliveryId: c.req.header("x-github-delivery"),
+      });
+      /**
+       * 200 for a refusal as much as for a delivery. GitHub retries nothing on a 5xx and retries a 4xx forever,
+       * and a channel whose rules are working as configured must not look to GitHub like a channel that is
+       * broken — the refusal is recorded in `chat_deliveries`, which is where an operator reads it.
+       */
+      return c.json({ ok: true }, 200);
+    } catch (err) {
+      return toErrorResponse(err, c);
+    }
+  });
+  app.get("/api/v1/chat/github/register/:state", async (c) => {
+    try {
+      const { action, manifest } = await deps.channels.githubRegistration(c.req.param("state"));
+      return c.html(
+        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Creating a GitHub App</title>` +
+          `<style>body{font:14px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#17171a;color:#e8e8ea}` +
+          `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0 0 1rem;color:#a1a1aa}` +
+          `button{font:inherit;padding:.5rem 1rem;border-radius:.375rem;border:0;background:#e8e8ea;color:#17171a;cursor:pointer}</style>` +
+          `<div><h1>Creating a GitHub App</h1><p>GitHub will ask you to confirm. Nothing is read from your repositories until you install it.</p>` +
+          `<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="manifest" value="${escapeHtml(manifest)}">` +
+          `<button type="submit">Continue to GitHub</button></form><script>document.forms[0].submit()</script></div>`,
+      );
+    } catch {
+      return c.html(callbackPage("Install did not finish", "Close this tab and start again from the Connectors page."), 404);
+    }
   });
   return app;
 }

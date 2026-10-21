@@ -65,8 +65,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/budget-incidents/{id}/resolve",
       "/api/v1/companies/{companyId}/budgets",
       "/api/v1/companies/{companyId}/chat/endpoints",
-      "/api/v1/companies/{companyId}/chat/endpoints/email/install",
       "/api/v1/companies/{companyId}/chat/endpoints/discord/install",
+      "/api/v1/companies/{companyId}/chat/endpoints/email/install",
+      "/api/v1/companies/{companyId}/chat/endpoints/github/install",
       "/api/v1/companies/{companyId}/chat/endpoints/slack/install",
       "/api/v1/companies/{companyId}/chat/endpoints/teams/install",
       "/api/v1/companies/{companyId}/chat/endpoints/telegram/install",
@@ -75,6 +76,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/chat/endpoints/{id}/deliveries",
       "/api/v1/companies/{companyId}/chat/endpoints/{id}/identity-links",
       "/api/v1/companies/{companyId}/chat/endpoints/{id}/principals",
+      "/api/v1/companies/{companyId}/chat/endpoints/{id}/repositories",
       "/api/v1/companies/{companyId}/comments/{id}",
       "/api/v1/companies/{companyId}/connectors",
       "/api/v1/companies/{companyId}/connectors/apps/sync",
@@ -208,8 +210,6 @@ describe("OpenAPI document", () => {
       "/api/v1/instance/harnesses/claude_local/login/{id}/cancel",
       "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
-      // P5b Task 4: the one surface in this document that is not under /api/v1, because the credential it takes is
-      // neither the operator's nor an agent's. An outside assistant is handed exactly this URL.
       "/mcp/gateways/{publicId}",
     ]);
     const components = [
@@ -232,6 +232,10 @@ describe("OpenAPI document", () => {
       "ChatEndpointPatch",
       "ChatExternalPrincipal",
       "ChatExternalPrincipalList",
+      "ChatGithubInstallStart",
+      "ChatGithubInstallStarted",
+      "ChatGithubRepository",
+      "ChatGithubRepositoryList",
       "ChatIdentityLinkCreate",
       "ChatSlackInstallStart",
       "ChatSlackInstallStarted",

@@ -549,7 +549,9 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
         .orderBy(desc(chatMessageLinks.createdAt));
       if (!answering) return;
 
-      const authorization = await deps.secrets.readValue(companyId, endpoint.botTokenSecretKey);
+      // Nullable since a provider with no bot token joined the model; an email channel always names one, so a
+      // null is a broken row and the caller's existing refusal is the right answer to both.
+      const authorization = endpoint.botTokenSecretKey === null ? null : await deps.secrets.readValue(companyId, endpoint.botTokenSecretKey);
       if (!authorization) return;
       const address = routingAddress(inboxAddress, token);
       const sent = await deps.agentmail.reply({

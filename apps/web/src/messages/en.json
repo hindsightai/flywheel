@@ -976,17 +976,24 @@
       "title": "Where your agents can be reached",
       "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this company, so each one says who may use it.",
       "add": "Add a channel",
-      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram, Microsoft Teams or email.",
+      "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram, Microsoft Teams or email, or take part in review on GitHub.",
       "live": "Listening",
       "speaksAs": "{agent} answers here",
-      "inWorkspace": "In {workspace} on {provider}",
-      "inInbox": "Mail to {address} reaches this agent",
+      "where": {
+        "slack": "In the {account} Slack workspace",
+        "discord": "In the {account} Discord server",
+        "telegram": "As {account} on Telegram",
+        "teams": "In the {account} Microsoft tenant",
+        "email": "Mail to {account} reaches this agent",
+        "github": "On the {account} GitHub account"
+      },
       "provider": {
         "slack": "Slack",
         "discord": "Discord",
         "telegram": "Telegram",
         "teams": "Microsoft Teams",
-        "email": "Email"
+        "email": "Email",
+        "github": "GitHub"
       },
       "status": {
         "draft": "Not finished",
@@ -999,7 +1006,7 @@
         "install_pending": "Finish the install in the tab that opened. Nothing is read until you do.",
         "listening": "Listening. Messages here reach this agent, under the rules below.",
         "paused": "Paused. Nothing sent here is read.",
-        "token_rejected": "This channel's credential was refused. Set it up again to get a new one.",
+        "token_rejected": "{provider} refused this channel’s credential. Set it up again to get a new one.",
         "last_event_failed": "The last message could not be handled ({code}). Newer ones are still being read.",
         "archived": "Archived. Its past conversations are kept."
       },

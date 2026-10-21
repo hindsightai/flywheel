@@ -1847,11 +1847,19 @@ export const chatEndpoints = hos.table(
      */
     botExternalId: text("bot_external_id"),
     botDisplayName: text("bot_display_name"),
-    botTokenSecretKey: text("bot_token_secret_key").notNull(),
+    /**
+     * The credential the channel speaks with, and null where the provider issues no such thing.
+     *
+     * Nullable because a GitHub App has none at all: it signs a short assertion with the private key below and
+     * trades that for an installation token good for an hour. A non-null value here for one would have to name
+     * some other credential under a column that says "bot token", which is exactly the sort of thing a later
+     * reader acts on.
+     */
+    botTokenSecretKey: text("bot_token_secret_key"),
     /**
      * What this provider's inbound requests are checked against — Slack's signing secret, Discord's Ed25519 public
-     * key, the secret token Telegram hands back to us, AgentMail's webhook secret — and null when the provider
-     * gives us nothing to hold.
+     * key, the secret token Telegram hands back to us, AgentMail's webhook secret, GitHub's webhook secret — and
+     * null when the provider gives us nothing to hold.
      *
      * Nullable, and that is the honest shape rather than a convenience: Microsoft signs its bearer tokens with keys
      * it publishes, so a Teams channel has no verification material of its own, and a named key that can never hold
@@ -1866,6 +1874,21 @@ export const chatEndpoints = hos.table(
      * cannot answer, so the column says "no such credential" rather than naming a missing one.
      */
     clientSecretKey: text("client_secret_key"),
+    /**
+     * GitHub only: the vault key naming the App's private key.
+     *
+     * The key *is* the credential — it signs the assertion an installation token is traded for — and it is bound
+     * to `connection_id` exactly as Slack's bot token is. A column of its own rather than reusing
+     * `bot_token_secret_key`, because a PEM under a column called "bot token" is a lie a later reader would act on.
+     */
+    appPrivateKeySecretKey: text("app_private_key_secret_key"),
+    /** GitHub only: the App's own numeric id, which its assertion is issued by. Public, and not a credential. */
+    providerAppId: text("provider_app_id"),
+    /**
+     * GitHub only: `all` or `selected`, as GitHub reported it when the installation was read back. A cache of
+     * GitHub's own answer, kept so a page can say which without a call; the repository list itself is not stored.
+     */
+    repositorySelection: text("repository_selection"),
     /**
      * The provider's own id for this application. Not a credential: it travels in the authorization URL the
      * operator's own browser follows, and for Teams it is also the audience every inbound token must name.
@@ -1905,8 +1928,9 @@ export const chatEndpoints = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
+    check("chat_endpoints_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email', 'github')`),
     check("chat_endpoints_status", sql`${t.status} in ('draft', 'active', 'paused', 'attention', 'archived')`),
+    check("chat_endpoints_repository_selection", sql`${t.repositorySelection} is null or ${t.repositorySelection} in ('all', 'selected')`),
     check("chat_endpoints_concurrency", sql`${t.concurrencyPolicy} in ('queue', 'drop')`),
     check("chat_endpoints_message_code", sql`${t.messageCode} in ('install_pending', 'listening', 'paused', 'token_rejected', 'last_event_failed', 'archived')`),
     /** The inbound URL resolves an endpoint by this and nothing else, so it has to be unique across every company. */
@@ -1953,7 +1977,7 @@ export const chatExternalPrincipals = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email')`),
+    check("chat_external_principals_provider", sql`${t.provider} in ('slack', 'discord', 'telegram', 'teams', 'email', 'github')`),
     check("chat_external_principals_kind", sql`${t.kind} in ('user', 'bot', 'app')`),
     uniqueIndex("chat_external_principals_external_uq").on(t.companyId, t.provider, t.providerAccountId, t.externalId),
   ],
@@ -2088,7 +2112,7 @@ export const chatDeliveries = hos.table(
     check("chat_deliveries_state", sql`${t.state} in ('received', 'filtered', 'processed', 'failed')`),
     check(
       "chat_deliveries_outcome_code",
-      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event')`,
+      sql`${t.outcomeCode} is null or ${t.outcomeCode} in ('delivered', 'at_mention_required', 'unlinked_person_refused', 'direct_messages_refused', 'group_chats_refused', 'endpoint_not_active', 'author_is_a_bot', 'unsupported_event', 'foreign_installation')`,
     ),
     /** The replay guard. A provider that retries an event it got no answer for must not produce a second task. */
     uniqueIndex("chat_deliveries_event_uq").on(t.endpointId, t.providerEventId),
