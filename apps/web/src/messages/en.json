@@ -964,6 +964,36 @@
       "gatewayFirst": "Gateway URL",
       "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in.",
       "waitingForSignIn": "Waiting for {name}. This closes itself once you are signed in."
+    },
+    "browse": {
+      "title": "Browse",
+      "subtitle": "{count, plural, =0 {Nothing to browse yet.} one {# service your agents could reach.} other {# services your agents could reach.}}",
+      "subtitleLoading": "Everything your agents could reach.",
+      "searchPlaceholder": "Search connectors…",
+      "searchLabel": "Search connectors",
+      "allSources": "All",
+      "allCategories": "Any category",
+      "source": {
+        "builtin": "Built in",
+        "composio": "Composio",
+        "arcade": "Arcade",
+        "mcp": "MCP server"
+      },
+      "category": {
+        "ai": "AI",
+        "analytics": "Analytics",
+        "commerce": "Commerce",
+        "communication": "Communication",
+        "content": "Content",
+        "data": "Data",
+        "developer": "Developer",
+        "productivity": "Productivity",
+        "other": "Other"
+      },
+      "connected": "Connected",
+      "noMatches": "Nothing matches “{q}”.",
+      "loadMore": "{remaining, plural, one {Show the last one} other {Show # more}}",
+      "loadingMore": "Loading…"
     }
   },
   "tools": {

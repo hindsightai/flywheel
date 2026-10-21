@@ -1,0 +1,152 @@
+import { z } from "zod";
+
+/**
+ * The connector catalogue: every service a company could reach, whatever it would reach it through.
+ *
+ * There are 1,576 of them, and they do not arrive from one place or carry the same metadata, which is the fact
+ * that shapes everything here:
+ *
+ * - **`builtin`** — definitions we write, the only tier with a full `methods[]` and a local brand asset.
+ * - **`composio`** — the toolkits a Composio account offers. Over fifteen hundred of them, and each is a name
+ *   and a slug and *nothing else*: no logo, no description, no category. The catalogue is mostly this tier, so
+ *   a card design that needs a logo is a card design that fails for most of the catalogue.
+ * - **`arcade`** — the apps an Arcade account offers. A couple of hundred, each with a logo URL of its own.
+ * - **`mcp`** — remote MCP servers a company can connect without a deal, each carrying the server URL and how
+ *   it authenticates.
+ *
+ * A service offered by two aggregators is one entry with two sources, merged on `identity` below.
+ */
+export const CONNECTOR_SOURCES = ["builtin", "composio", "arcade", "mcp"] as const;
+export const ConnectorSource = z.enum(CONNECTOR_SOURCES);
+export type ConnectorSource = z.infer<typeof ConnectorSource>;
+
+export const CONNECTOR_CATEGORIES = ["ai", "analytics", "commerce", "communication", "content", "data", "developer", "productivity", "other"] as const;
+export const ConnectorCategory = z.enum(CONNECTOR_CATEGORIES);
+export type ConnectorCategory = z.infer<typeof ConnectorCategory>;
+
+/**
+ * How much a connector's tools can do, in four steps rather than a sentence, because it is sorted and filtered
+ * on. S1 reads. S2 writes inside the service. S3 reaches people or money. S4 is destructive or administrative.
+ */
+export const CONNECTOR_RISK_TIERS = ["S1", "S2", "S3", "S4"] as const;
+export const ConnectorRiskTier = z.enum(CONNECTOR_RISK_TIERS);
+export type ConnectorRiskTier = z.infer<typeof ConnectorRiskTier>;
+
+export const CONNECTOR_AUTH_KINDS = ["oauth", "api_key", "none"] as const;
+export const ConnectorAuthKind = z.enum(CONNECTOR_AUTH_KINDS);
+export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKind>;
+
+/** One input a connect form asks for. `secret` fields go to the vault and are never read back. */
+export const ConnectorField = z
+  .object({
+    key: z.string().min(1).max(64),
+    label: z.string().min(1).max(120),
+    type: z.enum(["text", "password", "url", "select"]).default("text"),
+    required: z.boolean().default(true),
+    secret: z.boolean().default(false),
+    placeholder: z.string().max(200).optional(),
+    help: z.string().max(400).optional(),
+    options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  })
+  .meta({ id: "ConnectorField" });
+export type ConnectorField = z.infer<typeof ConnectorField>;
+
+/**
+ * One way to connect a service. A connector can have several — Slack by OAuth or by a bot token — and the method
+ * the operator picks is what decides the dialog: `oauth` is a sign-in, `api_key` renders these fields.
+ */
+export const ConnectorMethod = z
+  .object({
+    key: z.string().min(1).max(64),
+    label: z.string().min(1).max(120),
+    auth: ConnectorAuthKind,
+    transport: z.enum(["mcp_http", "local_stdio", "rest_api"]),
+    riskTier: ConnectorRiskTier.default("S2"),
+    /** Where the service lives, when it is the same address for everybody. Null where the operator supplies it. */
+    serverUrl: z.string().max(2048).nullable().default(null),
+    /** Shown in the address field where there is no default to prefill. */
+    serverUrlPlaceholder: z.string().max(200).optional(),
+    /** Header or query parameter a key is presented in, for `api_key` methods. */
+    keyPlacement: z.object({ location: z.enum(["header", "query"]), name: z.string().max(120), prefix: z.string().max(32).nullable().default(null) }).optional(),
+    fields: z.array(ConnectorField).max(12).default([]),
+    /** One or two sentences on when to pick this method over the connector's others. */
+    whenToUse: z.string().max(400).optional(),
+    docsUrl: z.string().max(2048).optional(),
+  })
+  .meta({ id: "ConnectorMethod" });
+export type ConnectorMethod = z.infer<typeof ConnectorMethod>;
+
+/**
+ * How a connector is drawn. `logo` and `darkLogo` are paths we serve, never a provider's own host: a catalogue
+ * that fetches fifteen hundred images from fifteen hundred origins at render time is a catalogue that leaks a
+ * browsing history and loads at the speed of the slowest of them. `remoteLogo` records where an aggregator said
+ * its art lives, so an ingestion can fetch it once; nothing renders from it.
+ */
+export const ConnectorBranding = z
+  .object({ logo: z.string().max(512).nullable().default(null), darkLogo: z.string().max(512).nullable().default(null), remoteLogo: z.string().max(2048).nullable().default(null) })
+  .meta({ id: "ConnectorBranding" });
+export type ConnectorBranding = z.infer<typeof ConnectorBranding>;
+
+export const ConnectorDefinition = z
+  .object({
+    /** The merge key: lower-case, a trailing " mcp"/" api" removed, and every non-alphanumeric dropped. */
+    identity: z.string().min(1).max(120),
+    slug: z.string().min(1).max(120),
+    name: z.string().min(1).max(120),
+    description: z.string().max(600).default(""),
+    categories: z.array(ConnectorCategory).default([]),
+    /** Every tier this service came from. Two aggregators offering the same service is one entry, not two. */
+    sources: z.array(ConnectorSource).min(1),
+    /** What each aggregator calls it, so a connect knows which toolkit to ask for. */
+    toolkits: z.record(z.string(), z.string()).default({}),
+    branding: ConnectorBranding,
+    methods: z.array(ConnectorMethod).default([]),
+    docsUrl: z.string().max(2048).nullable().default(null),
+    featured: z.boolean().default(false),
+  })
+  .meta({ id: "ConnectorDefinition" });
+export type ConnectorDefinition = z.infer<typeof ConnectorDefinition>;
+
+/** What the browse page reads. `connected` is folded in per company so a connected service can be marked. */
+export const ConnectorListItem = ConnectorDefinition.extend({ connected: z.boolean().default(false) }).meta({ id: "ConnectorListItem" });
+export type ConnectorListItem = z.infer<typeof ConnectorListItem>;
+
+/**
+ * A page of the catalogue. Fifteen hundred entries is too many to send at once and too many to scroll, so the
+ * page asks for what it is showing: a query, a source, a category, and a cursor.
+ */
+export const ConnectorPage = z
+  .object({
+    items: z.array(ConnectorListItem),
+    /** The whole catalogue's size under the current filters, so the page can say how many it is choosing from. */
+    total: z.number().int().nonnegative(),
+    nextCursor: z.number().int().nonnegative().nullable(),
+    /** How many there are per source and per category, for the filter chips to carry counts. */
+    sourceCounts: z.record(z.string(), z.number().int().nonnegative()),
+    categoryCounts: z.record(z.string(), z.number().int().nonnegative()),
+  })
+  .meta({ id: "ConnectorPage" });
+export type ConnectorPage = z.infer<typeof ConnectorPage>;
+
+/**
+ * The merge key, and the one piece of logic that has to agree between ingestion and lookup: the same service
+ * spelled two ways by two aggregators must land on one entry, or the catalogue shows it twice.
+ */
+const IDENTITY_ALIASES: Record<string, string> = {
+  closeio: "close",
+  microsoftexcel: "excel",
+  microsoftonedrive: "onedrive",
+  microsoftsharepoint: "sharepoint",
+  microsoftteams: "teams",
+  squareup: "square",
+  x: "twitter",
+  googledrive: "googledrive",
+};
+
+export function connectorIdentity(value: string): string {
+  const stripped = value
+    .toLowerCase()
+    .replace(/\s+(mcp|api)$/u, "")
+    .replace(/[^a-z0-9]/gu, "");
+  return IDENTITY_ALIASES[stripped] ?? stripped;
+}

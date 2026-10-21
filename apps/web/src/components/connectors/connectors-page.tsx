@@ -9,6 +9,7 @@ import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
 import { ConnectionCard } from "@/components/connectors/connection-card";
+import { ConnectorBrowse } from "@/components/connectors/connector-browse";
 import { NewConnectionDialog } from "@/components/connectors/new-connection-dialog";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -44,6 +45,7 @@ export function ConnectorsPage() {
         connected until one of them is, so a slow or failed connections query must not hide them.
       */}
       {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
+      <ConnectorBrowse companyId={company.id} />
       {connections.isPending ? (
         <TableSkeleton rows={3} />
       ) : connections.error ? (

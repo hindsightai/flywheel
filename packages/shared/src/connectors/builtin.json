@@ -1,0 +1,1350 @@
+{
+  "source": "hindsight-os/builtin",
+  "verifiedAt": "2026-10-21",
+  "connectors": [
+    {
+      "identity": "slack",
+      "slug": "slack",
+      "name": "Slack",
+      "description": "Post messages, read channels, and reach people where they already are.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "notion",
+      "slug": "notion",
+      "name": "Notion",
+      "description": "Read and write pages and databases in a Notion workspace.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "linear",
+      "slug": "linear",
+      "name": "Linear",
+      "description": "Issues, projects and cycles in Linear.",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "github",
+      "slug": "github",
+      "name": "GitHub",
+      "description": "Repositories, issues, pull requests and code review.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "gmail",
+      "slug": "gmail",
+      "name": "Gmail",
+      "description": "Read, draft and send mail from a Google account.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "googledrive",
+      "slug": "google-drive",
+      "name": "Google Drive",
+      "description": "Find, read and create files in Drive.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "googlesheets",
+      "slug": "google-sheets",
+      "name": "Google Sheets",
+      "description": "Read and write spreadsheet data.",
+      "categories": [
+        "productivity",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "googlecalendar",
+      "slug": "google-calendar",
+      "name": "Google Calendar",
+      "description": "Read availability and create events.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": true
+    },
+    {
+      "identity": "googledocs",
+      "slug": "google-docs",
+      "name": "Google Docs",
+      "description": "Read and write documents.",
+      "categories": [
+        "productivity",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "jira",
+      "slug": "jira",
+      "name": "Jira",
+      "description": "Issues, boards and workflows in Jira.",
+      "categories": [
+        "developer",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "confluence",
+      "slug": "confluence",
+      "name": "Confluence",
+      "description": "Spaces and pages in Confluence.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "asana",
+      "slug": "asana",
+      "name": "Asana",
+      "description": "Tasks and projects in Asana.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "trello",
+      "slug": "trello",
+      "name": "Trello",
+      "description": "Boards, lists and cards.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "clickup",
+      "slug": "clickup",
+      "name": "ClickUp",
+      "description": "Tasks, docs and goals in ClickUp.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mondaycom",
+      "slug": "monday",
+      "name": "monday.com",
+      "description": "Boards and items in monday.com.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "airtable",
+      "slug": "airtable",
+      "name": "Airtable",
+      "description": "Records and views in an Airtable base.",
+      "categories": [
+        "data",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "hubspot",
+      "slug": "hubspot",
+      "name": "HubSpot",
+      "description": "Contacts, deals and companies in HubSpot.",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "salesforce",
+      "slug": "salesforce",
+      "name": "Salesforce",
+      "description": "Accounts, opportunities and records in Salesforce.",
+      "categories": [
+        "commerce",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "stripe",
+      "slug": "stripe",
+      "name": "Stripe",
+      "description": "Payments, customers and subscriptions.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "shopify",
+      "slug": "shopify",
+      "name": "Shopify",
+      "description": "Products, orders and customers in a Shopify store.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "zendesk",
+      "slug": "zendesk",
+      "name": "Zendesk",
+      "description": "Tickets and customer conversations.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "intercom",
+      "slug": "intercom",
+      "name": "Intercom",
+      "description": "Conversations and contacts in Intercom.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "discord",
+      "slug": "discord",
+      "name": "Discord",
+      "description": "Messages and channels in a Discord server.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "telegram",
+      "slug": "telegram",
+      "name": "Telegram",
+      "description": "Messages through a Telegram bot.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "teams",
+      "slug": "microsoft-teams",
+      "name": "Microsoft Teams",
+      "description": "Messages and channels in Teams.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "outlook",
+      "slug": "outlook",
+      "name": "Outlook",
+      "description": "Mail and calendar in a Microsoft account.",
+      "categories": [
+        "communication",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "sharepoint",
+      "slug": "sharepoint",
+      "name": "SharePoint",
+      "description": "Sites, lists and documents.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "onedrive",
+      "slug": "onedrive",
+      "name": "OneDrive",
+      "description": "Files in a Microsoft account.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "dropbox",
+      "slug": "dropbox",
+      "name": "Dropbox",
+      "description": "Files and folders in Dropbox.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "box",
+      "slug": "box",
+      "name": "Box",
+      "description": "Files and folders in Box.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "figma",
+      "slug": "figma",
+      "name": "Figma",
+      "description": "Files, frames and comments in Figma.",
+      "categories": [
+        "content",
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "miro",
+      "slug": "miro",
+      "name": "Miro",
+      "description": "Boards and items in Miro.",
+      "categories": [
+        "content",
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "posthog",
+      "slug": "posthog",
+      "name": "PostHog",
+      "description": "Product analytics, events and feature flags.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mixpanel",
+      "slug": "mixpanel",
+      "name": "Mixpanel",
+      "description": "Events and funnels in Mixpanel.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "amplitude",
+      "slug": "amplitude",
+      "name": "Amplitude",
+      "description": "Product analytics and cohorts.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "googleanalytics",
+      "slug": "google-analytics",
+      "name": "Google Analytics",
+      "description": "Traffic, conversions and audiences.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "sentry",
+      "slug": "sentry",
+      "name": "Sentry",
+      "description": "Errors, issues and releases.",
+      "categories": [
+        "developer",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "datadog",
+      "slug": "datadog",
+      "name": "Datadog",
+      "description": "Metrics, logs and monitors.",
+      "categories": [
+        "developer",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "pagerduty",
+      "slug": "pagerduty",
+      "name": "PagerDuty",
+      "description": "Incidents and on-call schedules.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "vercel",
+      "slug": "vercel",
+      "name": "Vercel",
+      "description": "Deployments, projects and domains.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "cloudflare",
+      "slug": "cloudflare",
+      "name": "Cloudflare",
+      "description": "DNS, workers and zone settings.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "railway",
+      "slug": "railway",
+      "name": "Railway",
+      "description": "Services, deployments and variables.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "aws",
+      "slug": "aws",
+      "name": "AWS",
+      "description": "Resources across an AWS account.",
+      "categories": [
+        "developer",
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "snowflake",
+      "slug": "snowflake",
+      "name": "Snowflake",
+      "description": "Warehouses, databases and queries.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "bigquery",
+      "slug": "bigquery",
+      "name": "BigQuery",
+      "description": "Datasets and queries in BigQuery.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "postgresql",
+      "slug": "postgres",
+      "name": "PostgreSQL",
+      "description": "Query and inspect a Postgres database.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "supabase",
+      "slug": "supabase",
+      "name": "Supabase",
+      "description": "Database, auth and storage in a Supabase project.",
+      "categories": [
+        "data",
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mongodb",
+      "slug": "mongodb",
+      "name": "MongoDB",
+      "description": "Collections and documents.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "elasticsearch",
+      "slug": "elasticsearch",
+      "name": "Elasticsearch",
+      "description": "Indices and search.",
+      "categories": [
+        "data"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "anthropic",
+      "slug": "anthropic",
+      "name": "Anthropic",
+      "description": "Claude models through the Anthropic API.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "openai",
+      "slug": "openai",
+      "name": "OpenAI",
+      "description": "Models through the OpenAI API.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "huggingface",
+      "slug": "hugging-face",
+      "name": "Hugging Face",
+      "description": "Models, datasets and inference endpoints.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "perplexity",
+      "slug": "perplexity",
+      "name": "Perplexity",
+      "description": "Search-grounded answers.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "youtube",
+      "slug": "youtube",
+      "name": "YouTube",
+      "description": "Videos, channels and analytics.",
+      "categories": [
+        "content",
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "twitter",
+      "slug": "x",
+      "name": "X",
+      "description": "Posts and timelines.",
+      "categories": [
+        "communication",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "linkedin",
+      "slug": "linkedin",
+      "name": "LinkedIn",
+      "description": "Posts, pages and engagement.",
+      "categories": [
+        "communication",
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "buffer",
+      "slug": "buffer",
+      "name": "Buffer",
+      "description": "Scheduled social posts.",
+      "categories": [
+        "content"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "mailchimp",
+      "slug": "mailchimp",
+      "name": "Mailchimp",
+      "description": "Audiences and campaigns.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "twilio",
+      "slug": "twilio",
+      "name": "Twilio",
+      "description": "SMS, voice and verification.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "calendly",
+      "slug": "calendly",
+      "name": "Calendly",
+      "description": "Scheduled meetings and availability.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "zoom",
+      "slug": "zoom",
+      "name": "Zoom",
+      "description": "Meetings, recordings and transcripts.",
+      "categories": [
+        "communication"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "quickbooks",
+      "slug": "quickbooks",
+      "name": "QuickBooks",
+      "description": "Invoices, expenses and reports.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "xero",
+      "slug": "xero",
+      "name": "Xero",
+      "description": "Accounting records and invoices.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "featured": false
+    }
+  ]
+}

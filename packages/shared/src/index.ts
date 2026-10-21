@@ -17,6 +17,7 @@ export * from "./api/instance";
 export * from "./api/secrets";
 export * from "./api/tool-access";
 export * from "./api/aggregators";
+export * from "./api/connectors";
 export * from "./api/onboarding";
 export * from "./api/environments";
 export * from "./errors/describe";
