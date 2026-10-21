@@ -18,6 +18,12 @@ export interface AggregatorsServiceDeps {
   mcp: McpConnector;
   /** Where an authorization server sends the browser back. Derived from the instance's own public address. */
   publicUrl: string;
+  /**
+   * The SDK's OAuth orchestrator, injected so a test can stand in for it. Nothing here reimplements discovery,
+   * registration, PKCE or the exchange — this seam exists so the few decisions that *are* ours can be asserted
+   * without a live authorization server.
+   */
+  authFn?: typeof auth;
 }
 
 type Row = typeof aggregatorAccounts.$inferSelect;
@@ -32,6 +38,7 @@ function outcome(probe: AggregatorProbe): { status: AggregatorStatus; messageCod
 
 export function createAggregatorsService(deps: AggregatorsServiceDeps) {
   const { db } = deps;
+  const authFn = deps.authFn ?? auth;
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -206,7 +213,7 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       const state = newOAuthState();
 
       let authorizationUrl: URL | null = null;
-      const result = await auth(oauthProvider(companyId, provider, state, (value) => (authorizationUrl = value)), { serverUrl: url });
+      const result = await authFn(oauthProvider(companyId, provider, state, (value) => (authorizationUrl = value)), { serverUrl: url });
       // `AUTHORIZED` means stored tokens were still good; there is nothing for the operator to do but we have no
       // URL to send them to either, so say so rather than hand back an empty string.
       if (result === "AUTHORIZED" || !authorizationUrl) throw new ValidationError("This account is already signed in", { fields: [{ path: "provider", message: "Check the connection instead of signing in again" }] });
@@ -231,12 +238,14 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
       const url = row.url ?? AGGREGATOR_DESCRIPTORS[provider].defaultUrl;
       if (!url) throw new NotFoundError("No sign-in is in progress", {});
 
-      await auth(oauthProvider(row.companyId, provider, state), { serverUrl: url, authorizationCode: code });
+      await authFn(oauthProvider(row.companyId, provider, state), { serverUrl: url, authorizationCode: code });
       // The verifier was for this one authorization and is worthless now; the state with it.
       await deps.secrets.remove(row.companyId, oauthSecretKeys(provider).verifier).catch(() => undefined);
       await db.update(aggregatorAccounts).set({ oauthState: null, updatedAt: new Date() }).where(eq(aggregatorAccounts.id, row.id));
 
-      const account = await save(row.companyId, provider, url, row.userId, await checkOAuth(row.companyId, provider, url));
+      // "oauth" explicitly: `save` defaults to the key path, and an account saved as keyed after a sign-in offers
+      // the operator a Replace key button for a key that does not exist.
+      const account = await save(row.companyId, provider, url, row.userId, await checkOAuth(row.companyId, provider, url), "oauth");
       deps.log.info("aggregator account signed in", { companyId: row.companyId, provider, status: account.status });
       return { companyId: row.companyId, provider, account };
     },

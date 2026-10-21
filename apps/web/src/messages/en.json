@@ -940,7 +940,7 @@
       "disconnect": "Disconnect",
       "dialog": {
         "heading": "Connect {name}",
-        "description": "The key is stored in this company's vault and used by the server when it opens a session. It is never shown again, and never reaches an agent.",
+        "description": "Nothing you enter here reaches an agent. A key, if you use one, is stored in this company's vault and never shown again.",
         "apiKey": "{name} API key",
         "apiKeyPlaceholder": "Paste the key",
         "where": "Where do I find my key?",
@@ -962,7 +962,8 @@
       "signInHint": "Opens {name} in a new tab. Nothing to copy, and no key to make.",
       "useKeyInstead": "Use an API key instead",
       "gatewayFirst": "Gateway URL",
-      "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in."
+      "gatewayFirstHint": "Create a gateway in Arcade, choose its tools, and paste its URL. Then sign in.",
+      "waitingForSignIn": "Waiting for {name}. This closes itself once you are signed in."
     }
   },
   "tools": {

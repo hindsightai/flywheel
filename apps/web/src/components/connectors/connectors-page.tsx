@@ -23,7 +23,9 @@ export function ConnectorsPage() {
   const company = useCompany();
   const t = useTranslations("connectors");
   const connections = useToolConnections(company.id);
-  const aggregators = useAggregators(company.id);
+  // While an operator is away signing in, this page is the only thing that will notice they came back.
+  const [signingIn, setSigningIn] = useState(false);
+  const aggregators = useAggregators(company.id, { poll: signingIn });
   const [dialogOpen, setDialogOpen] = useState(false);
 
   return (
@@ -41,7 +43,7 @@ export function ConnectorsPage() {
         The aggregator accounts come first and never wait on the connection list: nothing below them can be
         connected until one of them is, so a slow or failed connections query must not hide them.
       */}
-      {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} /> : null}
+      {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
       {connections.isPending ? (
         <TableSkeleton rows={3} />
       ) : connections.error ? (

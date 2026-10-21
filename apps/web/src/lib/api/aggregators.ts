@@ -14,8 +14,17 @@ export async function fetchAggregators(companyId: string, signal?: AbortSignal) 
   return (await apiFetch(path(companyId), { schema: AggregatorAccountList, ...(signal ? { signal } : {}) })).items;
 }
 
-export function useAggregators(companyId: string) {
-  return useQuery({ queryKey: queryKeys.aggregators(companyId), queryFn: ({ signal }) => fetchAggregators(companyId, signal) });
+/**
+ * `poll` is on while a sign-in is in flight. The authorization finishes in a *different tab* — the callback
+ * reaches the server, not this page — so without asking, this one would sit on a dialog forever while the
+ * account behind it was already connected. Which is exactly what it did.
+ */
+export function useAggregators(companyId: string, options: { poll?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.aggregators(companyId),
+    queryFn: ({ signal }) => fetchAggregators(companyId, signal),
+    refetchInterval: options.poll ? 2000 : false,
+  });
 }
 
 /** Every mutation answers with the account as it now stands, so the list is replaced rather than re-fetched. */

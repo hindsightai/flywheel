@@ -3,7 +3,7 @@ import { aggregatorAccounts } from "@hindsight-os/db";
 import type { McpConnector, McpToolDescriptor } from "../mcp/client";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { createAggregatorsService } from "./aggregators";
+import { createAggregatorsService, type AggregatorsServiceDeps } from "./aggregators";
 import { classifyProbeFailure } from "./aggregator-providers";
 
 let ctx: TestContext;
@@ -42,8 +42,9 @@ const refuses = (message: string): McpConnector => async () => {
 
 const tools = (count: number): McpToolDescriptor[] => Array.from({ length: count }, (_, i) => ({ name: `TOOL_${i}`, description: "", inputSchema: {} }));
 
-const service = (mcp: McpConnector) =>
+const service = (mcp: McpConnector, authFn?: AggregatorsServiceDeps["authFn"]) =>
   createAggregatorsService({
+    ...(authFn ? { authFn } : {}),
     db: ctx.db,
     log: { info: () => undefined, warn: () => undefined },
     secrets: { put: ctx.services.secrets.put, readValue: ctx.services.secrets.readValue, remove: ctx.services.secrets.remove },
@@ -175,6 +176,34 @@ describe("connecting an aggregator account", () => {
     const mcp = stubMcp(() => tools(2));
     await service(mcp.connector).connect(company.id, "composio", { apiKey: "k" });
     expect(mcp.closedCount()).toBe(1);
+  });
+
+  /**
+   * A sign-in that saves itself as keyed is a card offering "Replace key" for a key that does not exist, and a
+   * recheck that goes looking in the vault for one. The default on `save` is the key path, so this is the one
+   * call that has to say otherwise.
+   */
+  it("records a completed sign-in as signed in, not as keyed", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    // The exchange itself is the SDK's; what is asserted here is what we record once it succeeds.
+    const svc = service(stubMcp(() => tools(8)).connector, async () => "AUTHORIZED");
+    await ctx.db.insert(aggregatorAccounts).values({
+      id: "01a15b19-adc6-7561-b70f-444cd9e32800",
+      companyId: company.id,
+      provider: "arcade",
+      secretKey: "ARCADE_API_KEY",
+      authKind: "oauth",
+      url: "https://api.arcade.dev/mcp/mine",
+      oauthState: "state-abc",
+      status: "not_connected",
+      messageCode: "not_connected",
+      messageParams: {},
+    });
+
+    const { account } = await svc.completeOAuth("state-abc", "code-xyz");
+    expect(account).toMatchObject({ authKind: "oauth", status: "connected", toolCount: 8 });
+    // The state is spent: a callback replayed with it must not find an account to finish a second time.
+    expect((await row(company.id))?.oauthState).toBeNull();
   });
 
   it("disconnecting takes the key out of the vault and the row with it", async () => {

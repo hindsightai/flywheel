@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import type { AggregatorAccount, AggregatorProvider } from "@hindsight-os/shared";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
@@ -37,7 +37,7 @@ const TONE: Record<AggregatorAccount["status"], "neutral" | "success" | "warning
  * one is connected. Both providers are always shown, connected or not: the page's job is to say what this company
  * *could* reach, and a provider you have not connected is the most important thing on it.
  */
-export function AggregatorAccounts({ companyId, accounts }: { companyId: string; accounts: AggregatorAccount[] }) {
+export function AggregatorAccounts({ companyId, accounts, onSigningInChange }: { companyId: string; accounts: AggregatorAccount[]; onSigningInChange?: ((signingIn: boolean) => void) | undefined }) {
   const t = useTranslations("connectors.accounts");
   return (
     <section className="flex flex-col gap-3">
@@ -47,14 +47,14 @@ export function AggregatorAccounts({ companyId, accounts }: { companyId: string;
       </div>
       <ul className="grid gap-3 sm:grid-cols-2">
         {accounts.map((account) => (
-          <AccountCard key={account.provider} companyId={companyId} account={account} />
+          <AccountCard key={account.provider} companyId={companyId} account={account} onSigningInChange={onSigningInChange} />
         ))}
       </ul>
     </section>
   );
 }
 
-function AccountCard({ companyId, account }: { companyId: string; account: AggregatorAccount }) {
+function AccountCard({ companyId, account, onSigningInChange }: { companyId: string; account: AggregatorAccount; onSigningInChange?: ((signingIn: boolean) => void) | undefined }) {
   const t = useTranslations("connectors.accounts");
   const toastError = useErrorToast();
   const check = useCheckAggregator(companyId);
@@ -100,7 +100,19 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
           </>
         ) : null}
       </div>
-      {dialogOpen ? <ConnectDialog companyId={companyId} provider={account.provider} name={name} currentUrl={account.url} currentUserId={account.userId} supportsOAuth={account.supportsOAuth} onOpenChange={setDialogOpen} /> : null}
+      {dialogOpen ? (
+        <ConnectDialog
+          companyId={companyId}
+          provider={account.provider}
+          name={name}
+          currentUrl={account.url}
+          currentUserId={account.userId}
+          supportsOAuth={account.supportsOAuth}
+          status={account.status}
+          onSigningInChange={onSigningInChange}
+          onOpenChange={setDialogOpen}
+        />
+      ) : null}
     </li>
   );
 }
@@ -110,7 +122,27 @@ function AccountCard({ companyId, account }: { companyId: string; account: Aggre
  * autocomplete off so a browser does not keep a copy, and the value is dropped from state the moment the dialog
  * closes — the key's home is the vault, which the server writes before it checks anything.
  */
-function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, supportsOAuth, onOpenChange }: { companyId: string; provider: AggregatorProvider; name: string; currentUrl: string | null; currentUserId: string | null; supportsOAuth: boolean; onOpenChange: (open: boolean) => void }) {
+function ConnectDialog({
+  companyId,
+  provider,
+  name,
+  currentUrl,
+  currentUserId,
+  supportsOAuth,
+  status,
+  onSigningInChange,
+  onOpenChange,
+}: {
+  companyId: string;
+  provider: AggregatorProvider;
+  name: string;
+  currentUrl: string | null;
+  currentUserId: string | null;
+  supportsOAuth: boolean;
+  status: AggregatorAccount["status"];
+  onSigningInChange?: ((signingIn: boolean) => void) | undefined;
+  onOpenChange: (open: boolean) => void;
+}) {
   const t = useTranslations("connectors.accounts.dialog");
   // The field labels and hints live one level up, beside the card's own copy, because they describe the provider
   // rather than the dialog.
@@ -125,11 +157,23 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, s
   // behind a link rather than in front of it. Arcade never asked Chris for a key; we should not either.
   const [showKeyForm, setShowKeyForm] = useState(!supportsOAuth);
   const startOAuth = useStartAggregatorOAuth(companyId);
+  // True from the moment the browser is sent to the provider until this account comes back connected. It drives
+  // the page's polling, because the authorization completes in another tab and nothing here would otherwise hear.
+  const [awaitingSignIn, setAwaitingSignIn] = useState(false);
+  useEffect(() => {
+    onSigningInChange?.(awaitingSignIn);
+    return () => onSigningInChange?.(false);
+  }, [awaitingSignIn, onSigningInChange]);
+  useEffect(() => {
+    // The whole point of the wait: the operator finished in the other tab, so get out of their way.
+    if (awaitingSignIn && status === "connected") close(false);
+  }, [awaitingSignIn, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = apiKey.trim().length > 0 && url.trim().length > 0 && (!needsUserId || userId.trim().length > 0) && !connect.isPending;
 
   const close = (next: boolean) => {
     if (!next) {
       setApiKey("");
+      setAwaitingSignIn(false);
       connect.reset();
     }
     onOpenChange(next);
@@ -171,19 +215,31 @@ function ConnectDialog({ companyId, provider, name, currentUrl, currentUserId, s
                   { provider, url: url.trim() },
                   {
                     // Opened here, in the click's own handler, so the browser treats it as the operator's doing.
-                    onSuccess: ({ authorizationUrl }) => window.open(authorizationUrl, "_blank", "noopener,noreferrer"),
+                    onSuccess: ({ authorizationUrl }) => {
+                      window.open(authorizationUrl, "_blank", "noopener,noreferrer");
+                      setAwaitingSignIn(true);
+                    },
                     onError: (err) => toastError(err),
                   },
                 )
               }
             >
-              {startOAuth.isPending ? help("signingIn", { name }) : help("signIn", { name })}
+              {startOAuth.isPending || awaitingSignIn ? help("signingIn", { name }) : help("signIn", { name })}
             </Button>
-            <p className="text-[12px] leading-[17px] text-muted-foreground">{help("signInHint", { name })}</p>
+            <p className="text-[12px] leading-[17px] text-muted-foreground">{awaitingSignIn ? help("waitingForSignIn", { name }) : help("signInHint", { name })}</p>
             {!showKeyForm ? (
-              <button type="button" className="self-start text-[12px] text-muted-foreground underline underline-offset-4" onClick={() => setShowKeyForm(true)}>
-                {help("useKeyInstead")}
-              </button>
+              <>
+                <button type="button" className="self-start text-[12px] text-muted-foreground underline underline-offset-4" onClick={() => setShowKeyForm(true)}>
+                  {help("useKeyInstead")}
+                </button>
+                {/* The sign-in path has no form, so it needs its own way out: a dialog whose only exit is the
+                    corner × is a dialog an operator gets stuck in, which is how this one was found. */}
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => close(false)}>
+                    {t("cancel")}
+                  </Button>
+                </DialogFooter>
+              </>
             ) : null}
           </div>
         ) : null}

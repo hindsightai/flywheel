@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
@@ -161,6 +161,51 @@ describe("the aggregator accounts", () => {
   });
 
   /** Both providers issue more than one kind of key and only one kind opens a session. Say which. */
+  /**
+   * The bug Chris hit. The authorization finishes in a *different tab* — the callback reaches the server, not
+   * this page — so the dialog sat open over an account that was already connected. The page polls while a
+   * sign-in is in flight, and this closes when the answer comes back.
+   */
+  it("closes itself once the sign-in lands, because it happened in another tab", async () => {
+    jest.spyOn(window, "open").mockImplementation(() => null);
+    const arcade = account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" });
+    const { rerender } = open(
+      [arcade],
+      [{ path: api(`/companies/${ids.company}/aggregators/arcade/oauth/start`), method: "POST", status: 200, body: { authorizationUrl: "https://api.arcade.dev/oauth/authorize" } }],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Gateway URL"), "https://api.arcade.dev/mcp/mine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sign in with Arcade" }));
+    expect(await screen.findByText(/Waiting for Arcade/)).toBeInTheDocument();
+
+    // What the poll would deliver: the same account, now connected.
+    rerender(<AggregatorAccounts companyId={ids.company} accounts={[{ ...arcade, status: "connected", messageCode: "connected", messageParams: { tools: 8 }, toolCount: 8 }]} />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  /** The page only polls while somebody is away signing in; a page that polls forever is a page nobody leaves open. */
+  it("asks the page to poll only while a sign-in is in flight", async () => {
+    jest.spyOn(window, "open").mockImplementation(() => null);
+    const states: boolean[] = [];
+    mockFetch([{ path: api(`/companies/${ids.company}/aggregators/arcade/oauth/start`), method: "POST", status: 200, body: { authorizationUrl: "https://api.arcade.dev/oauth/authorize" } }]);
+    renderWithProviders(
+      <AggregatorAccounts companyId={ids.company} accounts={[account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: null, supportsOAuth: true, authKind: "oauth" })]} onSigningInChange={(value) => states.push(value)} />,
+      { company: co },
+    );
+    // Nothing is reported before the dialog exists: the page's own default is not to poll.
+    expect(states).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Gateway URL"), "https://api.arcade.dev/mcp/mine");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sign in with Arcade" }));
+    await waitFor(() => expect(states.at(-1)).toBe(true));
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(states.at(-1)).toBe(false));
+  });
+
   it("names the kind of Composio key that works here", async () => {
     open([account()]);
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
