@@ -126,6 +126,8 @@ export const ids = {
   environment2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f21",
   lease: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f22",
   lease2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f23",
+  // P5b: the channels an outside person can reach an agent through.
+  endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";

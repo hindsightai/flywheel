@@ -1,0 +1,249 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useTranslations } from "next-intl";
+import type { Agent, ChatEndpoint } from "@hindsight-os/shared";
+import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { useAgents } from "@/lib/api/agents";
+import { useChatEndpoints, usePatchChatEndpoint, useStartSlackInstall } from "@/lib/api/chat-channels";
+import { useErrorToast } from "@/lib/api/errors";
+import { Field } from "@/components/field";
+import { ConnectorLogo } from "@/components/connectors/connector-logo";
+
+/** Where an operator gets the three things Slack asks them to copy out of their own app's settings page. */
+const SLACK_APP_URL = "https://api.slack.com/apps";
+
+const TONE: Record<ChatEndpoint["status"], "neutral" | "success" | "warning" | "destructive"> = {
+  draft: "neutral",
+  active: "success",
+  paused: "neutral",
+  attention: "warning",
+  archived: "neutral",
+};
+
+/**
+ * The channels this company has, and who answers them.
+ *
+ * Sits under the aggregator accounts because it answers a different question: not "what can my agents reach"
+ * but "where can my agents be reached". The agent's name is the headline of every card, because a channel is an
+ * inbound door and the one thing an operator must be able to see at a glance is who is behind it.
+ */
+export function ChatChannels({ companyId }: { companyId: string }) {
+  const t = useTranslations("connectors.channels");
+  const [installing, setInstalling] = useState(false);
+  const endpoints = useChatEndpoints(companyId, { poll: installing });
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[14px] font-medium text-foreground">{t("title")}</h2>
+          <p className="text-[13px] leading-[19px] text-muted-foreground">{t("subtitle")}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+          {t("add")}
+        </Button>
+      </div>
+      {endpoints.data && endpoints.data.length > 0 ? (
+        <ul className="flex flex-col gap-3">
+          {endpoints.data.map((endpoint) => (
+            <ChannelCard key={endpoint.id} companyId={companyId} endpoint={endpoint} />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[13px] leading-[19px] text-muted-foreground">{t("empty")}</p>
+      )}
+      {dialogOpen ? <InstallDialog companyId={companyId} onInstallingChange={setInstalling} installed={(endpoints.data ?? []).length} onOpenChange={setDialogOpen} /> : null}
+    </section>
+  );
+}
+
+function ChannelCard({ companyId, endpoint }: { companyId: string; endpoint: ChatEndpoint }) {
+  const t = useTranslations("connectors.channels");
+  const toastError = useErrorToast();
+  const patch = usePatchChatEndpoint(companyId);
+  const set = (field: "allowDirectMessages" | "requireAtMention" | "allowGroupChats" | "allowUnlinkedPeople", next: boolean) =>
+    patch.mutate({ id: endpoint.id, patch: { [field]: next } }, { onError: (err) => toastError(err) });
+
+  return (
+    <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
+      <div className="flex items-start gap-3">
+        <ConnectorLogo slug="slack" name={t("provider.slack")} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Who speaks here, said in the heading rather than in a detail row. It is the point of the card. */}
+            <span className="text-[14px] font-medium text-foreground">{t("speaksAs", { agent: endpoint.agentName })}</span>
+            <Badge variant={TONE[endpoint.status]}>{t(`status.${endpoint.status}`)}</Badge>
+          </div>
+          <p className="text-[13px] leading-[19px] text-muted-foreground">{endpoint.providerAccountLabel ? t("inWorkspace", { workspace: endpoint.providerAccountLabel }) : t("provider.slack")}</p>
+        </div>
+        <Switch
+          id={`channel-${endpoint.id}-live`}
+          checked={endpoint.status === "active"}
+          disabled={patch.isPending}
+          onCheckedChange={(next) => patch.mutate({ id: endpoint.id, patch: { status: next ? "active" : "paused" } }, { onError: (err) => toastError(err) })}
+          aria-label={t("live")}
+        />
+      </div>
+      <p className="text-[13px] leading-[19px] text-foreground">{t(`message.${endpoint.messageCode}`, { ...endpoint.messageParams })}</p>
+      {/*
+        The door. Four switches, each with the sentence that says what it lets in — `allowUnlinkedPeople` most of
+        all, because it is the one that decides whether somebody nobody here has vouched for can make these
+        agents work, and "allow unlinked people" on its own does not say that.
+      */}
+      <ul className="flex flex-col gap-2 border-t border-border/60 pt-3">
+        {(
+          [
+            ["allowUnlinkedPeople", endpoint.allowUnlinkedPeople],
+            ["requireAtMention", endpoint.requireAtMention],
+            ["allowDirectMessages", endpoint.allowDirectMessages],
+            ["allowGroupChats", endpoint.allowGroupChats],
+          ] as const
+        ).map(([field, value]) => (
+          <li key={field} className="flex items-start gap-3">
+            <Switch id={`channel-${endpoint.id}-${field}`} checked={value} disabled={patch.isPending} onCheckedChange={(next) => set(field, next)} />
+            <div className="min-w-0">
+              <Label htmlFor={`channel-${endpoint.id}-${field}`} className="text-[13px] text-foreground">
+                {t(`rule.${field}`)}
+              </Label>
+              <p className="text-[12px] leading-[17px] text-muted-foreground">{t(`ruleHint.${field}`)}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+/**
+ * The install. Three credentials and an agent, and the four rules chosen here rather than afterwards — a door is
+ * hung open or shut, and asking later means it is open in the meantime.
+ *
+ * The credential fields are `type="password"` with autocomplete off, the same as the one other place in this
+ * product where a credential is typed: a browser should keep no copy, and state is dropped when the dialog closes.
+ */
+function InstallDialog({ companyId, installed, onInstallingChange, onOpenChange }: { companyId: string; installed: number; onInstallingChange: (installing: boolean) => void; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations("connectors.channels.install");
+  const help = useTranslations("connectors.channels");
+  const toastError = useErrorToast();
+  const agents = useAgents(companyId);
+  const start = useStartSlackInstall(companyId);
+  const [agentId, setAgentId] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [signingSecret, setSigningSecret] = useState("");
+  const [requireAtMention, setRequireAtMention] = useState(true);
+  const [allowUnlinkedPeople, setAllowUnlinkedPeople] = useState(false);
+  const [allowDirectMessages, setAllowDirectMessages] = useState(true);
+  const [allowGroupChats, setAllowGroupChats] = useState(false);
+  const [awaiting, setAwaiting] = useState(false);
+
+  // The install finishes in Slack's own tab, so the page polls while we wait and closes when a channel appears.
+  useEffect(() => {
+    onInstallingChange(awaiting);
+    return () => onInstallingChange(false);
+  }, [awaiting, onInstallingChange]);
+  const [installedAtOpen] = useState(installed);
+  useEffect(() => {
+    if (awaiting && installed > installedAtOpen) close(false);
+  }, [awaiting, installed, installedAtOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selectable = (agents.data ?? []).filter((agent: Agent) => agent.status === "active");
+  const ready = agentId !== "" && clientId.trim() !== "" && clientSecret.trim() !== "" && signingSecret.trim() !== "" && !start.isPending;
+
+  const close = (next: boolean) => {
+    if (!next) {
+      setClientSecret("");
+      setSigningSecret("");
+      setAwaiting(false);
+      start.reset();
+    }
+    onOpenChange(next);
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready) return;
+    start.mutate(
+      { agentId, clientId: clientId.trim(), clientSecret: clientSecret.trim(), signingSecret: signingSecret.trim(), requireAtMention, allowUnlinkedPeople, allowDirectMessages, allowGroupChats },
+      {
+        // Opened in the submit handler, so the browser treats the window as the operator's own doing.
+        onSuccess: ({ authorizationUrl }) => {
+          window.open(authorizationUrl, "_blank", "noopener,noreferrer");
+          setAwaiting(true);
+        },
+        onError: (err) => toastError(err),
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("heading")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Field id="channel-agent" label={t("agent")} hint={t("agentHint")}>
+            <Select value={agentId} onValueChange={setAgentId}>
+              <SelectTrigger id="channel-agent">
+                <SelectValue placeholder={t("agentPlaceholder")} />
+              </SelectTrigger>
+              <SelectContent>
+                {selectable.map((agent: Agent) => (
+                  <SelectItem key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field id="channel-client-id" label={t("clientId")} hint={t("clientIdHint")}>
+            <Input id="channel-client-id" autoComplete="off" spellCheck={false} value={clientId} onChange={(event) => setClientId(event.target.value)} placeholder="1234567890.1234567890" />
+          </Field>
+          <Field id="channel-client-secret" label={t("clientSecret")}>
+            <Input id="channel-client-secret" type="password" autoComplete="off" spellCheck={false} value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} />
+          </Field>
+          <Field id="channel-signing-secret" label={t("signingSecret")} hint={t("signingSecretHint")}>
+            <Input id="channel-signing-secret" type="password" autoComplete="off" spellCheck={false} value={signingSecret} onChange={(event) => setSigningSecret(event.target.value)} />
+          </Field>
+          <ul className="flex flex-col gap-2 border-t border-border/60 pt-3">
+            {(
+              [
+                ["allowUnlinkedPeople", allowUnlinkedPeople, setAllowUnlinkedPeople],
+                ["requireAtMention", requireAtMention, setRequireAtMention],
+                ["allowDirectMessages", allowDirectMessages, setAllowDirectMessages],
+                ["allowGroupChats", allowGroupChats, setAllowGroupChats],
+              ] as const
+            ).map(([field, value, setValue]) => (
+              <li key={field} className="flex items-start gap-3">
+                <Switch id={`install-${field}`} checked={value} onCheckedChange={setValue} />
+                <div className="min-w-0">
+                  <Label htmlFor={`install-${field}`} className="text-[13px] text-foreground">
+                    {help(`rule.${field}`)}
+                  </Label>
+                  <p className="text-[12px] leading-[17px] text-muted-foreground">{help(`ruleHint.${field}`)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[12px] leading-[17px] text-muted-foreground">
+            <a href={SLACK_APP_URL} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
+              {t("where")}
+            </a>
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => close(false)}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" variant="gradient" disabled={!ready}>
+              {awaiting ? t("waiting") : start.isPending ? t("submitting") : t("submit")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

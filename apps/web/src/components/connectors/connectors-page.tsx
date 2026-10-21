@@ -8,6 +8,7 @@ import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
+import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
 import { NewConnectionDialog } from "@/components/connectors/new-connection-dialog";
@@ -45,6 +46,11 @@ export function ConnectorsPage() {
         connected until one of them is, so a slow or failed connections query must not hide them.
       */}
       {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
+      {/*
+        Channels answer the other half of this page's question. The accounts above say what the agents can reach;
+        this says where they can be reached, and which one of them answers when somebody knocks.
+      */}
+      <ChatChannels companyId={company.id} />
       <ConnectorBrowse companyId={company.id} />
       {connections.isPending ? (
         <TableSkeleton rows={3} />
