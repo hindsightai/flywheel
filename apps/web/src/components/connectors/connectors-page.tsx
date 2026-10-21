@@ -4,8 +4,10 @@ import { useState } from "react";
 import { Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
+import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { NewConnectionDialog } from "@/components/connectors/new-connection-dialog";
 import { useCompany } from "@/components/company-context";
@@ -21,6 +23,7 @@ export function ConnectorsPage() {
   const company = useCompany();
   const t = useTranslations("connectors");
   const connections = useToolConnections(company.id);
+  const aggregators = useAggregators(company.id);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   return (
@@ -34,6 +37,11 @@ export function ConnectorsPage() {
           </Button>
         }
       />
+      {/*
+        The aggregator accounts come first and never wait on the connection list: nothing below them can be
+        connected until one of them is, so a slow or failed connections query must not hide them.
+      */}
+      {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} /> : null}
       {connections.isPending ? (
         <TableSkeleton rows={3} />
       ) : connections.error ? (

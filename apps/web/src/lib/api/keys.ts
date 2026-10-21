@@ -60,6 +60,7 @@ export const queryKeys = {
   toolsForAgent: (companyId: string, agentId: string) => ["company", companyId, "tool-profiles", "effective", agentId] as const,
   secretsVault: (companyId: string) => ["company", companyId, "secrets"] as const,
   secretProviders: (companyId: string) => ["company", companyId, "secrets", "providers"] as const,
+  aggregators: (companyId: string) => ["company", companyId, "aggregators"] as const,
   secretVersions: (companyId: string, key: string) => ["company", companyId, "secrets", key, "versions"] as const,
   secretBindings: (companyId: string, key: string) => ["company", companyId, "secrets", key, "bindings"] as const,
   // P4a: the places work runs. Company-scoped like the rest, so one invalidation of ["company", id] refreshes

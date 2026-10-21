@@ -71,6 +71,13 @@
       "when": 1792502182411,
       "tag": "0009_environments_and_sandboxes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792547438572,
+      "tag": "0010_aggregator_accounts",
+      "breakpoints": true
     }
   ]
 }

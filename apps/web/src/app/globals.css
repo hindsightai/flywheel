@@ -7,3 +7,16 @@
 @source "../../../../packages/ui/src";
 
 @import "@hindsight-os/ui/tokens.css";
+
+/*
+ * Connector tiles. The component sets four custom properties and no colours of its own, so these two rules are
+ * the only place a logo's paint is decided — and the dark one can win, which an inline style would not allow.
+ */
+[data-connector-logo] {
+  background-color: var(--logo-tint);
+  color: var(--logo-ink);
+}
+.dark [data-connector-logo] {
+  background-color: var(--logo-tint-dark);
+  color: var(--logo-ink-dark);
+}

@@ -9,7 +9,7 @@ const co = company();
 const connections = (items: unknown[]): MockRoute[] => [{ path: api(`/companies/${ids.company}/tool-connections`), body: { items } }];
 const open = () => renderWithProviders(<ConnectorsPage />, { company: co });
 
-describe("the Apps page", () => {
+describe("the Connectors page", () => {
   it("shows each connection with its health and how many tools it offers", async () => {
     mockFetch(connections([toolConnection({ name: "Notion (team)", health: "healthy", toolCount: 12 })]));
     open();
