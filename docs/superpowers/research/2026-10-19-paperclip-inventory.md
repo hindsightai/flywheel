@@ -6,12 +6,40 @@ Shapes differ structurally: Paperclip UI is a Vite + React-Router SPA (`ui/src/A
 
 Status key: **exists** / **partial** / **missing**. HOS = Hindsight-OS.
 
+## A0. The shipped navigation, walked
+
+Everything below A1 was read out of Paperclip's source. On 2026-10-20 I walked a running instance instead — two companies, one of them (Media Network) in daily use with 25 agents, 28 routines and 230 tasks. Several A1 rows were wrong, and the shape of the product is not the shape of its route table.
+
+**The sidebar is twelve items**, not the thirty-odd routes A1 lists: a company switcher, then `New Task`, `Search`, `Dashboard`, `Inbox` (with a count badge) — then **WORK**: `Tasks`, `Projects`, `Routines`, `Artifacts` — then **ORG**: `Agents`, `Skills`, `Connectors`, `Audit`. Below that a `RECENT TASKS` list, and at the foot the signed-in identity (`BO Board`). Many routes in A1 are reachable but are not nav: they are tabs inside one of these twelve. Estimating from the route table overcounts the surfaces and undercounts how much each one carries.
+
+Three renames matter because they are what the operator reads:
+
+- `/activity` is **"Audit"**, not an activity feed, and it holds five tabs — Activity, Runs, Costs, Budgets, Timeline. A1 lists `/timeline`, `/costs` and `/activity/*` as four separate missing things. They are one page.
+- `/apps` is **"Connectors"**. We named ours Apps.
+- `/issues` is **"Tasks"** throughout the UI; only the URL says issues. (We already use Tasks.)
+
+**Routines is the finding that changes the roadmap.** It is a top-level nav item, and in the company that is actually being used it is how most work starts: 28 routines, each row carrying the owning agent, the project, the last run and its outcome, a `Run now` button, an on/off toggle and a `…` menu, with folders, Sort, Group, `Create routine` and `View all runs`. The task list even has a **`Hide routine runs`** filter, which exists because routine output otherwise fills it. We have routines in P6b, behind connectors and skills. In a live deployment they are closer to the engine than to a late nicety.
+
+| Surface | What is actually there | What A1 said | HOS |
+|---|---|---|---|
+| `Routines` | 28 routines. "Recurring work definitions that materialize into auditable execution tasks." Per row: name, project dot, owning agent, last run time + outcome, `Run now`, on/off toggle, `…`. Header: `View all runs`, `Create routine`, Sort, Group, `New folder`, and a dismissible "Group these routines into folders" nudge | "missing", filed in P6b with cases and pipelines | **missing** — and mis-prioritised. Most of the task list in a working company is routine output |
+| `Artifacts` | A card gallery of everything the agents produced, grouped by the task that produced it: thumbnail (image, video, text excerpt, or a typed placeholder), a count badge, the task key and title, "18 artifacts · Updated Oct 20, 2026". Filters All / Images / Videos / Documents / Text / Files, plus search and a grouping toggle | "`/artifacts`, `/board-chat` — Board-room chat + artifacts — missing" | **missing**. Two different surfaces that A1 collapsed into one row; this one is a media library and is the visible output of the whole system |
+| `Skills` | Sub-nav Installed / Discover / Sources, and under AUTHOR, My Skills. 23 installed. Each card: a colour tile, the skill name in monospace, its source path, a description, **"Enabled for 25 agents"**, an `Installed` pill. Sort by "Most agents", filter by Source, `New`, `New folder` | "missing", filed in P6b | **missing** — and load-bearing, not cosmetic. The company's operating doctrine lives here (`delegation-and-handoffs`, `operating-principles`, `review-protocol`, `channel-playbook`). An agent without them does not know how the business works |
+| `Agents` | Tabs All / Active / Paused / Error, a count, a list↔org-chart toggle, `New Agent`. Each row: avatar, name, **role and who it reports to** ("PM - DevRel Lead"), **the model id in monospace and the harness under it** (`claude-opus-5-5` / Claude Code, `gpt-6.1-sol` / Codex, `gpt-5.6-terra` / Codex), last activity, and a state pill (`idle`) | "partial: roster/hire/edit/retire only" — correct, but it missed what the roster row carries | **partial**. Our roster shows neither the model nor the harness, and `idle` is a fourth state we do not have beside active/paused/error. The org chart is a toggle here, not the separate `/org` page A1 implies |
+| `Audit` (`/activity`) | "Review what happened, inspect agent runs, and understand the costs and budget controls behind your organization." Five tabs: Activity, Runs, Costs, Budgets, Timeline. Activity has sub-tabs Activity / Agent Actions, filters for Agent, Responsible user, Action, Entity and a date range, and `Export CSV`. Each row is a sentence ("Chris Latimer Publisher changed status from in progress to done on MEDA-230"), a machine code pill (`issue.updated`, `environment.lease_released`, `routine_run`), **"on behalf of Board"**, and a **`View run`** link | four separate rows: `/timeline`, `/costs`, `/activity/*`, all missing | **partial**: per-task thread only. One page with five tabs, not four pages. `View run` on every row is the thing we lack most — every audit line is one click from the run that caused it |
+| `Audit → Costs` | Ranges Month to Date / Last 7 / Last 30 / Year to Date / All Time / Custom. Four cards: Inference spend ("0 tokens across request-scoped events"), Budget ("Open · No monthly cap configured"), Finance net ("debits · credits"), Finance events. Sub-tabs Overview / Providers / Billers / **Finance** | "`/costs` — Spend breakdowns — missing" | **missing**. Note Finance is a real-money ledger (debits, credits, billers) kept separately from inference spend — a distinction we do not make |
+| `Connectors` (`/apps`) | Sub-nav Browse / Review. Catalogue tabs **Paperclip / Composio / Arcade / Installed / All**, search, and a long list of providers each with a logo and `Connect`. First entry is "Assistant Connection (MCP) — Use your Paperclip organization from Codex, Claude, OpenCode, or another assistant" with `Open` | "partial (P5a) … the app store, the connect wizard and the gateway pages are P5b" | correct, but the label is **Connectors**, not Apps, and the aggregators are tabs in one catalogue rather than separate pages |
+| `Projects` | Thinner than A1 suggests: `Sort: Name`, `Add Project`, a "My Projects" group, and one card per project with description, task count and a status pill | "`/projects/:id/{overview,issues,workspaces,configuration,budget}` — partial: list/detail only" | exists, near enough. The five per-project tabs are not in the shipped nav |
+| `New Task` | **One box, not a form.** A popover: a `Project` chip, "Describe a task…", an attach `+`, an agent picker, a **model picker** (`Claude Opus 5.5`), and send | not recorded | **differs**: we ask for fields. This is the same principle as one-command install applied to task creation, and it is the kind of enhancement the project is allowed to make — it removes steps |
+| Task list controls | Group by Status / Responsible / Project / **Workspace** / **Parent Task** / None; a hierarchy on-off toggle that flattens subtasks; filters with quick filters (All / Active / Backlog / Done), seven statuses (In Progress, Todo, Backlog, In Review, Blocked, Done, Cancelled), a searchable Responsible list with "No responsible" and "Me", and **Visibility: `Live runs only` and `Hide routine runs`** | not recorded | **missing**. `Live runs only` is a second answer to the question P6a is asking — the task list itself can be the in-flight view |
+| Inline failure | "Couldn't load your connection status." + **`Try again`**, in place, where the status would have been | not recorded | **missing**, and it is the same rule as the stall sentence applied to the UI's own failures: say what did not work in one sentence and put the retry next to it |
+
 ## A1. Web UI routes and pages
 
 | Paperclip route (`ui/src/App.tsx`) | What it does | HOS status |
 |---|---|---|
 | `/dashboard`, `/dashboard/live` (`pages/Dashboard.tsx`, `DashboardLive.tsx`) | Company home: attention, live runs, stats. `ActiveAgentsPanel` lists up to four live runs, each with the agent, a status glyph, how long it has been going and a live transcript | partial: `/c/[slug]/overview` has counts, an inbox slice and up to six live run cards, polling every 5 s while anything is live. No `/dashboard/live` of its own, and the panel exists on this one page only — see A7's live-feedback rows |
-| `/timeline` (`pages/Timeline.tsx`) | Cross-entity chronological feed | missing |
+| `/timeline` (`pages/Timeline.tsx`) | Cross-entity chronological feed | missing — but see A0: it is a tab inside Audit, not a page of its own |
 | `/onboarding` (`lib/onboarding-route.ts`) | First-run wizard | partial: `/companies/new` creates a company only |
 | `/companies` (`pages/Companies.tsx`) | Multi-company list/switch | exists: `company-switcher.tsx`, `GET /api/v1/companies` |
 | `/company/settings` (+ ~20 subroutes) | Company settings hub | partial: single `/c/[slug]/settings` |
@@ -32,10 +60,10 @@ Status key: **exists** / **partial** / **missing**. HOS = Hindsight-OS.
 | `/inbox/{mine,recent,unread,blocked,all}`, `/inbox/requests` | Inbox views + join-request queue | partial: one inbox page, no filters, no join requests |
 | `/approvals/{pending,all}`, `/approvals/:id` | Approval queue + detail | missing |
 | `/activity`, `/activity/{runs,costs,budgets,timeline}` | Audit hub | partial: per-task thread only |
-| `/costs` | Spend breakdowns | missing |
-| `/artifacts`, `/board-chat` | Board-room chat + artifacts | missing |
+| `/costs` | Spend breakdowns | missing — a tab inside Audit; see A0 for what it holds, including a real-money Finance ledger kept apart from inference spend |
+| `/artifacts`, `/board-chat` | Board-room chat + artifacts | missing — two separate surfaces, wrongly collapsed into one row here. Artifacts is a top-level media gallery; see A0 |
 | `/decisions`, `/decisions/queues/:key` | Decision inbox/queues | missing |
-| `/routines`, `/routines/:id/:section` | Scheduled/triggered agent routines | missing |
+| `/routines`, `/routines/:id/:section` | Scheduled/triggered agent routines | missing — top-level nav, and the primary way work starts in a live company; see A0 and gap B13 |
 | `/cases`, `/pipelines/*`, `/review-queue`, `/status`, `/learnings` | Pipeline/case management, status cards | missing |
 | `/workspaces`, `/execution-workspaces/:id/{services,configuration,runtime-logs,issues,routines}` | Execution workspace detail | missing |
 | `/auth`, `/cli-auth`, `/board-claim/:token`, `/u/:userSlug` | Auth, CLI device login, user profiles | missing |
@@ -220,7 +248,9 @@ Paperclip, 290 tables, by cluster (every cluster not in the HOS list is missing)
 10. Thin onboarding: `create company` exists; `hire CEO → CEO hires` and the seeded first task do not.
 11. Thin inbox/notifications and search: one inbox list, no read state/archive/dismissal/badges/announcements; search is tasks-only.
 12. **No live feedback outside the page you are on.** Agent work moves with no toast, no sidebar signal, and no visible acknowledgement that an answer you just gave was delivered. Paperclip toasts on tasks you are personally involved in and keeps a live panel and sidebar badges; Hindsight-OS shows live runs on the Overview page and nowhere else. Found by walking the product: after answering the CEO's question the operator could not tell whether anything more was needed from them.
-13. Missing surfaces users browse for: activity/audit hub, timeline, routines, cases/pipelines, board chat/artifacts, per-agent chat, company export/import, instance settings.
+13. **Routines.** Listed below as one of the "missing surfaces users browse for", which understates it badly. See A0: in the company that is actually in daily use, 28 routines materialize most of the task list, and the task filter panel carries a `Hide routine runs` switch precisely because they dominate it. Recurring work is not a late feature of this product; it is how work starts.
+14. **No artifacts library.** Everything the agents make — images, videos, documents, text — is produced and then only reachable through the thread that produced it. Paperclip has a searchable gallery grouped by task with type filters. This is the visible output of the whole system and we have no page for it.
+15. Missing surfaces users browse for: audit hub (with its Runs / Costs / Budgets / Timeline tabs and a `View run` link on every row), cases/pipelines, board chat, per-agent chat, company export/import, instance settings.
 
 ## C. Adapter list and the agent-facing contract a runtime clone must reproduce
 
