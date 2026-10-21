@@ -1,6 +1,6 @@
 # Paperclip parity roadmap
 
-**Status:** P0, P1, P2, P3, P5a and P4a are shipped. **P5b is past half done** (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
+**Status:** P0, P1, P2, P3, P5a and P4a are shipped. **P5b is substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
 
@@ -186,8 +186,8 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 **What is left in P5b, in the order it is worth doing:**
 
-- **Channels**, which is the whole remaining half and the one the review criterion names: GitHub app and PR review ingestion, Slack, email (AgentMail), Discord, Telegram, Microsoft Teams, iMessage, voice, browser-use. None of it is started. An agent that cannot reach a person is an agent that can only act on things nobody asked for out loud.
-- **The MCP gateways**: outbound for agents with tokens and sessions, and the inbound public server with its OAuth device flow, consent, event subscriptions, mutation receipts and file tickets.
+- ~~**Channels**~~ *Six done 2026-10-21: Slack, GitHub (PR review), email (AgentMail), Discord, Telegram, Microsoft Teams.* One model, one door, one set of rules: `chat_endpoints` and friends, with a per-provider adapter supplying only how a request proves it came from that provider. **iMessage, voice and browser-use are not started.**
+- ~~**The MCP gateways**~~ *Both done: outbound (tokens and sessions) and the inbound public server 2026-10-21.* The inbound one acts as **the consenting user**, not as an agent and not as a new principal kind — it is handed a surface call rather than a service, so a tool call runs the same middleware, routes, governance and activity rows as that person clicking in the web app. Event subscriptions, mutation receipts, file tickets and the device-code grant are deferred and named in `services/public-mcp.ts`.
 - ~~**Zapier and Executor** as aggregators, alongside Composio and Arcade.~~ *Done 2026-10-21 (migration 0023).* Zapier needed a capability this product lacked: its credential **is** its address, so a credential can now be placed at `url`, the connector dials it from the vault, and `config` keeps only the origin — with an origin-agreement check, because the vault is a store and not an authority on where a connection points.
 - **The 67 self-serve MCP servers** tier of the catalogue, which carries each server's URL, auth mode and risk tier (A6).
 - The method-driven connect dialog for a service reached directly rather than through an aggregator. 18 of the 21 directly-reachable entries sign in over MCP OAuth, so this needs `createAggregatorOAuthProvider` generalised from an aggregator to any tool connection — it is already generic apart from its store — rather than anything new. (Per-app status on a card landed: item 5 above.)
