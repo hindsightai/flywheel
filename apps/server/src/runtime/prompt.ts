@@ -10,6 +10,14 @@ export interface PromptInput {
   thread: { author: string; body: string; createdAt: string }[];
   answers: AnsweredInteraction[];
   documents: { key: string; title: string; body: string }[];
+  /**
+   * P6b W12: the skills this agent has been given, requirements first.
+   *
+   * These are instructions, not data, and the prompt says so: the company's operating doctrine lives here,
+   * and an agent without it does not know how the business works. They sit above the task so what the
+   * company expects is read before what the task asks.
+   */
+  skills: { slug: string; description: string; body: string }[];
   memory: string[];
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
@@ -19,7 +27,7 @@ export interface PromptInput {
 export interface BuiltPrompt {
   prompt: string;
   systemPrompt: string;
-  metrics: { chars: number; memories: number; comments: number; documents: number };
+  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number };
 }
 
 /** Paperclip task-markdown.ts:74-82: fence user content with a backtick run longer than any inside it. */
@@ -143,6 +151,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
   }
+  if (input.skills.length > 0) {
+    // The one section that is instructions rather than data, and it says so. Each skill is its own
+    // sub-heading, named by its slug, so the agent can refer to it and a reader of the prompt can find it.
+    lines.push("", "## How this company works", "These skills are part of your instructions. Follow them.");
+    for (const skill of input.skills) lines.push("", `### Skill: ${skill.slug}`, skill.description, "", skill.body);
+  }
   if (input.memory.length > 0) {
     // Recalled memories were written by people and agents too: one fenced block of bullets, never bare lines.
     lines.push("", "## What you and your team already know", fence(input.memory.map((m) => `- ${m.replace(/\s+/g, " ").trim()}`).join("\n")));
@@ -188,5 +202,5 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   lines.push("", "Use this task context as the current assignment.");
   const prompt = lines.join("\n");
   const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, input.agent.charter.trim() ? `\n${input.agent.charter.trim()}` : ""].join("\n").trim();
-  return { prompt, systemPrompt, metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length } };
+  return { prompt, systemPrompt, metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length } };
 }

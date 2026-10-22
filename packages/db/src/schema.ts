@@ -139,7 +139,7 @@ export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist",
 export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal"]);
 
 // ---- P6b W4 labels, attachments, folders, assets ----
-export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "cases"]);
+export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "cases", "skills"]);
 
 // ---- P6b W6 artifacts ----
 export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
@@ -150,6 +150,12 @@ export const conversationState = hos.enum("conversation_state", ["waiting", "ans
 // ---- P6b W8 status cards ----
 export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
 export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
+
+// ---- P6b W12 skills ----
+/** Where a skill came from. `authored` here, `catalog` shipped with the product, `source` pulled from a git repository. */
+export const skillOrigin = hos.enum("skill_origin", ["authored", "catalog", "source"]);
+/** How a test run of a skill ended. */
+export const skillTestStatus = hos.enum("skill_test_status", ["queued", "running", "passed", "failed", "cancelled"]);
 
 // ---- P6b W11 cases and pipelines ----
 /**
@@ -3263,6 +3269,245 @@ export const summarySlotRevisions = hos.table(
   ],
 );
 
+
+// ---- P6b W12: skills — the company's operating doctrine, as files an agent reads ----
+
+/**
+ * A skill: a named set of instructions an agent is given.
+ *
+ * The inventory calls this load-bearing rather than cosmetic, and it is right: the company's operating
+ * doctrine lives here — how work is delegated, how a review is done, what the channel rules are — and an
+ * agent without it does not know how the business works. A skill is a directory with a `SKILL.md` at its
+ * root whose frontmatter names and describes it, plus whatever other files it needs; the body of `SKILL.md`
+ * is what reaches the prompt.
+ *
+ * `slug` is the name in the frontmatter and the address in the URL, unique per company.
+ */
+export const skills = hos.table(
+  "skills",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    origin: skillOrigin("origin").notNull().default("authored"),
+    /** The catalog entry or the source path it came from, so an update can find it again. Null when authored here. */
+    originRef: text("origin_ref"),
+    sourceId: uuid("source_id").references((): AnyPgColumn => skillSources.id, { onDelete: "set null" }),
+    /** Where the skill's files are kept. The current version's files are what the prompt reads. */
+    currentVersionId: uuid("current_version_id").references((): AnyPgColumn => skillVersions.id, { onDelete: "set null" }),
+    /** The frontmatter's own fields, kept so a search over tags needs no parse. */
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    license: text("license"),
+    /** Off keeps the skill without giving it to anybody; on is the default and a skill with no agents does nothing either way. */
+    enabled: boolean("enabled").notNull().default(true),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("skills_company_slug_uq").on(t.companyId, t.slug), index("skills_company_origin_idx").on(t.companyId, t.origin), actorPair("skills_created_by_pair", t.createdByKind, t.createdById)],
+);
+
+/**
+ * One version of a skill: a frozen set of files.
+ *
+ * Every edit makes a version rather than rewriting the current one, for the same reason documents keep
+ * revisions: an agent that was given the skill last week should be able to show what it read, and a change
+ * that broke something should be one click from undone.
+ */
+export const skillVersions = hos.table(
+  "skill_versions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    versionNumber: integer("version_number").notNull(),
+    /** The frontmatter's `version` field, when the author set one. The number above is ours and always moves. */
+    declaredVersion: text("declared_version"),
+    summary: text("summary"),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("skill_versions_skill_number_unique").on(t.skillId, t.versionNumber), check("skill_versions_number_positive", sql`${t.versionNumber} >= 1`), actorPair("skill_versions_author_pair", t.authorKind, t.authorId)],
+);
+
+/**
+ * A file in a version. `path` is relative to the skill root and `SKILL.md` must be one of them.
+ *
+ * Stored as text, not as assets: skills are prose and small scripts that a person edits in the studio and an
+ * agent reads in its prompt, and a blob store between those two would be a round trip that buys nothing.
+ */
+export const skillFiles = hos.table(
+  "skill_files",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => skillVersions.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("skill_files_version_path_unique").on(t.versionId, t.path), check("skill_files_path_relative", sql`${t.path} !~ '^/' and ${t.path} !~ '(^|/)\.\.(/|$)'`)],
+);
+
+/**
+ * Which agents a skill is given to.
+ *
+ * This is the "Enabled for 25 agents" on the card, and it is the join that puts a skill into a prompt: at
+ * run time the executor reads the enabled skills of the running agent and renders their `SKILL.md` bodies.
+ */
+export const agentSkills = hos.table(
+  "agent_skills",
+  {
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.skillId] }), index("agent_skills_skill_idx").on(t.skillId)],
+);
+
+/** One star per person per skill: what "Most useful" sorts by. */
+export const skillStars = hos.table(
+  "skill_stars",
+  {
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.skillId, t.userId] })],
+);
+
+export const skillComments = hos.table(
+  "skill_comments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("skill_comments_skill_idx").on(t.skillId, t.createdAt), actorPair("skill_comments_author_pair", t.authorKind, t.authorId)],
+);
+
+/**
+ * A git repository skills are pulled from.
+ *
+ * The credential is a **vault key**, never a value: the secret lives in the company's vault like every other
+ * one, and a source row holds the name of the key it reads. Clone and fetch shell out to `git` with an
+ * argument array, into a directory under the instance data dir, and the credential reaches `git` through a
+ * short-lived askpass helper so it is never on a command line or in a log.
+ */
+export const skillSources = hos.table(
+  "skill_sources",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    remoteUrl: text("remote_url").notNull(),
+    branch: text("branch").notNull().default("main"),
+    /** A path inside the repository where the skills live. Empty is the root. */
+    subpath: text("subpath").notNull().default(""),
+    credentialKey: text("credential_key"),
+    lastRefreshedAt: tz("last_refreshed_at"),
+    lastCommit: text("last_commit"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("skill_sources_company_idx").on(t.companyId)],
+);
+
+/**
+ * A saved input for trying a skill, and the record of each try.
+ *
+ * A test run hands the skill plus the input to the company's harness in a one-off run that writes no task.
+ * It is the studio's "does this do what I meant" button, and the run row is what the studio shows back.
+ */
+export const skillTestInputs = hos.table(
+  "skill_test_inputs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    /** What a good answer should contain, checked as substrings. Empty means "just show me". */
+    expects: jsonb("expects").$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("skill_test_inputs_skill_idx").on(t.skillId)],
+);
+
+export const skillTestRuns = hos.table(
+  "skill_test_runs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").references(() => skillVersions.id, { onDelete: "set null" }),
+    inputId: uuid("input_id").references(() => skillTestInputs.id, { onDelete: "set null" }),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    status: skillTestStatus("status").notNull().default("queued"),
+    /**
+     * The task the test runs on, and the harness run that does the work.
+     *
+     * A test run is a real task on the agent with the skill forced in: the same wake, the same executor,
+     * the same finaliser as any other work, because a test that ran through a different path would prove
+     * only that the different path works. The task is deleted when the test run is.
+     */
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    runId: uuid("run_id"),
+    output: text("output"),
+    /** Which of the expected substrings the output contained. */
+    checks: jsonb("checks").$type<{ expected: string; found: boolean }[]>().notNull().default([]),
+    error: text("error"),
+    startedAt: tz("started_at"),
+    finishedAt: tz("finished_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("skill_test_runs_skill_idx").on(t.skillId, t.createdAt)],
+);
+
+/**
+ * The company's rule about which skills an agent may be given.
+ *
+ * Paperclip's `company-skill-policy`: a list of allowed origins and an optional allowlist of slugs. An empty
+ * policy allows everything, which is the default — the policy exists for the company that wants to say
+ * "only what we wrote ourselves" and must not be a step for the one that does not.
+ */
+export const skillPolicies = hos.table("skill_policies", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  allowedOrigins: jsonb("allowed_origins").$type<string[]>().notNull().default(["authored", "catalog", "source"]),
+  /** Null allows any slug; a list allows only those. */
+  allowedSlugs: jsonb("allowed_slugs").$type<string[] | null>(),
+  updatedAt: updatedAt(),
+});
 
 // ---- P6b W11: cases, and the pipelines they move through ----
 

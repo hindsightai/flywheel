@@ -69,6 +69,8 @@ export interface ExecutorDeps {
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
+  /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
+  skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
@@ -294,6 +296,14 @@ export function createExecutor(deps: ExecutorDeps) {
         })
       : [];
     const kind = agent.harness?.kind ?? "process";
+    // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
+    // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
+    const skills = deps.skills
+      ? await deps.skills.forAgent(run.companyId, agent.id).catch((err) => {
+          log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+          return [];
+        })
+      : [];
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
@@ -316,6 +326,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
+      skills,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",

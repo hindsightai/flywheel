@@ -45,6 +45,7 @@ import { decisionRoutes } from "./routes/decisions";
 import { annotationRoutes } from "./routes/annotations";
 import { pipelineRoutes } from "./routes/pipelines";
 import { routineRoutes } from "./routes/routines";
+import { skillRoutes } from "./routes/skills";
 import { statusCardRoutes } from "./routes/status-cards";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
@@ -87,6 +88,9 @@ import { createAnnotationService } from "./services/annotations";
 import { createFireLimiter } from "./services/fire-limit";
 import { createPipelineService } from "./services/pipelines";
 import { createRoutineService } from "./services/routines";
+import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
+import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { createSkillService } from "./services/skills";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
 import { createAttentionService } from "./services/attention";
@@ -156,6 +160,10 @@ export type AppDeps = HealthDeps & {
   registry?: AdapterRegistry | undefined;
   /** Same shape, same reason, for sandbox providers: a test hands in its own fake so it can assert what the provider was asked to do. */
   providers?: ProviderRegistry | undefined;
+  /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
+  skillGit?: SkillGit | undefined;
+  /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
+  skillCatalog?: (() => CatalogSkill[]) | undefined;
   /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
   harnessProbes?: HarnessProbeDeps | undefined;
   /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
@@ -440,13 +448,19 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
   // task service the same way routines are.
   const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks });
+  /**
+   * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
+   * instance directory and hands a source's credential to git through an askpass helper, never an argument.
+   */
+  const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
+  const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
@@ -489,12 +503,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await routines.sweep(now);
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -561,6 +575,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
+  app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));

@@ -12,7 +12,7 @@ import { newId } from "./ids";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
-  "agent_action_audit", "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents",
+  "agent_action_audit", "agent_api_keys", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
   "aggregator_accounts", "announcement_dismissals", "announcements", "approval_comments", "approvals", "artifacts",
   "assets", "board_api_keys", "budget_incidents", "budget_policies", "budget_reservations", "case_attachments", "case_blockers", "case_events", "case_labels", "case_task_links", "cases",
   "chat_conversations",
@@ -30,7 +30,8 @@ export const EXPECTED_TABLES = [
   "principal_permission_grants", "projects",
   "public_mcp_clients", "public_mcp_grants", "public_mcp_requests", "public_mcp_tokens", "queued_comments", "resource_memberships", "routine_revisions", "routine_runs", "routine_triggers", "routines", "run_events", "run_logs",
   "run_usage_receipts", "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs",
-  "sessions", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
+  "sessions", "skill_comments", "skill_files", "skill_policies", "skill_sources", "skill_stars", "skill_test_inputs",
+  "skill_test_runs", "skill_versions", "skills", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
   "task_activity", "task_approvals", "task_attachments", "task_blockers", "task_checkouts", "task_comments",
   "task_inbox_archives", "task_inbox_dismissals", "task_interactions", "task_labels", "task_read_states",
   "task_relations", "tasks", "tool_access_audit_events", "tool_action_requests", "tool_applications",
