@@ -141,6 +141,9 @@ export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal
 // ---- P6b W4 labels, attachments, folders, assets ----
 export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts"]);
 
+// ---- P6b W6 artifacts ----
+export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -3026,4 +3029,51 @@ export const companyNotes = hos.table(
     createdAt: createdAt(),
   },
   (t) => [index("company_notes_company_created_idx").on(t.companyId, t.createdAt)],
+);
+
+
+// ---- P6b W6: what the agents actually produced ----
+
+/**
+ * One thing an agent made, as the gallery shows it.
+ *
+ * A row of its own rather than a view over `assets`, because not every artifact is an uploaded file: a
+ * written report is a `document`, and a short answer is `text` with no bytes anywhere. The three cases are
+ * the three nullable columns, exactly one of which is set — which the check below states rather than trusts.
+ *
+ * `produced_by_run_id` is the point of the table. An artifact is evidence that a run did something, and the
+ * gallery's whole value is being able to look at the output and get to the run that made it.
+ */
+export const artifacts = hos.table(
+  "artifacts",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    kind: artifactKind("kind").notNull(),
+    title: text("title").notNull(),
+    /** Set for `image`, `video` and `file`: the bytes. */
+    assetId: uuid("asset_id").references(() => assets.id, { onDelete: "cascade" }),
+    /** Set for `document`: a keyed document with revisions. */
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "cascade" }),
+    /** Set for `text`: the artifact *is* the text, and there is nothing else to point at. */
+    body: text("body"),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    producedByRunId: uuid("produced_by_run_id").references(() => runs.id, { onDelete: "set null" }),
+    producedByAgentId: uuid("produced_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("artifacts_company_created_idx").on(t.companyId, t.createdAt),
+    index("artifacts_task_idx").on(t.companyId, t.taskId),
+    /**
+     * Exactly one of the three, and the right one for the kind. A row with both an asset and a body is a row
+     * two parts of the product would render differently, which is the kind of thing that is discovered by a
+     * user seeing the wrong thing rather than by a test.
+     */
+    check(
+      "artifacts_one_source",
+      sql`(case when ${t.assetId} is not null then 1 else 0 end + case when ${t.documentId} is not null then 1 else 0 end + case when ${t.body} is not null then 1 else 0 end) = 1`,
+    ),
+    check("artifacts_kind_source", sql`(${t.kind} = 'document') = (${t.documentId} is not null) and (${t.kind} = 'text') = (${t.body} is not null)`),
+  ],
 );

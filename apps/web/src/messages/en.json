@@ -30,6 +30,7 @@
     "tasks": "Tasks",
     "projects": "Projects",
     "goals": "Goals",
+    "artifacts": "Artifacts",
     "activity": "Activity",
     "costs": "Costs",
     "tools": "Tools",
@@ -2058,5 +2059,28 @@
     "emptyHint": "Actions appear here as agents take them.",
     "more": "Load more",
     "loading": "Loading…"
+  },
+  "artifacts": {
+    "title": "Artifacts",
+    "subtitle": "Everything the agents produced.",
+    "all": "All",
+    "kind": {
+      "image": "Images",
+      "video": "Videos",
+      "document": "Documents",
+      "text": "Text",
+      "file": "Files"
+    },
+    "search": "Search artifacts",
+    "searchPlaceholder": "Search",
+    "group": "Group by task",
+    "ungroup": "Show as one list",
+    "noTask": "Not from a task",
+    "count": "{count} artifacts",
+    "empty": "Nothing produced yet",
+    "emptyHint": "What your agents make will appear here.",
+    "download": "Download",
+    "viewRun": "View run",
+    "remove": "Remove {title}"
   }
 }

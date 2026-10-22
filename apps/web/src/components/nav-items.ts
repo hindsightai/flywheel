@@ -1,6 +1,6 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "overview" | "agents" | "connectors" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "settings";
+export type NavId = "inbox" | "approvals" | "overview" | "agents" | "connectors" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -23,6 +23,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "tasks", icon: ListChecks, group: "company", segment: "tasks" },
   { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
   { id: "goals", icon: Target, group: "company", segment: "goals" },
+  // P6b W6: the visible output of the whole system, beside the work that produced it.
+  { id: "artifacts", icon: Images, group: "company", segment: "artifacts" },
   { id: "activity", icon: Activity, group: "company", segment: "activity" },
   { id: "costs", icon: Coins, group: "company", segment: "costs" },
   { id: "tools", icon: ShieldCheck, group: "system", segment: "tools" },

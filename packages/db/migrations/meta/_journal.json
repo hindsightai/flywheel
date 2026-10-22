@@ -232,6 +232,13 @@
       "when": 1792652028114,
       "tag": "0032_company_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1792653288612,
+      "tag": "0033_artifacts",
+      "breakpoints": true
     }
   ]
 }

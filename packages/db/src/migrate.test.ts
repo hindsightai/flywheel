@@ -13,8 +13,8 @@ import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
   "agent_action_audit", "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents",
-  "aggregator_accounts", "announcement_dismissals", "announcements", "approval_comments", "approvals", "assets",
-  "board_api_keys", "budget_incidents", "budget_policies", "budget_reservations", "chat_conversations",
+  "aggregator_accounts", "announcement_dismissals", "announcements", "approval_comments", "approvals", "artifacts",
+  "assets", "board_api_keys", "budget_incidents", "budget_policies", "budget_reservations", "chat_conversations",
   "chat_deliveries", "chat_endpoints", "chat_external_principals", "chat_identity_links", "chat_message_links",
   "cli_auth_challenges", "companies", "company_members", "company_notes", "company_onboarding",
   "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",

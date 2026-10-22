@@ -319,19 +319,27 @@ spreadsheet never executes a cell. One test per injection character.
 
 ---
 
-# W6 — Artifacts and board chat
+# W6 — Artifacts  ✅ **Done 2026-10-22** (board chat moved into W7)
 
-**Tables (3).** `artifacts`, `board_chat_sessions`, `board_chat_messages`. Migration `0031_artifacts_and_board_chat.sql`.
+**Tables (1), not three.** `artifacts`. Migration `0033_artifacts.sql`.
 
-**Endpoints (5).** `GET /companies/{id}/artifacts`, `GET /artifacts/{id}`, `GET /artifacts/{id}/content`,
-`POST /board/chat/stream` (SSE), `GET /companies/{id}/board/chat/sessions`.
+**The scope changed once the specification was read properly, and this is the change.** Paperclip's board
+chat spawns the `claude` CLI with a board skill and persists the conversation to a standing "Board
+Operations" issue. That is not a new subsystem — it is *exactly* W7's agent conversation (a task carrying
+`conversationAgentId`/`conversationUserId`, gated on an experimental flag) pointed at the company's CEO. So
+`board_chat_sessions` and `board_chat_messages` would have been a second message store beside the task
+thread, with its own read state, attachments and streaming to keep in step. Board chat ships as part of W7
+instead, and W6 is the artifact gallery, which had nothing.
 
-**Pages (2).** `/c/[slug]/artifacts` (a media gallery, not a list) and `/c/[slug]/board-chat`.
+**Endpoints (4).** `GET|POST /companies/{id}/artifacts`, `GET|DELETE /companies/{id}/artifacts/{id}`.
 
-Board chat streams over the same SSE plumbing P6a built for `/companies/{id}/events/stream`, including its
-`typeof EventSource === "undefined"` guard.
+**Pages (1).** `/c/[slug]/artifacts` — a card gallery with kind filters, search and a grouping toggle, in the
+sidebar beside the work that produced it.
 
-- [ ] W6.1–W6.4; gate; commit.
+- [x] W6.1 `artifacts` with three sources and exactly one set, stated by two check constraints.
+- [x] W6.2 The gallery: flat and grouped in one response, kind filters, search over title, task and text.
+- [x] W6.3 Provenance from the caller, never the body — asserted against the contract's own shape.
+- [x] W6.4 The page, with `View run` on every artifact that has one. Gate; commit.
 
 ---
 
