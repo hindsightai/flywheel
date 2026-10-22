@@ -120,4 +120,7 @@ export const queryKeys = {
   /** The prefix of every folder kind, so one invalidation refreshes all three. */
   foldersRoot: (companyId: string) => ["company", companyId, "folders"] as const,
   folders: (companyId: string, kind: string) => ["company", companyId, "folders", kind] as const,
+  // P6b W5: the audit hub.
+  agentActions: (companyId: string, result: string) => ["company", companyId, "agent-actions", result] as const,
+  timeline: (companyId: string) => ["company", companyId, "timeline"] as const,
 };

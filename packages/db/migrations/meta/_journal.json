@@ -218,6 +218,20 @@
       "when": 1792650596805,
       "tag": "0030_labels_attachments_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1792651899382,
+      "tag": "0031_agent_action_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1792652028114,
+      "tag": "0032_company_notes",
+      "breakpoints": true
     }
   ]
 }
