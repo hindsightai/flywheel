@@ -73,6 +73,19 @@ jest.mock("@/i18n/navigation", () => ({
   getPathname: ({ href }: { href: string }) => href,
 }));
 
+/**
+ * `next/navigation`, which a few client components read directly for the path and the query.
+ *
+ * Mocked rather than left to the real module because `useSearchParams` returns null outside a rendered
+ * route, which is every test — and a component that reads the current tab from the URL should be testable
+ * by setting the URL, not by mounting a router.
+ */
+jest.mock("next/navigation", () => ({
+  usePathname: () => globalThis.__hosTestPathname ?? "/",
+  useSearchParams: () => new URLSearchParams(globalThis.__hosTestSearch ?? ""),
+  useRouter: () => mockRouter,
+}));
+
 // Server components read the last-company cookie; a test sets globalThis.__hosTestCookies.
 jest.mock("next/headers", () => ({
   cookies: async () => ({

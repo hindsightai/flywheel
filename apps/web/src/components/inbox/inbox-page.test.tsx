@@ -123,3 +123,61 @@ describe("InboxPage", () => {
     expect(rows[1]).toHaveTextContent("stopped 1h");
   });
 });
+
+/**
+ * The five views.
+ *
+ * The tab lives in the URL rather than in component state, so it survives a reload and can be linked to —
+ * "look at the blocked tab" is a thing one person says to another, and a tab that forgets itself makes that
+ * sentence useless.
+ */
+describe("InboxPage views", () => {
+  afterEach(() => {
+    globalThis.__hosTestSearch = undefined;
+  });
+
+  it("offers all five, and marks the one being shown", async () => {
+    mockFetch(routes());
+    renderWithProviders(<InboxPage />, { company: company() });
+    for (const label of ["All", "Mine", "Recent", "Unread", "Blocked"]) expect(await screen.findByRole("button", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("reads the view out of the URL, and asks the server for that one", async () => {
+    globalThis.__hosTestSearch = "view=blocked";
+    mockFetch([{ path: `${base}/inbox?view=blocked`, body: { items: [], unreadCount: 0, decisions: [] } }, ...routes()]);
+    renderWithProviders(<InboxPage />, { company: company() });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox?view=blocked"), expect.anything()));
+    expect(screen.getByRole("button", { name: /^Blocked/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  /** `?view=all` is noise in every log line, and the request it names is the one everybody makes. */
+  it("leaves the default off the URL rather than sending ?view=all", async () => {
+    mockFetch(routes());
+    renderWithProviders(<InboxPage />, { company: company() });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox"), expect.anything()));
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("view=all"), expect.anything());
+  });
+
+  it("falls back to all for a view nobody defined, rather than asking the server for it", async () => {
+    globalThis.__hosTestSearch = "view=whatever";
+    mockFetch(routes());
+    renderWithProviders(<InboxPage />, { company: company() });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox"), expect.anything()));
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("view=whatever"), expect.anything());
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  /** A count that appears as 0 and then becomes 4 is worse than one that appears once. */
+  it("counts only the two tabs worth scanning, and only once the counts are known", async () => {
+    mockFetch([
+      { path: `${base}/sidebar-badges`, body: { inbox: 5, approvals: 0, decisions: 1, blocked: 2, failedRuns: 0, joinRequests: 0 } },
+      ...routes(),
+    ]);
+    renderWithProviders(<InboxPage />, { company: company() });
+    // Awaited on the count itself: the tabs render before the badges arrive, so finding the button proves nothing.
+    await waitFor(() => expect(within(screen.getByRole("button", { name: /^Blocked/ })).getByText("2")).toBeInTheDocument());
+    expect(within(screen.getByRole("button", { name: /^Unread/ })).getByText("4")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent(/^All$/);
+  });
+});

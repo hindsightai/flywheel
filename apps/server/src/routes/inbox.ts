@@ -1,13 +1,16 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Inbox } from "@hindsight-os/shared";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { Inbox, InboxView } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { AttentionService } from "../services/attention";
 import type { InboxService } from "../services/inbox";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface InboxRouteDeps {
   inbox: InboxService;
+  /** Archiving lives on the attention service because it is a property of the person, not of the task. */
+  attention: Pick<AttentionService, "archive" | "unarchive">;
   principal: PrincipalResolver;
 }
 
@@ -16,11 +19,47 @@ const listRoute = createRoute({
   path: "/api/v1/companies/{companyId}/inbox",
   tags: ["Inbox"],
   summary: "Work that needs the current user: assigned open tasks and every task in review, each with a reason and an unread flag; dismissed tasks wait for new activity",
-  request: { params: CompanyIdParam },
+  request: { params: CompanyIdParam, query: z.object({ view: InboxView.default("all") }) },
   responses: {
     200: { description: "Inbox", content: { "application/json": { schema: Inbox } } },
     404: errorResponse("Company not found"),
   },
+});
+
+const archivedRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/inbox/archived",
+  tags: ["Inbox"],
+  summary: "What the current user has put away for good",
+  request: { params: CompanyIdParam },
+  responses: { 200: { description: "Archived", content: { "application/json": { schema: Inbox } } }, 404: errorResponse("Company not found") },
+});
+
+const archiveRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/inbox-archive",
+  tags: ["Inbox"],
+  summary: "Put a task out of the current user's inbox for good",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Archived" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+});
+
+const unarchiveRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/inbox-archive",
+  tags: ["Inbox"],
+  summary: "Bring an archived task back",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+});
+
+const undismissRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/dismiss",
+  tags: ["Inbox"],
+  summary: "Bring a dismissed task back now rather than waiting for it to change",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
 });
 
 const readRoute = createRoute({
@@ -43,7 +82,23 @@ const dismissRoute = createRoute({
 
 export function inboxRoutes(deps: InboxRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  app.openapi(listRoute, async (c) => c.json(await deps.inbox.list(c.req.valid("param").companyId, await requireUser(deps.principal, c)), 200));
+  app.openapi(listRoute, async (c) => c.json(await deps.inbox.list(c.req.valid("param").companyId, await requireUser(deps.principal, c), c.req.valid("query").view), 200));
+  app.openapi(archivedRoute, async (c) => c.json(await deps.inbox.archived(c.req.valid("param").companyId, await requireUser(deps.principal, c)), 200));
+  app.openapi(archiveRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.attention.archive(companyId, id, (await requireUser(deps.principal, c)).id);
+    return c.body(null, 204);
+  });
+  app.openapi(unarchiveRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.attention.unarchive(companyId, id, (await requireUser(deps.principal, c)).id);
+    return c.body(null, 204);
+  });
+  app.openapi(undismissRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.inbox.undismiss(companyId, id, await requireUser(deps.principal, c));
+    return c.body(null, 204);
+  });
   app.openapi(readRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     await deps.inbox.markRead(companyId, id, await requireUser(deps.principal, c));
