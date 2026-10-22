@@ -1941,7 +1941,9 @@
     "documents": {
       "heading": "Documents"
     },
-    "plugins": "Plugins"
+    "plugins": "Plugins",
+    "export": "Export",
+    "import": "Import"
   },
   "auth": {
     "title": "Sign in",
@@ -2734,6 +2736,84 @@
       "notFound": "No such page",
       "notFoundHint": "The plugin is not on for this company, or it has no page by that name.",
       "settings": "Plugin settings"
+    }
+  },
+  "portability": {
+    "export": {
+      "title": "Export this company",
+      "subtitle": "A bundle of everything this company defines, and an honest list of what it cannot carry.",
+      "toImport": "Import instead",
+      "include": "What goes",
+      "entity": {
+        "company": "Company",
+        "labels": "Labels",
+        "agents": "Agents",
+        "skills": "Skills",
+        "goals": "Goals",
+        "projects": "Projects",
+        "tasks": "Tasks",
+        "routines": "Routines",
+        "pipelines": "Pipelines",
+        "documents": "Documents"
+      },
+      "preview": "Preview",
+      "export": "Export",
+      "created": "Exported ({size}). Download it below.",
+      "staysBehind": "What stays behind",
+      "nothingStays": "Nothing. Everything this company has is in the bundle.",
+      "past": "Exports",
+      "none": "No exports yet.",
+      "summary": "{agents, plural, one {1 agent} other {# agents}}, {tasks, plural, one {1 task} other {# tasks}} · {size}",
+      "download": "Download"
+    },
+    "import": {
+      "title": "Import a company",
+      "subtitle": "Preview first: every collision is named before anything is written.",
+      "toExport": "Export instead",
+      "file": "Pick the bundle file",
+      "paste": "Or paste it",
+      "notJson": "That is not JSON.",
+      "notBundle": "That is not a company bundle this version can read.",
+      "target": "Where",
+      "intoThis": "Into {name}",
+      "intoNew": "Into a new company",
+      "newSlug": "New company's slug",
+      "collisions": "When a name is taken",
+      "rename": "Give it a numbered name",
+      "skip": "Leave it out",
+      "pause": "Arrive paused: agents off, routines off, until somebody looks",
+      "preview": "Preview",
+      "apply": "Import",
+      "applied": "Imported into {name}.",
+      "willCreate": "Will create {name} ({slug})",
+      "willReuse": "Into {name}",
+      "entity": {
+        "company": "Company",
+        "labels": "Labels",
+        "agents": "Agents",
+        "skills": "Skills",
+        "goals": "Goals",
+        "projects": "Projects",
+        "tasks": "Tasks",
+        "routines": "Routines",
+        "pipelines": "Pipelines",
+        "documents": "Documents"
+      },
+      "tasksPlan": "{create, plural, one {1 task} other {# tasks}} and {documents, plural, one {1 document} other {# documents}} will be created.",
+      "needs": "Secrets this company will need",
+      "env": {
+        "present": "set",
+        "missing": "not set"
+      },
+      "done": "Imported into {name}",
+      "open": "Open {name}",
+      "seeAgents": "See the agents",
+      "jobs": "Imports",
+      "status": {
+        "previewed": "Previewed",
+        "applied": "Applied",
+        "failed": "Failed"
+      }
     }
   }
 }

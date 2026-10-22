@@ -24,9 +24,17 @@ export function SettingsPage() {
         title={t("title")}
         description={t("subtitle")}
         actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link href={`/c/${company.slug}/settings/plugins`}>{t("plugins")}</Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/c/${company.slug}/settings/export`}>{t("export")}</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/c/${company.slug}/settings/import`}>{t("import")}</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/c/${company.slug}/settings/plugins`}>{t("plugins")}</Link>
+            </Button>
+          </div>
         }
       />
       <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.mission])}`} company={company} />

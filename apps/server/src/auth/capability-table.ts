@@ -257,6 +257,11 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * The bridge is the plugin's own page talking to its own worker and is open to anybody who can see the
    * company; what the plugin does with it is the plugin's, gated by the capabilities it declared.
    */
+  /** P6b W14: an export reads the whole company and an import writes it; both are configuration, not reading. */
+  ["POST", "exports/preview", "company:configure"],
+  ["POST", "exports", "company:configure"],
+  ["POST", "imports/preview", "company:configure"],
+  ["POST", "imports/apply", "company:configure"],
   ["POST", "plugins/{pluginKey}/enable", "company:configure"],
   ["POST", "plugins/{pluginKey}/disable", "company:configure"],
   ["PUT", "plugins/{pluginKey}/config", "company:configure"],

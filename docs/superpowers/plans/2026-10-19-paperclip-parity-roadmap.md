@@ -1,6 +1,6 @@
 # Paperclip parity roadmap
 
-**Status:** P0, P1, P2, P3, P5a and P4a are shipped. **P5b is substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
+**Status:** P0, P1, P2, P3, P4a, P5a, P6a and **P6b (2026-10-22)** are shipped. **P5b is substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
 
@@ -250,12 +250,14 @@ Order: the answer-to-wake handoff first — it is the smallest and it closes the
 
 ## P6b: skills, plugins, routines, pipelines, auth, remaining surfaces
 
-- Skills: catalog with frontmatter contract, git-backed sources, studio with test inputs and runs, versions, stars, comments, company policy, team catalog installs, shipped first-party skills under Hindsight names.
-- Plugins: SDK, scaffolder, install and lifecycle, config, jobs and runs, logs, webhooks, pages, bridge streams, managed resources, database namespaces.
-- ~~Routines (revisions, runs, triggers, public fire endpoints)~~ (done, P6b W10), ~~cases and pipelines (stages, transitions, blockers, automation)~~ (done, P6b W11), ~~decisions and decision queues with their `/decisions` and `/decisions/queues/:key` pages~~ (done, P6b W9), ~~status cards and summary slots~~ (done, P6b W8), ~~board chat and artifacts~~ (done, P6b W6–W7), ~~per-agent chat~~ (done, P6b W7), ~~timeline and activity hub~~ (done, P6b W5), ~~inbox views and announcements~~ (done, P6a and P6b W1), company export and import, ~~labels, attachments, folders~~ (done, P6b W4).
-- Auth: sessions, profiles, invites (`company_join`, `bootstrap_ceo`), join requests, roles `owner/admin/operator/viewer/member`, instance admins, principal grants, board API keys, CLI device login, board claim, user directory.
-- Instance: settings general and experimental, lifecycle and drain, database backups, cloud stacks.
-- Review: the whole inventory table reads `exists`.
+**Status, 2026-10-22: shipped.** Fifteen workstreams (W1–W15, `docs/superpowers/plans/2026-10-21-p6b-the-rest-of-paperclip.md`), each merged to `develop` green with its properties verified by breaking them. What landed, and what was deliberately left out, is recorded per workstream in that plan; the inventory's HOS column was re-walked from the code at the close.
+
+- ~~Skills: catalog with frontmatter contract, git-backed sources, studio with test inputs and runs, versions, stars, comments, company policy, team catalog installs, shipped first-party skills under Hindsight names.~~ (done, P6b W12)
+- ~~Plugins: SDK, scaffolder, install and lifecycle, config, jobs and runs, logs, webhooks, pages, bridge streams, managed resources, database namespaces.~~ (done, P6b W13; local folders, and `tab`/`widget` contributions mounted on entity pages, not built)
+- ~~Routines (revisions, runs, triggers, public fire endpoints)~~ (done, P6b W10), ~~cases and pipelines (stages, transitions, blockers, automation)~~ (done, P6b W11), ~~decisions and decision queues with their `/decisions` and `/decisions/queues/:key` pages~~ (done, P6b W9), ~~status cards and summary slots~~ (done, P6b W8), ~~board chat and artifacts~~ (done, P6b W6–W7), ~~per-agent chat~~ (done, P6b W7), ~~timeline and activity hub~~ (done, P6b W5), ~~inbox views and announcements~~ (done, P6a and P6b W1), ~~company export and import~~ (done, P6b W14), ~~labels, attachments, folders~~ (done, P6b W4).
+- ~~Auth: sessions, profiles, invites (`company_join`, `bootstrap_ceo`), join requests, roles `owner/admin/operator/viewer/member`, instance admins, principal grants, board API keys, CLI device login, board claim, user directory.~~ (done, P6b W1, hand-rolled on scrypt)
+- ~~Instance: settings general and experimental, lifecycle and drain, database backups, cloud stacks.~~ (done, P6b W2)
+- Review (P6b W15): the inventory re-walked from the code. What still reads `missing` is P4b (workspaces, images, containment), the deliberately deferred channels (voice, iMessage, browser-use), two P7 surfaces (`/learnings`, the task monitor sentence), and evals. Everything else reads `done` or names exactly what is partial.
 
 ## P7: the supervisor
 

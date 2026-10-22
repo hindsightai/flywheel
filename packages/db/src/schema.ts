@@ -158,6 +158,8 @@ export const pluginJobRunStatus = hos.enum("plugin_job_run_status", ["queued", "
 export const pluginLogLevel = hos.enum("plugin_log_level", ["debug", "info", "warn", "error"]);
 export const pluginDeliveryStatus = hos.enum("plugin_delivery_status", ["received", "handled", "rejected", "failed"]);
 export const pluginLifecycleEvent = hos.enum("plugin_lifecycle_event", ["install", "enable", "disable", "upgrade", "uninstall"]);
+/** P6b W14: where an import stands. A preview is a job too, so the apply can name the preview it was shown. */
+export const importJobStatus = hos.enum("import_job_status", ["previewed", "applied", "failed"]);
 
 // ---- P6b W12 skills ----
 /** Where a skill came from. `authored` here, `catalog` shipped with the product, `source` pulled from a git repository. */
@@ -4434,4 +4436,54 @@ export const decisionTrainingExamples = hos.table(
     createdAt: createdAt(),
   },
   (t) => [index("decision_training_company_idx").on(t.companyId, t.createdAt)],
+);
+
+// ---- P6b W14: portability — a company as a bundle that carries no secret ----
+
+/**
+ * An export, kept.
+ *
+ * The bundle is stored whole so a download a week later is the same bytes, and so the fidelity report that
+ * went with it is the one that was true then. Nothing in `bundle` is a secret value, a password hash, a
+ * session token or an API key: `portability.test.ts` scans the serialised bundle for each class.
+ */
+export const companyExports = hos.table(
+  "company_exports",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    bundle: jsonb("bundle").$type<Record<string, unknown>>().notNull(),
+    counts: jsonb("counts").$type<Record<string, number>>().notNull(),
+    warnings: jsonb("warnings").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    fidelity: jsonb("fidelity").$type<Record<string, unknown>>().notNull(),
+    bundleBytes: integer("bundle_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("company_exports_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * One import, previewed or applied, with what it planned and what it did.
+ *
+ * `companyId` is the company the request came through; `targetCompanyId` is where the rows landed, which is
+ * the same company or a new one. The request is kept without its bundle (that can be a megabyte) but with
+ * the bundle's size and source, so the job page can say what was imported and from where.
+ */
+export const companyImportJobs = hos.table(
+  "company_import_jobs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    targetCompanyId: uuid("target_company_id").references(() => companies.id, { onDelete: "set null" }),
+    status: importJobStatus("status").notNull().default("previewed"),
+    request: jsonb("request").$type<Record<string, unknown>>().notNull(),
+    preview: jsonb("preview").$type<Record<string, unknown>>(),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    error: text("error"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [index("company_import_jobs_company_idx").on(t.companyId, t.createdAt)],
 );
