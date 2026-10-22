@@ -1,6 +1,12 @@
 import type { AgentHarness, BlockedReasonCode, BlockedReasonParams, HeartbeatPolicy, TaskStatus, WakeReason } from "@hindsight-os/shared";
 
 export interface AdmissionSnapshot {
+  /**
+   * The instance is draining: running work finishes and nothing new starts. Checked before everything else,
+   * because it is the only gate that is not about this agent, this task, or this budget — and refusing an
+   * agent for being paused while the whole instance is stopping would be the wrong sentence.
+   */
+  instanceDraining?: boolean | undefined;
   agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
   harnessConfigured: boolean;
@@ -42,6 +48,15 @@ export function rewakeCooldownMs(streak: number): number {
 export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   const agentParams = { agent: s.agent.name };
   if (s.agent.status === "retired") return { kind: "drop", why: "agent_gone" };
+  /**
+   * First, kept, and silent — with no `agentLevel` either, which is the part worth saying out loud.
+   *
+   * A drain is one central decision. Writing "the instance is draining" onto every open task and every agent
+   * in every company would be a hundred sentences about one fact, and then a hundred stale sentences to clear
+   * when it ends. The lifecycle page states it once, where somebody can act on it. The wake is kept, so when
+   * the drain stops the work resumes with nothing to undo.
+   */
+  if (s.instanceDraining) return { kind: "refuse", code: "instance_draining", params: agentParams, keep: true, silent: true };
   // A hire the operator has not answered yet: nothing runs for it, and the task says whose move it is.
   if (s.agent.status === "pending_approval") return { kind: "refuse", code: "hire_pending_approval", params: agentParams, keep: false, agentLevel: true };
   if (s.agent.status === "paused" || s.agent.pausedAt) {

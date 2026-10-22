@@ -270,7 +270,8 @@
     "supervisor_released": "{agent} was stuck holding this task, so it was handed back and started again.",
     "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again.",
     "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
-    "secret_proposal_pending": "{agent} is waiting for a credential: {key}."
+    "secret_proposal_pending": "{agent} is waiting for a credential: {key}.",
+    "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again."
   },
   "blockedFallback": {
     "agent": "The agent",
@@ -1927,5 +1928,56 @@
     "memberSince": "Joined {date}",
     "notFound": "Nobody here has that handle",
     "notFoundHint": "They may have left, or the link may be wrong."
+  },
+  "instance": {
+    "title": "This instance",
+    "subtitle": "How the whole box runs, what is in flight, and its backups.",
+    "adminOnly": "Instance administrators only",
+    "adminOnlyHint": "Ask an administrator if you need to change how this instance runs.",
+    "general": "How it runs",
+    "censorUsernames": "Keep names out of run logs",
+    "censorUsernamesHint": "A log gets copied into bug reports. The audit trail is unaffected.",
+    "backupRetention": "Backups to remember",
+    "backupRetentionHint": "How many to keep in this list. The files are never deleted; 0 remembers all of them.",
+    "executionMode": "Where work may run",
+    "executionModeHint": "A company cannot widen this.",
+    "executionAny": "Anywhere an environment allows",
+    "executionSandboxed": "Sandboxed only — refuse local and ssh",
+    "lifecycle": "In flight",
+    "quiet": "Nothing is running and nothing is queued. A restart would lose nothing.",
+    "busy": "{runs} running, {wakes} queued. A restart now would interrupt them.",
+    "draining": "Draining",
+    "noReason": "No reason given",
+    "drainReason": "Why",
+    "drainHint": "Shown to whoever wonders why nothing is starting.",
+    "drainPlaceholder": "Upgrading",
+    "startDrain": "Start draining",
+    "drainStarted": "Draining. Running work will finish; nothing new will start.",
+    "stopDrain": "Admit work again",
+    "drainStopped": "Admitting work again.",
+    "experimental": "Not finished yet",
+    "experimentalHint": "Each of these turns on a surface that is still being built.",
+    "flag": {
+      "enableAgentChat": "Chat with an agent directly",
+      "enableBoardChat": "Board-room chat and artifacts",
+      "enableStatusCards": "Status cards and summaries",
+      "enableDecisions": "Decision inbox and queues",
+      "enableRoutines": "Routines",
+      "enablePipelines": "Cases and pipelines",
+      "enableSkills": "Skills",
+      "enablePlugins": "Plugins"
+    },
+    "backups": "Database backups",
+    "takeBackup": "Back up now",
+    "backingUp": "Backing up…",
+    "backup": {
+      "running": "Running",
+      "succeeded": "Done",
+      "failed": "Failed"
+    },
+    "noBackups": "No backups yet",
+    "noBackupsHint": "Take one before an upgrade.",
+    "stacks": "Deployments",
+    "noStacks": "This instance runs here, and nowhere else."
   }
 }

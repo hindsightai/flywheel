@@ -225,7 +225,7 @@ actionable task, not on a login screen.
 
 ---
 
-# W2 — Instance
+# W2 — Instance  ✅ **Done 2026-10-22**
 
 **Tables (2).** Migration `0028_instance.sql`: `instance_settings` (singleton: `general` jsonb, `experimental` jsonb,
 `default_environment_id`, `claimed_at`), `instance_database_backups` (`id`, `path`, `size_bytes`, `status`,
@@ -240,14 +240,14 @@ reports what is draining and what is still in flight. `experimental.enableAgentC
 
 **Pages (2):** `/instance/settings` (general) and `/instance/settings/experimental`, both instance-admin only.
 
-- [ ] W2.1 Schema + migration 0027 + catalogue.
-- [ ] W2.2 Settings service with a typed `general`/`experimental` shape and a defaults-merge test.
-- [ ] W2.3 Task drain wired into the admission gate; test: with drain on, a wake is deferred and the reason sentence
+- [x] W2.1 Schema + migration 0027 + catalogue.
+- [x] W2.2 Settings service with a typed `general`/`experimental` shape and a defaults-merge test.
+- [x] W2.3 Task drain wired into the admission gate; test: with drain on, a wake is deferred and the reason sentence
       says the instance is draining.
-- [ ] W2.4 Database backups (pg_dump via the configured URL, written under the instance data dir, never to the repo;
+- [x] W2.4 Database backups (pg_dump via the configured URL, written under the instance data dir, never to the repo;
       the URL never appears on a command line — passed by environment).
-- [ ] W2.5 Cloud stacks listing (read-only).
-- [ ] W2.6 Pages + tests. Gate. Commit.
+- [x] W2.5 Cloud stacks listing (read-only).
+- [x] W2.6 Pages + tests. Gate. Commit.
 
 ---
 

@@ -36,6 +36,12 @@ export const BLOCKED_REASON_CODES = [
   "no_harness",
   "setup_invalid",
   /**
+   * P6b W2. The instance is draining: running work finishes, nothing new is admitted. Not an agent's fault
+   * and not a task's, which is why it is kept and silent — the wake waits for the drain to end rather than
+   * writing a sentence on every task in the instance about a decision somebody made once, centrally.
+   */
+  "instance_draining",
+  /**
    * The run moved the work and then stopped, and nothing is scheduled to pick it up: the task is still open, still
    * assigned to the agent that just ran, with no wake queued and nothing pending. Whatever the agent meant, the next
    * thing that happens here is the operator's doing.

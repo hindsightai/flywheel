@@ -34,6 +34,11 @@ export interface SchedulerDeps {
   /** The daily cost cap reads the ledger, never `runs.cost_cents`. */
   costs: Pick<CostService, "spentCentsForAgentToday">;
   tasks: Pick<TaskService, "blockStatus">;
+  /**
+   * Whether the instance is draining. A function rather than a value because the drain is started and
+   * stopped while the scheduler is running, and a value read at construction would be the answer from boot.
+   */
+  instanceDraining?: (() => Promise<boolean>) | undefined;
   executor: RunExecutor;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
   /** HOS_RUNTIME_TICK_MS; Paperclip's default 30 s, floor 10 s. */
@@ -166,7 +171,9 @@ export function createScheduler(deps: SchedulerDeps) {
     // Kept, rather than inlined into `decideAdmission`: the reservation below needs the task's project, which a run
     // row does not carry.
     const snap = await snapshot(tx, wake, agent, now);
-    const decision = decideAdmission(snap);
+    // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
+    // one after. One indexed row, and only while there are wakes to admit at all.
+    const decision = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
     if (decision.kind === "drop") {
       await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };
