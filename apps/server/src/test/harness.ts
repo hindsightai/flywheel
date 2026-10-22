@@ -153,10 +153,22 @@ export interface TestContextOptions {
    * like is an unrelated test timing out. Lowercase letters, digits and underscores.
    */
   databaseSuffix?: string;
+  /**
+   * Drop and recreate that database before migrating.
+   *
+   * For a suite that owns its database: without it the database is created once and reused across commits,
+   * and a half-applied migration history left by an aborted run is inherited forever. That is what happened
+   * to the governance-race suite — its database carried a watermark from an older schema, so a later run
+   * re-applied a migration whose table already existed and failed in `beforeAll` with "relation already
+   * exists", which reads like a flaky race and is not one.
+   */
+  freshDatabase?: boolean;
 }
 
 export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
-  const t = await createTestDatabase(options.databaseSuffix === undefined ? {} : { suffix: options.databaseSuffix });
+  const t = await createTestDatabase(
+    options.databaseSuffix === undefined ? {} : { suffix: options.databaseSuffix, ...(options.freshDatabase ? { fresh: true } : {}) },
+  );
   const config: Config = {
     serverPort: 0,
     serverHost: "127.0.0.1",

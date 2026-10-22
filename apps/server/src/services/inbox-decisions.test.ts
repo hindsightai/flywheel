@@ -42,7 +42,15 @@ describe("the decisions inbox", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200" }, asAgent(agent.apiKey.token))).json()) as { id: string };
-    await ctx.db.execute(`update hindsight_os.approvals set created_at = now() - interval '3 days' where id = '${approval.id}'`);
+    /**
+     * Three days and an hour, not three days exactly.
+     *
+     * The age is a floor, the timestamp is written by Postgres and the floor is computed against the
+     * application's clock — so at exactly three days any drift between the container and the host rounds it
+     * to two. Testing a floor at its own boundary tests the clocks, not the code: this failed once under
+     * load for exactly that reason.
+     */
+    await ctx.db.execute(`update hindsight_os.approvals set created_at = now() - interval '3 days 1 hour' where id = '${approval.id}'`);
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     expect(inbox.decisions[0].params.days).toBe(3);
   });

@@ -45,6 +45,16 @@ export const Task = z.object(taskShape).meta({ id: "Task" });
 export type Task = z.infer<typeof Task>;
 
 /** The slice of a task other resources embed (goal groups, parent and children, inbox-free feeds). */
+/**
+ * A conversation with one agent, which is a task that happens to be one (P6b W7).
+ *
+ * Its own list type rather than `TaskList`, because a chat list is not paged: a person has a handful of
+ * conversations, and a `nextCursor` that is always null is a field that invites somebody to implement paging
+ * for a list that does not need it.
+ */
+export const ChatList = z.object({ items: z.array(Task) }).meta({ id: "ChatList" });
+export type ChatList = z.infer<typeof ChatList>;
+
 export const TaskSummary = z
   .object({ id: Id, identifier: TaskIdentifier, title: TaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable(), blockedReason: BlockedReason.nullable() })
   .meta({ id: "TaskSummary" });

@@ -25,6 +25,7 @@
     "approvals": "Approvals",
     "overview": "Overview",
     "agents": "Agents",
+    "chats": "Chats",
     "connectors": "Connectors",
     "org": "Org chart",
     "tasks": "Tasks",
@@ -2082,5 +2083,17 @@
     "download": "Download",
     "viewRun": "View run",
     "remove": "Remove {title}"
+  },
+  "chats": {
+    "title": "Chats",
+    "subtitle": "Talk to one agent directly. A chat is a task, so it keeps its own thread.",
+    "off": "Chats are not turned on",
+    "offHint": "An instance administrator can turn them on under This instance.",
+    "boardChat": "Talk to the CEO",
+    "yours": "Your chats",
+    "start": "Start a chat",
+    "talk": "Talk",
+    "noAgents": "Nobody to talk to yet",
+    "noAgentsHint": "Hire an agent first."
   }
 }
