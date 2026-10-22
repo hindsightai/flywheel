@@ -71,7 +71,7 @@ describe("POST .../goals", () => {
     expect(bad.res.status).toBe(404);
     expect(bad.body.error.details.field).toBe("owner");
     const strangerId = newId();
-    await ctx.db.insert(users).values({ id: strangerId, displayName: "Stranger", email: null, avatarSeed: strangerId });
+    await ctx.db.insert(users).values({ id: strangerId, slug: `stranger-${strangerId.slice(0, 8)}`, displayName: "Stranger", email: null, avatarSeed: strangerId });
     expect((await post({ title: "Goal Y", owner: { kind: "user", id: strangerId } })).res.status).toBe(404);
     const mine = await post({ title: "Goal Z", owner: { kind: "user", id: ctx.operator.id } });
     expect(mine.res.status).toBe(201);

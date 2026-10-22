@@ -225,11 +225,12 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
   nothing at all when nothing is running.
 - **Toasts**, on a new company-wide terminal-frame stream. Four noise rules; a success never toasts.
 
-**One part deferred with a reason, not silently:** Paperclip's toast *eligibility* rule — created it, assigned,
-commented, or mentioned. `localOperatorResolver` returns one operator, so every task is theirs and the rule can
-only answer true. It is machinery with no observable effect until P6b brings real sign-in, and it belongs on the
-server, which is the only thing that knows who commented. The event then gains a `toastEligible` and the client
-gate reads it.
+**One part was deferred with a reason, not silently, and ~~is now built~~ landed in P6b W1:** Paperclip's toast
+*eligibility* rule — created it, assigned, commented, or mentioned. With one seeded operator every task was
+theirs and the rule could only answer true. Real sign-in gave it something to say, and it went where it always
+belonged: `services/task-participation.ts`, applied inside the company event stream itself, so a frame about
+somebody else's task never reaches the browser rather than being filtered once it has. A run with no task
+reaches everybody — there is no task to be left out of.
 
 Small, and ahead of the rest of P6 because an operator hits it in the first five minutes. Four things, all found by walking the product rather than by a test — the first three by walking ours, the fourth by then walking Paperclip's.
 

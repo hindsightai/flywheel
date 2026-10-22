@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+/**
+ * What a person may do, as five levels rather than the three the column had before P6b.
+ *
+ * The order is the authority order and the UI relies on it: `owner` ⊃ `admin` ⊃ `operator` ⊃ `member` ⊃ `viewer`
+ * for everything except ownership itself. `operator` runs the work without being able to change who may do what;
+ * `viewer` reads and changes nothing. Kept in step with the `member_role` Postgres enum — the migrate test
+ * compares the two, so adding a value on one side alone fails the suite.
+ */
+export const MEMBER_ROLES = ["owner", "admin", "operator", "viewer", "member"] as const;
+export const MemberRole = z.enum(MEMBER_ROLES);
+export type MemberRole = z.infer<typeof MemberRole>;
+
 /** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the other eleven do not name. */
 export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"] as const;
 export const AgentRole = z.enum(AGENT_ROLES);

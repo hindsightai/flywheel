@@ -89,4 +89,14 @@ export const queryKeys = {
   /** Instance-wide, not company-scoped: which coding tools this machine has. Keyed by company because the company's stored keys count as a sign-in. */
   harnesses: (companyId: string | null) => ["instance", "harnesses", companyId ?? "none"] as const,
   claudeLogin: (id: string) => ["instance", "claude-login", id] as const,
+  // P6b W1: identity. `session` is not under ["me"] because it is asked before anybody is anybody, and a
+  // sign-in clears the whole cache rather than invalidating keys one at a time.
+  session: ["session"] as const,
+  profile: ["me", "profile"] as const,
+  boardApiKeys: ["me", "board-api-keys"] as const,
+  members: (companyId: string) => ["company", companyId, "members"] as const,
+  userDirectory: (companyId: string) => ["company", companyId, "user-directory"] as const,
+  invites: (companyId: string) => ["company", companyId, "invites"] as const,
+  joinRequests: (companyId: string) => ["company", companyId, "join-requests"] as const,
+  inviteLanding: (token: string) => ["invite-landing", token] as const,
 };

@@ -16,8 +16,11 @@ export class DomainError extends Error {
 export class NotFoundError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("not_found", 404, message, details); }
 }
+/** `details.code` is promoted onto `error.code` the way `ForbiddenError` promotes its own; the status stays 409. */
 export class ConflictError extends DomainError {
-  constructor(message: string, details?: Record<string, unknown>) { super("conflict", 409, message, details); }
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(typeof details?.code === "string" ? (details.code as ApiErrorCode) : "conflict", 409, message, details);
+  }
 }
 export class ValidationError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("validation_failed", 400, message, details); }

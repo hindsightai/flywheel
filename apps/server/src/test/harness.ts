@@ -8,7 +8,7 @@ import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
 import { createProviderRegistry } from "../environments/registry";
 import { createApp, createServices, type App, type Services } from "../app";
-import { localOperatorResolver } from "../auth/current-user";
+import { sessionResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
@@ -225,7 +225,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     log: silentLog,
     db: t.db,
     hindsight: options.hindsight ?? hindsight,
-    currentUser: localOperatorResolver(t.db),
+    // The production resolver, not the local-only one: it falls back to the seeded operator while the instance
+    // is unclaimed, which every suite that creates no password is, so the path under test is the shipped path.
+    currentUser: sessionResolver(t.db),
     registry,
     providers,
     harnessProbes: probeDeps,

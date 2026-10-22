@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Avatar } from "@hindsight-os/ui";
+
 import { Link } from "@/i18n/navigation";
-import { useMe } from "@/lib/api/me";
+import { AccountMenu } from "@/components/auth/account-menu";
 import { CommandPalette } from "@/components/command-palette";
 import { CompanySwitcher } from "@/components/company-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -21,8 +21,6 @@ import { ThemeToggle } from "@/components/theme-toggle";
  */
 export function AppHeader({ slug, bare = false }: { slug?: string | undefined; bare?: boolean }) {
   const t = useTranslations("shell");
-  const me = useMe();
-  const operator = me.data?.user.displayName ?? t("operator");
   return (
     <header className="h-14 shrink-0 border-b border-border bg-card px-4 text-card-foreground sm:px-6">
       <div className="flex h-full items-center gap-2 sm:gap-3">
@@ -43,7 +41,7 @@ export function AppHeader({ slug, bare = false }: { slug?: string | undefined; b
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {bare ? null : <CommandPalette slug={slug} />}
           <ThemeToggle />
-          {bare ? null : <Avatar name={operator} size="sm" title={operator} />}
+          {bare ? null : <AccountMenu />}
         </div>
       </div>
     </header>

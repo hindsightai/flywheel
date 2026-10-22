@@ -68,3 +68,11 @@ test("fixes a whole run of entries stamped out of order", () => {
   const fixed = restamp(many);
   for (let i = 1; i < fixed.length; i += 1) assert.ok(fixed[i].when > fixed[i - 1].when);
 });
+
+test("the repository's migration journal is in applicable order", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { dirname, join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const journalPath = join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "db", "migrations", "meta", "_journal.json");
+  assert.deepEqual(outOfOrder(JSON.parse(readFileSync(journalPath, "utf8")).entries), []);
+});

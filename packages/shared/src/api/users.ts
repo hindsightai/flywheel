@@ -1,15 +1,21 @@
 import { z } from "zod";
+import { MemberRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
 
-export const MemberRole = z.enum(["owner", "admin", "member"]);
-export type MemberRole = z.infer<typeof MemberRole>;
+export { MEMBER_ROLES, MemberRole } from "../domain/roles";
 
 export const User = z
   .object({
     id: Id,
+    slug: Slug,
     displayName: z.string().min(1),
     email: z.email().nullable(),
     avatarSeed: z.string(),
+    title: z.string(),
+    bio: z.string(),
+    timezone: z.string().nullable(),
+    lastSeenAt: z.iso.datetime().nullable(),
+    archivedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "User" });

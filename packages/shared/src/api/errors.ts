@@ -43,6 +43,20 @@ export const ApiErrorCode = z.enum([
   "environment_invalid_config",     // 422: a provider's validateConfig refused, or a secret field held a value
   "environment_unsupported_driver", // 422: an agent pointed at an environment its harness cannot run under
   "environment_lease_unavailable",  // 502: the provider would not give a lease to a probe or a run
+  /**
+   * P6b W1. The person-side gate (`apps/server/src/auth/capabilities.ts`). 403, with `details.capability` and
+   * `details.role` naming what was needed and what the person has, so the web can render one sentence that
+   * says which rather than "forbidden".
+   *
+   * Distinct from `missing_claim`, which is the agent-side gate. They are never merged: an agent's authority
+   * is its trust preset capped by its key, a person's is their role plus their grants, and a request acting
+   * for a person through an agent must be the intersection rather than either one.
+   */
+  "missing_capability",
+  /** 409: the last owner of a company cannot be demoted or archived, because nobody could then administer it. */
+  "last_owner",
+  /** 410: an invite, a claim link or a device-login code that has expired, been used, or been revoked. */
+  "link_no_longer_valid",
 ]);
 
 export const ApiError = z

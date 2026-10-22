@@ -47,6 +47,7 @@ import type {
   TaskDetail,
   TaskInteraction,
   TaskStatus,
+  SessionResponse,
   TaskSummary,
   TaskThread,
   TasksByStatus,
@@ -185,9 +186,29 @@ export const cmo = (): Agent => agent();
 export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", role: "engineer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
 export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", role: "general", name: "Old Hand", title: "Editor", status: "retired" });
 
+/**
+ * The session as the app asks for it on every page load. Local mode by default — unclaimed, with the seeded
+ * operator answering — because that is what every suite that does not care about auth is running against.
+ */
+export function session(overrides: Partial<SessionResponse> = {}): SessionResponse {
+  return { user: me().user, claimed: false, localMode: true, ...overrides };
+}
+
 export function me(): MeResponse {
   return {
-    user: { id: ids.operator, displayName: "Local Operator", email: null, avatarSeed: ids.operator, createdAt: at },
+    user: {
+      id: ids.operator,
+      slug: "local-operator",
+      displayName: "Local Operator",
+      email: null,
+      avatarSeed: ids.operator,
+      title: "",
+      bio: "",
+      timezone: null,
+      lastSeenAt: null,
+      archivedAt: null,
+      createdAt: at,
+    },
     memberships: [{ companyId: ids.company, companySlug: "acme", companyName: "Acme Video", role: "owner" }],
   };
 }

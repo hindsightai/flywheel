@@ -6,6 +6,7 @@ import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
+import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
@@ -34,6 +35,8 @@ import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
 import { onboardingRoutes } from "./routes/onboarding";
+import { accessRoutes } from "./routes/access";
+import { authRoutes } from "./routes/auth";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
@@ -62,6 +65,7 @@ import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
 import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
+import { createAuthService } from "./services/auth";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
@@ -156,6 +160,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const principal = createPrincipalResolver(deps.db, deps.currentUser);
   const currentActor = createActorResolver(principal);
   const keys = createAgentKeyService({ db: deps.db });
+  // Sign-in, invites, join requests, board keys and device login. Built early because nothing it does depends
+  // on a company existing, and several services below want to read who is acting.
+  const auth = createAuthService({ db: deps.db, publicUrl: config.publicUrl });
   const blockers = createBlockerService({ db: deps.db });
   // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
   const trust = createTrustService({ db: deps.db, log: deps.log });
@@ -403,12 +410,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -433,8 +440,17 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Mounted ahead of every route, so a route added later needs no guard of its own.
   app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
+  /**
+   * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.
+   * Reads need `company:read`; writes need what `capability-table.ts` declares; a write it does not declare is
+   * refused. Agents pass through — their authority is claims, checked by `trust.requireClaims`.
+   */
+  const registered: { is?: (method: string, path: string) => boolean } = {};
+  app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
 
   app.route("/", healthRoutes(config, deps));
+  app.route("/", authRoutes({ db: deps.db, auth, principal }));
+  app.route("/", accessRoutes({ db: deps.db, auth, principal }));
   app.route("/", meRoutes({ db: deps.db, principal }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
@@ -447,7 +463,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
-  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, companies }));
+  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", environmentRoutes({ environments }));
   app.route("/", inboxRoutes({ inbox, principal }));
@@ -488,6 +504,13 @@ export function createApp({ config, deps, services = createServices({ config, de
     openapi: "3.1.0",
     info: { title: "Hindsight-OS API", version: "0.0.0" },
   });
+
+  /**
+   * Now that every module is mounted, the capability guard can tell a route it has no rule for from a path
+   * that is not a route at all. The first is this repository's mistake and is refused; the second is an
+   * ordinary 404, and answering it with a 403 would both be wrong and tell a caller which paths exist.
+   */
+  registered.is = registeredCompanyRoutes(app.routes);
 
   app.notFound((c) => c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404));
   app.onError((err, c) => toErrorResponse(err, c));
