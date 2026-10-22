@@ -1,12 +1,12 @@
 import { screen, waitFor } from "@testing-library/react";
 import { useRouter } from "@/i18n/navigation";
+
+/** jest.setup.ts gives every suite one router object and jest.config.cjs clears its mocks between tests. */
+const useRouterMock = () => useRouter() as unknown as { push: jest.Mock; replace: jest.Mock };
 import { api, session } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { RequireSession } from "./require-session";
-
-const replace = (useRouter() as { replace: jest.Mock }).replace;
-beforeEach(() => replace.mockReset());
 
 describe("RequireSession", () => {
   it("lets everything through in local mode, because there is no door", async () => {
@@ -17,7 +17,7 @@ describe("RequireSession", () => {
       </RequireSession>,
     );
     expect(await screen.findByText("the application")).toBeInTheDocument();
-    expect(replace).not.toHaveBeenCalled();
+    expect(useRouterMock().replace).not.toHaveBeenCalled();
   });
 
   it("sends a signed-out caller to sign in, carrying where they were going", async () => {
@@ -28,7 +28,7 @@ describe("RequireSession", () => {
         <p>the application</p>
       </RequireSession>,
     );
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/auth?next=%2Fc%2Facme%2Ftasks"));
+    await waitFor(() => expect(useRouterMock().replace).toHaveBeenCalledWith("/auth?next=%2Fc%2Facme%2Ftasks"));
     expect(screen.queryByText("the application")).toBeNull();
     globalThis.__hosTestPathname = undefined;
   });
@@ -45,7 +45,7 @@ describe("RequireSession", () => {
       </RequireSession>,
     );
     expect(screen.queryByText("the application")).toBeNull();
-    expect(replace).not.toHaveBeenCalled();
+    expect(useRouterMock().replace).not.toHaveBeenCalled();
   });
 
   it("lets a signed-in caller through", async () => {
@@ -56,6 +56,6 @@ describe("RequireSession", () => {
       </RequireSession>,
     );
     expect(await screen.findByText("the application")).toBeInTheDocument();
-    expect(replace).not.toHaveBeenCalled();
+    expect(useRouterMock().replace).not.toHaveBeenCalled();
   });
 });

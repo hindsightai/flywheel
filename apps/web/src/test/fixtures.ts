@@ -47,6 +47,7 @@ import type {
   TaskDetail,
   TaskInteraction,
   TaskStatus,
+  SessionResponse,
   TaskSummary,
   TaskThread,
   TasksByStatus,
@@ -66,7 +67,6 @@ import {
   ToolConnection,
   ToolInvocationSummary,
   ToolPolicy,
-  SessionResponse,
 } from "@hindsight-os/shared";
 import type { MockRoute } from "./mock-fetch";
 

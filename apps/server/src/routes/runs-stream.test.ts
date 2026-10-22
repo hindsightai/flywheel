@@ -90,9 +90,9 @@ describe("GET .../events/stream: who is told", () => {
     const pending = readFrames(res, 1);
     await new Promise((r) => setTimeout(r, 50));
     const hidden = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: theirs.id, wakeId: null, invocationSource: "manual", harness: "fake" });
-    await ctx.runtime.runs.finish(hidden.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "harness_error", failureMessage: "nope", result: {} });
+    await ctx.runtime.runs.finish(hidden.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "adapter_failed", failureMessage: "nope", result: {} });
     const shown = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: mine.id, wakeId: null, invocationSource: "manual", harness: "fake" });
-    await ctx.runtime.runs.finish(shown.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "harness_error", failureMessage: "nope", result: {} });
+    await ctx.runtime.runs.finish(shown.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "adapter_failed", failureMessage: "nope", result: {} });
 
     const frames = await pending;
     // Exactly one frame, and it is the one about the reader's own task — the other was filtered before the wire.
@@ -108,7 +108,7 @@ describe("GET .../events/stream: who is told", () => {
     const pending = readFrames(res, 1);
     await new Promise((r) => setTimeout(r, 50));
     const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
-    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "harness_error", failureMessage: "nope", result: {} });
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "adapter_failed", failureMessage: "nope", result: {} });
     const frames = await pending;
     expect(frames).toHaveLength(1);
   });

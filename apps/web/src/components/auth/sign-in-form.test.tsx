@@ -1,15 +1,14 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
+
+/** jest.setup.ts gives every suite one router object and jest.config.cjs clears its mocks between tests. */
+const useRouterMock = () => useRouter() as unknown as { push: jest.Mock; replace: jest.Mock };
 import { api, me, session } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { SignInForm } from "./sign-in-form";
 
-// The global mock in jest.setup.ts gives every suite one router object; this is its push.
-const push = (useRouter() as { push: jest.Mock }).push;
-
-beforeEach(() => push.mockReset());
 
 describe("SignInForm", () => {
   /**
@@ -40,7 +39,7 @@ describe("SignInForm", () => {
     await userEvent.type(screen.getByLabelText("Email"), "chris@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "a-long-enough-password");
     await userEvent.click(screen.getByRole("button", { name: "Create your account" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/c/acme/overview"));
+    await waitFor(() => expect(useRouterMock().push).toHaveBeenCalledWith("/c/acme/overview"));
     expect(calls.some((call) => call.url.endsWith("/bootstrap/claim"))).toBe(true);
   });
 
@@ -54,7 +53,7 @@ describe("SignInForm", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "chris@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "a-long-enough-password");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(useRouterMock().push).toHaveBeenCalledWith("/"));
   });
 
   it("says the credentials did not match, without saying which half", async () => {
