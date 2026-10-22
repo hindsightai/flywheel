@@ -7,7 +7,9 @@ import { BlockedReason } from "./blockers";
 import { TaskInteraction } from "./interactions";
 import { SourceTrust } from "./trust";
 
-export const TaskStatus = z.enum(["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
+/** The eight, as a list as well as an enum: a filter row renders them and needs to iterate. */
+export const TASK_STATUSES = ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
+export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
 /** Declared in `domain/priority.ts` so `api/interactions.ts` can reach it without importing this module. */

@@ -362,10 +362,10 @@ Migration `0034_agent_chat.sql`. No new tables — see D3.
 
 ---
 
-# W8 — Status cards and summary slots
+# W8 — Status cards and summary slots  ✅ **Done 2026-10-22**
 
-**Tables (3).** `status_cards`, `status_card_updates`, `summary_slots` (+ revisions stored on the slot).
-Migration `0033_status_and_summaries.sql`.
+**Tables (4).** `status_cards`, `status_card_updates`, `summary_slots`, `summary_slot_revisions`.
+Migration `0035_status_cards.sql`.
 
 **Endpoints (16).** The twelve status-card operations (list/create/get/patch/delete, updates, summary revisions,
 recompile, refresh, dry-run, put query, put summary) and the four summary-slot operations (get, revisions, generate,
@@ -375,7 +375,11 @@ put) scoped by `scopeKind` and `slotKey`.
 
 A card with no model configured still renders its query result; only the written summary is absent (D5).
 
-- [ ] W8.1–W8.4; gate; commit.
+- [x] W8.1 Four tables (migration 0035): `status_cards`, `status_card_updates`, `summary_slots`,
+      `summary_slot_revisions`. Catalogue at 108 tables.
+- [x] W8.2 The card: a structured query, a fingerprint, and what joined, changed or left.
+- [x] W8.3 Summary slots by scope and key, with every revision kept.
+- [x] W8.4 The page, and the rule from D5 made visible: no model means no prose, not a broken card.
 
 ---
 

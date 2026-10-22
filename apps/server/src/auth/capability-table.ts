@@ -119,6 +119,13 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // P6b W7. Opening a conversation makes a task, so it needs what making a task needs.
   ["POST", "chats/{agentRef}", "tasks:write"],
   ["POST", "board-chat", "tasks:write"],
+  // P6b W8. A status card is a view of the work and a summary is written about it; both go with the work.
+  ["POST", "status-cards", "tasks:write"],
+  ["PATCH", "status-cards/{id}", "tasks:write"],
+  ["DELETE", "status-cards/{id}", "tasks:write"],
+  ["POST", "status-cards/{id}/refresh", "tasks:write"],
+  ["PUT", "status-cards/{id}/summary", "tasks:write"],
+  ["PUT", "summaries/{scopeKind}/{scopeId}/{slotKey}", "tasks:write"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],

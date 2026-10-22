@@ -12,6 +12,7 @@ export * from "./api/tasks";
 export * from "./api/documents";
 export * from "./api/attachments";
 export * from "./api/artifacts";
+export * from "./api/status-cards";
 export * from "./api/attention";
 export * from "./api/inbox";
 export * from "./api/overview";
