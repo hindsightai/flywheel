@@ -79,7 +79,11 @@ describe("InboxPage", () => {
     expect(screen.getByRole("region", { name: "Assigned to you" })).toBeInTheDocument();
   });
 
-  it("orders the four groups needs-you, review, yours, waiting, with the sentence under each row that has one", async () => {
+  /**
+   * The row gained a pill and an age and lost the sentence, which is the two-level shape the sentence was in the
+   * way of: forty sentences is a list nobody scans, and the sentence still says everything on the task itself.
+   */
+  it("orders the four groups needs-you, review, yours, waiting, with a kind and an age on each row that is stopped", async () => {
     const needsYou = { task: task({ id: ids.task3, identifier: "ACME-3", title: "Cut the trailer", status: "in_progress" as const, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }), reason: "needs_you" as const, unread: true };
     const waiting = { task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f93", identifier: "ACME-4", title: "Grade the colour", blockedReason: blocked("slot_full", { agent: "Wren Ito" }) }), reason: "waiting" as const, unread: false };
     mockFetch(routes([waiting, ...inbox().items, needsYou]));
@@ -87,10 +91,35 @@ describe("InboxPage", () => {
     const headings = await screen.findAllByRole("heading", { level: 2 });
     expect(headings.map((h) => h.textContent)).toEqual(["Needs you", "Awaiting review", "Assigned to you", "Waiting"]);
     const first = screen.getByRole("region", { name: "Needs you" });
-    expect(within(first).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+    // Queried by the attribute rather than the words: "Waiting" is also a group heading, and a test that matched
+    // on text would pass on the wrong element.
+    expect(within(first).getByText("Agent stopped")).toHaveAttribute("data-blocked-kind", "agent_stopped");
+    expect(within(first).getByText(/^stopped /u)).toBeInTheDocument();
     expect(within(first).getByRole("button", { name: "Dismiss ACME-3" })).toBeInTheDocument();
     const last = screen.getByRole("region", { name: "Waiting" });
-    expect(within(last).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
-    expect(within(screen.getByRole("region", { name: "Awaiting review" })).queryByRole("status")).toBeNull();
+    // A full slot is the runtime handling itself, and the operator's correct move is to do nothing.
+    expect(last.querySelector('[data-blocked-kind="waiting"]')).not.toBeNull();
+    // A task that is not stopped carries no pill at all, rather than one that says so.
+    expect(within(screen.getByRole("region", { name: "Awaiting review" })).queryByText(/^stopped /u)).toBeNull();
+  });
+
+  /**
+   * Longest-stopped first, which is the whole reason the age is on the row.
+   *
+   * An operator with several stalls wants the one that has been sitting for three days, not the one from nine
+   * minutes ago. Before this the order was whatever the server returned.
+   */
+  it("puts the longest-stopped task at the top of its group", async () => {
+    const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+    const recent = { task: task({ id: ids.task3, identifier: "ACME-3", title: "Recent stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(1) } }), reason: "needs_you" as const, unread: false };
+    const ancient = { task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f94", identifier: "ACME-9", title: "Ancient stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(72) } }), reason: "needs_you" as const, unread: false };
+    mockFetch(routes([recent, ancient]));
+    renderWithProviders(<InboxPage />, { company: company() });
+    const group = await screen.findByRole("region", { name: "Needs you" });
+    const rows = within(group).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Ancient stall");
+    expect(rows[0]).toHaveTextContent("stopped 3d");
+    expect(rows[1]).toHaveTextContent("Recent stall");
+    expect(rows[1]).toHaveTextContent("stopped 1h");
   });
 });

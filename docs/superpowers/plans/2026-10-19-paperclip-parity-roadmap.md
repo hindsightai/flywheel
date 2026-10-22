@@ -211,6 +211,26 @@ P4 as written below was eleven adapters, an image family, workspaces, environmen
 
 ## P6a: live feedback
 
+**Done 2026-10-21.** All four, in the order below.
+
+- **The handoff after an answer.** `delivery` was already on the response and read by nothing. A queued wake says
+  so; `failed` — the answer recorded and *nobody woken* — showed nothing at all before, which is worse than an
+  error because it looks like success.
+- **The pinned strip**, with the sentence and, where the fix is one existing call, the remedy. Resume and
+  clear-error are wired; a cost cap or a bad setup keeps the sentence and gets no button, because a button that
+  opened a settings page would be a link pretending to be a remedy. No strip at all on a task with nothing to act
+  on. **The inbox** gained the two levels: a kind pill (five, grouped by what the operator's next move is) and
+  how long it has been stopped, rows sorted longest-stopped first.
+- **The standing signal.** A link in the sidebar on every page, reading the same query the Overview's list uses;
+  nothing at all when nothing is running.
+- **Toasts**, on a new company-wide terminal-frame stream. Four noise rules; a success never toasts.
+
+**One part deferred with a reason, not silently:** Paperclip's toast *eligibility* rule — created it, assigned,
+commented, or mentioned. `localOperatorResolver` returns one operator, so every task is theirs and the rule can
+only answer true. It is machinery with no observable effect until P6b brings real sign-in, and it belongs on the
+server, which is the only thing that knows who commented. The event then gains a `toastEligible` and the client
+gate reads it.
+
 Small, and ahead of the rest of P6 because an operator hits it in the first five minutes. Four things, all found by walking the product rather than by a test — the first three by walking ours, the fourth by then walking Paperclip's.
 
 - **Toasts for work the operator is part of.** Paperclip's rule is the valuable part and is worth copying exactly: a toast is personal, not a company feed. A task qualifies when the viewer created it, is its assignee, has commented on it, or is explicitly mentioned. The viewer's own actions stay quiet, the task already on screen stays quiet, a failed or cancelled run toasts and a successful one does not. Eligibility is a gate, not a promise that every event shows.

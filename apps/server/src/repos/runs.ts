@@ -174,3 +174,24 @@ export async function countRunsForTaskBySource(db: Executor, companyId: string, 
 export async function listRecentRunsForTask(db: Executor, taskId: string, limit = 8): Promise<RunRow[]> {
   return db.select().from(runs).where(eq(runs.taskId, taskId)).orderBy(desc(runs.createdAt)).limit(limit);
 }
+
+/**
+ * Who ran and what they ran on, named rather than identified.
+ *
+ * Read once, when a run finishes, for the terminal status frame. Every other frame on the bus is read by
+ * something that already knows the run it is watching; this one is read by a company-wide listener that knows
+ * nothing, and `taskId: "019a…"` gives it neither a sentence to write nor a link to offer.
+ *
+ * Both are nullable because both can genuinely be absent: a run with no task is a wake with nothing attached,
+ * and an agent can be deleted while a run of its own is finishing.
+ */
+export async function findRunSubject(db: Executor, companyId: string, runId: string): Promise<{ agentName: string | null; taskIdentifier: string | null; taskTitle: string | null }> {
+  const [row] = await db
+    .select({ agentName: agents.name, taskIdentifier: tasks.identifier, taskTitle: tasks.title })
+    .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(tasks, eq(tasks.id, runs.taskId))
+    .where(and(eq(runs.companyId, companyId), eq(runs.id, runId)))
+    .limit(1);
+  return { agentName: row?.agentName ?? null, taskIdentifier: row?.taskIdentifier ?? null, taskTitle: row?.taskTitle ?? null };
+}

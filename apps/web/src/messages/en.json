@@ -37,7 +37,9 @@
     "secrets": "Secrets",
     "settings": "Settings",
     "expand": "Expand sidebar",
-    "collapse": "Collapse sidebar"
+    "collapse": "Collapse sidebar",
+    "running": "{count, plural, one {1 running} other {# running}}",
+    "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}"
   },
   "palette": {
     "open": "Search",
@@ -175,6 +177,25 @@
       "awaiting_review": "Awaiting review",
       "assigned_to_you": "Assigned to you",
       "waiting": "Waiting"
+    },
+    "blocked": {
+      "kind": {
+        "needs_decision": "Needs decision",
+        "agent_stopped": "Agent stopped",
+        "budget": "Budget",
+        "setup": "Setup",
+        "waiting": "Waiting"
+      },
+      "stopped": {
+        "m": "stopped {value}m",
+        "h": "stopped {value}h",
+        "d": "stopped {value}d"
+      },
+      "stoppedTitle": {
+        "m": "{value, plural, one {Stopped for 1 minute} other {Stopped for # minutes}}",
+        "h": "{value, plural, one {Stopped for 1 hour} other {Stopped for # hours}}",
+        "d": "{value, plural, one {Stopped for 1 day} other {Stopped for # days}}"
+      }
     }
   },
   "decisions": {
@@ -362,7 +383,20 @@
     "stopIt": "Stop it",
     "snoozed": "Waiting 30 more minutes",
     "dismissed": "Marked as fine",
-    "stopped": "Run stopped; it will be retried"
+    "stopped": "Run stopped; it will be retried",
+    "toast": {
+      "failed": {
+        "named": "{agent} stopped on {task}",
+        "agent": "{agent} stopped without finishing",
+        "plain": "A run stopped without finishing"
+      },
+      "cancelled": {
+        "named": "{agent} was cancelled on {task}",
+        "agent": "{agent} was cancelled",
+        "plain": "A run was cancelled"
+      },
+      "open": "Open"
+    }
   },
   "activity": {
     "title": "Activity",
@@ -500,6 +534,21 @@
       "clear": "Clear",
       "add": "Add",
       "self": "A task can't reference itself"
+    },
+    "strip": {
+      "working": "Working…",
+      "action": {
+        "resume_agent": "Resume agent",
+        "clear_error": "Clear the error"
+      },
+      "consequence": {
+        "resume_agent": "No new runs will start on this task until the agent is resumed.",
+        "clear_error": "No new runs will start until the error is cleared."
+      },
+      "done": {
+        "resume_agent": "Agent resumed",
+        "clear_error": "Error cleared"
+      }
     }
   },
   "task": {
@@ -788,7 +837,12 @@
     "accepted": "You accepted",
     "rejected": "You declined",
     "withdrawn": "The agent took this back.",
-    "noAnswer": "Nothing was recorded."
+    "noAnswer": "Nothing was recorded.",
+    "handoff": {
+      "woke": "Answered. The agent has been woken and will pick this up.",
+      "notWoken": "Answered, but nobody was woken.",
+      "notWokenWho": "The asking agent did not take the answer, so no run is coming. Check the agent and answer again, or wake it yourself."
+    }
   },
   "budgets": {
     "heading": "Budget",

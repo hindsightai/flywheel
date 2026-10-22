@@ -228,7 +228,15 @@ export function createRunService(deps: RunServiceDeps) {
           }
         }
       }
-      await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode }));
+      /**
+       * The terminal frame carries who and what, because it is the one frame something outside this run reads.
+       *
+       * A company-wide listener — the live toasts — sees "a run failed" and can say nothing useful about it: a
+       * status frame names a task by id, and an id is neither a sentence nor a link. One lookup, once per run
+       * finishing rather than once per event, turns that into "Wren Ito stopped on ACME-1" with somewhere to go.
+       */
+      const subject = await repo.findRunSubject(db, row.companyId, id);
+      await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode, ...subject }));
       log.info("run finished", { runId: id, status: input.status, outcome: input.outcome, failureCode: input.failureCode });
       return (await withBilling([row]))[0]!;
     },

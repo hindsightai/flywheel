@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
@@ -19,13 +21,43 @@ export function useTaskInteractions(companyId: string, taskId: string) {
 /**
  * Answering wakes the agent, clears the task's sentence, and empties one inbox row, so every answer invalidates the
  * whole company rather than guessing which of those the operator is looking at.
+ *
+ * And then it says so, which is the part that was missing. An operator answered a decision, the row vanished, and
+ * nothing told them whose move it was — the question this whole product exists to kill, asked by the product
+ * itself. The answer was already in the response: `delivery` is what the server recorded about waking the asking
+ * agent, and it was read by nothing.
+ *
+ * Three outcomes and three sentences, because they are three different situations:
+ *
+ * - `pending` — the wake is queued, and "it is not your move" is the whole message.
+ * - `failed` — the answer is recorded and **nobody was woken**. This is the one that matters most and the one
+ *   that currently shows nothing at all: the operator would wait for a reply that is not coming. It is a warning
+ *   rather than a success, because it is one.
+ * - `not_applicable` / `delivered` — nothing to hand off (no asking agent), so nothing is claimed.
  */
 function useAnswer<T>(companyId: string, verb: "respond" | "accept" | "reject" | "verdicts") {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
+  const t = useTranslations("interactions.handoff");
   return useMutation({
     mutationFn: ({ interactionId, body }: { interactionId: string; body: T }) => answer(companyId, interactionId, verb, body),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onSuccess: (interaction) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
+      /**
+       * Deliberately unnamed, and worth saying why rather than leaving it looking like an oversight.
+       *
+       * "Wren Ito has been woken" is better copy than "the agent has been woken", and `TaskInteraction` carries
+       * `requestedByAgentId` but no name — the task page never lists agents, so there is nothing in the cache to
+       * resolve it against either. Threading a name onto the view would touch eight call sites across five
+       * files, which is more churn than the smallest item in this phase should spend. The unnamed sentence
+       * answers the operator's actual question ("is it my move?") exactly as well; the name is a follow-up.
+       */
+      if (interaction.delivery === "pending") {
+        toast.success(t("woke"));
+        return;
+      }
+      if (interaction.delivery === "failed") toast.warning(t("notWoken"), { description: t("notWokenWho") });
+    },
     onError: (err) => toastError(err),
   });
 }

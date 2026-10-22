@@ -133,3 +133,67 @@ export type TaskBlocker = z.infer<typeof TaskBlocker>;
 
 export const TaskBlockerList = z.object({ items: z.array(TaskBlocker) }).meta({ id: "TaskBlockerList" });
 export type TaskBlockerList = z.infer<typeof TaskBlockerList>;
+
+/**
+ * What *kind* of stop this is, in five words an operator can scan a list by.
+ *
+ * The sentence is the right thing to read on the task and the wrong thing to read forty times in a list: an
+ * inbox full of full sentences is an inbox nobody scans. So a list gets the kind and how long it has been
+ * stopped, and the task gets the sentence — two levels, which is what makes "which of these do I open first" a
+ * question with an answer.
+ *
+ * Five rather than forty because the operator's next move is the same inside each group: a decision is answered,
+ * a stopped agent is restarted, a budget is raised, a setup is corrected, and a runtime wait is left alone.
+ */
+export const BLOCKED_KINDS = ["needs_decision", "agent_stopped", "budget", "setup", "waiting"] as const;
+export const BlockedKind = z.enum(BLOCKED_KINDS);
+export type BlockedKind = z.infer<typeof BlockedKind>;
+
+const KIND_FOR_CODE: Partial<Record<BlockedReasonCode, BlockedKind>> = {
+  approval_pending: "needs_decision",
+  question_pending: "needs_decision",
+  confirmation_pending: "needs_decision",
+  tool_approval_pending: "needs_decision",
+  secret_proposal_pending: "needs_decision",
+  hire_pending_approval: "needs_decision",
+  agent_paused: "agent_stopped",
+  agent_error: "agent_stopped",
+  agent_blocked: "agent_stopped",
+  heartbeat_disabled: "agent_stopped",
+  stopped_inactive: "agent_stopped",
+  budget_hard_stop: "budget",
+  budget_would_exceed: "budget",
+  budget_unpriced: "budget",
+  daily_run_cap: "budget",
+  daily_cost_cap: "budget",
+  no_harness: "setup",
+  setup_invalid: "setup",
+  setup_invalid_default: "setup",
+  auth_required: "setup",
+  environment_unavailable: "setup",
+};
+
+/**
+ * `waiting` is the default, and it is the honest one.
+ *
+ * A code this map does not name is a stall the runtime is handling by itself — coalesced, deferred, throttled,
+ * waiting on children — and the operator's correct move is to leave it alone. Defaulting the other way would
+ * put every new code in front of them as something to do.
+ */
+export const blockedKind = (code: BlockedReasonCode): BlockedKind => KIND_FOR_CODE[code] ?? "waiting";
+
+/**
+ * How long this has been stopped, as the coarsest unit that is still true: `9m`, `9h`, `3d`.
+ *
+ * Coarse on purpose. The number exists to rank one stall against another, and `2d` versus `9h` answers that
+ * instantly where `2d 7h 14m` makes the reader do arithmetic. Minutes below an hour because a stall that is
+ * minutes old is usually not a stall at all.
+ */
+export function stoppedFor(since: string, now: Date = new Date()): { unit: "m" | "h" | "d"; value: number } {
+  const ms = Math.max(0, now.getTime() - new Date(since).getTime());
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return { unit: "m", value: minutes };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { unit: "h", value: hours };
+  return { unit: "d", value: Math.floor(hours / 24) };
+}
