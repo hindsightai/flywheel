@@ -27,6 +27,7 @@ export * from "./domain/slug";
 export * from "./domain/scope";
 export * from "./domain/dates";
 export * from "./domain/roles";
+export * from "./domain/capabilities";
 export * from "./domain/claims";
 export * from "./domain/tool-policy";
 export * from "./domain/environments";
