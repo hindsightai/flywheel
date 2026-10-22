@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CatalogSkill } from "@hindsight-os/skills-catalog";
+import { createSkillGit, type SkillGit } from "../services/skill-git";
 import { serve } from "@hono/node-server";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -163,6 +168,13 @@ export interface TestContextOptions {
    * exists", which reads like a flaky race and is not one.
    */
   freshDatabase?: boolean;
+  /**
+   * P6b W12: a fake git for skill sources, so no clone ever leaves the process; and a catalog a test can
+   * ship, so an update can be proved visible. Absent, the service gets no git at all and uses the shipped
+   * catalog — a source refresh then fails with a sentence, which is also a test.
+   */
+  skillGit?: SkillGit;
+  skillCatalog?: () => CatalogSkill[];
 }
 
 export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
@@ -254,6 +266,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     github: fakeGithub.client,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
+    skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
+    skillCatalog: options.skillCatalog,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",

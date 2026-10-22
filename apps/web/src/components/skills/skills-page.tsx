@@ -1,0 +1,200 @@
+"use client";
+
+import { useState } from "react";
+import { BookOpen, Star } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import type { Skill } from "@hindsight-os/shared";
+import { Badge, Button, Card, CardContent, Switch } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useCatalogPreview, useCreateSkill, useInstallCatalog, useInstallSkill, useInstallUpdate, usePatchSkill, useSkillCatalog, useSkills, useStarSkill } from "@/lib/api/skills";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { CardSkeleton } from "@/components/page-skeleton";
+
+type Tab = "installed" | "discover";
+type Sort = "agents" | "stars" | "name";
+
+/**
+ * The skills page: Installed and Discover, as the live instance's own sub-nav has them.
+ *
+ * Every card says who has it. "Given to 25 agents" is the line that matters: a skill nobody has is a
+ * document, and the card has to say which.
+ */
+export function SkillsPage({ tab = "installed" }: { tab?: Tab }) {
+  const company = useCompany();
+  const t = useTranslations("skills");
+  const skills = useSkills(company.id);
+  const installAll = useInstallCatalog(company.id);
+  const create = useCreateSkill(company.id);
+  const [sort, setSort] = useState<Sort>("agents");
+  const items = [...(skills.data?.items ?? [])].sort((a, b) => (sort === "agents" ? b.agentCount - a.agentCount : sort === "stars" ? b.starCount - a.starCount : a.slug.localeCompare(b.slug)));
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/c/${company.slug}/skills/sources`}>{t("sources")}</Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={create.isPending}
+              onClick={() =>
+                create.mutate(
+                  { files: [{ path: "SKILL.md", body: `---\nname: new-skill-${Date.now().toString(36).slice(-4)}\ndescription: Say what this skill is for.\n---\n\n# New skill\n\nWrite the instructions here.\n` }] },
+                  { onSuccess: (made) => toast.success(t("created"), { action: { label: t("studio"), onClick: () => (window.location.href = `/c/${company.slug}/skills/studio/${made.id}`) } }) },
+                )
+              }
+            >
+              {t("newSkill")}
+            </Button>
+          </div>
+        }
+      />
+      <nav className="flex flex-wrap items-center gap-2" aria-label={t("title")}>
+        <Button variant={tab === "installed" ? "default" : "outline"} size="sm" asChild>
+          <Link href={`/c/${company.slug}/skills`}>{t("installed")}</Link>
+        </Button>
+        <Button variant={tab === "discover" ? "default" : "outline"} size="sm" asChild>
+          <Link href={`/c/${company.slug}/skills/discover`}>{t("discover")}</Link>
+        </Button>
+        <div className="flex-1" />
+        {tab === "installed" ? (
+          <>
+            {(["agents", "stars", "name"] as Sort[]).map((option) => (
+              <Button key={option} variant={sort === option ? "default" : "outline"} size="sm" onClick={() => setSort(option)}>
+                {t(option === "agents" ? "sortAgents" : option === "stars" ? "sortStars" : "sortName")}
+              </Button>
+            ))}
+          </>
+        ) : null}
+      </nav>
+
+      {tab === "discover" ? (
+        <Discover />
+      ) : (
+        <>
+          {skills.isError ? <ErrorState error={skills.error} onRetry={() => void skills.refetch()} /> : null}
+          {skills.isPending ? <CardSkeleton /> : null}
+          {skills.isSuccess && items.length === 0 ? (
+            <EmptyState
+              icon={BookOpen}
+              title={t("empty")}
+              description={t("emptyHint")}
+              action={
+                <Button variant="default" disabled={installAll.isPending} onClick={() => installAll.mutate(undefined, { onSuccess: () => toast.success(t("installedAll")) })}>
+                  {t("installAll")}
+                </Button>
+              }
+            />
+          ) : null}
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {items.map((skill) => (
+              <SkillCard key={skill.id} skill={skill} />
+            ))}
+          </ul>
+        </>
+      )}
+    </PageContainer>
+  );
+}
+
+function SkillCard({ skill }: { skill: Skill }) {
+  const company = useCompany();
+  const t = useTranslations("skills");
+  const patch = usePatchSkill(company.id);
+  const star = useStarSkill(company.id);
+  const update = useInstallUpdate(company.id);
+  return (
+    <li data-testid={`skill-${skill.id}`}>
+      <Card>
+        <CardContent className="flex flex-col gap-2 p-[21px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/c/${company.slug}/skills/studio/${skill.id}`} className="font-mono text-[13px] font-medium text-foreground hover:underline">
+              {skill.slug}
+            </Link>
+            <Badge variant="neutral">{t(`origin.${skill.origin}`)}</Badge>
+            {skill.updateAvailable ? <Badge variant="warning">{t("updateAvailable")}</Badge> : null}
+            <div className="flex-1" />
+            <Switch checked={skill.enabled} aria-label={skill.enabled ? t("off") : t("on")} onCheckedChange={(enabled) => patch.mutate({ skillId: skill.id, enabled })} />
+          </div>
+          <p className="text-[13px] text-muted-foreground">{skill.description}</p>
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+            <span data-testid="skill-agents">{t("enabledFor", { count: skill.agentCount })}</span>
+            <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={skill.starred ? t("unstar") : t("star")} onClick={() => star.mutate({ skillId: skill.id, on: !skill.starred })}>
+              <Star className={skill.starred ? "size-3.5 fill-current" : "size-3.5"} aria-hidden />
+              {t("stars", { count: skill.starCount })}
+            </button>
+            {skill.tags.map((tag) => (
+              <Badge key={tag} variant="neutral">
+                {tag}
+              </Badge>
+            ))}
+            <div className="flex-1" />
+            {skill.updateAvailable ? (
+              <Button variant="outline" size="sm" disabled={update.isPending} onClick={() => update.mutate(skill.id, { onSuccess: () => toast.success(t("updated")) })}>
+                {t("update")}
+              </Button>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
+
+/** What could be installed, from the shipped catalog and every source, each marked installed or behind. */
+function Discover() {
+  const company = useCompany();
+  const t = useTranslations("skills");
+  const catalog = useSkillCatalog(company.id);
+  const install = useInstallSkill(company.id);
+  const [reading, setReading] = useState<{ slug: string; sourceId: string | null } | null>(null);
+  const preview = useCatalogPreview(company.id, reading?.slug ?? null, reading?.sourceId ?? null);
+  const items = catalog.data?.items ?? [];
+  return (
+    <>
+      {catalog.isPending ? <CardSkeleton /> : null}
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {items.map((entry) => (
+          <li key={`${entry.sourceId ?? "shipped"}-${entry.slug}`} data-testid={`catalog-${entry.slug}`}>
+            <Card>
+              <CardContent className="flex flex-col gap-2 p-[21px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[13px] font-medium text-foreground">{entry.slug}</span>
+                  <Badge variant="neutral">{entry.sourceName ?? t("origin.catalog")}</Badge>
+                  {entry.installed ? <Badge variant="success">{t("installedPill")}</Badge> : null}
+                  {entry.updateAvailable ? <Badge variant="warning">{t("updateAvailable")}</Badge> : null}
+                </div>
+                <p className="text-[13px] text-muted-foreground">{entry.description}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setReading({ slug: entry.slug, sourceId: entry.sourceId })}>
+                    {t("preview")}
+                  </Button>
+                  {!entry.installed ? (
+                    <Button variant="default" size="sm" disabled={install.isPending} onClick={() => install.mutate({ slug: entry.slug, sourceId: entry.sourceId, agentIds: [] })}>
+                      {t("install")}
+                    </Button>
+                  ) : null}
+                </div>
+                {reading?.slug === entry.slug && reading.sourceId === entry.sourceId && preview.data ? (
+                  <pre className="overflow-x-auto rounded-md bg-muted/40 p-3 font-mono text-[11px] text-foreground" data-testid="catalog-preview">
+                    {preview.data.files.find((file) => file.path === "SKILL.md")?.body}
+                  </pre>
+                ) : null}
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+

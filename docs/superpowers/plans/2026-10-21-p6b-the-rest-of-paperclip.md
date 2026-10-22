@@ -556,43 +556,58 @@ conversation already happens.
 
 ---
 
-# W12 — Skills
+# W12 — Skills ✅ Done 2026-10-22
 
-**Tables (9).** `company_skills`, `company_skill_versions`, `company_skill_files`, `company_skill_stars`,
-`company_skill_comments`, `company_skill_test_inputs`, `company_skill_test_runs`, `company_skill_test_run_templates`,
-`company_skill_policies` (+ `company_skill_repository_snapshots`, `skill_sources`). Migration `0037_skills.sql`.
+**Tables (10).** `skills`, `skill_versions`, `skill_files`, `agent_skills`, `skill_stars`, `skill_comments`,
+`skill_sources`, `skill_test_inputs`, `skill_test_runs`, `skill_policies`. Migration `0040_skills.sql`. Paperclip's
+`company_skill_test_run_templates` and `company_skill_repository_snapshots` are absent: a template is a saved
+input, which is already a table, and a snapshot is the checkout on disk, which the source row records by commit.
 
-**Packages:** new `packages/skills-catalog` holding the frontmatter contract, the catalog builder and the shipped
-first-party skills (D6).
+**Package.** `packages/skills-catalog`: the frontmatter contract (Zod, and the validator is the spec — every
+refusal names its field), a small YAML reader for exactly the frontmatter a skill needs and nothing more, the
+catalog builder, and **nine first-party skills written fresh under Hindsight names** (D6): `operating-principles`,
+`delegation-and-handoffs`, `review-protocol`, `channel-playbook`, `plans-to-tasks`, `asking-the-operator`, `hiring`,
+`suggesting-improvements`, `working-a-case`. A test asserts none of them names the product they were modelled on
+or the memory system.
 
-**Frontmatter contract** (parsed, validated with Zod, and the validator is the spec):
-`name`, `description`, `version`, `inputs[]`, `outputs[]`, `tags[]`, `license`, `requires[]`.
-An invalid frontmatter is a named error with the failing field, never a stack trace.
+**The join that makes a skill a skill.** `agent_skills` is the "Given to 25 agents" line, and the executor reads
+the running agent's enabled skills — requirements first, no repeats — into the prompt under a heading that calls
+them instructions, above the task. Verified through the real executor: give an agent a skill, wake it on a task,
+and the fake harness's recorded prompt carries `### Skill: review-protocol` with `operating-principles` before it.
 
-**Git-backed sources.** `skill_sources` holds a remote URL, a branch, credentials **by vault key, never by value**,
-and a last-refreshed stamp. Clone and fetch shell out to `git` with an argument array (never a shell string), into a
-directory under the instance data dir, with the remote URL validated against an allowed-scheme list. A credential is
-passed by a short-lived askpass helper and never appears in a command line or a log.
+**Git-backed sources.** A source holds a remote URL, a branch, a subpath, and a credential **by vault key**. The
+remote is refused unless `https://`, `ssh://` or `git@host:path` — `file:`, bare paths and `ext::` are the ways a
+form becomes a way to read the disk. `git` is run with an argument array behind `--`, never a string; the credential
+is read from the vault at refresh and reaches git through a 0700 askpass helper in a private temp dir removed in
+`finally`, so it is on no command line, in no environment git logs, and in no row. A test against the real `git`
+proves the arguments and the environment are clean and the helper is gone.
 
-**Endpoints (69).** The 59 of `company-skills`, the 4 of `company-skill-policy`, and the 6 of `teams-catalog`.
+**Endpoints (29 paths).** skills list/create/get/write/patch/delete, rename, fork + precheck, versions files +
+reset, install-update, agents put, audit, star/unstar, comments; catalog discover/preview/install/install-catalog;
+sources CRUD/refresh/branches; test inputs CRUD; test runs create/get/cancel/delete; policy get/put/delete/evaluate;
+and the agent's own skills list.
 
-**Pages (4).** `/c/[slug]/skills`, `/c/[slug]/skills/sources`, `/c/[slug]/skills/studio/[skillId]`,
-`/c/[slug]/teams/catalog`.
+**Pages (3 + the Discover tab).** `/c/[slug]/skills` (Installed, sorted by most agents), `/c/[slug]/skills/discover`,
+`/c/[slug]/skills/sources`, `/c/[slug]/skills/studio/[skillId]`, plus a `skills` sidebar entry beside Agents.
+Paperclip's `/teams/catalog` is the Discover tab: one catalog, with the shipped set and every source's offerings
+in it, each marked installed or behind.
 
-- [ ] W12.1 schema + migration + catalogue.
-- [ ] W12.2 frontmatter contract + validator tests (one per failing field).
-- [ ] W12.3 catalog builder + the shipped first-party skills.
-- [ ] W12.4 git sources: clone, refresh, discover, preview, adopt, branches, project repositories — with the
-      argument-array test and the credential-never-on-the-command-line test.
-- [ ] W12.5 skills CRUD, files, versions, fork + fork-precheck, rename, reset, import, install-catalog, audit,
-      install-update, update-status.
-- [ ] W12.6 stars, comments, categories.
-- [ ] W12.7 test inputs, test runs (create, get, cancel, delete), run templates.
-- [ ] W12.8 skill policy get/put/delete/evaluate.
-- [ ] W12.9 team catalog: global list, files, get, installed, preview, install.
-- [ ] W12.10 the four pages, Skill Studio included; gate; commit.
+- [x] W12.1 Ten tables, migration 0040, `folder_kind` gains `skills`.
+- [x] W12.2 Frontmatter contract, one test per failing field.
+- [x] W12.3 Catalog builder and the nine shipped skills.
+- [x] W12.4 Sources: validated remotes, argument arrays, the askpass credential path, and a failed refresh
+      recorded as a sentence.
+- [x] W12.5 Skills CRUD, versions, rename, reset, fork, install, install-catalog, install-update, audit.
+- [x] W12.6 Stars and comments.
+- [x] W12.7 Test inputs and test runs — a test run is a real task on the agent through the real executor.
+- [x] W12.8 Policy: origins and an allowlist, gating both giving and installing.
+- [x] W12.9 The prompt join.
+- [x] W12.10 Three pages and the Discover tab.
+- [x] 23 service properties, 8 git properties, 14 web properties verified by breaking them; gate; commit.
 
----
+**Deliberately not built, and why.** Skill *categories* beyond tags: a tag list on the frontmatter is the same
+thing with no second taxonomy to keep in step. Test run *templates*: a saved input is one. The `teams-catalog`
+surface as a separate page: it is the Discover tab.
 
 # W13 — Plugins
 

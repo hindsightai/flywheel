@@ -281,6 +281,13 @@
       "when": 1792667981898,
       "tag": "0039_cases_and_pipelines",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1792676776111,
+      "tag": "0040_skills",
+      "breakpoints": true
     }
   ]
 }

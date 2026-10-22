@@ -206,6 +206,39 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   /** Re-running an automation makes a task, which is the same authority as making one by hand. */
   ["POST", "cases/{id}/automation/rerun", "tasks:write"],
   ["POST", "cases/{id}/automation/{executionId}/retry", "tasks:write"],
+  /**
+   * Skills: the company's doctrine. Writing, installing and giving a skill to agents is `agents:configure`
+   * — it changes what every agent that has it will do, which is the same decision as changing an agent's
+   * permissions. A source is a door into the instance's disk and `company:configure`. Stars, comments and
+   * test inputs are the reader's own and `company:read`; a test run makes a task and is `tasks:write`.
+   */
+  ["POST", "skills", "agents:configure"],
+  ["POST", "skills/install", "agents:configure"],
+  ["POST", "skills/install-catalog", "agents:configure"],
+  ["PUT", "skills/{id}", "agents:configure"],
+  ["PATCH", "skills/{id}", "agents:configure"],
+  ["DELETE", "skills/{id}", "agents:configure"],
+  ["POST", "skills/{id}/rename", "agents:configure"],
+  ["POST", "skills/{id}/fork", "agents:configure"],
+  ["POST", "skills/{id}/versions/{n}/reset", "agents:configure"],
+  ["POST", "skills/{id}/install-update", "agents:configure"],
+  ["PUT", "skills/{id}/agents", "agents:configure"],
+  ["PUT", "skills/{id}/star", "company:read"],
+  ["DELETE", "skills/{id}/star", "company:read"],
+  ["POST", "skills/{id}/comments", "company:read"],
+  ["DELETE", "skills/{id}/comments/{commentId}", "company:read"],
+  ["POST", "skills/{id}/test-inputs", "company:read"],
+  ["PUT", "skills/{id}/test-inputs/{inputId}", "company:read"],
+  ["DELETE", "skills/{id}/test-inputs/{inputId}", "company:read"],
+  ["POST", "skills/{id}/test-runs", "tasks:write"],
+  ["POST", "skills/{id}/test-runs/{testRunId}/cancel", "tasks:write"],
+  ["DELETE", "skills/{id}/test-runs/{testRunId}", "tasks:write"],
+  ["PUT", "skill-policy", "company:configure"],
+  ["DELETE", "skill-policy", "company:configure"],
+  ["POST", "skill-sources", "company:configure"],
+  ["PATCH", "skill-sources/{sourceId}", "company:configure"],
+  ["DELETE", "skill-sources/{sourceId}", "company:configure"],
+  ["POST", "skill-sources/{sourceId}/refresh", "company:configure"],
   ["POST", "routines", "tasks:write"],
   ["PATCH", "routines/{id}", "tasks:write"],
   ["DELETE", "routines/{id}", "tasks:write"],

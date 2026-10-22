@@ -10,6 +10,7 @@ const base = {
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-10-19T09:00:00.000Z" }],
   answers: [],
   documents: [{ key: "script", title: "Script", body: "# Script v1" }],
+  skills: [] as { slug: string; description: string; body: string }[],
   memory: ["The ICP dislikes jargon."],
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp" as const,
@@ -107,3 +108,28 @@ describe("buildRunPrompt", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
   });
 });
+
+/**
+ * P6b W12: the skills an agent has been given are instructions, and the prompt says so.
+ *
+ * They sit above the task, under a heading that calls them instructions, each named by its slug — because
+ * the company's doctrine has to be read before the task that applies it, and because everything else in
+ * the prompt is fenced as data.
+ */
+describe("skills in the prompt", () => {
+  it("renders each skill under an instructions heading, above the task, named by its slug", () => {
+    const { prompt, metrics } = buildRunPrompt({ ...base, skills: [{ slug: "review-protocol", description: "How a review is done.", body: "# Review protocol\n\nRead the description first." }] });
+    expect(prompt).toContain("## How this company works");
+    expect(prompt).toContain("These skills are part of your instructions.");
+    expect(prompt).toContain("### Skill: review-protocol");
+    expect(prompt).toContain("Read the description first.");
+    expect(prompt.indexOf("### Skill: review-protocol")).toBeLessThan(prompt.indexOf("## Task"));
+    expect(metrics.skills).toBe(1);
+  });
+
+  it("renders no skills section when the agent has none", () => {
+    const { prompt } = buildRunPrompt({ ...base, skills: [] });
+    expect(prompt).not.toContain("## How this company works");
+  });
+});
+

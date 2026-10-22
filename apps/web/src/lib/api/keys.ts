@@ -175,4 +175,14 @@ export const queryKeys = {
   pipelines: (companyId: string) => ["company", companyId, "cases", "pipelines"] as const,
   pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline", pipelineId] as const,
   pipelineHealth: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline-health", pipelineId] as const,
+  /** P6b W12: skills, under one prefix — installing one changes the list, the catalog and an agent's set at once. */
+  skillsRoot: (companyId: string) => ["company", companyId, "skills"] as const,
+  skills: (companyId: string) => ["company", companyId, "skills", "list"] as const,
+  skill: (companyId: string, skillId: string) => ["company", companyId, "skills", "one", skillId] as const,
+  skillCatalog: (companyId: string) => ["company", companyId, "skills", "catalog"] as const,
+  skillSources: (companyId: string) => ["company", companyId, "skills", "sources"] as const,
+  skillPolicy: (companyId: string) => ["company", companyId, "skills", "policy"] as const,
+  skillTestInputs: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-inputs", skillId] as const,
+  skillTestRuns: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-runs", skillId] as const,
+  skillComments: (companyId: string, skillId: string) => ["company", companyId, "skills", "comments", skillId] as const,
 };
