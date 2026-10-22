@@ -253,6 +253,20 @@
       "when": 1792658918988,
       "tag": "0035_status_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1792659905634,
+      "tag": "0036_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1792660328072,
+      "tag": "0037_decision_retention_and_model",
+      "breakpoints": true
     }
   ]
 }

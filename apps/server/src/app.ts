@@ -41,6 +41,7 @@ import { onboardingRoutes } from "./routes/onboarding";
 import { accessRoutes } from "./routes/access";
 import { artifactRoutes } from "./routes/artifacts";
 import { conversationRoutes } from "./routes/conversations";
+import { decisionRoutes } from "./routes/decisions";
 import { statusCardRoutes } from "./routes/status-cards";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
@@ -78,6 +79,7 @@ import { createAuthService } from "./services/auth";
 import { createAttachmentService } from "./services/attachments";
 import { createArtifactService } from "./services/artifacts";
 import { createConversationService } from "./services/conversations";
+import { createDecisionService } from "./services/decisions";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
 import { createAttentionService } from "./services/attention";
@@ -415,6 +417,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A conversation is a task that happens to be one, so this is built on the task service rather than beside it.
   const conversations = createConversationService({ db: deps.db, tasks, instance });
   const statusCards = createStatusCardService({ db: deps.db });
+  // Decisions, their queues, per-person triage, retention, and what was learned from each answer.
+  const decisions = createDecisionService({ db: deps.db, registry });
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
@@ -449,12 +453,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -501,7 +505,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
-  app.route("/", agentGovernanceRoutes({ principal, approvals, interactions, agents, trust, secretProposals, secrets }));
+  app.route("/", agentGovernanceRoutes({ principal, approvals, decisions, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
@@ -517,6 +521,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", artifactRoutes({ artifacts, currentActor }));
   app.route("/", conversationRoutes({ conversations, principal }));
   app.route("/", statusCardRoutes({ statusCards, currentActor }));
+  app.route("/", decisionRoutes({ decisions, currentActor, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));

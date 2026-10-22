@@ -130,4 +130,21 @@ export const queryKeys = {
   chats: (companyId: string) => ["company", companyId, "chats"] as const,
   // P6b W8: status cards.
   statusCards: (companyId: string) => ["company", companyId, "status-cards"] as const,
+  /**
+   * P6b W9: decisions. The prefix is its own key, so answering one refreshes the list, the stats, the
+   * queue counts and every queue's items together rather than leaving one of them stale.
+   */
+  decisionsRoot: (companyId: string) => ["company", companyId, "decisions"] as const,
+  decisions: (companyId: string, view: string) => ["company", companyId, "decisions", "list", view] as const,
+  decision: (companyId: string, decisionId: string) => ["company", companyId, "decisions", "one", decisionId] as const,
+  decisionStats: (companyId: string) => ["company", companyId, "decisions", "stats"] as const,
+  decisionQueues: (companyId: string) => ["company", companyId, "decisions", "queues"] as const,
+  decisionQueueItems: (companyId: string, key: string) => ["company", companyId, "decisions", "queue-items", key] as const,
+  decisionRetention: (companyId: string) => ["company", companyId, "decisions", "retention"] as const,
+  decisionProposal: (companyId: string) => ["company", companyId, "decisions", "proposal"] as const,
+  decisionModel: (companyId: string) => ["company", companyId, "decisions", "model"] as const,
+  decisionModelAvailability: (companyId: string) => ["company", companyId, "decisions", "model-availability"] as const,
+  decisionModelHistory: (companyId: string) => ["company", companyId, "decisions", "model-history"] as const,
+  decisionExamples: (companyId: string) => ["company", companyId, "decisions", "examples"] as const,
+  decisionPrior: (companyId: string, decisionId: string) => ["company", companyId, "decisions", "prior", decisionId] as const,
 };

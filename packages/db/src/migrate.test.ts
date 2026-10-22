@@ -19,6 +19,8 @@ export const EXPECTED_TABLES = [
   "cli_auth_challenges", "companies", "company_members", "company_notes", "company_onboarding",
   "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
   "connection_grant_delegations", "connection_grants", "connector_app_snapshots", "connector_app_syncs", "cost_events",
+  "decision_model_settings", "decision_queue_items", "decision_queues", "decision_retention",
+  "decision_training_examples", "decision_triage", "decisions",
   "document_revisions", "documents", "environment_leases", "environments", "folder_items", "folders", "goals",
   "hindsight_links", "instance_database_backups", "instance_settings", "instance_user_roles", "invites",
   "join_requests", "labels", "principal_permission_grants", "projects", "public_mcp_clients", "public_mcp_grants",

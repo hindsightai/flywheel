@@ -151,6 +151,10 @@ export const conversationState = hos.enum("conversation_state", ["waiting", "ans
 export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
 export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
 
+// ---- P6b W9 decisions ----
+export const decisionStatus = hos.enum("decision_status", ["open", "decided", "dismissed", "cancelled"]);
+export const decisionUrgency = hos.enum("decision_urgency", ["whenever", "soon", "now"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -3213,4 +3217,190 @@ export const summarySlotRevisions = hos.table(
     uniqueIndex("summary_slot_revisions_slot_revision_uq").on(t.slotId, t.revision),
     index("summary_slot_revisions_slot_idx").on(t.slotId, t.createdAt),
   ],
+);
+
+
+// ---- P6b W9: a decision as a durable record, not only a computed row ----
+
+/**
+ * Something that needs one answer from a person, written down.
+ *
+ * The inbox already computes decisions from approvals, questions, incidents and proposals — those stay
+ * computed, because the thing waiting *is* the approval and a copy of it would be a second truth. This table
+ * is for the ones nothing else owns: an agent or an operator raising a choice that has no other home, and the
+ * durable record of how it was answered, which is what P7's "decided the same way as last time" will read.
+ *
+ * `options` is the set of answers offered. A decision with no options is a yes/no, and the product renders
+ * two buttons rather than inventing a list.
+ */
+export const decisions = hos.table(
+  "decisions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    /** The question, phrased as one. Paperclip's cards title themselves this way and it reads far better. */
+    title: text("title").notNull(),
+    detail: text("detail").notNull().default(""),
+    options: jsonb("options").$type<{ id: string; label: string }[]>().notNull().default([]),
+    status: decisionStatus("status").notNull().default("open"),
+    urgency: decisionUrgency("urgency").notNull().default("soon"),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    raisedByKind: actorKind("raised_by_kind"),
+    raisedById: uuid("raised_by_id"),
+    /** Which option was chosen, and the sentence the decider left. Both null while it is open. */
+    chosenOptionId: text("chosen_option_id"),
+    reason: text("reason"),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: tz("decided_at"),
+    archivedAt: tz("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("decisions_company_status_idx").on(t.companyId, t.status),
+    index("decisions_company_archived_idx").on(t.companyId, t.archivedAt),
+    actorPair("decisions_raised_by_pair", t.raisedByKind, t.raisedById),
+    /**
+     * A decided decision names its answer; an open one does not. Stated here because the two halves are
+     * written by different code paths and a decided row with no answer is a record of nothing.
+     */
+    check("decisions_decided_has_answer", sql`(${t.status} = 'decided') = (${t.decidedAt} is not null)`),
+  ],
+);
+
+/**
+ * A named place decisions go, addressed by a key rather than an id.
+ *
+ * The key is in the URL — `/decisions/queues/release-readiness` — because a queue is a thing people link to
+ * and talk about, and a uuid in that sentence is unusable. Unique per company for the same reason.
+ */
+export const decisionQueues = hos.table(
+  "decision_queues",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /**
+     * What lands here automatically: a filter over the decisions a queue claims. Null is a queue somebody
+     * fills by hand, which is a legitimate way to use one.
+     */
+    seedRule: jsonb("seed_rule").$type<Record<string, unknown>>(),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("decision_queues_company_key_uq").on(t.companyId, t.key), index("decision_queues_company_position_idx").on(t.companyId, t.position)],
+);
+
+/** Which decisions are in which queue. A decision can sit in more than one: queues are views, not folders. */
+export const decisionQueueItems = hos.table(
+  "decision_queue_items",
+  {
+    queueId: uuid("queue_id")
+      .notNull()
+      .references(() => decisionQueues.id, { onDelete: "cascade" }),
+    decisionId: uuid("decision_id")
+      .notNull()
+      .references(() => decisions.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    addedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.queueId, t.decisionId] }), index("decision_queue_items_decision_idx").on(t.decisionId)],
+);
+
+/**
+ * What somebody did with a decision short of answering it: looked at it, put it off, handed it on.
+ *
+ * Separate from the decision because triage is per person and a decision is not: two people can each have
+ * their own view of the same question, and a `snoozed_until` on the decision itself would be one person's
+ * choice imposed on everybody.
+ */
+export const decisionTriage = hos.table(
+  "decision_triage",
+  {
+    decisionId: uuid("decision_id")
+      .notNull()
+      .references(() => decisions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    snoozedUntil: tz("snoozed_until"),
+    note: text("note").notNull().default(""),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.decisionId, t.userId] })],
+);
+
+/**
+ * How long a company keeps answered decisions before they stop filling the list.
+ *
+ * One row per company, and the horizon is the only knob: a decision answered longer ago than this is past
+ * the horizon and can be archived. What it is *not* is a delete — archiving hides a decision from the
+ * list and keeps the record, because the record is what the next identical question is answered from.
+ *
+ * `autoArchive` false is the default on purpose. Hiding somebody's work for them, unasked, on a timer
+ * nobody set, is the kind of helpfulness that loses things; off means the product proposes and a person
+ * agrees. Turning it on is one switch, for the companies that want it.
+ */
+export const decisionRetention = hos.table("decision_retention", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  /** Days after an answer before it is past the horizon. */
+  keepDecidedDays: integer("keep_decided_days").notNull().default(90),
+  autoArchive: boolean("auto_archive").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * Which harness writes the one-line summary on a decision, and the record of every choice before it.
+ *
+ * Paperclip configures an LLM here by provider, model and key. Hindsight does not: the instance already has
+ * a configured harness, with its credential entered once on the harnesses page, and asking for a second one
+ * to summarise a sentence would be a step that buys nothing. So a row names a harness kind this instance
+ * already has and, optionally, a model string to pass it.
+ *
+ * Every change inserts a row rather than updating one, so the newest row is the current setting and the
+ * table *is* the history — one query answers both, and no change is lost to the next one.
+ *
+ * With no row at all the summary is absent and every endpoint still answers (D5). Nothing here is required
+ * for a decision to be raised, read or answered.
+ */
+export const decisionModelSettings = hos.table(
+  "decision_model_settings",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    /** A harness kind from the registry; validated there rather than by a Postgres enum, which would need a migration per harness. */
+    harnessKind: text("harness_kind").notNull(),
+    model: text("model"),
+    note: text("note").notNull().default(""),
+    chosenByUserId: uuid("chosen_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("decision_model_settings_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * How a decision was answered, kept so the same question can be answered the same way next time.
+ *
+ * This is the row P7's "Remember" reads: not a transcript, and not a model's weights — the question, the
+ * answer, and the sentence the person gave for it. A training example outlives the decision it came from,
+ * which is why it copies the text rather than pointing at the row.
+ */
+export const decisionTrainingExamples = hos.table(
+  "decision_training_examples",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    decisionId: uuid("decision_id").references(() => decisions.id, { onDelete: "set null" }),
+    question: text("question").notNull(),
+    detail: text("detail").notNull().default(""),
+    chosenLabel: text("chosen_label").notNull(),
+    reason: text("reason").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("decision_training_company_idx").on(t.companyId, t.createdAt)],
 );
