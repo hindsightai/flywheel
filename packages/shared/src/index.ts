@@ -10,6 +10,7 @@ export * from "./api/goals";
 export * from "./api/projects";
 export * from "./api/tasks";
 export * from "./api/documents";
+export * from "./api/attention";
 export * from "./api/inbox";
 export * from "./api/overview";
 export * from "./api/blockers";

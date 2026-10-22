@@ -7,6 +7,7 @@ import {
   type InboxDecision,
   type InboxItem,
   type InboxReason,
+  type InboxView,
   type InboxSentenceKey,
   type BlockedReasonCode,
   type Task,
@@ -15,7 +16,7 @@ import {
 import { NotFoundError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
+import { clearDismissal, listArchivedRows, listInboxRows, upsertDismissal, upsertReadState } from "../repos/inbox";
 import { listPendingInteractions, toTaskInteraction } from "../repos/interactions";
 import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { findUserById } from "../repos/users";
@@ -205,8 +206,14 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
     if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { companyId, taskId });
   }
 
-  /** The inbox without the company check, for callers (the overview) that have already verified it. Dismissed tasks are already filtered out by the query. */
-  async function listForCompany(companyId: string, user: User): Promise<Inbox> {
+  /**
+   * The inbox without the company check, for callers (the overview, the badges, the attention feed) that
+   * have already verified it. Dismissed and archived tasks are already filtered out by the query.
+   *
+   * Takes `{ id }` rather than a whole `User`: it reads nothing else, and a caller that has a user id but
+   * not a user row should not have to invent one.
+   */
+  async function listForCompany(companyId: string, user: Pick<User, "id">): Promise<Inbox> {
     // The decisions come first so the items can leave out what they already say.
     const decisions = await buildDecisions(deps, companyId);
     const decided = decidedElsewhere(decisions);
@@ -223,11 +230,54 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
     return { items, unreadCount: items.filter((item) => item.unread).length, decisions };
   }
 
+  /**
+   * The five views, applied to one list.
+   *
+   * Filters over the same rows rather than five queries, because they are five readings of one answer and a
+   * second query would let two of them disagree. Only the ordering differs per view, and only for `blocked`:
+   * longest-stopped first, which is the whole reason P6a put the age on the row.
+   *
+   * `decisions` survive every view but `blocked` and `unread`. A decision is not a task and has no read
+   * state or blocked reason, so including it in those two would be answering a different question.
+   */
+  function applyView(inbox: Inbox, view: InboxView, userId: string): Inbox {
+    if (view === "all") return inbox;
+    if (view === "mine") {
+      const items = inbox.items.filter((item) => item.task.assignee?.kind === "user" && item.task.assignee.id === userId);
+      return { ...inbox, items, unreadCount: items.filter((item) => item.unread).length };
+    }
+    if (view === "unread") {
+      const items = inbox.items.filter((item) => item.unread);
+      return { items, unreadCount: items.length, decisions: [] };
+    }
+    if (view === "blocked") {
+      const items = inbox.items
+        .filter((item) => item.task.blockedReason !== null)
+        .sort((a, b) => (a.task.blockedReason?.since ?? "").localeCompare(b.task.blockedReason?.since ?? ""));
+      return { items, unreadCount: items.filter((item) => item.unread).length, decisions: [] };
+    }
+    // `recent`: what moved, newest first. The task's own `updatedAt` rather than its activity, because a
+    // task that was only read has not moved.
+    const items = [...inbox.items].sort((a, b) => b.task.updatedAt.localeCompare(a.task.updatedAt));
+    return { ...inbox, items };
+  }
+
   return {
     /** Spec §6: tasks assigned to the user that are not done or cancelled, plus in_review tasks regardless of assignee, plus (P2) open tasks with a blocked reason, each with a reason and (P0) an unread flag, plus (P3) the decisions waiting for the operator. */
-    async list(companyId: string, user: User): Promise<Inbox> {
+    async list(companyId: string, user: User, view: InboxView = "all"): Promise<Inbox> {
       await requireCompany(companyId);
-      return listForCompany(companyId, user);
+      return applyView(await listForCompany(companyId, user), view, user.id);
+    },
+
+    /** What this person has put away for good, which is a list rather than a view: no decisions, no reasons. */
+    async archived(companyId: string, user: Pick<User, "id">): Promise<Inbox> {
+      await requireCompany(companyId);
+      const rows = await listArchivedRows(db, companyId, user.id);
+      const items: InboxItem[] = rows.map((row) => {
+        const task = toTask(row);
+        return { task, reason: inboxReason(task, user.id) ?? "waiting", unread: false };
+      });
+      return { items, unreadCount: 0, decisions: [] };
     },
     listForCompany,
     /** The task page calls this on open. Idempotent. */
@@ -239,6 +289,12 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
     async dismiss(companyId: string, taskId: string, user: User): Promise<void> {
       await requireTask(companyId, taskId);
       await upsertDismissal(db, { companyId, taskId, userId: user.id });
+    },
+
+    /** Brings a dismissed task back now, rather than waiting for something to happen on it. */
+    async undismiss(companyId: string, taskId: string, user: User): Promise<void> {
+      await requireTask(companyId, taskId);
+      await clearDismissal(db, taskId, user.id);
     },
   };
 }

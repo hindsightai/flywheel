@@ -1,4 +1,5 @@
 import { cn } from "@hindsight-os/ui";
+import { AnnouncementsBanner } from "@/components/announcements-banner";
 import { AppHeader } from "@/components/app-header";
 import { HindsightBanner } from "@/components/hindsight-banner";
 import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
@@ -18,6 +19,8 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
     */
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <AppHeader slug={slug} bare={bare} />
+      {/* Above the outage banner: one is about the instance's plans, the other about its health right now. */}
+      <AnnouncementsBanner />
       <HindsightBanner />
       <div className="flex min-h-0 flex-1">
         {slug ? <SidebarWithInbox slug={slug} /> : null}

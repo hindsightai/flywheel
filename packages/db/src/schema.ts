@@ -134,6 +134,10 @@ export const cliAuthStatus = hos.enum("cli_auth_status", ["pending", "approved",
 // ---- P6b W2 instance ----
 export const backupStatus = hos.enum("backup_status", ["running", "succeeded", "failed"]);
 
+// ---- P6b W3 inbox and announcements ----
+export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist", "muted"]);
+export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -2712,4 +2716,113 @@ export const instanceDatabaseBackups = hos.table(
     startedByUserId: uuid("started_by_user_id").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [index("instance_database_backups_started_idx").on(t.startedAt)],
+);
+
+
+// ---- P6b W3: inbox views, announcements, and what somebody is following ----
+
+/**
+ * A task this person has put out of their inbox for good, rather than until something happens.
+ *
+ * Distinct from `task_inbox_dismissals`, which is "not now": a dismissal lifts the moment the task changes,
+ * and an archive does not. The two have to be separate rows, not one with a flag, because a task can be
+ * archived and then dismissed again after being un-archived, and a single row would lose the first act.
+ */
+export const taskInboxArchives = hos.table(
+  "task_inbox_archives",
+  {
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    archivedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_inbox_archives_company_user_idx").on(t.companyId, t.userId)],
+);
+
+/**
+ * Which agents may put something in this person's inbox.
+ *
+ * `open` is everybody, `allowlist` is only the named ones, `muted` is none. The third is not "turn the inbox
+ * off": tasks the person is assigned still arrive. It governs what *an agent* can push at them, which is the
+ * thing that becomes unbearable first in a company with twenty agents.
+ */
+export const userInboxAgentPolicies = hos.table(
+  "user_inbox_agent_policies",
+  {
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mode: inboxAgentMode("mode").notNull().default("open"),
+    allowedAgentIds: jsonb("allowed_agent_ids").$type<string[]>().notNull().default([]),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.userId] })],
+);
+
+/**
+ * Something the instance wants to tell everybody once: a release note, a planned restart.
+ *
+ * Instance-wide rather than per company, because the thing being announced is about the instance. A company
+ * column would invite an announcement per company, which is a mailing list, which is not what this is.
+ */
+export const announcements = hos.table(
+  "announcements",
+  {
+    id: uuid("id").primaryKey(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** `info` renders quietly; `warning` is for something the reader has to plan around. */
+    tone: text("tone").notNull().default("info"),
+    linkUrl: text("link_url"),
+    publishedAt: tz("published_at"),
+    expiresAt: tz("expires_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("announcements_tone", sql`${t.tone} in ('info', 'warning')`),
+    index("announcements_published_idx").on(t.publishedAt),
+  ],
+);
+
+/** Read, and dismissed. One row per person per announcement; its absence is "not yet seen". */
+export const announcementDismissals = hos.table(
+  "announcement_dismissals",
+  {
+    announcementId: uuid("announcement_id")
+      .notNull()
+      .references(() => announcements.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dismissedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.userId] })],
+);
+
+/**
+ * What somebody is following: a project, an agent, a goal.
+ *
+ * A row means "tell me about this". Its absence means the default, which is to tell them about what they are
+ * assigned and nothing else — so following is opt-in and there is no row to write for the common case.
+ */
+export const resourceMemberships = hos.table(
+  "resource_memberships",
+  {
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    resourceKind: resourceKind("resource_kind").notNull(),
+    resourceId: uuid("resource_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.userId, t.resourceKind, t.resourceId] }),
+    index("resource_memberships_resource_idx").on(t.companyId, t.resourceKind, t.resourceId),
+  ],
 );

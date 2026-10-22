@@ -89,6 +89,16 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "members/{userId}/archive", "members:manage"],
   ["PATCH", "members/{userId}/grants", "grants:manage"],
   ["POST", "onboarding", "company:configure"],
+  /**
+   * P6b W3. Every one of these changes what *this person* sees, not what the company is, so they need only
+   * the capability that lets them see it at all. A viewer who could not tidy their own inbox would have an
+   * inbox they cannot use.
+   */
+  ["POST", "tasks/{id}/inbox-archive", "company:read"],
+  ["DELETE", "tasks/{id}/inbox-archive", "company:read"],
+  ["DELETE", "tasks/{id}/dismiss", "company:read"],
+  ["PUT", "users/me/inbox-agent-policy", "company:read"],
+  ["PUT", "resource-memberships/me/{resourceKind}/{resourceId}", "company:read"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],

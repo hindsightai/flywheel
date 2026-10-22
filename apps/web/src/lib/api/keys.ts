@@ -33,6 +33,7 @@ export const queryKeys = {
   document: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId] as const,
   revisions: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId, "revisions"] as const,
   revision: (companyId: string, documentId: string, n: number) => ["company", companyId, "documents", "detail", documentId, "revisions", n] as const,
+  /** The prefix of every inbox view, so one invalidation refreshes all five and the archived list. */
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
   // P3 governance: the approvals list is keyed by the status tab; an interaction list hangs off its task.
   approvals: (companyId: string, status: "pending" | "all") => ["company", companyId, "approvals", status] as const,
@@ -105,4 +106,11 @@ export const queryKeys = {
   instanceLifecycle: ["instance", "lifecycle"] as const,
   instanceBackups: ["instance", "backups"] as const,
   instanceStacks: ["instance", "stacks"] as const,
+  // P6b W3. The view is in the key so switching tabs is a different query, not a refetch of the same one.
+  inboxView: (companyId: string, view: string) => ["company", companyId, "inbox", view] as const,
+  inboxArchived: (companyId: string) => ["company", companyId, "inbox", "archived"] as const,
+  sidebarBadges: (companyId: string) => ["company", companyId, "sidebar-badges"] as const,
+  attention: (companyId: string) => ["company", companyId, "attention"] as const,
+  inboxAgentPolicy: (companyId: string) => ["company", companyId, "inbox-agent-policy"] as const,
+  announcements: ["announcements"] as const,
 };

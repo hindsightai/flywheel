@@ -1,45 +1,50 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { api, company, ids, inbox } from "@/test/fixtures";
+import type { SidebarBadges } from "@hindsight-os/shared";
+import { api, company, ids } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { SidebarWithInbox } from "./sidebar-with-inbox";
 
-const routes = (data = inbox()) => [
+const badges = (overrides: Partial<SidebarBadges> = {}): SidebarBadges => ({
+  inbox: 1,
+  approvals: 0,
+  decisions: 0,
+  blocked: 0,
+  failedRuns: 0,
+  joinRequests: 0,
+  ...overrides,
+});
+
+const routes = (data = badges()) => [
   { path: api("/companies/by-slug/acme"), body: company() },
-  { path: api(`/companies/${ids.company}/inbox`), body: data },
+  { path: api(`/companies/${ids.company}/sidebar-badges`), body: data },
+  { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
 ];
 
 describe("SidebarWithInbox", () => {
-  it("shows the unread count, not the inbox size, next to the Inbox link", async () => {
+  /**
+   * The sidebar used to fetch the whole inbox to render one number, on every page. It now asks for the
+   * counts, which is one request that answers all six — and, more importantly, computes `inbox` the same
+   * way the inbox page does, so the badge and the page under it can never disagree.
+   */
+  it("asks for the counts rather than the whole inbox", async () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />);
-    const link = await screen.findByRole("link", { name: /Inbox/ });
-    expect(await within(link).findByText("1")).toBeInTheDocument();
-    expect(within(link).queryByText("2")).toBeNull();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/sidebar-badges"), expect.anything()));
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringMatching(/\/inbox$/), expect.anything());
   });
 
-  it("counts a decision waiting on the operator too: it is one more thing only they can clear", async () => {
-    const read = inbox({ unreadCount: 0, items: inbox().items.map((item) => ({ ...item, unread: false })) });
-    const decision = {
-      kind: "promotion" as const,
-      sentence: "promotion" as const,
-      params: { agent: "Intern", title: "Findings" },
-      since: "2026-10-19T00:00:00.000Z",
-      actions: ["publish" as const, "keep_hidden" as const],
-      promotion: { kind: "comment" as const, id: ids.comment, title: "Findings", taskId: null, sourceAgentId: ids.writer, since: "2026-10-19T00:00:00.000Z" },
-      task: null,
-    };
-    mockFetch(routes({ ...read, decisions: [decision] }));
-    renderWithProviders(<SidebarWithInbox slug="acme" />);
-    const link = await screen.findByRole("link", { name: /Inbox/ });
-    expect(await within(link).findByText("1")).toBeInTheDocument();
+  it("shows the count the server computed, beside the Inbox link", async () => {
+    mockFetch(routes(badges({ inbox: 3 })));
+    const link = (renderWithProviders(<SidebarWithInbox slug="acme" />), await screen.findByRole("link", { name: /Inbox/ }));
+    expect(await within(link).findByText("3")).toBeInTheDocument();
   });
 
-  it("shows no count when nothing is unread", async () => {
-    mockFetch(routes(inbox({ unreadCount: 0, items: inbox().items.map((item) => ({ ...item, unread: false })) })));
+  it("shows no count when there is nothing to show, rather than a zero", async () => {
+    mockFetch(routes(badges({ inbox: 0 })));
     renderWithProviders(<SidebarWithInbox slug="acme" />);
     const link = await screen.findByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox"), expect.anything()));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/sidebar-badges"), expect.anything()));
     expect(within(link).queryByText("0")).toBeNull();
     expect(link).toHaveTextContent(/^Inbox$/);
   });

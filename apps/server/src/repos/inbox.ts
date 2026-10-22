@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, lt, max, notInArray, or, sql } from "drizzle-orm";
-import { taskActivity, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
+import { taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRow } from "./tasks";
 
 export interface InboxRow {
@@ -31,6 +31,7 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
     .leftJoin(latest, eq(latest.taskId, tasks.id))
     .leftJoin(taskReadStates, and(eq(taskReadStates.taskId, tasks.id), eq(taskReadStates.userId, userId)))
     .leftJoin(taskInboxDismissals, and(eq(taskInboxDismissals.taskId, tasks.id), eq(taskInboxDismissals.userId, userId)))
+    .leftJoin(taskInboxArchives, and(eq(taskInboxArchives.taskId, tasks.id), eq(taskInboxArchives.userId, userId)))
     .where(
       and(
         eq(tasks.companyId, companyId),
@@ -41,6 +42,9 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
           and(isNotNull(tasks.blockedReasonCode), notInArray(tasks.status, ["done", "cancelled"])),
         ),
         or(isNull(taskInboxDismissals.dismissedAt), lt(taskInboxDismissals.dismissedAt, latestAt)),
+        // P6b W3: archived is for good, where a dismissal is only "not now". So no `lt` here — an archived
+        // task stays out however much happens on it, until the person un-archives it.
+        isNull(taskInboxArchives.archivedAt),
       ),
     )
     .orderBy(desc(tasks.id));
@@ -59,4 +63,38 @@ export async function upsertDismissal(db: Executor, row: { companyId: string; ta
     .insert(taskInboxDismissals)
     .values({ ...row, dismissedAt: sql`now()` })
     .onConflictDoUpdate({ target: [taskInboxDismissals.taskId, taskInboxDismissals.userId], set: { dismissedAt: sql`now()` } });
+}
+
+
+/** Archived for good, where a dismissal is "not now". Idempotent: archiving twice is archiving once. */
+export async function archiveInboxTask(db: Executor, row: { companyId: string; taskId: string; userId: string }): Promise<void> {
+  await db.insert(taskInboxArchives).values(row).onConflictDoNothing();
+}
+
+export async function unarchiveInboxTask(db: Executor, taskId: string, userId: string): Promise<void> {
+  await db.delete(taskInboxArchives).where(and(eq(taskInboxArchives.taskId, taskId), eq(taskInboxArchives.userId, userId)));
+}
+
+/** The archived ones, for the view that shows what somebody has put away. */
+export async function listArchivedRows(db: Executor, companyId: string, userId: string): Promise<TaskRow[]> {
+  const rows = await db
+    .select({ task: tasks })
+    .from(taskInboxArchives)
+    .innerJoin(tasks, eq(tasks.id, taskInboxArchives.taskId))
+    .where(and(eq(taskInboxArchives.companyId, companyId), eq(taskInboxArchives.userId, userId)))
+    .orderBy(desc(taskInboxArchives.archivedAt));
+  return rows.map((row) => row.task);
+}
+
+/** What this person has said "not now" to, so the inbox can offer to bring one back. */
+export async function listDismissedRows(db: Executor, companyId: string, userId: string): Promise<{ taskId: string; dismissedAt: Date }[]> {
+  return db
+    .select({ taskId: taskInboxDismissals.taskId, dismissedAt: taskInboxDismissals.dismissedAt })
+    .from(taskInboxDismissals)
+    .where(and(eq(taskInboxDismissals.companyId, companyId), eq(taskInboxDismissals.userId, userId)))
+    .orderBy(desc(taskInboxDismissals.dismissedAt));
+}
+
+export async function clearDismissal(db: Executor, taskId: string, userId: string): Promise<void> {
+  await db.delete(taskInboxDismissals).where(and(eq(taskInboxDismissals.taskId, taskId), eq(taskInboxDismissals.userId, userId)));
 }

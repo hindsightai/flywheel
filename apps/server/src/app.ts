@@ -38,6 +38,7 @@ import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
 import { onboardingRoutes } from "./routes/onboarding";
 import { accessRoutes } from "./routes/access";
+import { attentionRoutes } from "./routes/attention";
 import { instanceRoutes } from "./routes/instance";
 import { authRoutes } from "./routes/auth";
 import { meRoutes } from "./routes/me";
@@ -69,6 +70,7 @@ import { createRunService } from "./runtime/runs";
 import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAuthService } from "./services/auth";
+import { createAttentionService } from "./services/attention";
 import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
@@ -392,6 +394,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // Built after approvals, budgets, trust, and the proposals: the decisions list reads all four, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals });
+  // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
+  // answer, and a second query would let the sidebar's count disagree with the page under it.
+  const attention = createAttentionService({ db: deps.db, inbox });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
@@ -425,12 +430,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, auth, instance, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -482,7 +487,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", environmentRoutes({ environments }));
-  app.route("/", inboxRoutes({ inbox, principal }));
+  app.route("/", inboxRoutes({ inbox, attention, principal }));
+  app.route("/", attentionRoutes({ attention, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity }));
   app.route("/", costRoutes({ costs, currentActor }));

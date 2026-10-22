@@ -3,10 +3,11 @@
 import { Inbox as InboxIcon, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { InboxItem, InboxReason } from "@hindsight-os/shared";
+import { INBOX_VIEWS, type InboxItem, type InboxReason, type InboxView } from "@hindsight-os/shared";
 import { Badge, Button, cn, IconButton, type BadgeProps } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
-import { useDismissInboxTask, useInbox } from "@/lib/api/inbox";
+import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { useSearchParams } from "next/navigation";
+import { useDismissInboxTask, useInbox, useSidebarBadges } from "@/lib/api/inbox";
 import { ActorChip } from "@/components/actor-chip";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -21,14 +22,55 @@ import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 const REASONS: readonly InboxReason[] = ["needs_you", "awaiting_review", "assigned_to_you", "waiting"];
 const TONE: Record<InboxReason, BadgeProps["variant"]> = { needs_you: "destructive", awaiting_review: "warning", assigned_to_you: "info", waiting: "neutral" };
 
+/**
+ * Five tabs, one list.
+ *
+ * The view is a query parameter rather than component state, so a tab survives a reload and can be linked
+ * to — "look at the blocked tab" is a thing one person says to another, and a tab that forgets itself makes
+ * that sentence useless.
+ */
 export function InboxPage() {
   const company = useCompany();
   const t = useTranslations("inbox");
-  const inbox = useInbox(company.id);
+  const search = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // `useSearchParams` is null while a route is being statically rendered, and in any test that does not
+  // mount a router. An inbox that throws because nobody asked for a tab is worse than one that shows `all`.
+  const requested = search?.get("view") ?? null;
+  const view: InboxView = INBOX_VIEWS.includes(requested as InboxView) ? (requested as InboxView) : "all";
+  const inbox = useInbox(company.id, { view });
+  const badges = useSidebarBadges(company.id);
+
+  /**
+   * Counts on two tabs only, and only once they are known.
+   *
+   * `blocked` and `unread` are the two a person scans for; a number beside `all` would just be the size of
+   * the page they are already looking at. Nothing is rendered while the badges are still loading — a count
+   * that appears as 0 and then becomes 4 is worse than one that appears once.
+   */
+  const counts: Partial<Record<InboxView, number>> = badges.data ? { blocked: badges.data.blocked, unread: badges.data.inbox - badges.data.decisions } : {};
 
   return (
     <PageContainer>
       <PageHeader title={t("title")} description={t("subtitle")} />
+      <nav aria-label={t("views")} className="flex items-center gap-1 border-b border-border">
+        {INBOX_VIEWS.map((candidate) => (
+          <button
+            key={candidate}
+            type="button"
+            aria-current={candidate === view ? "page" : undefined}
+            onClick={() => router.replace(`${pathname}${candidate === "all" ? "" : `?view=${candidate}`}`)}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
+              candidate === view ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t(`view.${candidate}`)}
+            {counts[candidate] ? <span className="ml-1.5 tabular-nums text-muted-foreground">{counts[candidate]}</span> : null}
+          </button>
+        ))}
+      </nav>
       {inbox.isPending ? (
         <TableSkeleton rows={3} />
       ) : inbox.error ? (

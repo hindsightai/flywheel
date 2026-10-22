@@ -197,7 +197,17 @@
         "h": "{value, plural, one {Stopped for 1 hour} other {Stopped for # hours}}",
         "d": "{value, plural, one {Stopped for 1 day} other {Stopped for # days}}"
       }
-    }
+    },
+    "views": "Inbox views",
+    "view": {
+      "all": "All",
+      "mine": "Mine",
+      "recent": "Recent",
+      "unread": "Unread",
+      "blocked": "Blocked"
+    },
+    "archive": "Archive",
+    "archived": "Archived: {identifier}"
   },
   "decisions": {
     "heading": "Decisions",
@@ -1979,5 +1989,9 @@
     "noBackupsHint": "Take one before an upgrade.",
     "stacks": "Deployments",
     "noStacks": "This instance runs here, and nowhere else."
+  },
+  "announcements": {
+    "more": "Read more",
+    "dismiss": "Dismiss: {title}"
   }
 }

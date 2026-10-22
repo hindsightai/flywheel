@@ -251,9 +251,9 @@ reports what is draining and what is still in flight. `experimental.enableAgentC
 
 ---
 
-# W3 — Inbox views, announcements, attention, badges, policies
+# W3 — Inbox views, announcements, attention, badges, policies  ✅ **Done 2026-10-22**
 
-**Tables (6).** Migration `0028_inbox_and_announcements.sql`: `task_inbox_archives`, `user_inbox_agent_policies`,
+**Tables (5).** Migration `0029_inbox_and_announcements.sql`: `task_inbox_archives`, `user_inbox_agent_policies`,
 `announcements`, `announcement_publications`, `announcement_dismissals`, `resource_memberships`.
 
 **Endpoints (16).** Inbox views `mine|recent|unread|blocked|all` as a `view` parameter on the existing inbox route
@@ -264,7 +264,13 @@ plus archive/unarchive, `GET/POST/DELETE inbox-dismissals`, `GET/PUT users/{id}/
 **Pages:** the inbox gains the five tabs (the blocked tab already has its pill and age from P6a), announcements render
 as a dismissible banner, the sidebar reads real badge counts rather than one.
 
-- [ ] W3.1–W3.6 one task per group, each with a biting test; gate; commit.
+- [x] W3.1 Schema + migration 0029 (`task_inbox_archives`, `user_inbox_agent_policies`, `announcements`,
+      `announcement_dismissals`, `resource_memberships`) + catalogue at 95 tables.
+- [x] W3.2 The five views as one filtered list, with `blocked` sorted longest-stopped first.
+- [x] W3.3 Archive and un-archive, kept distinct from dismissal; un-dismiss on request.
+- [x] W3.4 `sidebar-badges` — all six counts in one request, `inbox` computed the way the inbox page computes it.
+- [x] W3.5 The attention feed, the inbox agent policy, announcements, resource memberships.
+- [x] W3.6 Inbox tabs in the URL, the announcements banner, the sidebar reading real counts. Gate; commit.
 
 ---
 
