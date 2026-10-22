@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource } from "@hindsight-os/shared";
+import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsight-os/shared";
 import { Badge, Button, Input } from "@hindsight-os/ui";
+import { DirectConnectDialog } from "@/components/connectors/direct-connect-dialog";
 import { useConnectConnector, useConnectorAppSync, useConnectorStatus, useConnectors, useSyncConnectorApps } from "@/lib/api/connectors";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useErrorToast } from "@/lib/api/errors";
@@ -118,9 +119,12 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
   const connect = useConnectConnector(company.id);
   const [awaiting, setAwaiting] = useState(false);
 
-  // Only an aggregator this company has connected can authorize anything, so a service it does not offer has no
-  // route and no button. `builtin` is a description, not a way in.
-  const route = (connector.sources.find((source) => source === "composio" || source === "arcade") ?? null) as AggregatorProvider | null;
+  // An aggregator this company has connected can authorize the service; failing that, a definition with a method
+  // of its own is connected directly (P5b close). A service with neither has no route and no button.
+  const aggregator = (connector.sources.find((source) => source === "composio" || source === "arcade") ?? null) as AggregatorProvider | null;
+  const direct = connector.methods.length > 0;
+  const route: ConnectorRoute | null = aggregator ?? (direct ? "direct" : null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const status = useConnectorStatus(company.id, connector.identity, route, awaiting);
   const live = status.data?.status ?? (connect.data?.status ?? null);
 
@@ -144,7 +148,27 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
         <p className="mt-1 text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</p>
         {connect.data && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${connect.data.messageCode}`, { ...connect.data.messageParams, service: connector.name })}</p> : null}
       </div>
-      {route && !connected ? (
+      {route === "direct" && !connected ? (
+        <>
+          <Button variant="outline" size="sm" disabled={awaiting} onClick={() => setDialogOpen(true)}>
+            {awaiting ? tc("waiting") : tc("connect")}
+          </Button>
+          <DirectConnectDialog
+            companyId={company.id}
+            connector={connector}
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            onAuthorizationUrl={(url) => {
+              window.open(url, "_blank", "noopener,noreferrer");
+              setAwaiting(true);
+            }}
+            onConnected={(result) => {
+              if (result.status !== "connected") setAwaiting(true);
+            }}
+          />
+        </>
+      ) : null}
+      {route && route !== "direct" && !connected ? (
         <Button
           variant="outline"
           size="sm"

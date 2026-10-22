@@ -12,7 +12,7 @@ import type { User } from "@hindsight-os/shared";
 import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
 import { createProviderRegistry } from "../environments/registry";
-import { createApp, createServices, type App, type Services } from "../app";
+import { createApp, createServices, type AppDeps, type App, type Services } from "../app";
 import { sessionResolver } from "../auth/current-user";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -150,6 +150,8 @@ export interface TestContextOptions {
   runtime?: "manual" | "auto";
   /** The scheduler's claim lock_timeout; the admission_lock test passes 200 so three refusals take well under a second. */
   claimLockTimeoutMs?: number;
+  /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a suite hands in one that never dials out. */
+  oauthAuth?: AppDeps["oauthAuth"];
   /**
    * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
    * holds a transaction open across an await: suites run in parallel against one database by default, and
@@ -269,6 +271,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
     skillCatalog: options.skillCatalog,
+    oauthAuth: options.oauthAuth,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",

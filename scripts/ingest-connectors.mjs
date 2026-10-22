@@ -270,7 +270,10 @@ const main = async () => {
     const existing = merged.get(id);
     if (existing) {
       if (!existing.sources.includes("mcp")) existing.sources.push("mcp");
-      existing.methods = [...(existing.methods ?? []), method];
+      // A builtin definition that already names this same address and auth is the same method with better
+      // prose; two buttons for one sign-in would be a dialog asking the operator to pick between identical things.
+      const duplicate = (existing.methods ?? []).some((m) => m.auth === method.auth && (m.serverUrl ?? null) === (method.serverUrl ?? null));
+      if (!duplicate) existing.methods = [...(existing.methods ?? []), method];
       if (existing.categories.length === 0) existing.categories = entry.categories;
     } else {
       merged.set(id, { identity: id, slug: entry.slug, name: entry.name, description: "", categories: entry.categories, sources: ["mcp"], toolkits: {}, branding: { logo: null, darkLogo: null, remoteLogo: null }, methods: [method], docsUrl: null, featured: false });

@@ -12,6 +12,9 @@ import { pluginUiRoutes } from "./plugins/ui";
 import { pluginRoutes } from "./routes/plugins";
 import { portabilityRoutes } from "./routes/portability";
 import { createPortabilityService } from "./services/portability";
+import { createConnectorDirectService } from "./services/connector-direct";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
@@ -171,6 +174,8 @@ export type AppDeps = HealthDeps & {
   sql: postgres.Sql;
   /** And what `install` with `example` offers; defaults to the two shipped examples. */
   pluginExamples?: (() => readonly { key: string; displayName: string; description: string; path: string }[]) | undefined;
+  /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a test hands in one that never dials out. */
+  oauthAuth?: typeof mcpAuth | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -336,7 +341,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     if (!pluginRef.current) throw new ConflictError("This instance has no plugin host", { pluginKey });
     return pluginRef.current.openSession(companyId, pluginKey, caller);
   } };
-  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions });
+  const toolConnectionsOAuth: { current: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | null } = { current: null };
+  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
   // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
   // methods rather than the vault, because storing one well-known key per provider and naming it on the
@@ -354,6 +360,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
+  /** P5b close: the services that publish an endpoint of their own, connected directly by the method their definition declares. */
+  const connectorDirect = createConnectorDirectService({ db: deps.db, log: deps.log, toolConnections, secrets, toolProfiles, publicUrl: config.publicUrl, authFn: deps.oauthAuth });
+  toolConnectionsOAuth.current = (row) => connectorDirect.oauthProviderFor(row);
   const aggregators = createAggregatorsService({
     db: deps.db,
     log: deps.log,
@@ -558,12 +567,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -640,13 +649,13 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
-  app.route("/", aggregatorRoutes({ aggregators }));
+  app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own
   // path pattern so none can shadow another, and this catches what none of them claimed.
   app.route("/", chatUnknownProviderRoute());
-  app.route("/", connectorRoutes({ connectors, connectorConnect, connectorApps, currentUser: deps.currentUser }));
+  app.route("/", connectorRoutes({ connectors, connectorConnect, connectorDirect, connectorApps, currentUser: deps.currentUser }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));

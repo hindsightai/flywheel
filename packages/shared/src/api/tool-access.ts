@@ -35,7 +35,7 @@ export type ToolApplicationCreate = z.infer<typeof ToolApplicationCreate>;
 export const ToolConnection = z
   .object({
     id: Id, companyId: Id, applicationId: Id, applicationKey: ApplicationKey, name: Name, description: Description,
-    transport: ToolTransport, authKind: z.enum(["none", "api_key"]), credentialPolicy: z.enum(["shared", "per_agent"]),
+    transport: ToolTransport, authKind: z.enum(["none", "api_key", "oauth"]), credentialPolicy: z.enum(["shared", "per_agent"]),
     status: ToolConnectionStatus, enabled: z.boolean(), config: z.record(z.string(), z.unknown()),
     credentialKeys: z.array(SecretKey), stdioTemplateKey: z.string().nullable(),
     health: ToolConnectionHealth, healthMessage: z.string().nullable(), healthCheckedAt: z.iso.datetime().nullable(),
@@ -48,7 +48,7 @@ export const ToolConnectionList = z.object({ items: z.array(ToolConnection) }).m
 export const ToolConnectionCreate = z
   .object({
     applicationId: Id, name: Name, description: Description.default(""), transport: ToolTransport,
-    authKind: z.enum(["none", "api_key"]).default("api_key"), credentialPolicy: z.enum(["shared", "per_agent"]).default("shared"),
+    authKind: z.enum(["none", "api_key", "oauth"]).default("api_key"), credentialPolicy: z.enum(["shared", "per_agent"]).default("shared"),
     config: z.record(z.string(), z.unknown()).default({}), credentialKeys: z.array(SecretKey).max(8).default([]),
     stdioTemplateKey: z.string().max(64).nullable().default(null),
   })

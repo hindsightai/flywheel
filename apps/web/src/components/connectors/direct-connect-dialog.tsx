@@ -1,0 +1,109 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import type { ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsight-os/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import { fieldErrors } from "@/lib/api/client";
+import { useErrorToast } from "@/lib/api/errors";
+import { useConnectConnector } from "@/lib/api/connectors";
+import { Field, fieldControlProps } from "@/components/field";
+
+/**
+ * Connecting a service by one of its own methods: the method decides the dialog.
+ *
+ * `oauth` is a sign-in — one button, and the browser does the rest. `api_key` renders the fields the definition
+ * declares; a secret one is a password box whose value goes to the vault and is never read back. `none` is a
+ * click. Where the method has no fixed address, the operator supplies one. A service with one method skips
+ * the picker.
+ */
+export function DirectConnectDialog({ companyId, connector, open, onOpenChange, onAuthorizationUrl, onConnected }: { companyId: string; connector: ConnectorListItem; open: boolean; onOpenChange: (open: boolean) => void; onAuthorizationUrl: (url: string) => void; onConnected: (result: ConnectorConnectResult) => void }) {
+  const t = useTranslations("connectors.direct");
+  const toastError = useErrorToast();
+  const connect = useConnectConnector(companyId);
+  const methods = connector.methods;
+  const [methodKey, setMethodKey] = useState<string>(methods[0]?.key ?? "");
+  const method: ConnectorMethod | undefined = methods.find((m) => m.key === methodKey) ?? methods[0];
+  const [serverUrl, setServerUrl] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const serverErrors = fieldErrors(connect.error);
+  if (!method) return null;
+  const needsAddress = !method.serverUrl;
+  const canSubmit = !connect.isPending && (!needsAddress || serverUrl.trim().length > 0) && method.fields.every((field) => !field.required || (values[field.key] ?? "").trim().length > 0);
+
+  const close = (next: boolean) => {
+    if (!next) {
+      setValues({});
+      setServerUrl("");
+      connect.reset();
+    }
+    onOpenChange(next);
+  };
+
+  const submit = () => {
+    if (!canSubmit) return;
+    connect.mutate(
+      { identity: connector.identity, method: method.key, ...(needsAddress ? { serverUrl: serverUrl.trim() } : {}), values },
+      {
+        onSuccess: (result) => {
+          if (result.status === "authorization_required" && result.authorizationUrl) {
+            onAuthorizationUrl(result.authorizationUrl);
+            close(false);
+            return;
+          }
+          onConnected(result);
+          close(false);
+        },
+        onError: (err) => toastError(err),
+      },
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("title", { service: connector.name })}</DialogTitle>
+          <DialogDescription>{method.whenToUse ?? t(`how.${method.auth}`, { service: connector.name })}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          {methods.length > 1 ? (
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("method")}>
+              {methods.map((candidate) => (
+                <Button key={candidate.key} type="button" role="radio" aria-checked={candidate.key === method.key} variant={candidate.key === method.key ? "default" : "outline"} size="sm" onClick={() => setMethodKey(candidate.key)}>
+                  {candidate.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {needsAddress ? (
+            <Field id="direct-server-url" label={t("address")} error={serverErrors.serverUrl} hint={t("addressHint")}>
+              <Input id="direct-server-url" {...fieldControlProps("direct-server-url", { error: serverErrors.serverUrl })} type="url" value={serverUrl} placeholder={method.serverUrlPlaceholder ?? "https://"} onChange={(event) => setServerUrl(event.target.value)} />
+            </Field>
+          ) : (
+            <p className="text-[12px] text-muted-foreground">{t("addressFixed", { url: method.serverUrl ?? "" })}</p>
+          )}
+          {method.fields.map((field) => (
+            <Field key={field.key} id={`direct-${field.key}`} label={field.label} error={serverErrors[`values.${field.key}`]} hint={field.help}>
+              <Input id={`direct-${field.key}`} {...fieldControlProps(`direct-${field.key}`, { error: serverErrors[`values.${field.key}`] })} type={field.secret || field.type === "password" ? "password" : field.type === "url" ? "url" : "text"} autoComplete="off" value={values[field.key] ?? ""} placeholder={field.placeholder} onChange={(event) => setValues({ ...values, [field.key]: event.target.value })} />
+            </Field>
+          ))}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => close(false)}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" disabled={!canSubmit}>
+              {connect.isPending ? t("connecting") : method.auth === "oauth" ? t("signIn") : t("connect")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

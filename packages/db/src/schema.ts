@@ -1318,7 +1318,7 @@ export const toolConnections = hos.table(
   },
   (t) => [
     check("tool_connections_transport", sql`${t.transport} in ('mcp_http', 'local_stdio', 'rest_api')`),
-    check("tool_connections_auth_kind", sql`${t.authKind} in ('none', 'api_key')`),
+    check("tool_connections_auth_kind", sql`${t.authKind} in ('none', 'api_key', 'oauth')`),
     check("tool_connections_credential_policy", sql`${t.credentialPolicy} in ('shared', 'per_agent')`),
     check("tool_connections_status", sql`${t.status} in ('draft', 'active', 'disabled')`),
     check("tool_connections_health", sql`${t.health} in ('unchecked', 'healthy', 'degraded', 'failed', 'missing_secret')`),

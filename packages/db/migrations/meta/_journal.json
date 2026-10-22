@@ -302,6 +302,13 @@
       "when": 1792682394729,
       "tag": "0042_portability",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1792708875160,
+      "tag": "0043_direct_connect",
+      "breakpoints": true
     }
   ]
 }

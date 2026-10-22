@@ -7,6 +7,8 @@ export interface OpenedSession {
   /** configPath → plaintext, exactly as the resolver handed it over. Asserted on, never logged. */
   credentials: Record<string, string>;
   command: { command: string; args: string[] } | null;
+  /** Whether the session was opened with an `OAuthClientProvider` — true for a connection signed in directly. */
+  hasAuthProvider: boolean;
 }
 
 export function createFakeMcp() {
@@ -27,7 +29,7 @@ export function createFakeMcp() {
     const connectionId = String(input.config.__connectionId ?? "");
     const reason = connectFailures.get(connectionId);
     if (reason) throw new Error(reason);
-    opened.push({ connectionId, transport: input.transport, config: input.config, credentials: input.credentials, command: input.command ?? null });
+    opened.push({ connectionId, transport: input.transport, config: input.config, credentials: input.credentials, command: input.command ?? null, hasAuthProvider: Boolean(input.authProvider) });
     const session: McpSession = {
       listTools: async () => tools.get(connectionId) ?? everyConnection ?? [],
       callTool: async (name, args) => {

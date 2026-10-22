@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConnectorAppSyncState, ConnectorConnectResult, ConnectorPage, type AggregatorProvider, type ConnectorCategory, type ConnectorSource } from "@hindsight-os/shared";
+import { ConnectorAppSyncState, ConnectorConnectResult, ConnectorPage, type AggregatorProvider, type ConnectorCategory, type ConnectorSource, type ConnectorConnectRequest, type ConnectorRoute } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -37,8 +37,8 @@ export function useConnectors(companyId: string, filters: ConnectorFilters) {
 export function useConnectConnector(companyId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ identity, provider }: { identity: string; provider: AggregatorProvider }) =>
-      apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/connect`, { method: "POST", body: { provider }, schema: ConnectorConnectResult }),
+    mutationFn: ({ identity, ...body }: { identity: string } & ConnectorConnectRequest) =>
+      apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/connect`, { method: "POST", body, schema: ConnectorConnectResult }),
     onSuccess: (result) => {
       // A newly authorized toolkit changes what the aggregator's connection offers, so its catalogue is stale.
       if (result.status === "connected") {
@@ -50,7 +50,7 @@ export function useConnectConnector(companyId: string) {
 }
 
 /** What the aggregator already holds for a service. Polled while the operator is away authorizing it. */
-export function useConnectorStatus(companyId: string, identity: string, provider: AggregatorProvider | null, poll: boolean) {
+export function useConnectorStatus(companyId: string, identity: string, provider: ConnectorRoute | null, poll: boolean) {
   return useQuery({
     queryKey: ["company", companyId, "connector-status", identity, provider],
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/status?provider=${provider}`, { schema: ConnectorConnectResult, signal }),

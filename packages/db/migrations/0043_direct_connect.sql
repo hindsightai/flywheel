@@ -1,0 +1,2 @@
+ALTER TABLE "hindsight_os"."tool_connections" DROP CONSTRAINT "tool_connections_auth_kind";--> statement-breakpoint
+ALTER TABLE "hindsight_os"."tool_connections" ADD CONSTRAINT "tool_connections_auth_kind" CHECK ("hindsight_os"."tool_connections"."auth_kind" in ('none', 'api_key', 'oauth'));
