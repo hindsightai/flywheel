@@ -129,9 +129,9 @@ W15 review and close
 
 ---
 
-# W1 — Auth and identity
+# W1 — Auth and identity  ✅ **Done 2026-10-22**
 
-**Tables (11 new, 1 widened, 1 extended).** Migration `0026_real_users.sql`.
+**Tables (11 new, 1 widened, 1 extended).** Migration `0027_real_users.sql` (0026 is the empty snapshot catch-up that repaired the merge metadata).
 
 | Table | Purpose | Key columns |
 |---|---|---|
@@ -199,35 +199,35 @@ actionable task, not on a login screen.
 
 **Tasks**
 
-- [ ] W1.1 Schema + migration 0026; restamp; `EXPECTED_TABLES` grows to 88; constraint test asserts all five roles.
-- [ ] W1.2 `packages/shared/src/api/auth.ts` Zod contracts; message codes added to `en.json` with equality test.
-- [ ] W1.3 `apps/server/src/auth/passwords.ts` (scrypt) + test: same password verifies, wrong fails, digest never
+- [x] W1.1 Schema + migration 0026; restamp; `EXPECTED_TABLES` grows to 88; constraint test asserts all five roles.
+- [x] W1.2 `packages/shared/src/api/auth.ts` Zod contracts; message codes added to `en.json` with equality test.
+- [x] W1.3 `apps/server/src/auth/passwords.ts` (scrypt) + test: same password verifies, wrong fails, digest never
       equals input, hashing twice yields different stored values.
-- [ ] W1.4 `apps/server/src/auth/sessions.ts` — mint, read, revoke, expire. Test: a revoked token resolves to nobody;
+- [x] W1.4 `apps/server/src/auth/sessions.ts` — mint, read, revoke, expire. Test: a revoked token resolves to nobody;
       an expired one resolves to nobody; the raw token is never stored (assert the column holds a digest).
-- [ ] W1.5 `sessionResolver` added beside `localOperatorResolver`; the resolver chooses by whether the instance is
+- [x] W1.5 `sessionResolver` added beside `localOperatorResolver`; the resolver chooses by whether the instance is
       claimed. Test: unclaimed → local operator; claimed + no cookie → 401; claimed + cookie → that user.
-- [ ] W1.6 `capabilities.ts` + middleware + the frozen-matrix test.
-- [ ] W1.7 `routes/auth.ts` (sign-in/out/session/password/profile) + route tests.
-- [ ] W1.8 `routes/access.ts` part 1 — members, directory, grants, archive.
-- [ ] W1.9 `routes/access.ts` part 2 — invites (create, list, landing, accept, revoke) incl. `bootstrap_ceo`.
-- [ ] W1.10 `routes/access.ts` part 3 — join requests.
-- [ ] W1.11 `routes/access.ts` part 4 — board API keys, board claim.
-- [ ] W1.12 `routes/access.ts` part 5 — CLI device login challenges.
-- [ ] W1.13 `routes/admin.ts` — instance admins, user list, company access.
-- [ ] W1.14 Web: sign-in, claim, member/invite/access/profile pages, join-request queue, `/u/[slug]`, CLI auth,
+- [x] W1.6 `capabilities.ts` + middleware + the frozen-matrix test.
+- [x] W1.7 `routes/auth.ts` (sign-in/out/session/password/profile) + route tests.
+- [x] W1.8 `routes/access.ts` part 1 — members, directory, grants, archive.
+- [x] W1.9 `routes/access.ts` part 2 — invites (create, list, landing, accept, revoke) incl. `bootstrap_ceo`.
+- [x] W1.10 `routes/access.ts` part 3 — join requests.
+- [x] W1.11 `routes/access.ts` part 4 — board API keys, board claim.
+- [x] W1.12 `routes/access.ts` part 5 — CLI device login challenges.
+- [x] W1.13 `routes/admin.ts` — instance admins, user list, company access.
+- [x] W1.14 Web: sign-in, claim, member/invite/access/profile pages, join-request queue, `/u/[slug]`, CLI auth,
       board claim. Each with a Jest test that bites.
-- [ ] W1.15 **Toast eligibility, finally true.** `live-toasts.tsx` currently cannot answer "is this mine" because
+- [x] W1.15 **Toast eligibility, finally true.** `live-toasts.tsx` currently cannot answer "is this mine" because
       there is one operator. Implement the server-side participation rule (creator, human assignee, comment author,
       explicit `[Name](user://ID)` mention) in `apps/server/src/services/task-participation.ts`, surface it on the
       event, and make the toast obey it. Remove the deferral comment and the roadmap note.
-- [ ] W1.16 Full gate; commit `feat(auth): real users, sessions, roles, invites and keys`.
+- [x] W1.16 Full gate; commit `feat(auth): real users, sessions, roles, invites and keys`.
 
 ---
 
 # W2 — Instance
 
-**Tables (2).** Migration `0027_instance.sql`: `instance_settings` (singleton: `general` jsonb, `experimental` jsonb,
+**Tables (2).** Migration `0028_instance.sql`: `instance_settings` (singleton: `general` jsonb, `experimental` jsonb,
 `default_environment_id`, `claimed_at`), `instance_database_backups` (`id`, `path`, `size_bytes`, `status`,
 `started_at`, `finished_at`, `error_code`).
 
