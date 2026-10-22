@@ -419,7 +419,17 @@
     "runs": "Recent runs",
     "noRuns": "No runs yet",
     "noRunsHint": "Assign a task to an agent and its run appears here.",
-    "feed": "Recent activity"
+    "feed": "Recent activity",
+    "tabs": "Activity views",
+    "tab": {
+      "runs": "Runs",
+      "timeline": "Timeline",
+      "audit": "Agent actions"
+    },
+    "timelineTitle": "Timeline",
+    "timelineSubtitle": "Everything that happened, in order.",
+    "auditTitle": "Agent actions",
+    "auditSubtitle": "What every agent did, and what was refused."
   },
   "tasks": {
     "title": "Tasks",
@@ -2018,5 +2028,35 @@
     "none": "Nothing attached.",
     "unnamed": "Unnamed file",
     "remove": "Remove {name}"
+  },
+  "timeline": {
+    "note": "Note",
+    "notePlaceholder": "Write a note on the company's feed",
+    "addNote": "Add note",
+    "noted": "Noted.",
+    "empty": "Nothing yet",
+    "emptyHint": "Work, runs and hires will appear here as they happen.",
+    "kind": {
+      "task": "Task",
+      "run": "Run",
+      "approval": "Approval",
+      "agent": "Hire",
+      "decision": "Decision",
+      "note": "Note"
+    },
+    "more": "Load more",
+    "loading": "Loading…"
+  },
+  "audit": {
+    "filter": {
+      "all": "Everything",
+      "allowed": "Allowed",
+      "refused": "Refused"
+    },
+    "download": "Download CSV",
+    "empty": "No agent actions yet",
+    "emptyHint": "Actions appear here as agents take them.",
+    "more": "Load more",
+    "loading": "Loading…"
   }
 }

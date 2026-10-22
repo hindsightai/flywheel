@@ -2,8 +2,9 @@
 
 import { Activity, AlertTriangle, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { StatTile } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import { useSearchParams } from "next/navigation";
+import { cn, StatTile } from "@hindsight-os/ui";
+import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useActivity } from "@/lib/api/activity";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
@@ -12,10 +13,63 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { AgentActionsTab, TimelineTab } from "@/components/activity/activity-hub";
 import { RunList } from "@/components/runs/run-list";
 
-/** The company Activity hub: today's tiles, the 20 newest runs, and the activity feed. Cost breakdowns are P3. */
+/**
+ * The activity hub: four tabs over one subject.
+ *
+ * Costs and budgets keep their own pages and their own URLs — they were built first and people link to
+ * them — and the hub links to them rather than embedding them, so there is one place each lives. What is
+ * new here is the timeline and the agent-action audit, which had nowhere to be.
+ *
+ * The tab is in the URL for the same reason the inbox's is: "look at the audit tab" has to be a sentence
+ * somebody can act on.
+ */
 export function ActivityPage() {
+  const search = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const t = useTranslations("activity");
+  const requested = search?.get("tab") ?? null;
+  const tab = requested === "timeline" || requested === "audit" ? requested : "runs";
+  return (
+    <>
+      <nav aria-label={t("tabs")} className="mx-auto flex w-full max-w-[1024px] items-center gap-1 border-b border-border px-6 pt-6 xl:max-w-[1280px] 2xl:max-w-[1440px]">
+        {(["runs", "timeline", "audit"] as const).map((candidate) => (
+          <button
+            key={candidate}
+            type="button"
+            aria-current={candidate === tab ? "page" : undefined}
+            onClick={() => router.replace(`${pathname}${candidate === "runs" ? "" : `?tab=${candidate}`}`)}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
+              candidate === tab ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t(`tab.${candidate}`)}
+          </button>
+        ))}
+      </nav>
+      {tab === "runs" ? <RunsTab /> : null}
+      {tab === "timeline" ? (
+        <PageContainer>
+          <PageHeader title={t("timelineTitle")} description={t("timelineSubtitle")} />
+          <TimelineTab />
+        </PageContainer>
+      ) : null}
+      {tab === "audit" ? (
+        <PageContainer>
+          <PageHeader title={t("auditTitle")} description={t("auditSubtitle")} />
+          <AgentActionsTab />
+        </PageContainer>
+      ) : null}
+    </>
+  );
+}
+
+/** Today's tiles, the 20 newest runs, and the activity feed: the hub as it was before the tabs. */
+function RunsTab() {
   const company = useCompany();
   const t = useTranslations("activity");
   const hub = useActivity(company.id);

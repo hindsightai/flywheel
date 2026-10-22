@@ -8,6 +8,7 @@ import type { AgentHarness } from "@hindsight-os/shared";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
+import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
 import type { CurrentUserResolver } from "./auth/current-user";
@@ -72,6 +73,7 @@ import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAuthService } from "./services/auth";
 import { createAttachmentService } from "./services/attachments";
+import { createAuditService } from "./services/audit";
 import { createAttentionService } from "./services/attention";
 import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
@@ -401,6 +403,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const attention = createAttentionService({ db: deps.db, inbox });
   // Labels, uploads, attachments and folders. The bytes land beside the backups, under the instance
   // directory the CLI made — never inside the repository, which is where a relative default would put them.
+  // What agents did, the cross-entity timeline, and the operator's own notes.
+  const audit = createAuditService({ db: deps.db });
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
@@ -435,12 +439,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, auth, instance, attention, attachments, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -464,6 +468,11 @@ export function createApp({ config, deps, services = createServices({ config, de
   // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).
   // Mounted ahead of every route, so a route added later needs no guard of its own.
   app.use("/api/v1/*", agentSurfaceGuard(principal));
+  /**
+   * P6b W5: what every agent did, recorded once rather than at each of the thirty claim checks. Mounted on
+   * the agent surface only, and only for writes — a row per `GET /agents/me/tasks` would bury the actions.
+   */
+  app.use("/api/v1/agents/me/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.
@@ -496,7 +505,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", attentionRoutes({ attention, principal }));
   app.route("/", attachmentRoutes({ attachments, currentActor }));
   app.route("/", overviewRoutes({ overview, principal }));
-  app.route("/", activityRoutes({ activity }));
+  app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));

@@ -111,6 +111,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "folders/{id}", "tasks:write"],
   ["DELETE", "folders/{id}", "tasks:write"],
   ["POST", "folders/items/move", "tasks:write"],
+  // P6b W5. A note on the company feed is a contribution, like a comment.
+  ["POST", "timeline/notes", "tasks:write"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],

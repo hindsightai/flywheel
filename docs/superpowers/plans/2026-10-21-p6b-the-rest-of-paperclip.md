@@ -296,10 +296,10 @@ reaches the filesystem unsanitised — one test for traversal.
 
 ---
 
-# W5 — Activity hub and timeline
+# W5 — Activity hub and timeline  ✅ **Done 2026-10-22**
 
-**Tables (1).** `agent_action_audit` (`id`, `company_id`, `agent_id`, `action`, `claim`, `entity_type`, `entity_id`,
-`result`, `details`, `created_at`). Migration `0030_agent_action_audit.sql`.
+**Tables (2).** `agent_action_audit` and `company_notes` (`id`, `company_id`, `agent_id`, `action`, `claim`, `entity_type`, `entity_id`,
+`result`, `details`, `created_at`). Migrations `0031_agent_action_audit.sql` and `0032_company_notes.sql`.
 
 **Endpoints (7).** `GET /companies/{id}/activity`, `POST /companies/{id}/activity`,
 `GET /companies/{id}/audit/agent-actions`, `.../agent-actions.csv`, `GET /tasks/{id}/activity`,
@@ -311,7 +311,11 @@ already exist as pages and move under the hub without losing their routes; `time
 **CSV rule:** the export is streamed, quotes every field, and prefixes a leading `=`, `+`, `-` or `@` with `'` so a
 spreadsheet never executes a cell. One test per injection character.
 
-- [ ] W5.1–W5.4; gate; commit.
+- [x] W5.1 `agent_action_audit` (migration 0031) and `company_notes` (0032); catalogue at 103 tables.
+- [x] W5.2 The auditor as one middleware on the agent surface, writes only, outcome included.
+- [x] W5.3 The agent-action listing, the refusals filter, and the CSV with every cell defused.
+- [x] W5.4 The cross-entity timeline, paged by timestamp, with the operator's own notes in it.
+- [x] W5.5 The hub's tabs — runs, timeline, agent actions — with costs and budgets keeping their own URLs.
 
 ---
 

@@ -2965,3 +2965,65 @@ export const folderItems = hos.table(
   },
   (t) => [primaryKey({ columns: [t.folderId, t.itemId] }), index("folder_items_item_idx").on(t.itemId)],
 );
+
+
+// ---- P6b W5: what agents did, as an auditor reads it ----
+
+/**
+ * One row per action an agent took through the agent API, allowed or refused.
+ *
+ * Recorded in one middleware rather than at each of the thirty call sites that enforce a claim, which is why
+ * the row names a route rather than a claim: the route is what an auditor reads, and a middleware that sees
+ * every request cannot be forgotten by the next route somebody adds.
+ *
+ * `tool_access_audit_events` is the sibling of this and answers a different question — which *tool* a call
+ * reached. This answers which of the product's own actions an agent took: created a task, reassigned one,
+ * asked for an approval, released a lock.
+ *
+ * `result` is kept for refusals too. An agent repeatedly trying something it is not allowed to do is the
+ * most interesting thing in this table, and a log of only the successes would not show it.
+ */
+export const agentActionAudit = hos.table(
+  "agent_action_audit",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    /** `POST /agents/me/tasks`, with the ids replaced by their names: the shape, not the instance. */
+    action: text("action").notNull(),
+    /** The HTTP status the action got. 2xx is allowed; 403 is the interesting one. */
+    status: integer("status").notNull(),
+    /** `allowed` or the error code the refusal carried, so a reader does not have to interpret a number. */
+    result: text("result").notNull(),
+    runId: uuid("run_id"),
+    taskId: uuid("task_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("agent_action_audit_company_created_idx").on(t.companyId, t.createdAt),
+    index("agent_action_audit_agent_idx").on(t.agentId, t.createdAt),
+  ],
+);
+
+
+/**
+ * A note somebody wrote on the company's own feed.
+ *
+ * Its own table, and worth saying why rather than reusing one: `task_activity` requires a task, and a note
+ * about the company is not about a task; `agent_action_audit` requires an agent, and the author here is a
+ * person. Writing a person's id into a column that references `agents` would be a foreign-key violation at
+ * best and a lie in the data at worst.
+ */
+export const companyNotes = hos.table(
+  "company_notes",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("company_notes_company_created_idx").on(t.companyId, t.createdAt)],
+);
