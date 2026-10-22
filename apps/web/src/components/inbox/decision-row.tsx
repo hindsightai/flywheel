@@ -1,17 +1,19 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
-import { Button, Checkbox, Input, Label } from "@hindsight-os/ui";
+import { Button, Checkbox, IconButton, Input, Label } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
+import { useDismissInboxTask } from "@/lib/api/inbox";
 import { useAnswerSecretProposal, useDeclineSecretProposal } from "@/lib/api/secrets-vault";
 import { useApproveToolAction, useRejectToolAction } from "@/lib/api/tool-access";
 import { useDecidePromotion } from "@/lib/api/trust";
 import { renderDecisionSentence } from "@/lib/decisions";
-import { formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
 
 /** The action request behind a `tool_action` approval. It is in the payload because the approval is opened by the call. */
@@ -42,7 +44,9 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   // field before a credential. Neither is a page, a dialog, or a name to invent.
   const [remember, setRemember] = useState<boolean | null>(null);
   const [value, setValue] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const fieldId = useId();
+  const dismissTask = useDismissInboxTask(companyId);
 
   // The decision's own kind chooses both what is rendered and where each button posts, so the two cannot disagree —
   // a hire is shown as a hire and answered at the agent door, which activates the agent as well as closing the row.
@@ -86,9 +90,35 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const tasks = decision.kind === "approval" || decision.kind === "tool_approval" ? decision.tasks : decision.kind === "budget_incident" || decision.kind === "secret_proposal" ? [] : decision.task ? [decision.task] : [];
   const answerAt = decision.kind === "question" ? decision.task : null;
 
+  /**
+   * The ask in full, and the × — A7's two missing halves on this card.
+   *
+   * The ask is whatever the raiser wrote, unabridged, behind a `Details` fold: the sentence above is a
+   * summary by construction, and the thing somebody needs in order to answer is often the paragraph the
+   * summary left out. The × dismisses the row, and it is shown only where there is something to dismiss —
+   * a budget incident and a credential request are not tasks and do not leave the inbox by being waved at,
+   * so a × on those would be a button that does nothing.
+   */
+  const fullAsk =
+    decision.kind === "approval" || decision.kind === "tool_approval"
+      ? decision.approval.rationale
+      : decision.kind === "secret_proposal"
+        ? decision.proposal.justification
+        : decision.kind === "promotion"
+          ? decision.promotion.title
+          : "";
+  const dismissable = decision.kind === "question" ? decision.task : decision.kind === "promotion" ? decision.task : decision.kind === "approval" || decision.kind === "tool_approval" ? (decision.tasks[0] ?? null) : null;
+
   return (
     <li className="flex flex-col gap-3 border-b border-border/40 px-[21px] py-4 last:border-b-0">
-      <p className="text-[13px] leading-[19px] text-foreground">{renderDecisionSentence(decision)}</p>
+      <div className="flex items-start gap-2">
+        <p className="min-w-0 flex-1 text-[13px] leading-[19px] text-foreground">{renderDecisionSentence(decision)}</p>
+        {dismissable ? (
+          <IconButton aria-label={t("card.dismiss")} disabled={pending || dismissTask.isPending} onClick={() => dismissTask.mutate(dismissable.id)}>
+            <X className="size-4" aria-hidden />
+          </IconButton>
+        ) : null}
+      </div>
 
       {decision.kind === "approval" || decision.kind === "tool_approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "budget_incident" ? (
@@ -128,6 +158,25 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
           </Button>
         </div>
       ) : null}
+
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          aria-expanded={detailsOpen}
+          aria-controls={detailsOpen ? `${fieldId}-details` : undefined}
+          className="inline-flex w-fit items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {detailsOpen ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+          {t("card.details")}
+        </button>
+        {detailsOpen ? (
+          <div id={`${fieldId}-details`} className="flex flex-col gap-1 text-[12px]">
+            {fullAsk ? <p className="whitespace-pre-wrap text-foreground" data-testid="decision-full-ask">{fullAsk}</p> : null}
+            <p className="text-muted-foreground">{t("card.raisedAt")}: {formatDateTime(decision.since)}</p>
+          </div>
+        ) : null}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {tasks.map((summary) => (

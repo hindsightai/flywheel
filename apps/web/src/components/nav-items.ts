@@ -1,6 +1,6 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "overview" | "agents" | "connectors" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
+export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "connectors" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -16,6 +16,8 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: "inbox", icon: Inbox, group: "work", segment: "inbox" },
   { id: "approvals", icon: Gavel, group: "work", segment: "approvals" },
+  // P6b W9: the durable decisions, beside the approvals that are the computed kind.
+  { id: "decisions", icon: Vote, group: "work", segment: "decisions" },
   { id: "overview", icon: LayoutDashboard, group: "work", segment: "overview" },
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
   // P6b W7: a conversation with one agent, beside the roster it starts from.

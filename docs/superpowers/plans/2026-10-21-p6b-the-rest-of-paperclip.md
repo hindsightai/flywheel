@@ -383,24 +383,57 @@ A card with no model configured still renders its query result; only the written
 
 ---
 
-# W9 — Decisions, queues, triage, retention, models, training
+# W9 — Decisions, queues, triage, retention, models, training ✅ Done 2026-10-22
 
-**Tables (12).** `decisions`, `decision_bundles`, `decision_queues`, `decision_queue_items`, `decision_triage`,
-`decision_triage_events`, `decision_retention`, `decision_archive_proposals`, `decision_target_tasks`,
-`decision_effect_executions`, `decision_invocations`, `decision_training_examples`.
-Migration `0034_decisions.sql`.
+**Tables (7, not Paperclip's 12).** `decisions`, `decision_queues`, `decision_queue_items`, `decision_triage`,
+`decision_training_examples` (migration `0036_decisions.sql`), `decision_retention`, `decision_model_settings`
+(migration `0037_decision_retention_and_model.sql`).
 
-**Endpoints (33).** decisions create/list/stats/get/decide/dismiss/cancel, archive proposals, bundles; queues
-list/create/patch, items list/add/remove, seed rules; triage get/put; retention patch/archive/revive; model
-get/put/availability/test/history; training create/preview/list/export.jsonl/get/patch/delete.
+Five of Paperclip's twelve are deliberately absent, and each for a reason rather than for time:
 
-**Pages (2).** `/c/[slug]/decisions` and `/c/[slug]/decisions/queues/[key]`.
+- `decision_bundles` — **a bundle is an act, not an object.** Paperclip builds a bundle, then answers it. Ticking
+  several cards and pressing one button is the same outcome with one step instead of two, and the server refuses
+  the set unless every member offers the chosen answer. An allowed enhancement: it removes a step.
+- `decision_archive_proposals` — **computed, like the inbox's decisions.** A stored proposal is a second copy of
+  what the decisions table already holds, and it is wrong the moment somebody answers one more question.
+- `decision_triage_events` — the per-person row carries the current triage; a log of every snooze is machinery
+  for a report nothing in the product asks for.
+- `decision_effect_executions`, `decision_invocations` — the bookkeeping of Paperclip's own LLM pipeline, which
+  D5 keeps out. `decision_target_tasks` likewise: a decision names one task, and multi-target is pipeline state.
 
-**Decision card parity (the gap A7 names explicitly):** title phrased as the question, the ask in full, a `Details`
-disclosure, a dismiss ×, and two buttons that take the gate's own verbs when the gate supplies them, with the gate
-identity shown as a monospace chip. Our current card has the question and generic actions; this closes it.
+**Endpoints (27 paths, 35 operations).** decisions list/create/stats/get/decide/dismiss/cancel/archive/revive,
+bundle-decide, triage, prior-answer; queues list/create/patch/delete, items list/add/remove, reseed; retention
+get/patch, proposal, archive; model get/put/availability/test/history; examples list/create/get/patch/delete,
+preview, export.jsonl. Plus the agent's own door: `POST` and `GET /api/v1/agents/me/decisions`.
 
-- [ ] W9.1–W9.8; gate; commit.
+**Pages (2).** `/c/[slug]/decisions` and `/c/[slug]/decisions/queues/[key]`, plus a `decisions` sidebar entry
+beside Approvals — the computed decisions and the durable ones, in the two places they belong.
+
+**Decision card parity (the gap A7 names explicitly): closed, on both cards.** The question as the title, the ask
+in full, a `Details` fold, a dismiss ×, and two buttons that take the gate's own verbs with the gate named in a
+monospace chip. Our gate is the queue a decision arrived into, and its verbs are the decision's own options; with
+no options it is a yes or a no, and the record still says which. The same fold and × are now on the inbox row,
+where the ask is the raiser's own unabridged text and the × is shown only where there is a task to dismiss.
+
+- [x] W9.1 Five tables and migration 0036; two more and 0037 for retention and the summary harness.
+- [x] W9.2 Contracts, including `Decision.queueKeys` — the card's chip and verbs come from the queue.
+- [x] W9.3 The service: raise, decide, bundle-decide, dismiss/cancel, archive/revive, per-person triage.
+- [x] W9.4 Queues by key, with a two-field seed rule that adds and never removes.
+- [x] W9.5 Retention: a policy with defaults before anybody sets one, a proposal, and an apply.
+- [x] W9.6 The summary harness (D5): nothing chosen is the default and everything still answers.
+- [x] W9.7 What was learned: an example on every answer, the prior answer to the same question, and the export.
+- [x] W9.8 Both pages, the card, and A7's gap closed on the inbox row too.
+- [x] W9.9 The agent's own door: `POST`/`GET /api/v1/agents/me/decisions`, plus `raise_decision` and
+      `get_decisions` in the MCP catalog. Without it `raisedByKind: "agent"` and the "raised by an agent" seed
+      rule would have been dead columns — and an agent reaching a choice it cannot make is the case the table
+      exists for. The claim is `governance:approvals:request`, the same one as asking for an approval: "ask the
+      operator to decide" and "ask the operator to approve" are one permission, and splitting them would be a
+      second switch on the trust page that nobody asked for. A reviewed agent's boundary is checked exactly as
+      an approval's task is, and an agent reads back only the questions it raised.
+- [x] 19 server properties and 18 web properties verified by breaking them; gate; commit.
+
+**One contract change worth naming:** a decision with no options now takes `yes` or `no` and refuses `null`. A
+decided decision whose record cannot say what was decided is the one thing this table exists to prevent.
 
 ---
 

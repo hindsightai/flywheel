@@ -79,6 +79,18 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     z.object({ kind: z.literal("document"), title: z.string().min(1).max(200), body: z.string().max(500000), previousBody: z.string().max(500000).optional(), documentId: Id.optional() }),
     z.object({ kind: z.literal("task_action"), action: z.string().min(1).max(500), taskIdentifier: z.string().min(1).max(32), taskTitle: z.string().min(1).max(200) }),
   ]).optional(), taskId: Id.optional() }, claims: ["governance:approvals:request"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/approvals", { title: a.title, rationale: a.rationale, ...(a.subject ? { subject: a.subject } : {}), taskIds: [a.taskId ?? env.taskId].filter((id): id is string => Boolean(id)) }) }),
+  /**
+   * The choice an agent cannot make.
+   *
+   * Distinct from `request_approval`, which asks "may I do this thing I have already prepared?", and from
+   * `ask_user_questions`, which stops the run until somebody answers. This writes the question down and leaves
+   * it; the run can finish, and the answer is kept for the next time the same question comes round.
+   *
+   * Same claim as asking for an approval: "ask the operator to decide" and "ask the operator to approve" are
+   * one permission, and splitting them would be a second switch on the trust page that nobody asked for.
+   */
+  define({ name: "raise_decision", title: "Raise a decision", description: "Write down a choice you cannot make yourself and leave it for a person. Phrase the title as the question and put the whole ask in the detail. Give the answers on offer where there are specific ones; leave them empty for a yes or no. This does not stop your run — finish what you can and say in your comment what is waiting.", input: { title: z.string().min(1).max(200), detail: z.string().max(5000).default(""), options: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().min(1).max(120) })).max(8).default([]), urgency: z.enum(["whenever", "soon", "now"]).default("soon"), taskId: Id.optional() }, claims: ["governance:approvals:request"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/decisions", { title: a.title, detail: a.detail, options: a.options, urgency: a.urgency, taskId: a.taskId ?? env.taskId ?? null }) }),
+  define({ name: "get_decisions", title: "Decisions I raised", description: "The choices you raised and how each was answered, with the sentence the person left. Read it before raising the same question again.", input: {}, claims: ["governance:approvals:read"], sideEffect: "read", call: (_a, api) => api("GET", "/api/v1/agents/me/decisions") }),
   define({ name: "get_approval_context", title: "Approval status", description: "The approvals you asked for and where each stands.", input: {}, claims: ["governance:approvals:read"], sideEffect: "read", call: (_a, api) => api("GET", "/api/v1/agents/me/approvals") }),
   // Asking is the only thing an agent may do about a credential: it never sees a value, and the key it names is one
   // it could already read in `GET /api/v1/agents/me/secrets`, so asking is not a way to probe what exists.

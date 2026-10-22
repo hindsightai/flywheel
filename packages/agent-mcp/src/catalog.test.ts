@@ -5,7 +5,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project", "list_goals", "get_goal",
-      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "get_approval_context",
+      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "raise_decision", "get_decisions", "get_approval_context",
       "request_credential", "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -15,6 +15,34 @@ describe("tool catalog", () => {
       for (const c of t.claims) expect(CLAIMS, `${t.name}:${c}`).toContain(c);
     }
   });
+  /**
+   * The third way to involve a person, and the one that does not stop the run.
+   *
+   * `ask_user_questions` holds the task until somebody answers. `request_approval` asks about something the
+   * agent has already prepared. This writes a choice down and leaves it — and the answer is kept, so the
+   * next time the same question comes round there is one.
+   */
+  it("raise_decision leaves the question on the bound task without stopping the run, and reads its own answers back", async () => {
+    const raise = CATALOG.find((t) => t.name === "raise_decision")!;
+    expect(raise.stub).toBeUndefined();
+    expect(raise.claims).toEqual(["governance:approvals:request"]);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof raise.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await raise.call(z.object(raise.input).parse({ title: "Ship on Friday?" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/decisions", body: { title: "Ship on Friday?", detail: "", options: [], urgency: "soon", taskId: "t1" } }]);
+
+    // Reading them back is a read, and it is its own tool rather than a mode of the first.
+    const read = CATALOG.find((t) => t.name === "get_decisions")!;
+    expect(read.sideEffect).toBe("read");
+    calls.length = 0;
+    await read.call(z.object(read.input).parse({}), api, env);
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/decisions", body: undefined }]);
+  });
+
   it("keeps the generic request last", () => {
     expect(liveTools()).toHaveLength(CATALOG.length);
     expect(liveTools().at(-1)?.name).toBe("api_request");

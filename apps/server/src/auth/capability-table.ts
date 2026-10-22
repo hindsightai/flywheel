@@ -66,6 +66,38 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "connectors/apps/sync", "connections:configure"],
   ["POST", "connectors/{identity}/connect", "connections:configure"],
   ["POST", "cost-events", "budgets:configure"],
+  /**
+   * Decisions: raising one is work, answering one is authority, and the policy behind them is configuration.
+   *
+   * `decisions:answer` covers deciding, dismissing, cancelling and the filing that goes with it — archiving a
+   * finished question, putting one in a queue by hand, applying the retention proposal. Those are all the same
+   * decision: "I run this queue." What the queues *are*, how long answers stay, and which harness writes the
+   * summary are `company:configure`, because they change the shape of the place rather than the state of one
+   * question. Triage is `company:read`: snoozing is per person and changes nothing anybody else sees.
+   */
+  ["POST", "decision-examples", "decisions:answer"],
+  ["PATCH", "decision-examples/{id}", "decisions:answer"],
+  /** Deleting one removes the company's record of how it decides, which is not the same act as writing one. */
+  ["DELETE", "decision-examples/{id}", "company:configure"],
+  ["POST", "decision-queues", "company:configure"],
+  ["PATCH", "decision-queues/{key}", "company:configure"],
+  ["DELETE", "decision-queues/{key}", "company:configure"],
+  ["POST", "decision-queues/{key}/reseed", "company:configure"],
+  ["PUT", "decision-queues/{key}/items/{id}", "decisions:answer"],
+  ["DELETE", "decision-queues/{key}/items/{id}", "decisions:answer"],
+  ["POST", "decisions", "tasks:write"],
+  ["POST", "decisions/bundle-decide", "decisions:answer"],
+  ["POST", "decisions/{id}/archive", "decisions:answer"],
+  ["DELETE", "decisions/{id}/archive", "decisions:answer"],
+  ["POST", "decisions/{id}/cancel", "decisions:answer"],
+  ["POST", "decisions/{id}/decide", "decisions:answer"],
+  ["POST", "decisions/{id}/dismiss", "decisions:answer"],
+  ["PUT", "decisions/{id}/triage", "company:read"],
+  ["PUT", "decisions-model", "company:configure"],
+  /** A POST that reads: it asks the adapter whether it is configured and writes nothing. */
+  ["POST", "decisions-model/test", "company:read"],
+  ["PATCH", "decisions-retention", "company:configure"],
+  ["POST", "decisions-retention/archive", "decisions:answer"],
   ["POST", "documents", "tasks:write"],
   ["DELETE", "documents/{id}", "tasks:write"],
   ["PATCH", "documents/{id}", "tasks:write"],

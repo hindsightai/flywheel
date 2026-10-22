@@ -22,7 +22,8 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
   // The agent's own door. Every route under it already resolves an agent principal (`requireAgentPrincipal`), checks
   // the run binding where one is needed, and asks `trust` for the claim and the boundary. The catalog's me, inbox,
   // create_task, checkout_task, release_task, request_review, block_task, set_dependencies, schedule_wake,
-  // reassign_task, upsert_document, hire_agent, request_approval and get_approval_context all arrive here.
+  // reassign_task, upsert_document, hire_agent, request_approval, get_approval_context, raise_decision and
+  // get_decisions all arrive here.
   "ALL /api/v1/agents/me/*",
 
   // ---- Reads the catalog's discovery tools make against the company ----

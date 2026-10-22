@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, company, ids, inbox, inboxDecision, secretProposal, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
+import { api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -26,7 +26,7 @@ const secretDecision = (over: Record<string, unknown> = {}) =>
   inboxDecision({ kind: "secret_proposal", sentence: "secret_proposal", params: { agent: "Designer", key: "FIGMA_TOKEN" }, actions: ["answer", "decline"], proposal: secretProposal(), ...over });
 
 describe("the inbox gains two decisions", () => {
-  it("a tool approval reads as one sentence, shows the call itself, and offers two buttons", async () => {
+  it("a tool approval reads as one sentence, shows the call itself, and offers two verbs", async () => {
     withDecision(toolApprovalDecision());
     renderWithProviders(<InboxPage />, { company: co });
     expect(await screen.findByText("CTO wants to run notion__create_page on Notion (team).")).toBeInTheDocument();
@@ -34,7 +34,8 @@ describe("the inbox gains two decisions", () => {
     expect(screen.getByText("title")).toBeInTheDocument();
     expect(screen.getByText("Q4 plan")).toBeInTheDocument();
     const row = screen.getByRole("listitem");
-    expect(within(row).getAllByRole("button")).toHaveLength(2);
+    // Two *verbs*: the row also carries a `Details` fold and a dismiss ×, neither of which is an answer.
+    expect(within(row).getAllByRole("button", { name: /^(Approve|Decline)/ })).toHaveLength(2);
   });
 
   it("approving offers the one checkbox that removes the next ask, unticked, and the row goes when it is answered", async () => {
@@ -73,5 +74,38 @@ describe("the inbox gains two decisions", () => {
     withDecision(secretDecision({ params: { agent: "Designer", key: "FIGMA_TOKEN", days: 1 } }));
     renderWithProviders(<InboxPage />, { company: co });
     expect(await screen.findByText("Designer needs a credential: FIGMA_TOKEN. Waiting since yesterday.")).toBeInTheDocument();
+  });
+});
+
+/**
+ * A7's two missing halves on the inbox card, which the durable decisions page and this row now both have.
+ *
+ * The sentence on a row is a summary by construction. The thing somebody needs in order to answer is often
+ * the paragraph the summary left out, so it is here, in full, behind a fold — and a row with something to
+ * dismiss has a × that does it in one click and no dialog.
+ */
+describe("the ask in full, and the dismiss", () => {
+  it("keeps the ask behind a Details fold and shows it unabridged when opened", async () => {
+    withDecision(inboxDecision({ kind: "approval", sentence: "generic_approval", params: { requester: "Writer", title: "Spend $200" }, actions: ["approve", "decline"], approval: approval({ rationale: "The vendor needs a deposit before Friday or the slot goes." }), tasks: [] }));
+    renderWithProviders(<InboxPage />, { company: co });
+    await screen.findByText("Writer is asking you to approve: Spend $200.");
+    expect(screen.queryByTestId("decision-full-ask")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByTestId("decision-full-ask")).toHaveTextContent("The vendor needs a deposit before Friday or the slot goes.");
+  });
+
+  it("dismisses the row's task in one click when there is one", async () => {
+    const { calls } = withDecision(inboxDecision({ kind: "question", sentence: "question", params: { agent: "Writer", identifier: "ACME-1", title: "Which headline?" }, actions: ["answer"], interaction: interaction(), task: taskSummary() }));
+    renderWithProviders(<InboxPage />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss this decision" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/dismiss"))).toBe(true));
+  });
+
+  /** A budget incident is not a task: a × there would be a button that does nothing. */
+  it("offers no × on a decision that is not about a task", async () => {
+    withDecision(inboxDecision({ kind: "budget_incident", sentence: "budget_incident", params: { scope: "Acme", window: "month" }, actions: ["keep_paused", "raise_budget"], incident: budgetIncident() }));
+    renderWithProviders(<InboxPage />, { company: co });
+    await screen.findByText(/has spent its budget/);
+    expect(screen.queryByRole("button", { name: "Dismiss this decision" })).toBeNull();
   });
 });

@@ -73,12 +73,17 @@ function withHire(): { calls: RecordedCall[]; agentStatus: () => string } {
 }
 
 describe("the decisions group", () => {
-  it("shows one row per decision, oldest first, with one sentence and at most two buttons", async () => {
+  it("shows one row per decision, oldest first, with one sentence and at most two verbs", async () => {
     withDecisions();
     renderWithProviders(<InboxPage />, { company: co });
     const rows = await screen.findAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Writer is asking you to approve: Spend $200.");
-    expect(within(rows[0] as HTMLElement).getAllByRole("button")).toHaveLength(2);
+    /**
+     * At most two *verbs*. The row also carries a `Details` fold and, where there is something to dismiss,
+     * a ×, and neither of those is an answer — counting every button in the row would make the assertion
+     * about the chrome rather than about the choice. Paperclip's card has all four.
+     */
+    expect(within(rows[0] as HTMLElement).getAllByRole("button", { name: /^(Approve|Decline|Answer|Keep paused|Raise the budget|Publish|Keep hidden)/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
     // A question row sends the operator to the task, where the card is: one answer surface, not two.
