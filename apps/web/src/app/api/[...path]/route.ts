@@ -28,8 +28,12 @@ async function proxy(req: Request): Promise<Response> {
   }
   const out = new Headers();
   upstream.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP.has(key.toLowerCase()) && key.toLowerCase() !== "content-encoding") out.set(key, value);
+    const name = key.toLowerCase();
+    // `set-cookie` is handled below: forEach joins repeated headers with a comma, and a comma inside an
+    // Expires date would turn one cookie into two malformed ones. Since P6b the session rides in one of these.
+    if (!HOP_BY_HOP.has(name) && name !== "content-encoding" && name !== "set-cookie") out.set(key, value);
   });
+  for (const cookie of upstream.headers.getSetCookie?.() ?? []) out.append("set-cookie", cookie);
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 

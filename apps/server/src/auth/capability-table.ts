@@ -1,0 +1,222 @@
+import type { Capability } from "@hindsight-os/shared";
+
+/**
+ * Which capability each company-scoped write needs.
+ *
+ * A table rather than a call in each of forty route modules, for one reason: a route module can forget. The
+ * middleware that reads this refuses any company-scoped write it cannot find here, and `capability-table.test.ts`
+ * asserts the table's keys equal the mutating company routes in the OpenAPI document exactly — so adding a
+ * route without deciding who may call it fails the suite rather than shipping an open door.
+ *
+ * Reads are not in here. Every `GET` under a company needs `company:read` and nothing finer, because a role
+ * that can see the company can see all of it; confidentiality below company level is not a thing this product
+ * has (`who-may-do-what.md` scenario 6 records that as a known gap, not as something W1 invents).
+ *
+ * Paths are written without the `/api/v1/companies/{companyId}/` prefix, exactly as the OpenAPI document
+ * spells the rest, braces and all.
+ */
+/**
+ * The company row itself, written as a path so it sits in the same table as everything under it.
+ *
+ * `PATCH /companies/{id}` and `DELETE /companies/{id}` reach the same guard as `…/{id}/tasks`, because the
+ * middleware is mounted on `/companies/:companyId/*` and `*` matches an empty rest. They are the two sharpest
+ * writes in the product — renaming a company and destroying one — so they are named here rather than skipped.
+ */
+export const COMPANY_ITSELF = ".";
+
+export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: string, capability: Capability])[] = [
+  ["PATCH", COMPANY_ITSELF, "company:configure"],
+  ["DELETE", COMPANY_ITSELF, "company:delete"],
+  ["POST", "agents", "agents:hire"],
+  ["PATCH", "agents/{id}", "agents:configure"],
+  ["POST", "agents/{id}/api-keys", "agents:configure"],
+  ["DELETE", "agents/{id}/api-keys/{keyId}", "agents:configure"],
+  ["POST", "agents/{id}/approve", "agents:hire"],
+  ["POST", "agents/{id}/clear-error", "agents:run"],
+  ["POST", "agents/{id}/decline", "agents:hire"],
+  ["POST", "agents/{id}/pause", "agents:run"],
+  ["POST", "agents/{id}/resume", "agents:run"],
+  ["POST", "agents/{id}/retire", "agents:run"],
+  ["POST", "agents/{id}/test-environment", "agents:run"],
+  ["PATCH", "agents/{id}/trust", "agents:configure"],
+  ["POST", "agents/{id}/wakeup", "agents:run"],
+  ["DELETE", "aggregators/{provider}", "connections:configure"],
+  ["PUT", "aggregators/{provider}", "connections:configure"],
+  ["POST", "aggregators/{provider}/check", "connections:configure"],
+  ["POST", "aggregators/{provider}/oauth/start", "connections:configure"],
+  ["POST", "approvals", "tasks:write"],
+  ["POST", "approvals/{id}/approve", "approvals:decide"],
+  ["POST", "approvals/{id}/comments", "tasks:write"],
+  ["POST", "approvals/{id}/reject", "approvals:decide"],
+  ["POST", "approvals/{id}/request-revision", "approvals:decide"],
+  ["POST", "approvals/{id}/tasks", "tasks:write"],
+  ["DELETE", "approvals/{id}/tasks/{taskId}", "tasks:write"],
+  ["POST", "budget-incidents/{id}/resolve", "budgets:configure"],
+  ["PUT", "budgets", "budgets:configure"],
+  ["POST", "chat/endpoints/discord/install", "connections:configure"],
+  ["POST", "chat/endpoints/email/install", "connections:configure"],
+  ["POST", "chat/endpoints/github/install", "connections:configure"],
+  ["POST", "chat/endpoints/slack/install", "connections:configure"],
+  ["POST", "chat/endpoints/teams/install", "connections:configure"],
+  ["POST", "chat/endpoints/telegram/install", "connections:configure"],
+  ["PATCH", "chat/endpoints/{id}", "connections:configure"],
+  ["POST", "chat/endpoints/{id}/identity-links", "connections:configure"],
+  ["DELETE", "comments/{id}", "tasks:write"],
+  ["PATCH", "comments/{id}", "tasks:write"],
+  ["POST", "connectors/apps/sync", "connections:configure"],
+  ["POST", "connectors/{identity}/connect", "connections:configure"],
+  ["POST", "cost-events", "budgets:configure"],
+  ["POST", "documents", "tasks:write"],
+  ["DELETE", "documents/{id}", "tasks:write"],
+  ["PATCH", "documents/{id}", "tasks:write"],
+  ["PUT", "documents/{id}", "tasks:write"],
+  ["POST", "environment-leases/{id}/release", "runs:control"],
+  ["POST", "environments", "company:configure"],
+  ["POST", "environments/probe-config", "company:configure"],
+  ["DELETE", "environments/{id}", "company:configure"],
+  ["PATCH", "environments/{id}", "company:configure"],
+  ["POST", "environments/{id}/probe", "company:configure"],
+  ["POST", "goals", "goals:write"],
+  ["PATCH", "goals/{id}", "goals:write"],
+  ["POST", "interactions/{id}/accept", "decisions:answer"],
+  ["POST", "interactions/{id}/reject", "decisions:answer"],
+  ["POST", "interactions/{id}/respond", "decisions:answer"],
+  ["POST", "interactions/{id}/verdicts", "decisions:answer"],
+  ["POST", "invites", "members:invite"],
+  ["POST", "join-requests/{requestId}/approve", "members:manage"],
+  ["POST", "join-requests/{requestId}/reject", "members:manage"],
+  ["PATCH", "members/{userId}", "members:manage"],
+  ["POST", "members/{userId}/archive", "members:manage"],
+  ["PATCH", "members/{userId}/grants", "grants:manage"],
+  ["POST", "onboarding", "company:configure"],
+  ["POST", "projects", "projects:write"],
+  ["PATCH", "projects/{id}", "projects:write"],
+  ["POST", "promotions/{id}/decide", "approvals:decide"],
+  ["DELETE", "public-mcp/connections/{id}", "connections:configure"],
+  ["DELETE", "queued-comments/{id}", "tasks:write"],
+  ["DELETE", "relations/{id}", "tasks:write"],
+  ["POST", "runs/{id}/cancel", "runs:control"],
+  ["POST", "runs/{id}/retry-now", "runs:control"],
+  ["POST", "runs/{id}/watchdog-decisions", "runs:control"],
+  ["POST", "secret-bindings", "secrets:write"],
+  ["DELETE", "secret-bindings/{id}", "secrets:write"],
+  ["POST", "secret-proposals/{id}/approve", "secrets:write"],
+  ["POST", "secret-proposals/{id}/reject", "secrets:write"],
+  ["DELETE", "secrets/{key}", "secrets:write"],
+  ["PUT", "secrets/{key}", "secrets:write"],
+  ["POST", "secrets/{key}/rotate", "secrets:write"],
+  ["POST", "tasks", "tasks:write"],
+  ["DELETE", "tasks/{id}", "tasks:write"],
+  ["PATCH", "tasks/{id}", "tasks:write"],
+  ["POST", "tasks/{id}/comments", "tasks:write"],
+  ["POST", "tasks/{id}/dismiss", "company:read"],
+  ["POST", "tasks/{id}/force-release", "runs:control"],
+  ["POST", "tasks/{id}/queued-comments", "tasks:write"],
+  ["PUT", "tasks/{id}/queued-comments/order", "tasks:write"],
+  ["PUT", "tasks/{id}/read", "company:read"],
+  ["POST", "tasks/{id}/relations", "tasks:write"],
+  ["POST", "tool-action-requests/{id}/approve", "approvals:decide"],
+  ["POST", "tool-action-requests/{id}/reject", "approvals:decide"],
+  ["POST", "tool-applications", "tools:configure"],
+  ["DELETE", "tool-applications/{id}", "tools:configure"],
+  ["PATCH", "tool-applications/{id}", "tools:configure"],
+  ["POST", "tool-connections", "tools:configure"],
+  ["DELETE", "tool-connections/{id}", "tools:configure"],
+  ["PATCH", "tool-connections/{id}", "tools:configure"],
+  ["POST", "tool-connections/{id}/catalog/refresh", "tools:configure"],
+  ["PATCH", "tool-connections/{id}/catalog/{entryId}", "tools:configure"],
+  ["POST", "tool-connections/{id}/grants", "tools:configure"],
+  ["DELETE", "tool-connections/{id}/grants/{grantId}", "tools:configure"],
+  ["POST", "tool-connections/{id}/grants/{grantId}/delegations", "tools:configure"],
+  ["DELETE", "tool-connections/{id}/grants/{grantId}/delegations/{delegationId}", "tools:configure"],
+  ["POST", "tool-connections/{id}/health-check", "tools:configure"],
+  ["POST", "tool-gateways", "tools:configure"],
+  ["DELETE", "tool-gateways/{id}", "tools:configure"],
+  ["PATCH", "tool-gateways/{id}", "tools:configure"],
+  ["POST", "tool-gateways/{id}/tokens", "tools:configure"],
+  ["DELETE", "tool-gateways/{id}/tokens/{tokenId}", "tools:configure"],
+  ["POST", "tool-policies", "tools:configure"],
+  ["POST", "tool-policies/reorder", "tools:configure"],
+  ["POST", "tool-policies/test", "tools:configure"],
+  ["DELETE", "tool-policies/{id}", "tools:configure"],
+  ["PATCH", "tool-policies/{id}", "tools:configure"],
+  ["POST", "tool-policies/{id}/duplicate", "tools:configure"],
+  ["POST", "tool-policies/{id}/revoke", "tools:configure"],
+  ["POST", "tool-profiles", "tools:configure"],
+  ["DELETE", "tool-profiles/{id}", "tools:configure"],
+  ["PATCH", "tool-profiles/{id}", "tools:configure"],
+  ["POST", "tool-profiles/{id}/bindings", "tools:configure"],
+  ["DELETE", "tool-profiles/{id}/bindings/{bindingId}", "tools:configure"],
+  ["POST", "tool-profiles/{id}/duplicate", "tools:configure"],
+  ["POST", "tool-profiles/{id}/entries", "tools:configure"],
+  ["DELETE", "tool-profiles/{id}/entries/{entryId}", "tools:configure"],
+  ["POST", "tool-profiles/{id}/new-tools/review", "tools:configure"],
+  ["POST", "tool-runtime-slots/{id}/restart", "tools:configure"],
+  ["POST", "tool-runtime-slots/{id}/stop", "tools:configure"],
+  ["POST", "tool-stdio-templates", "tools:configure"],
+  ["DELETE", "tool-stdio-templates/{id}", "tools:configure"],
+  ["PATCH", "tool-stdio-templates/{id}", "tools:configure"],
+  ["POST", "user-secrets", "secrets:write"],
+  ["DELETE", "user-secrets/{key}", "secrets:write"],
+  ["PUT", "user-secrets/{key}/value", "secrets:write"],
+];
+
+/**
+ * Writes under a company that deliberately need no capability.
+ *
+ * `join-requests` is the only one and it has to be: it is how somebody who is *not* a member asks to become
+ * one, so requiring standing in the company would make the route unreachable by everybody it exists for.
+ */
+export const UNGATED_COMPANY_WRITES: readonly (readonly [method: string, path: string])[] = [["POST", "join-requests"]];
+
+export type RouteGate = { kind: "capability"; capability: Capability } | { kind: "ungated" } | { kind: "unmapped" };
+
+interface Pattern {
+  method: string;
+  segments: string[];
+  /** How many segments are literal. A request matching two patterns takes the one that guessed least. */
+  literals: number;
+  gate: RouteGate;
+}
+
+function pattern(method: string, path: string, gate: RouteGate): Pattern {
+  const segments = path.split("/");
+  return { method, segments, literals: segments.filter((segment) => !segment.startsWith("{")).length, gate };
+}
+
+/**
+ * The matcher, over whatever table it is given.
+ *
+ * Takes the table rather than closing over the real one so a test can exercise it with two patterns that
+ * genuinely collide. The shipped table has no same-length collision today, which means a test written against
+ * it cannot prove the ordering rule works — and an ordering rule nothing proves is a rule that quietly stops
+ * being true the first time somebody adds `secrets/import/rotate` beside `secrets/{key}/rotate`.
+ *
+ * Matching is segment by segment: a literal segment must be equal, a `{placeholder}` matches any one segment
+ * and never a slash. Matching a normalised string instead would mean guessing which values are ids, and
+ * `secrets/{key}`, `aggregators/{provider}` and `tools/{name}` are not ids and not UUIDs.
+ *
+ * Where two patterns of the same length could match, the one with more literal segments wins: the pattern
+ * that guessed least is the one that meant this request.
+ */
+export function buildMatcher(
+  entries: readonly (readonly [string, string, Capability])[],
+  ungated: readonly (readonly [string, string])[],
+): (method: string, pathAfterCompany: string) => RouteGate {
+  const patterns = [
+    ...entries.map(([method, path, capability]) => pattern(method, path, { kind: "capability" as const, capability })),
+    ...ungated.map(([method, path]) => pattern(method, path, { kind: "ungated" as const })),
+  ].sort((a, b) => b.literals - a.literals);
+  return (method, pathAfterCompany) => {
+    const wanted = method.toUpperCase();
+    const segments = pathAfterCompany.split("/");
+    for (const candidate of patterns) {
+      if (candidate.method !== wanted || candidate.segments.length !== segments.length) continue;
+      if (candidate.segments.every((segment, index) => segment.startsWith("{") || segment === segments[index])) return candidate.gate;
+    }
+    return { kind: "unmapped" };
+  };
+}
+
+/** What the middleware should do with one company-scoped write. `unmapped` means refuse: the table is an allowlist. */
+export const gateFor = buildMatcher(ROUTE_CAPABILITIES, UNGATED_COMPANY_WRITES);

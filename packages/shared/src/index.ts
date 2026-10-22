@@ -1,5 +1,6 @@
 export * from "./api/health";
 export * from "./api/errors";
+export * from "./api/auth";
 export * from "./api/users";
 export * from "./api/companies";
 export * from "./api/agents";
