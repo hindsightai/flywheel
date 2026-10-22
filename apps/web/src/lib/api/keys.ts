@@ -99,4 +99,10 @@ export const queryKeys = {
   invites: (companyId: string) => ["company", companyId, "invites"] as const,
   joinRequests: (companyId: string) => ["company", companyId, "join-requests"] as const,
   inviteLanding: (token: string) => ["invite-landing", token] as const,
+  // P6b W2: the instance itself. Not under ["company", …] — these outlive every company on the box.
+  instanceGeneral: ["instance", "settings", "general"] as const,
+  instanceExperimental: ["instance", "settings", "experimental"] as const,
+  instanceLifecycle: ["instance", "lifecycle"] as const,
+  instanceBackups: ["instance", "backups"] as const,
+  instanceStacks: ["instance", "stacks"] as const,
 };

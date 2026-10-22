@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
@@ -36,6 +38,7 @@ import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
 import { onboardingRoutes } from "./routes/onboarding";
 import { accessRoutes } from "./routes/access";
+import { instanceRoutes } from "./routes/instance";
 import { authRoutes } from "./routes/auth";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
@@ -66,6 +69,7 @@ import { createRunService } from "./runtime/runs";
 import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
 import { createAuthService } from "./services/auth";
+import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
 import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
@@ -163,6 +167,17 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Sign-in, invites, join requests, board keys and device login. Built early because nothing it does depends
   // on a company existing, and several services below want to read who is acting.
   const auth = createAuthService({ db: deps.db, publicUrl: config.publicUrl });
+  /**
+   * The instance itself: settings, the drain, backups. Backups land under the instance directory the CLI
+   * created, and under the OS temp directory when there is none — never inside the repository, which is
+   * where a `./backups` default would put them on a development machine.
+   */
+  const instance = createInstanceService({
+    db: deps.db,
+    log: deps.log,
+    databaseUrl: config.databaseUrl,
+    dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os"),
+  });
   const blockers = createBlockerService({ db: deps.db });
   // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.
   const trust = createTrustService({ db: deps.db, log: deps.log });
@@ -382,7 +397,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
@@ -410,12 +425,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, auth, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -451,6 +466,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", healthRoutes(config, deps));
   app.route("/", authRoutes({ db: deps.db, auth, principal }));
   app.route("/", accessRoutes({ db: deps.db, auth, principal }));
+  app.route("/", instanceRoutes({ db: deps.db, instance, principal }));
   app.route("/", meRoutes({ db: deps.db, principal }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));

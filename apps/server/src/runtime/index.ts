@@ -35,6 +35,8 @@ export interface RuntimeDeps {
   autoKick: boolean;
   /** The claim transaction's lock_timeout (scheduler); the admission_lock test shortens it. */
   claimLockTimeoutMs?: number | undefined;
+  /** P6b W2: whether the instance is draining. A function, because it changes while this is running. */
+  instanceDraining?: (() => Promise<boolean>) | undefined;
 }
 
 /** Assembles the runtime; the one place the scheduler ↔ executor cycle is tied (the executor's finalizer kicks the scheduler; the scheduler launches through the executor). */
@@ -45,7 +47,7 @@ export function createRuntime(deps: RuntimeDeps) {
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
   const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, memory: services.memory, kick: () => kicker.kick() });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs });
+  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
   // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`

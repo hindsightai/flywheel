@@ -131,6 +131,9 @@ export const joinRequestStatus = hos.enum("join_request_status", ["pending", "ap
 export const instanceRole = hos.enum("instance_role", ["instance_admin"]);
 export const cliAuthStatus = hos.enum("cli_auth_status", ["pending", "approved", "cancelled", "expired", "collected"]);
 
+// ---- P6b W2 instance ----
+export const backupStatus = hos.enum("backup_status", ["running", "succeeded", "failed"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -2649,4 +2652,64 @@ export const userSidebarPreferences = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.companyId] })],
+);
+
+
+// ---- P6b W2: the instance itself ----
+
+/**
+ * One row, for the whole instance.
+ *
+ * `singleton_key` exists so the database enforces that: a unique index on a column that is always `"default"`
+ * is the shortest way to make "there is exactly one of these" a schema fact rather than a convention somebody
+ * remembers. Without it the second row is created by a race nobody sees and read back by whichever query
+ * happens to sort first.
+ *
+ * `general` and `experimental` are separate columns rather than one blob because they are governed
+ * differently: general settings are decisions about how the instance runs and are expected to persist;
+ * experimental flags are a list that churns, and a flag removed from the product should stop being read
+ * without migrating anybody's settings. Both are stored loosely and normalised on read against a declared
+ * shape, so an unknown key is carried rather than rejected and a missing one takes its default.
+ */
+export const instanceSettings = hos.table(
+  "instance_settings",
+  {
+    id: uuid("id").primaryKey(),
+    singletonKey: text("singleton_key").notNull().default("default"),
+    general: jsonb("general").$type<Record<string, unknown>>().notNull().default({}),
+    experimental: jsonb("experimental").$type<Record<string, unknown>>().notNull().default({}),
+    defaultEnvironmentId: uuid("default_environment_id").references(() => environments.id, { onDelete: "set null" }),
+    /**
+     * When set, the instance is draining: running work finishes and nothing new is admitted. A timestamp
+     * rather than a boolean, because "since when" is the question an operator asks of a drain that is taking
+     * longer than they expected.
+     */
+    drainingSince: tz("draining_since"),
+    drainReason: text("drain_reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("instance_settings_singleton_uq").on(t.singletonKey)],
+);
+
+/**
+ * A database backup, as a record of one having been taken.
+ *
+ * The row holds a path and a size, never the dump. `error_code` rather than an error message: a failure here
+ * is reported to an operator through the message catalogue like every other failure, and a pg_dump stderr
+ * line can contain a connection string.
+ */
+export const instanceDatabaseBackups = hos.table(
+  "instance_database_backups",
+  {
+    id: uuid("id").primaryKey(),
+    path: text("path").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    status: backupStatus("status").notNull().default("running"),
+    errorCode: text("error_code"),
+    startedAt: createdAt(),
+    finishedAt: tz("finished_at"),
+    startedByUserId: uuid("started_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [index("instance_database_backups_started_idx").on(t.startedAt)],
 );
