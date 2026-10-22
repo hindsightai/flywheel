@@ -684,9 +684,10 @@ through the bridge; there is no postMessage channel to the shell.
 
 ---
 
-# W14 — Company export and import
+# W14 — Company export and import ✅ Done 2026-10-22
 
-**Tables (2).** `company_exports`, `company_import_jobs`. Migration `0039_portability.sql`.
+**Tables (2).** `company_exports`, `company_import_jobs`. Migration `0042_portability.sql` (0039 in the plan; three
+workstreams landed between).
 
 **Endpoints (8).** `POST /companies/{id}/exports/preview`, `POST /companies/{id}/exports`,
 `GET /companies/{id}/exports/{exportId}`, `GET /companies/{id}/export/fidelity`,
@@ -702,9 +703,37 @@ session token digest, or an API key digest. One test per class, asserting absenc
 
 **Pages (2).** `/c/[slug]/settings/export`, `/c/[slug]/settings/import`.
 
-- [ ] W14.1 the bundle schema, versioned, with an exact-equality test over the entity list so a new table added later
-      fails this test until someone decides whether it is exportable.
-- [ ] W14.2 export + fidelity; W14.3 import preview + apply; W14.4 pages; gate; commit.
+**How it is built.** `packages/shared/src/api/portability.ts` is the bundle (`hindsight-company-bundle/1`), a
+zod schema with everything under slugs and keys rather than ids: company, labels, agents (harness config with
+every credential-looking key removed and listed under `envInputs` by name), skills with files, goals, projects,
+tasks with comments and labels, routines with triggers (a public trigger travels as its kind; the new company
+mints its own address and secret), pipelines with stages and the transition graph, documents. The export reads
+through the services that own each entity (`services/portability.ts`), stores the bundle whole with its fidelity
+report in `company_exports`, and serves it as a file. The import is preview-first: the plan names every collision
+(`rename` numbers a slug, letters a project key, `skip` leaves it out), every agent not coming, every secret the
+target lacks; the apply creates in dependency order through the same services, with the importing person as the
+actor, records the job, and on failure marks it `failed` with what landed. Imported agents arrive paused and
+routines off unless `pauseAutomations: false`.
+
+**The table map.** `services/portability-map.ts` classifies every table as exported, derived, runtime, secret or
+instance, and `portability-map.test.ts` asserts its keys equal `EXPECTED_TABLES` (now exported from
+`@hindsight-os/db`), so a table added later fails until somebody decides whether it travels.
+
+**Endpoints (10, not 8).** `GET …/export/fidelity`, `POST …/exports/preview`, `POST …/exports`, `GET …/exports`,
+`GET …/exports/{exportId}`, `GET …/exports/{exportId}/content`, `POST …/imports/preview`, `POST …/imports/apply`,
+`GET …/import-jobs`, `GET …/import-jobs/{jobId}` — all under the company, so the capability gate covers them
+(writes are `company:configure`); the plan's two unscoped paths were not built.
+
+**Verified by breaking** (`scratchpad/break-w14.mjs`, eight properties): credential keys stripped from harness
+config, the fidelity warnings, collision renaming, pause-on-arrival, the transition graph, parent relinking, the
+failed-job record, and the map's exactness. The four secret-absence tests (value, password hash, session token
+and digest, agent API key and digest) scan the serialised bundle for what the instance actually holds.
+
+**Deliberately not built.** Chunked uploads (a bundle is one JSON document; the page reads the file client-side),
+a GitHub source, `replace` as a collision strategy, and attachments in the bundle (text only; counted as staying).
+
+- [x] W14.1 the bundle schema, versioned, with an exact-equality test over the entity list.
+- [x] W14.2 export + fidelity; W14.3 import preview + apply (13 server tests); W14.4 two pages (5 web tests); gate; commit.
 
 ---
 

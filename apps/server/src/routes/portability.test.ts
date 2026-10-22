@@ -1,0 +1,244 @@
+import { agentApiKeys, sessions, userCredentials } from "@hindsight-os/db";
+import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult } from "@hindsight-os/shared";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createCompany, createGoal, createProject, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * A company goes out as a bundle and comes back as a company. The part that has to be true, more than the
+ * round trip, is what the bundle does *not* carry: one test per class of secret, each scanning the serialised
+ * bundle for the value the instance holds.
+ */
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { databaseSuffix: "portability" });
+}, 120_000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+const SECRET_VALUE = "s3cr3t-value-that-must-not-travel-7f3a";
+const CLAIM = { displayName: "Chris", email: "chris@example.com", password: "a-long-enough-password-9x" };
+const cookieFrom = (res: Response) => res.headers.get("set-cookie")?.split(";")[0] ?? "";
+
+/** A company with one of everything the bundle carries, and one of everything it must not. */
+async function richCompany() {
+  const company = await createCompany(ctx);
+  const companyId = company.id as string;
+  const ceo = await hireAgent(ctx, companyId, { role: "ceo", name: "Ada Chief", slug: "ada", harness: { kind: "fake", config: { model: "fast", apiToken: "harness-token-must-not-travel" } } });
+  const writer = await hireAgent(ctx, companyId, { role: "engineer", name: "Wren Ito", slug: "wren", reportsToAgentId: ceo.id, harness: { kind: "fake", config: {} } });
+  const labelRes = await ctx.request("POST", `/api/v1/companies/${companyId}/labels`, { name: "Urgent", color: "danger" });
+  expect(labelRes.status, await labelRes.clone().text()).toBe(201);
+  const label = await labelRes.json();
+  const goal = await createGoal(ctx, companyId, { title: "Ship it", slug: "ship-it", owner: { kind: "agent", id: ceo.id } });
+  const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations", goalId: goal.id, lead: { kind: "agent", id: ceo.id } });
+  const parent = await createTask(ctx, companyId, { title: "Plan the launch", description: "Everything before day one.", projectId: project.id, assignee: { kind: "agent", id: writer.id }, priority: 2, goalId: goal.id });
+  const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id, projectId: project.id });
+  await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${parent.id}/labels`, { labelIds: [label.id] });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Start with the audience." });
+  const skill = await (await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: house-style\ndescription: How we write.\n---\n\n# House style\n\nShort sentences.\n" }] })).json();
+  await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skill.id}/agents`, { agentIds: [writer.id] });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Weekly digest", taskTitle: "Digest for {date}", instructions: "Summarise the week.", agentId: writer.id, projectId: project.id, trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } } });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/pipelines`, { key: "intake", name: "Intake", stages: [{ key: "new", name: "New", position: 0 }, { key: "done", name: "Done", position: 1, isTerminal: true }] });
+  const pipelines = await (await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines`)).json();
+  const pipeline = pipelines.items[0];
+  await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id, requiresApproval: true }] });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." });
+  // What must not travel: a secret value, and (after the claim below) a password hash and a session token.
+  const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
+  expect(secretRes.status, await secretRes.clone().text()).toBeLessThan(300);
+  return { companyId, ceo, writer, project, parent, child, skill };
+}
+
+describe("export", () => {
+  let companyId: string;
+  let cookie: string;
+  let exported: CompanyExport;
+  let bundle: CompanyBundle;
+  let text: string;
+  let apiKeyPlaintext: string;
+  beforeAll(async () => {
+    await ctx.reset();
+    const made = await richCompany();
+    companyId = made.companyId;
+    apiKeyPlaintext = made.ceo.apiKey.key;
+    // Claiming writes a password hash and a session; the claimer owns every company, so the export runs as them.
+    const claim = await ctx.request("POST", "/api/v1/bootstrap/claim", CLAIM);
+    expect(claim.status, await claim.clone().text()).toBe(201);
+    cookie = cookieFrom(claim);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: {}, agents: "all" }, { cookie });
+    expect(res.status, await res.clone().text()).toBe(201);
+    exported = await res.json();
+    const content = await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`, undefined, { cookie });
+    expect(content.headers.get("content-disposition")).toMatch(/attachment; filename="acme-\d{4}-\d{2}-\d{2}\.hindsight\.json"/);
+    text = await content.text();
+    bundle = JSON.parse(text);
+  });
+
+  it("carries everything the company defines, under slugs and keys rather than ids", () => {
+    expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, goals: 1, projects: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
+    expect(bundle.schema).toBe("hindsight-company-bundle/1");
+    expect(bundle.company).toMatchObject({ name: "Acme", slug: "acme" });
+    expect(bundle.agents.map((a) => [a.slug, a.reportsToSlug, a.skillSlugs])).toEqual([
+      ["ada", null, []],
+      ["wren", "ada", ["house-style"]],
+    ]);
+    const plan = bundle.tasks.find((t) => t.title === "Plan the launch")!;
+    expect(plan).toMatchObject({ assigneeSlug: "wren", projectKey: "OPS", goalSlug: "ship-it", labels: ["Urgent"], priority: 2 });
+    expect(plan.comments).toEqual([expect.objectContaining({ body: "Start with the audience.", authorSlug: null })]);
+    expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
+    expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
+    expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done", requiresApproval: true }] });
+    expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
+    expect(bundle.projects[0]).toMatchObject({ key: "OPS", goalSlug: "ship-it", leadSlug: "ada" });
+    // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
+    expect(bundle.source.companyId).toBe(companyId);
+    expect(JSON.stringify({ ...bundle, source: null })).not.toContain(companyId);
+  });
+
+  it("names the secrets the company needs, never their values", () => {
+    expect(bundle.envInputs.map((e) => e.key)).toEqual(expect.arrayContaining(["API_KEY", "ada.harness.apiToken"]));
+    expect(bundle.envInputs.find((e) => e.key === "ada.harness.apiToken")).toMatchObject({ requirement: "required", usedBy: ["agent ada"] });
+    expect(bundle.agents.find((a) => a.slug === "ada")?.harness).toEqual({ kind: "fake", config: { model: "fast" } });
+  });
+
+  // One test per class, each scanning the serialised bundle for what the instance actually holds.
+  it("carries no secret value", () => {
+    expect(text).not.toContain(SECRET_VALUE);
+    expect(text).not.toContain("harness-token-must-not-travel");
+  });
+  it("carries no password hash", async () => {
+    const rows = await ctx.db.select({ hash: userCredentials.passwordHash }).from(userCredentials);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(text).not.toContain(row.hash);
+    expect(text).not.toContain(CLAIM.password);
+  });
+  it("carries no session token or its digest", async () => {
+    const rows = await ctx.db.select({ hash: sessions.tokenHash }).from(sessions);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(text).not.toContain(row.hash);
+    expect(text).not.toContain(cookie.split("=")[1]!);
+  });
+  it("carries no agent API key or its digest", async () => {
+    const rows = await ctx.db.select({ hash: agentApiKeys.keyHash }).from(agentApiKeys);
+    expect(rows.length).toBe(2);
+    for (const row of rows) expect(text).not.toContain(row.hash);
+    expect(text).not.toContain(apiKeyPlaintext);
+  });
+
+  it("the fidelity report counts what stays behind and says why", async () => {
+    const report: FidelityReport = await (await ctx.request("GET", `/api/v1/companies/${companyId}/export/fidelity`, undefined, { cookie })).json();
+    expect(report.counts).toMatchObject({ secrets: 1, agentApiKeys: 2, sessions: 1, runs: 0, attachments: 0 });
+    expect(report.counts.activity).toBeGreaterThan(0);
+    expect(report.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(["secrets_not_exported", "agentApiKeys_not_exported", "sessions_not_exported", "activity_not_exported"]));
+    expect(report.warnings.find((w) => w.code === "secrets_not_exported")?.message).toBe("1 secret are named in the bundle and never valued; set each again after import.");
+    expect(exported.fidelity.counts.secrets).toBe(1);
+    const preview: ExportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports/preview`, { include: { tasks: false }, agents: ["wren"] }, { cookie })).json();
+    expect(preview.counts).toMatchObject({ tasks: 0, agents: 1 });
+    const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/exports`, undefined, { cookie })).json();
+    expect(list.items.map((e: CompanyExport) => e.id)).toEqual([exported.id]);
+  });
+});
+
+describe("import", () => {
+  let companyId: string;
+  let bundle: CompanyBundle;
+  beforeEach(async () => {
+    await ctx.reset();
+    companyId = (await richCompany()).companyId;
+    const exported: CompanyExport = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: {}, agents: "all" })).json();
+    bundle = await (await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`)).json();
+  });
+
+  it("into a new company: previews, then lands every entity, paused, with its links intact", async () => {
+    const previewRes = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle }, target: { mode: "new_company", name: "Acme Two", slug: "acme-two" } });
+    expect(previewRes.status, await previewRes.clone().text()).toBe(200);
+    const preview: ImportPreview = await previewRes.json();
+    expect(preview.company).toEqual({ action: "create", name: "Acme Two", slug: "acme-two" });
+    expect(preview.agents.map((p) => [p.ref, p.action, p.plannedRef])).toEqual([["ada", "create", "ada"], ["wren", "create", "wren"]]);
+    expect(preview.tasks).toEqual({ create: 2, skip: 0 });
+    expect(preview.envInputs).toEqual(expect.arrayContaining([{ key: "API_KEY", status: "missing", usedBy: ["the company's vault"] }]));
+    const job: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${preview.jobId}`)).json();
+    expect(job).toMatchObject({ status: "previewed", targetCompanyId: null, source: "inline" });
+
+    const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle }, target: { mode: "new_company", name: "Acme Two", slug: "acme-two" } });
+    expect(applied.status, await applied.clone().text()).toBe(201);
+    const result: ImportResult = await applied.json();
+    expect(result.company).toMatchObject({ name: "Acme Two", slug: "acme-two", action: "created" });
+    const target = result.company.id;
+    const agents = (await (await ctx.request("GET", `/api/v1/companies/${target}/agents`)).json()).items;
+    const ada = agents.find((a: { slug: string }) => a.slug === "ada");
+    const wren = agents.find((a: { slug: string }) => a.slug === "wren");
+    expect(wren.reportsToAgentId).toBe(ada.id);
+    expect(wren.status).toBe("paused");
+    expect(ada.harness).toEqual({ kind: "fake", config: { model: "fast" } });
+    const tasks = (await (await ctx.request("GET", `/api/v1/companies/${target}/tasks`)).json()).items;
+    const plan = tasks.find((t: { title: string }) => t.title === "Plan the launch");
+    const child = tasks.find((t: { title: string }) => t.title === "Write the announcement");
+    expect(plan.assignee).toEqual({ kind: "agent", id: wren.id });
+    expect(child.parentTaskId).toBe(plan.id);
+    expect(plan.identifier).toMatch(/^OPS-\d+$/);
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/thread`)).json();
+    expect(thread.items.filter((i: { type: string }) => i.type === "comment").map((i: { comment: { body: string } }) => i.comment.body)).toEqual(["Start with the audience."]);
+    const labels = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/labels`)).json();
+    expect(labels.items.map((l: { name: string }) => l.name)).toEqual(["Urgent"]);
+    const skills = (await (await ctx.request("GET", `/api/v1/companies/${target}/skills`)).json()).items;
+    expect(skills.map((s: { slug: string; agentCount: number }) => [s.slug, s.agentCount])).toEqual([["house-style", 1]]);
+    const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
+    expect(routines[0]).toMatchObject({ name: "Weekly digest", enabled: false, agentId: wren.id });
+    expect(routines[0].triggers[0]).toMatchObject({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } });
+    const pipelines = (await (await ctx.request("GET", `/api/v1/companies/${target}/pipelines`)).json()).items;
+    expect(pipelines[0].transitions).toHaveLength(1);
+    expect(pipelines[0].transitions[0].requiresApproval).toBe(true);
+    const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
+    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook"]);
+    const recorded: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${result.jobId}`)).json();
+    expect(recorded).toMatchObject({ status: "applied", targetCompanyId: target });
+    expect(recorded.result?.tasks).toHaveLength(2);
+  });
+
+  it("into the same company: every collision is named, renamed or skipped as asked", async () => {
+    const renamed: ImportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle }, target: { mode: "existing_company" }, collisionStrategy: "rename", nameOverrides: { ada: "Ada the Second" } })).json();
+    expect(renamed.company.action).toBe("reuse");
+    expect(renamed.agents.map((p) => [p.action, p.plannedRef, p.reason])).toEqual([
+      ["create", "ada-2", "ada is already here; renamed; named Ada the Second"],
+      ["create", "wren-2", "wren is already here; renamed"],
+    ]);
+    expect(renamed.projects[0]).toMatchObject({ action: "create", plannedRef: "OPSB" });
+    expect(renamed.labels[0]).toMatchObject({ action: "skip", reason: "already here; reused" });
+    expect(renamed.envInputs.find((e) => e.key === "API_KEY")?.status).toBe("present");
+    const skipped: ImportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle }, target: { mode: "existing_company" }, collisionStrategy: "skip" })).json();
+    expect(skipped.agents.every((p) => p.action === "skip")).toBe(true);
+    expect(skipped.warnings).toContain(`${bundle.tasks[0]!.identifier} was assigned to wren, who is not coming; it arrives unassigned.`);
+
+    const applied: ImportResult = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle }, target: { mode: "existing_company" }, collisionStrategy: "rename", nameOverrides: { ada: "Ada the Second" }, pauseAutomations: false })).json();
+    expect(applied.company.action).toBe("reused");
+    const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
+    expect(agents.map((a: { slug: string }) => a.slug).sort()).toEqual(["ada", "ada-2", "wren", "wren-2"]);
+    expect(agents.find((a: { slug: string }) => a.slug === "ada-2")).toMatchObject({ name: "Ada the Second", status: "active" });
+    const projects = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects`)).json()).items;
+    expect(projects.map((p: { key: string }) => p.key).sort()).toEqual(["OPS", "OPSB"]);
+    const skills = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/skills`)).json()).items;
+    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "house-style-2"]);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items).toHaveLength(4);
+  });
+
+  it("imports from a kept export by id, and refuses a bundle that is not one", async () => {
+    const exported: CompanyExport = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: { tasks: false }, agents: "all" })).json();
+    const preview: ImportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "export", exportId: exported.id }, target: { mode: "new_company", slug: "copy" } })).json();
+    expect(preview.tasks).toEqual({ create: 0, skip: 0 });
+    expect(preview.agents).toHaveLength(2);
+    const bad = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle: { schema: "something-else" } }, target: { mode: "existing_company" } });
+    expect(bad.status).toBe(400);
+    const jobs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs`)).json();
+    expect(jobs.items).toHaveLength(1);
+  });
+
+  it("a slug the new company cannot have fails the job, and the job says so", async () => {
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle }, target: { mode: "new_company", slug: "acme" } });
+    expect(res.status).toBe(409);
+    const jobs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs`)).json();
+    expect(jobs.items[0]).toMatchObject({ status: "failed" });
+    expect(jobs.items[0].error).toContain("acme");
+  });
+});

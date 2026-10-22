@@ -199,4 +199,9 @@ export const queryKeys = {
   companyPlugin: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "one", pluginKey] as const,
   pluginDashboard: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "dashboard", pluginKey] as const,
   pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
+  /** P6b W14: a company's exports and import jobs. */
+  fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
+  exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,
+  importJobs: (companyId: string) => ["company", companyId, "portability", "import-jobs"] as const,
+  importJob: (companyId: string, jobId: string) => ["company", companyId, "portability", "import-jobs", jobId] as const,
 };
