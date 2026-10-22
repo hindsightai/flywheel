@@ -21,6 +21,8 @@ import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
+import { TaskAttachments } from "@/components/tasks/task-attachments";
+import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
 import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
 import { TaskThread } from "@/components/tasks/task-thread";
 import { TaskTitle } from "@/components/tasks/task-title";
@@ -86,6 +88,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <DeleteTaskButton task={task} companyId={companyId} slug={slug} />
         </div>
         <TaskTitle task={task} companyId={companyId} />
+        {/* Under the title, where Paperclip puts them: a label is how the work is filed, not a property of it. */}
+        <TaskLabelsRow companyId={companyId} taskId={task.id} />
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -112,12 +116,17 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             <TabsList>
               <TabsTrigger value="thread">{t("tabThread")}</TabsTrigger>
               <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>
+              {/* A file is not a document: one is bytes somebody uploaded, the other is text with revisions. */}
+              <TabsTrigger value="files">{t("tabFiles")}</TabsTrigger>
             </TabsList>
             <TabsContent value="thread">
               <TaskThread companyId={companyId} task={task} />
             </TabsContent>
             <TabsContent value="documents">
               <DocumentsPanel ownerKind="task" ownerId={task.id} />
+            </TabsContent>
+            <TabsContent value="files">
+              <TaskAttachments companyId={companyId} taskId={task.id} />
             </TabsContent>
           </Tabs>
           {/*

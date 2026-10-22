@@ -576,6 +576,7 @@
     "descriptionSaved": "Description saved",
     "tabThread": "Thread",
     "tabDocuments": "Documents",
+    "tabFiles": "Files",
     "threadEmpty": "No comments yet",
     "threadEmptyHint": "Start the conversation. Activity on the task appears here too.",
     "composerLabel": "Comment",
@@ -1993,5 +1994,29 @@
   "announcements": {
     "more": "Read more",
     "dismiss": "Dismiss: {title}"
+  },
+  "labels": {
+    "add": "Label",
+    "newLabel": "New label name",
+    "newPlaceholder": "New label",
+    "colour": "Colour",
+    "create": "Add",
+    "color": {
+      "neutral": "Grey",
+      "info": "Blue",
+      "success": "Green",
+      "warning": "Amber",
+      "danger": "Red",
+      "primary": "Violet"
+    }
+  },
+  "attachments": {
+    "heading": "Files",
+    "add": "Attach a file",
+    "uploading": "Uploading…",
+    "added": "{name} attached.",
+    "none": "Nothing attached.",
+    "unnamed": "Unnamed file",
+    "remove": "Remove {name}"
   }
 }

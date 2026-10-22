@@ -274,9 +274,9 @@ as a dismissible banner, the sidebar reads real badge counts rather than one.
 
 ---
 
-# W4 — Labels, attachments, folders, assets
+# W4 — Labels, attachments, folders, assets  ✅ **Done 2026-10-22**
 
-**Tables (6).** Migration `0029_labels_attachments_folders.sql`: `labels`, `task_labels`, `task_attachments`,
+**Tables (6).** Migration `0030_labels_attachments_folders.sql`: `labels`, `task_labels`, `task_attachments`,
 `folders`, `folder_items`, `assets`.
 
 **Endpoints (17).** labels list/create/delete and attach/detach; task attachments list/create/content/delete;
@@ -286,7 +286,13 @@ folders list/create/ensure-mine/patch/move-items/move/delete; assets image uploa
 non-executable content type; an asset id is a UUID and never a user-supplied path. A filename from a client never
 reaches the filesystem unsanitised — one test for traversal.
 
-- [ ] W4.1–W4.5; gate; commit.
+- [x] W4.1 Schema + migration 0030 (`labels`, `task_labels`, `assets`, `task_attachments`, `folders`,
+      `folder_items`) + catalogue at 101 tables.
+- [x] W4.2 Labels: create, list, delete, and set a task's as a whole set; colours from the design system.
+- [x] W4.3 Uploads: a content-type allowlist, a size cap, a random object key, and a download-only response.
+- [x] W4.4 Attachments on a task, with one asset per attachment.
+- [x] W4.5 Folders: nested, cycle-checked, system folders protected, items moved in and out.
+- [x] W4.6 Web: labels under the task title, a Files tab. Gate; commit.
 
 ---
 
