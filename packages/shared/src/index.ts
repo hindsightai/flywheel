@@ -14,6 +14,8 @@ export * from "./api/attachments";
 export * from "./api/artifacts";
 export * from "./api/status-cards";
 export * from "./api/decisions";
+export * from "./api/annotations";
+export * from "./api/routines";
 export * from "./api/attention";
 export * from "./api/inbox";
 export * from "./api/overview";

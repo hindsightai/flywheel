@@ -305,7 +305,14 @@ export function createTaskService(deps: TaskServiceDeps) {
    * channels). The task is real and the agent on the channel is woken for it; `created_by` says nobody, because
    * nobody here did.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null): Promise<Task> {
+  /**
+   * `extra.routineRunId` stamps the firing that produced the task.
+   *
+   * Passed in rather than written by a follow-up update, because the task and the stamp have to land in one
+   * transaction: a task that exists without saying which routine made it would show up in a list that was
+   * filtering routine output out, which is the one thing the stamp exists to prevent.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string } = {}): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
@@ -330,6 +337,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       createdById: actor?.id ?? null,
       createdByRunId: actor?.runId ?? null,
       completedAt: input.status === "done" ? new Date() : null,
+      routineRunId: extra.routineRunId ?? null,
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
@@ -354,6 +362,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
       if (query.q) filter.q = query.q;
       if (query.blocked) filter.blocked = true;
+      if (query.hideRoutineRuns) filter.hideRoutineRuns = true;
+      if (query.routineRunsOnly) filter.routineRunsOnly = true;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);

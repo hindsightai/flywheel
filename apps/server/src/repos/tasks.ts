@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -24,6 +24,7 @@ export function toTask(row: TaskRow): Task {
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
+    routineRunId: row.routineRunId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -71,6 +72,9 @@ export interface TaskFilter {
   q?: string;
   /** Only tasks that carry a blocked reason. */
   blocked?: boolean;
+  /** P6b W10: leave out, or keep only, the tasks a routine materialised. */
+  hideRoutineRuns?: boolean;
+  routineRunsOnly?: boolean;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -142,6 +146,9 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.goalId) conditions.push(eq(tasks.goalId, filter.goalId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
+  // The two are each other's inverse and are never both set by the route; if both arrive, the narrower wins.
+  if (filter.routineRunsOnly) conditions.push(isNotNull(tasks.routineRunId));
+  else if (filter.hideRoutineRuns) conditions.push(isNull(tasks.routineRunId));
   if (filter.q) {
     const pattern = likePattern(filter.q);
     const search = or(ilike(tasks.title, pattern), ilike(tasks.identifier, pattern));

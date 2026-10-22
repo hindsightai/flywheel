@@ -42,6 +42,8 @@ import { accessRoutes } from "./routes/access";
 import { artifactRoutes } from "./routes/artifacts";
 import { conversationRoutes } from "./routes/conversations";
 import { decisionRoutes } from "./routes/decisions";
+import { annotationRoutes } from "./routes/annotations";
+import { routineRoutes } from "./routes/routines";
 import { statusCardRoutes } from "./routes/status-cards";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
@@ -80,6 +82,9 @@ import { createAttachmentService } from "./services/attachments";
 import { createArtifactService } from "./services/artifacts";
 import { createConversationService } from "./services/conversations";
 import { createDecisionService } from "./services/decisions";
+import { createAnnotationService } from "./services/annotations";
+import { createFireLimiter } from "./services/fire-limit";
+import { createRoutineService } from "./services/routines";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
 import { createAttentionService } from "./services/attention";
@@ -419,6 +424,17 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const statusCards = createStatusCardService({ db: deps.db });
   // Decisions, their queues, per-person triage, retention, and what was learned from each answer.
   const decisions = createDecisionService({ db: deps.db, registry });
+  /**
+   * Recurring work, and the clock or the webhook that starts it.
+   *
+   * Built on the task service's own transactional create, so a task a routine materialised is
+   * indistinguishable from one anybody asked for by hand — same thread, same approvals, same audit trail.
+   */
+  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
+  /** 60 fires a minute per public address, in this process. The door is unauthenticated; see `routines.ts`. */
+  const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
+  /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */
+  const annotations = createAnnotationService({ db: deps.db });
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
@@ -453,12 +469,27 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  /**
+   * The routine clock.
+   *
+   * Every 30 seconds, which is the resolution a minute-granular schedule needs: a sweep every minute would
+   * put a run up to a minute late half the time, and "09:00" that means 09:00:59 is a schedule people stop
+   * trusting. It rides the existing tick rather than keeping a timer of its own, so there is one clock in
+   * this process and the drain stops it along with everything else.
+   */
+  runtime.registerPhase("routine-schedules", {
+    everyMs: 30_000,
+    run: async (now) => {
+      routineFireLimit.prune();
+      await routines.sweep(now);
+    },
+  });
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -522,6 +553,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", conversationRoutes({ conversations, principal }));
   app.route("/", statusCardRoutes({ statusCards, currentActor }));
   app.route("/", decisionRoutes({ decisions, currentActor, principal }));
+  app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
+  app.route("/", annotationRoutes({ annotations, currentActor, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));

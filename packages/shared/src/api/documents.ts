@@ -3,7 +3,8 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { SourceTrust } from "./trust";
 
-export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task"]);
+/** P6b W10 adds `routine`: a routine owns documents like anything else, rather than needing a table of its own. */
+export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task", "routine"]);
 export type DocumentOwnerKind = z.infer<typeof DocumentOwnerKind>;
 
 export const DocumentFormat = z.enum(["markdown"]);

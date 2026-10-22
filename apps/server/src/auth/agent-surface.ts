@@ -87,19 +87,24 @@ export function isAgentAllowed(method: string, path: string): boolean {
 /**
  * The paths under `/api/v1` that are not an API at all, and so are neither the operator's nor an agent's.
  *
- * One shape, and it is a channel's inbound door: `/api/v1/chat/<provider>/events/<public id>`. A chat provider
- * posts to it from the open internet and it authenticates every byte itself, before the body is read — a shared
- * secret, a signature, or a bearer token the provider signed. Neither an operator session nor an agent key means
- * anything there, and letting this guard look at the request would be actively wrong rather than merely redundant:
- * Microsoft proves a Teams activity with a bearer token in the `Authorization` header, so the guard would read it
- * as an agent key, fail to find one behind it, and answer 401 before the door it was addressed to ever saw it.
+ * Two shapes. A channel's inbound door, `/api/v1/chat/<provider>/events/<public id>`: a chat provider posts to it
+ * from the open internet and it authenticates every byte itself, before the body is read — a shared secret, a
+ * signature, or a bearer token the provider signed. And a routine's public trigger,
+ * `/api/v1/routine-triggers/public/<public id>/fire`, which compares a secret of its own in constant time.
+ *
+ * Neither an operator session nor an agent key means anything at either, and letting this guard look at the
+ * request would be actively wrong rather than merely redundant: Microsoft proves a Teams activity with a bearer
+ * token in the `Authorization` header, and a routine's caller may present its secret the same way, so the guard
+ * would read either as an agent key, fail to find one behind it, and answer 401 before the door it was addressed
+ * to ever saw it.
  *
  * Written as a shape rather than a list because the segment in the middle is the provider name and the one at the
  * end is an address: both are matched loosely on purpose, since the handler itself refuses an unknown provider and
  * an unknown address with exactly the refusal it gives a forged signature. Nothing is softened by matching widely
  * here — a path that reaches the door and proves nothing is still refused.
  */
-export const isSelfAuthenticatingPath = (path: string): boolean => /^\/api\/v1\/chat\/[^/]+\/events\/[^/]+$/.test(path);
+export const isSelfAuthenticatingPath = (path: string): boolean =>
+  /^\/api\/v1\/chat\/[^/]+\/events\/[^/]+$/.test(path) || /^\/api\/v1\/routine-triggers\/public\/[^/]+\/fire$/.test(path);
 
 /**
  * Default deny on the operator surface. Mounted on all of `/api/v1` ahead of every route, so the question "may an

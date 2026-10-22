@@ -437,23 +437,64 @@ decided decision whose record cannot say what was decided is the one thing this 
 
 ---
 
-# W10 — Routines
+# W10 — Routines ✅ Done 2026-10-22
 
-**Tables (6).** `routines`, `routine_revisions`, `routine_runs`, `routine_triggers`, `routine_documents`,
-`routine_webhook_test_receipts`. Migration `0035_routines.sql`.
+**Tables (6).** `routines`, `routine_revisions`, `routine_triggers`, `routine_runs`, plus `document_annotations`
+and `document_annotation_comments`. Migration `0038_routines.sql`.
 
-**Endpoints (18).** list/create/get/patch; revisions list and restore; description annotations (list, get thread,
-create, comment, patch); runs list; triggers create/patch/delete/rotate-secret; run now; and the public fire
-endpoint `POST /routine-triggers/public/{publicId}/fire`.
+Two of Paperclip's six are absent and two general ones took their place:
 
-**The public endpoint is the security-sensitive one.** It is unauthenticated by design, so: the secret is compared
-with a timing-safe compare, the body size is capped, the response never reveals whether the routine exists, every
-fire is rate-limited per `publicId`, and a rotated secret invalidates the previous one immediately. Five tests, one
-per property.
+- `routine_documents` — **a routine owns documents like anything else.** `document_owner_kind` gained `routine`,
+  which is one enum value against a whole table, and a routine's docs then get revisions, restore and the rest
+  for free. The annotation tables are written against *documents* for the same reason: a thread on a routine's
+  description is the same object as a thread on a task's brief, and building it for one owner would have been
+  the wrong place for it.
+- `routine_webhook_test_receipts` — **a test fire is a run.** It writes a `routine_runs` row with
+  `trigger: "test"` and materialises nothing, so "did my webhook arrive" is answered by the same list that
+  answers "did it run this morning" rather than by a second table nobody thinks to look in.
 
-**Pages (2).** `/c/[slug]/routines` and `/c/[slug]/routines/[id]/[section]`.
+**Endpoints (16 paths).** routines list/create/get/patch/delete; revisions list and restore; runs (per routine
+and per company); triggers create/patch/delete/rotate-secret/test; run now; document annotations list/create/
+get/comment/patch/delete; and the public fire endpoint `POST /routine-triggers/public/{publicId}/fire`.
 
-- [ ] W10.1–W10.7; gate; commit.
+**The schedule engine is the load-bearing part, and it has no dependency.** Five-field cron plus intervals,
+evaluated in a named timezone against the platform's own IANA database: "every weekday at 09:00" means nine in
+the morning where the company is, and the two mornings a year a zone moves are both answered deliberately — a
+skipped local hour fires when the clock resumes rather than not at all, and a repeated one fires once. Eleven
+properties, each verified by breaking it. The sweep rides the existing runtime tick as a 30-second phase, claims
+each trigger by advancing `next_due_at` before firing, advances from the time that *was* due rather than from
+when the sweep ran, and walks past every time a disabled routine missed instead of firing a week of catch-up.
+
+**The public endpoint is the security-sensitive one, and it is unauthenticated by design.** Five properties, one
+test each, each verified by removing the line that implements it: the secret is compared with `timingSafeEqual`
+over hex digests; the body is capped at 16 KiB before it is read; an unknown address, a wrong secret and a
+disabled trigger return byte-identical refusals, so it is no use as an enumeration tool; every fire is counted
+per address and a refused flood cannot hold its own window open; and rotating is a single UPDATE, so the previous
+secret is dead at once with no grace period. The secret is refused in a query string — a URL is written to every
+access log it passes through — and taken only in a header. The path joins `isSelfAuthenticatingPath`, because a
+caller presenting its secret as a bearer token would otherwise be read as an agent key and refused at the wrong
+door.
+
+**Pages (3).** `/c/[slug]/routines`, `/c/[slug]/routines/[id]/[section]` (overview, triggers, runs, history) and
+`/c/[slug]/routines/runs`, plus a `routines` sidebar entry beside Tasks — in a live company this is how most
+work starts, so it sits beside the work it produces.
+
+**And the filter that makes the task list readable.** `tasks.routine_run_id` stamps the firing that produced a
+task; the list takes `hideRoutineRuns` and `routineRunsOnly`, and the filter bar carries the control. A1 records
+`Hide routine runs` as a control Paperclip needs because routine output otherwise fills the list; without the
+stamp it is impossible, and without the filter the list is unusable in exactly the company that uses routines
+most.
+
+- [x] W10.1 Four routine tables, two annotation tables, two widened enums, and migration 0038.
+- [x] W10.2 The schedule engine: cron, intervals, timezones, and the two mornings a year a clock moves.
+- [x] W10.3 The service: materialise a task through the task service's own create, skip while one is open,
+      and write a run for every firing including the ones that produce nothing.
+- [x] W10.4 Triggers, the sweep as a runtime phase, and Run now.
+- [x] W10.5 The public door and its five properties.
+- [x] W10.6 Document annotations, written against documents rather than against routines.
+- [x] W10.7 Three pages, the sidebar entry, and `Hide routine runs` on the task list.
+- [x] 23 service and route properties, 11 schedule properties, 7 annotation properties and 11 web properties
+      verified by breaking them; gate; commit.
 
 ---
 

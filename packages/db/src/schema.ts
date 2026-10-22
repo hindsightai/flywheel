@@ -40,7 +40,7 @@ export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "se
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
 export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned"]);
-export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task"]);
+export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task", "routine"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 export const taskStatus = hos.enum("task_status", ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
@@ -139,7 +139,7 @@ export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist",
 export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal"]);
 
 // ---- P6b W4 labels, attachments, folders, assets ----
-export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts"]);
+export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines"]);
 
 // ---- P6b W6 artifacts ----
 export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
@@ -150,6 +150,20 @@ export const conversationState = hos.enum("conversation_state", ["waiting", "ans
 // ---- P6b W8 status cards ----
 export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
 export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
+
+// ---- P6b W10 routines ----
+/** How a routine starts: on a clock this instance keeps, or on a request from outside it. */
+export const routineTriggerKind = hos.enum("routine_trigger_kind", ["schedule", "public"]);
+/** What started one run of it. `manual` is somebody pressing Run now; `test` is a fire that materialises nothing. */
+export const routineRunTrigger = hos.enum("routine_run_trigger", ["schedule", "public", "manual", "test"]);
+/**
+ * How the run ended.
+ *
+ * `materialised` wrote a task. `skipped` is a fire that was correct to do nothing about — the routine is off,
+ * or the previous task it made is still open and a second would be noise. `refused` is a fire that should have
+ * produced a task and could not, and it carries the sentence saying why.
+ */
+export const routineRunOutcome = hos.enum("routine_run_outcome", ["materialised", "skipped", "refused"]);
 
 // ---- P6b W9 decisions ----
 export const decisionStatus = hos.enum("decision_status", ["open", "decided", "dismissed", "cancelled"]);
@@ -406,6 +420,14 @@ export const tasks = hos.table(
     conversationAgentId: uuid("conversation_agent_id").references(() => agents.id, { onDelete: "cascade" }),
     conversationUserId: uuid("conversation_user_id").references(() => users.id, { onDelete: "set null" }),
     conversationState: conversationState("conversation_state"),
+    /**
+     * P6b W10: the routine firing that wrote this task.
+     *
+     * Set only on a materialised task. It is what `Hide routine runs` filters on — in a company that leans on
+     * routines most of the list is their output, and a list that cannot separate the two is unusable — and what
+     * lets an audit line link back to the firing that caused it.
+     */
+    routineRunId: uuid("routine_run_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3219,6 +3241,227 @@ export const summarySlotRevisions = hos.table(
   ],
 );
 
+
+// ---- P6b W10: recurring work, and the clock or the webhook that starts it ----
+
+/**
+ * A recurring piece of work, written once.
+ *
+ * The inventory's finding, and the one that reorders the roadmap: in the company that is actually in daily
+ * use this is how most work starts — 28 routines, and the task list has a `Hide routine runs` filter because
+ * their output otherwise fills it. A routine is not a scheduler entry with a script attached; it is a
+ * standing instruction to an agent, and each firing *materialises a task* so the work has the same thread,
+ * the same comments, the same approvals and the same audit trail as work anybody asked for by hand.
+ *
+ * `instructions` is what the agent is told; `taskTitle` is what the materialised task is called, with
+ * `{date}` and `{time}` substituted so a month of runs does not read as one repeated line.
+ */
+export const routines = hos.table(
+  "routines",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** What the agent is actually asked to do. The materialised task's description. */
+    instructions: text("instructions").notNull().default(""),
+    /** Substituted when a run materialises: `{date}`, `{time}`, `{name}`. */
+    taskTitle: text("task_title").notNull(),
+    /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    priority: integer("priority").notNull().default(0),
+    /**
+     * Off is a first-class state, not a deletion.
+     *
+     * Every row in Paperclip's list carries this toggle, because the common act is "stop this for now" and a
+     * routine somebody deleted to stop it is a routine they have to write again.
+     */
+    enabled: boolean("enabled").notNull().default(true),
+    /**
+     * Do not materialise a second task while the last one is still open.
+     *
+     * On by default. A daily routine whose task takes three days otherwise leaves three open copies of the
+     * same work, and the operator has to work out which one anybody is doing.
+     */
+    skipWhenOpen: boolean("skip_when_open").notNull().default(true),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("routines_company_enabled_idx").on(t.companyId, t.enabled),
+    index("routines_company_agent_idx").on(t.companyId, t.agentId),
+    actorPair("routines_created_by_pair", t.createdByKind, t.createdById),
+    check("routines_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
+  ],
+);
+
+/**
+ * Every version of the definition, so a change can be undone.
+ *
+ * The whole definition is snapshotted rather than a diff: a routine is small, and a restore has to be able to
+ * put back exactly what was there without replaying a chain. Revision 1 is written by the same transaction
+ * that creates the routine, so there is never a routine with no history.
+ */
+export const routineRevisions = hos.table(
+  "routine_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    revisionNumber: integer("revision_number").notNull(),
+    definition: jsonb("definition").$type<Record<string, unknown>>().notNull(),
+    summary: text("summary"),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("routine_revisions_routine_number_unique").on(t.routineId, t.revisionNumber),
+    check("routine_revisions_number_positive", sql`${t.revisionNumber} >= 1`),
+    actorPair("routine_revisions_author_pair", t.authorKind, t.authorId),
+  ],
+);
+
+/**
+ * What starts a routine: a clock this instance keeps, or a request from outside it.
+ *
+ * `nextDueAt` is stored rather than computed on read, for two reasons. The sweep then selects the due rows by
+ * index instead of evaluating every schedule every half minute; and a schedule that was edited takes effect
+ * from the edit rather than from whenever the sweep next happened to look.
+ *
+ * A public trigger holds a `publicId` — the address in the URL — and the **hash** of its secret, never the
+ * secret. Rotating writes a new hash, which is what makes the old one dead at once rather than at the next
+ * cache expiry.
+ */
+export const routineTriggers = hos.table(
+  "routine_triggers",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    kind: routineTriggerKind("kind").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    /** `{ kind: "interval", everyMinutes }` or `{ kind: "cron", expression, timeZone }`. Null on a public trigger. */
+    schedule: jsonb("schedule").$type<Record<string, unknown>>(),
+    nextDueAt: tz("next_due_at"),
+    lastFiredAt: tz("last_fired_at"),
+    /** The address in the public URL. Not a uuid: it is pasted into other people's systems and read aloud. */
+    publicId: text("public_id"),
+    secretHash: text("secret_hash"),
+    secretRotatedAt: tz("secret_rotated_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("routine_triggers_public_id_uq").on(t.publicId),
+    index("routine_triggers_due_idx").on(t.enabled, t.nextDueAt),
+    index("routine_triggers_routine_idx").on(t.routineId),
+    /**
+     * The two kinds are shaped differently and the database says so.
+     *
+     * A schedule trigger with a public id would be an address nothing serves; a public trigger with a
+     * schedule would fire on a clock nobody set. Both are states the product has no reading for.
+     */
+    check("routine_triggers_schedule_shape", sql`(${t.kind} = 'schedule') = (${t.schedule} is not null)`),
+    check("routine_triggers_public_shape", sql`(${t.kind} = 'public') = (${t.publicId} is not null and ${t.secretHash} is not null)`),
+  ],
+);
+
+/**
+ * One firing, whether or not it produced anything.
+ *
+ * A fire that did nothing is still a run, and is still written down: "it is off", "the last one is still
+ * open" and "it fired at 09:00 and failed" are three different answers to *why is there no task today*, and
+ * an empty table answers none of them. This is the row `View all runs` lists and the audit line links to.
+ */
+export const routineRuns = hos.table(
+  "routine_runs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    triggerId: uuid("trigger_id").references(() => routineTriggers.id, { onDelete: "set null" }),
+    trigger: routineRunTrigger("trigger").notNull(),
+    outcome: routineRunOutcome("outcome").notNull(),
+    /** The task it wrote, when it wrote one. */
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    /** One sentence: why it skipped, or why it could not. Empty on a plain materialisation. */
+    detail: text("detail").notNull().default(""),
+    startedByKind: actorKind("started_by_kind"),
+    startedById: uuid("started_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("routine_runs_company_created_idx").on(t.companyId, t.createdAt),
+    index("routine_runs_routine_created_idx").on(t.routineId, t.createdAt),
+    actorPair("routine_runs_started_by_pair", t.startedByKind, t.startedById),
+    /** A materialised run names its task, and a run that materialised nothing has none to name. */
+    check("routine_runs_task_shape", sql`(${t.outcome} = 'materialised') = (${t.taskId} is not null)`),
+  ],
+);
+
+/**
+ * A comment anchored to a passage of a document.
+ *
+ * Written here rather than only for routines because it is a property of documents: Paperclip's annotation
+ * threads hang off its keyed documents, and routines are simply the first owner in this product that needs
+ * them. A thread names the revision it was made against and quotes the passage, so it still reads correctly
+ * after the document has moved on — the quote is what the reader sees, not an offset into text that changed.
+ */
+export const documentAnnotations = hos.table(
+  "document_annotations",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    /** The revision the passage was quoted from. Kept so a stale thread can say so rather than mislead. */
+    revisionId: uuid("revision_id").references(() => documentRevisions.id, { onDelete: "set null" }),
+    /** The passage itself, copied. An offset into a body that has since changed anchors nothing. */
+    quote: text("quote").notNull(),
+    resolvedAt: tz("resolved_at"),
+    resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("document_annotations_document_idx").on(t.documentId, t.createdAt),
+    actorPair("document_annotations_created_by_pair", t.createdByKind, t.createdById),
+    /** Resolved by somebody, or not resolved: a resolution with nobody behind it is a record of nothing. */
+    check("document_annotations_resolved_shape", sql`(${t.resolvedAt} is null) = (${t.resolvedByUserId} is null)`),
+  ],
+);
+
+/** The thread under one annotation. The first comment is written with the thread, so a thread is never empty. */
+export const documentAnnotationComments = hos.table(
+  "document_annotation_comments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    annotationId: uuid("annotation_id")
+      .notNull()
+      .references(() => documentAnnotations.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    authorKind: actorKind("author_kind"),
+    authorId: uuid("author_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("document_annotation_comments_annotation_idx").on(t.annotationId, t.createdAt), actorPair("document_annotation_comments_author_pair", t.authorKind, t.authorId)],
+);
 
 // ---- P6b W9: a decision as a durable record, not only a computed row ----
 

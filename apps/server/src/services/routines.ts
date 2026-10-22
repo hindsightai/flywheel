@@ -1,0 +1,603 @@
+import { and, asc, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import { agents, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, tasks, type Database, type Executor } from "@hindsight-os/db";
+import type {
+  Actor,
+  Routine,
+  RoutineCreate,
+  RoutinePatch,
+  RoutineRevision,
+  RoutineRun,
+  RoutineRunTrigger,
+  RoutineSchedule,
+  RoutineTrigger,
+  RoutineTriggerCreate,
+  RoutineTriggerPatch,
+  Task,
+  TaskCreate,
+} from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { NotFoundError, ValidationError } from "../errors";
+import { findCompanyById } from "../repos/companies";
+import type { Logger } from "../log";
+import { ScheduleError, describeSchedule, nextDueAt, validateSchedule } from "./routine-schedule";
+import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
+
+export interface RoutineServiceDeps {
+  db: Database;
+  log: Logger;
+  /** The task service's own transactional create, so a materialised task is indistinguishable from any other. */
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
+  now?: () => Date;
+  /** For the public URL on a trigger. Absent in tests, where the path alone is what matters. */
+  publicBaseUrl?: string | undefined;
+}
+
+type RoutineRow = typeof routines.$inferSelect;
+type TriggerRow = typeof routineTriggers.$inferSelect;
+type RunRow = typeof routineRuns.$inferSelect;
+
+/** Only the fields a revision is about: the definition, not the bookkeeping. */
+const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
+  name: row.name,
+  description: row.description,
+  instructions: row.instructions,
+  taskTitle: row.taskTitle,
+  agentId: row.agentId,
+  projectId: row.projectId,
+  goalId: row.goalId,
+  priority: row.priority,
+  enabled: row.enabled,
+  skipWhenOpen: row.skipWhenOpen,
+});
+
+/**
+ * `{date}`, `{time}` and `{name}` in the task title.
+ *
+ * Without this a month of daily runs is thirty tasks with the same name, and the list is unreadable — which
+ * is the whole reason the field is a template rather than a string.
+ */
+export function renderTaskTitle(template: string, routineName: string, at: Date): string {
+  const date = at.toISOString().slice(0, 10);
+  const time = at.toISOString().slice(11, 16);
+  return template.replaceAll("{date}", date).replaceAll("{time}", time).replaceAll("{name}", routineName);
+}
+
+export function createRoutineService(deps: RoutineServiceDeps) {
+  const { db, log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  const publicUrlOf = (publicId: string | null): string | null =>
+    publicId === null ? null : `${deps.publicBaseUrl ?? ""}/api/v1/routine-triggers/public/${publicId}/fire`;
+
+  const toTrigger = (row: TriggerRow): RoutineTrigger => ({
+    id: row.id,
+    kind: row.kind,
+    enabled: row.enabled,
+    schedule: (row.schedule as RoutineSchedule | null) ?? null,
+    describes: row.schedule ? describeSchedule(row.schedule as RoutineSchedule) : "When something posts to its address",
+    nextDueAt: row.nextDueAt?.toISOString() ?? null,
+    lastFiredAt: row.lastFiredAt?.toISOString() ?? null,
+    publicId: row.publicId,
+    publicUrl: publicUrlOf(row.publicId),
+    secretRotatedAt: row.secretRotatedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+  const toRun = (row: RunRow, routineName: string, taskIdentifier: string | null): RoutineRun => ({
+    id: row.id,
+    routineId: row.routineId,
+    routineName,
+    triggerId: row.triggerId,
+    trigger: row.trigger,
+    outcome: row.outcome,
+    taskId: row.taskId,
+    taskIdentifier,
+    detail: row.detail,
+    startedBy: row.startedByKind && row.startedById ? ({ kind: row.startedByKind, id: row.startedById } as Actor) : null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+  /** One routine, assembled with the three things its row in the list shows: triggers, last run, next due. */
+  async function assemble(companyId: string, rows: RoutineRow[]): Promise<Routine[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const triggers = await db.select().from(routineTriggers).where(inArray(routineTriggers.routineId, ids)).orderBy(asc(routineTriggers.createdAt));
+    const runs = await db
+      .select({ run: routineRuns, taskIdentifier: tasks.identifier })
+      .from(routineRuns)
+      .leftJoin(tasks, eq(tasks.id, routineRuns.taskId))
+      .where(inArray(routineRuns.routineId, ids))
+      .orderBy(desc(routineRuns.createdAt));
+    const revisions = await db.select({ routineId: routineRevisions.routineId, revisionNumber: routineRevisions.revisionNumber }).from(routineRevisions).where(inArray(routineRevisions.routineId, ids));
+    const agentRows = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const projectRows = await db.select({ id: projects.id, name: projects.name }).from(projects).where(eq(projects.companyId, companyId));
+    const agentName = new Map(agentRows.map((row) => [row.id, row.name]));
+    const projectName = new Map(projectRows.map((row) => [row.id, row.name]));
+
+    return rows.map((row) => {
+      const mine = triggers.filter((trigger) => trigger.routineId === row.id);
+      const lastRunRow = runs.find((entry) => entry.run.routineId === row.id);
+      const due = mine
+        .filter((trigger) => trigger.enabled && trigger.nextDueAt !== null)
+        .map((trigger) => trigger.nextDueAt as Date)
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      const revisionCount = revisions.filter((entry) => entry.routineId === row.id).length;
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        instructions: row.instructions,
+        taskTitle: row.taskTitle,
+        agentId: row.agentId,
+        agentName: row.agentId ? (agentName.get(row.agentId) ?? null) : null,
+        projectId: row.projectId,
+        projectName: row.projectId ? (projectName.get(row.projectId) ?? null) : null,
+        goalId: row.goalId,
+        priority: row.priority,
+        enabled: row.enabled,
+        skipWhenOpen: row.skipWhenOpen,
+        triggers: mine.map(toTrigger),
+        lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, lastRunRow.taskIdentifier) : null,
+        nextDueAt: due?.toISOString() ?? null,
+        // Not floored at one. Revision 1 is written by the transaction that creates the routine, so a zero
+        // here would be a real defect, and a `Math.max` would hide exactly the defect worth seeing.
+        revisionCount,
+        createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async function loadRow(companyId: string, routineId: string): Promise<RoutineRow> {
+    const [row] = await db.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).limit(1);
+    if (!row) throw new NotFoundError("Routine not found", { routineId });
+    return row;
+  }
+
+  async function one(companyId: string, routineId: string): Promise<Routine> {
+    const assembled = await assemble(companyId, [await loadRow(companyId, routineId)]);
+    const found = assembled[0];
+    if (!found) throw new NotFoundError("Routine not found", { routineId });
+    return found;
+  }
+
+  /** A revision per change, including the first, so a routine is never a definition with no history. */
+  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null): Promise<void> {
+    const [last] = await tx
+      .select({ revisionNumber: routineRevisions.revisionNumber })
+      .from(routineRevisions)
+      .where(eq(routineRevisions.routineId, row.id))
+      .orderBy(desc(routineRevisions.revisionNumber))
+      .limit(1);
+    await tx.insert(routineRevisions).values({
+      id: newId(),
+      companyId,
+      routineId: row.id,
+      revisionNumber: (last?.revisionNumber ?? 0) + 1,
+      definition: definitionOf(row),
+      summary,
+      authorKind: actor?.kind ?? null,
+      authorId: actor?.id ?? null,
+    });
+  }
+
+  function scheduleOrThrow(schedule: RoutineSchedule | null, kind: "schedule" | "public"): RoutineSchedule | null {
+    if (kind === "public") {
+      if (schedule) throw new ValidationError("A public trigger fires when something posts to it, not on a clock", { field: "schedule" });
+      return null;
+    }
+    if (!schedule) throw new ValidationError("A schedule trigger needs a schedule", { field: "schedule" });
+    try {
+      validateSchedule(schedule);
+    } catch (err) {
+      if (err instanceof ScheduleError) throw new ValidationError(err.message, { field: "schedule" });
+      throw err;
+    }
+    return schedule;
+  }
+
+  async function insertTrigger(tx: Executor, companyId: string, routineId: string, input: RoutineTriggerCreate): Promise<{ row: TriggerRow; secret: string | null }> {
+    const schedule = scheduleOrThrow(input.schedule, input.kind);
+    const secret = input.kind === "public" ? mintSecret() : null;
+    const [row] = await tx
+      .insert(routineTriggers)
+      .values({
+        id: newId(),
+        companyId,
+        routineId,
+        kind: input.kind,
+        enabled: input.enabled,
+        schedule,
+        // From now, not from zero: a routine created at 09:05 with an hourly interval first runs at 10:05.
+        nextDueAt: schedule ? nextDueAt(schedule, now()) : null,
+        publicId: input.kind === "public" ? mintPublicId() : null,
+        secretHash: secret ? hashSecret(secret) : null,
+        secretRotatedAt: secret ? now() : null,
+      })
+      .returning();
+    if (!row) throw new Error("the trigger vanished after insert");
+    return { row, secret };
+  }
+
+  /**
+   * One firing.
+   *
+   * Every path through this writes a `routine_runs` row, including the ones that produce nothing: "it is
+   * off", "the last one is still open" and "it fired and failed" are three different answers to *why is
+   * there no task today*, and an empty table answers none of them.
+   */
+  async function fire(
+    companyId: string,
+    routineId: string,
+    options: { trigger: RoutineRunTrigger; triggerId: string | null; actor: RequestActor | null; at?: Date },
+  ): Promise<RoutineRun> {
+    const at = options.at ?? now();
+    const row = await loadRow(companyId, routineId);
+
+    const record = async (outcome: "materialised" | "skipped" | "refused", detail: string, taskId: string | null, tx?: Executor, id?: string): Promise<RunRow> => {
+      const [run] = await (tx ?? db)
+        .insert(routineRuns)
+        .values({
+          id: id ?? newId(),
+          companyId,
+          routineId,
+          triggerId: options.triggerId,
+          trigger: options.trigger,
+          outcome,
+          taskId,
+          detail,
+          startedByKind: options.actor?.kind ?? null,
+          startedById: options.actor?.id ?? null,
+        })
+        .returning();
+      if (!run) throw new Error("the run vanished after insert");
+      return run;
+    };
+
+    // A test fire proves the wiring and nothing else: it never writes a task, which is what makes it safe to
+    // press while somebody is still working out whether their webhook arrives.
+    if (options.trigger === "test") {
+      return toRun(await record("skipped", "Test fire: the address and the secret are right, and nothing was created.", null), row.name, null);
+    }
+    if (!row.enabled) {
+      return toRun(await record("skipped", "The routine is off.", null), row.name, null);
+    }
+    if (row.skipWhenOpen) {
+      const open = await db
+        .select({ id: tasks.id, identifier: tasks.identifier })
+        .from(tasks)
+        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+        .where(and(eq(routineRuns.routineId, routineId), inArray(tasks.status, ["todo", "in_progress", "in_review", "blocked"])))
+        .limit(1);
+      const stillOpen = open[0];
+      if (stillOpen) {
+        return toRun(await record("skipped", `The last one it made (${stillOpen.identifier}) is still open.`, null), row.name, null);
+      }
+    }
+
+    /**
+     * The task and the run land in one transaction, and the run id is minted before either.
+     *
+     * The order matters twice. The run row cannot be written first and updated afterwards, because
+     * `routine_runs_task_shape` forbids a materialised run with no task — the database refuses to hold the
+     * half-state even for an instant, which is exactly what asking for the constraint bought. And the task
+     * cannot be written without the stamp, because a task with no stamp is invisible to the list's routine
+     * filter. So the id comes first, the task carries it, and the run arrives already naming its task.
+     */
+    try {
+      const { run, taskIdentifier } = await db.transaction(async (tx) => {
+        const runId = newId();
+        const task = await deps.tasks.createWithin(
+          tx,
+          companyId,
+          {
+            title: renderTaskTitle(row.taskTitle, row.name, at),
+            description: row.instructions,
+            status: "todo",
+            priority: row.priority,
+            assignee: row.agentId ? { kind: "agent", id: row.agentId } : null,
+            parentTaskId: null,
+            projectId: row.projectId,
+            goalId: row.goalId,
+            dueDate: null,
+          },
+          options.actor,
+          { routineRunId: runId },
+        );
+        const created = await record("materialised", "", task.id, tx, runId);
+        return { run: created, taskIdentifier: task.identifier };
+      });
+      log.info("routine materialised a task", { companyId, routineId, runId: run.id, taskId: run.taskId });
+      return toRun(run, row.name, taskIdentifier);
+    } catch (err) {
+      // A refusal is a run too, and it carries the sentence. The alternative is a routine that silently
+      // stopped producing work and nothing anywhere saying why.
+      const message = err instanceof Error ? err.message : String(err);
+      log.warn("routine could not materialise a task", { companyId, routineId, error: message });
+      return toRun(await record("refused", message, null), row.name, null);
+    }
+  }
+
+  const service = {
+    async list(companyId: string): Promise<Routine[]> {
+      await requireCompany(companyId);
+      const rows = await db.select().from(routines).where(eq(routines.companyId, companyId)).orderBy(asc(routines.name));
+      return assemble(companyId, rows);
+    },
+
+    get: one,
+
+    /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
+    async create(companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ routine: Routine; secret: string | null }> {
+      await requireCompany(companyId);
+      // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
+      // it again here would be a second place to keep in step, and the one that gets forgotten.
+      const id = newId();
+      const secret = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(routines)
+          .values({
+            id,
+            companyId,
+            name: input.name.trim(),
+            description: input.description,
+            instructions: input.instructions,
+            taskTitle: input.taskTitle.trim(),
+            agentId: input.agentId,
+            projectId: input.projectId,
+            goalId: input.goalId,
+            priority: input.priority,
+            enabled: input.enabled,
+            skipWhenOpen: input.skipWhenOpen,
+            createdByKind: actor?.kind ?? null,
+            createdById: actor?.id ?? null,
+          })
+          .returning();
+        if (!row) throw new Error("the routine vanished after insert");
+        await writeRevision(tx, companyId, row, "Created", actor);
+        if (!input.trigger) return null;
+        return (await insertTrigger(tx, companyId, id, input.trigger)).secret;
+      });
+      return { routine: await one(companyId, id), secret };
+    },
+
+    /** Every change writes a revision, so the one before it can always be put back. */
+    async patch(companyId: string, routineId: string, input: RoutinePatch, actor: RequestActor | null): Promise<Routine> {
+      await loadRow(companyId, routineId);
+      const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.name !== undefined) changes.name = input.name.trim();
+      if (input.description !== undefined) changes.description = input.description;
+      if (input.instructions !== undefined) changes.instructions = input.instructions;
+      if (input.taskTitle !== undefined) changes.taskTitle = input.taskTitle.trim();
+      if (input.agentId !== undefined) changes.agentId = input.agentId;
+      if (input.projectId !== undefined) changes.projectId = input.projectId;
+      if (input.goalId !== undefined) changes.goalId = input.goalId;
+      if (input.priority !== undefined) changes.priority = input.priority;
+      if (input.enabled !== undefined) changes.enabled = input.enabled;
+      if (input.skipWhenOpen !== undefined) changes.skipWhenOpen = input.skipWhenOpen;
+      await db.transaction(async (tx) => {
+        const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
+        if (!updated) throw new NotFoundError("Routine not found", { routineId });
+        await writeRevision(tx, companyId, updated, input.summary ?? null, actor);
+      });
+      return one(companyId, routineId);
+    },
+
+    async remove(companyId: string, routineId: string): Promise<void> {
+      const deleted = await db.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).returning({ id: routines.id });
+      if (deleted.length === 0) throw new NotFoundError("Routine not found", { routineId });
+    },
+
+    async revisions(companyId: string, routineId: string): Promise<RoutineRevision[]> {
+      await loadRow(companyId, routineId);
+      const rows = await db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routineId)).orderBy(desc(routineRevisions.revisionNumber));
+      return rows.map((row) => ({
+        revisionNumber: row.revisionNumber,
+        definition: row.definition,
+        summary: row.summary,
+        author: row.authorKind && row.authorId ? ({ kind: row.authorKind, id: row.authorId } as Actor) : null,
+        createdAt: row.createdAt.toISOString(),
+      }));
+    },
+
+    /**
+     * Put a revision back.
+     *
+     * The restore is itself a revision rather than a rewind, for the same reason a document restore is: the
+     * history has to stay a record of what happened, and "we went back to 3" is a thing that happened.
+     */
+    async restore(companyId: string, routineId: string, revisionNumber: number, actor: RequestActor | null): Promise<Routine> {
+      await loadRow(companyId, routineId);
+      const [revision] = await db
+        .select()
+        .from(routineRevisions)
+        .where(and(eq(routineRevisions.routineId, routineId), eq(routineRevisions.revisionNumber, revisionNumber)))
+        .limit(1);
+      if (!revision) throw new NotFoundError("Revision not found", { revisionNumber });
+      const definition = revision.definition as Record<string, unknown>;
+      await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(routines)
+          .set({
+            name: String(definition.name ?? ""),
+            description: String(definition.description ?? ""),
+            instructions: String(definition.instructions ?? ""),
+            taskTitle: String(definition.taskTitle ?? ""),
+            agentId: (definition.agentId as string | null) ?? null,
+            projectId: (definition.projectId as string | null) ?? null,
+            goalId: (definition.goalId as string | null) ?? null,
+            priority: Number(definition.priority ?? 0),
+            enabled: Boolean(definition.enabled),
+            skipWhenOpen: Boolean(definition.skipWhenOpen),
+            updatedAt: now(),
+          })
+          .where(eq(routines.id, routineId))
+          .returning();
+        if (!updated) throw new NotFoundError("Routine not found", { routineId });
+        await writeRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
+      });
+      return one(companyId, routineId);
+    },
+
+    // ---- triggers ----
+
+    async addTrigger(companyId: string, routineId: string, input: RoutineTriggerCreate): Promise<{ trigger: RoutineTrigger; secret: string | null }> {
+      await loadRow(companyId, routineId);
+      const { row, secret } = await insertTrigger(db, companyId, routineId, input);
+      return { trigger: toTrigger(row), secret };
+    },
+
+    async patchTrigger(companyId: string, routineId: string, triggerId: string, input: RoutineTriggerPatch): Promise<RoutineTrigger> {
+      const [existing] = await db
+        .select()
+        .from(routineTriggers)
+        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))
+        .limit(1);
+      if (!existing) throw new NotFoundError("Trigger not found", { triggerId });
+      const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.schedule !== undefined) {
+        const schedule = scheduleOrThrow(input.schedule, existing.kind);
+        changes.schedule = schedule;
+        // An edited schedule takes effect from the edit, not from whenever the sweep next happened to look.
+        changes.nextDueAt = schedule ? nextDueAt(schedule, now()) : null;
+      }
+      if (input.enabled !== undefined) {
+        changes.enabled = input.enabled;
+        // Re-enabling must not fire for every minute it was off, so the clock restarts now.
+        if (input.enabled && existing.schedule) changes.nextDueAt = nextDueAt(existing.schedule as RoutineSchedule, now());
+      }
+      const [updated] = await db.update(routineTriggers).set(changes).where(eq(routineTriggers.id, triggerId)).returning();
+      if (!updated) throw new NotFoundError("Trigger not found", { triggerId });
+      return toTrigger(updated);
+    },
+
+    async removeTrigger(companyId: string, routineId: string, triggerId: string): Promise<void> {
+      const deleted = await db
+        .delete(routineTriggers)
+        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))
+        .returning({ id: routineTriggers.id });
+      if (deleted.length === 0) throw new NotFoundError("Trigger not found", { triggerId });
+    },
+
+    /**
+     * A new secret, and the old one dead at once.
+     *
+     * One UPDATE: there is no window in which both work. A rotation that left the previous secret valid "for
+     * a grace period" would mean a leaked secret stays useful for exactly as long as the grace period, which
+     * is the opposite of what somebody pressing Rotate is asking for.
+     */
+    async rotateSecret(companyId: string, routineId: string, triggerId: string): Promise<{ trigger: RoutineTrigger; secret: string }> {
+      const [existing] = await db
+        .select()
+        .from(routineTriggers)
+        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))
+        .limit(1);
+      if (!existing) throw new NotFoundError("Trigger not found", { triggerId });
+      if (existing.kind !== "public") throw new ValidationError("Only a public trigger has a secret", { field: "triggerId" });
+      const secret = mintSecret();
+      const [updated] = await db
+        .update(routineTriggers)
+        .set({ secretHash: hashSecret(secret), secretRotatedAt: now(), updatedAt: now() })
+        .where(eq(routineTriggers.id, triggerId))
+        .returning();
+      if (!updated) throw new NotFoundError("Trigger not found", { triggerId });
+      return { trigger: toTrigger(updated), secret };
+    },
+
+    // ---- firing ----
+
+    /** Run now. */
+    async runNow(companyId: string, routineId: string, actor: RequestActor | null): Promise<RoutineRun> {
+      return fire(companyId, routineId, { trigger: "manual", triggerId: null, actor });
+    },
+
+    /** A test fire, which proves the wiring and writes no task. */
+    async testFire(companyId: string, routineId: string, triggerId: string, actor: RequestActor | null): Promise<RoutineRun> {
+      const [trigger] = await db
+        .select()
+        .from(routineTriggers)
+        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))
+        .limit(1);
+      if (!trigger) throw new NotFoundError("Trigger not found", { triggerId });
+      return fire(companyId, routineId, { trigger: "test", triggerId, actor });
+    },
+
+    /**
+     * The unauthenticated door.
+     *
+     * Everything about the answer is uniform: an unknown address, a wrong secret and a disabled trigger all
+     * get the same refusal, because an endpoint that answered differently would be a way to enumerate which
+     * routines exist and which secrets are close. The caller learns only whether its own request was
+     * accepted, and the rate limit is applied by the route in front of this.
+     */
+    async firePublic(publicId: string, presentedSecret: string | null): Promise<{ accepted: boolean }> {
+      const [trigger] = await db.select().from(routineTriggers).where(eq(routineTriggers.publicId, publicId)).limit(1);
+      if (!trigger || trigger.kind !== "public") return { accepted: false };
+      if (!secretMatches(presentedSecret, trigger.secretHash)) return { accepted: false };
+      if (!trigger.enabled) return { accepted: false };
+      await db.update(routineTriggers).set({ lastFiredAt: now() }).where(eq(routineTriggers.id, trigger.id));
+      await fire(trigger.companyId, trigger.routineId, { trigger: "public", triggerId: trigger.id, actor: null });
+      return { accepted: true };
+    },
+
+    // ---- runs ----
+
+    async runs(companyId: string, options: { routineId?: string; limit?: number } = {}): Promise<RoutineRun[]> {
+      await requireCompany(companyId);
+      const conditions = [eq(routineRuns.companyId, companyId)];
+      if (options.routineId) conditions.push(eq(routineRuns.routineId, options.routineId));
+      const rows = await db
+        .select({ run: routineRuns, routineName: routines.name, taskIdentifier: tasks.identifier })
+        .from(routineRuns)
+        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+        .leftJoin(tasks, eq(tasks.id, routineRuns.taskId))
+        .where(and(...conditions))
+        .orderBy(desc(routineRuns.createdAt))
+        .limit(options.limit ?? 100);
+      return rows.map((row) => toRun(row.run, row.routineName, row.taskIdentifier));
+    },
+
+    /**
+     * The sweep: every enabled schedule whose time has come, fired once.
+     *
+     * `nextDueAt` is advanced from the time that was due rather than from now, so a sweep that ran late does
+     * not push the whole schedule later — an hourly routine swept at 09:02 is next due at 10:00, not 10:02.
+     * A routine that was off for a week does not then fire a week's worth of catch-up runs: the loop walks
+     * forward to the next time in the future, which is what everybody means by "every day at nine".
+     */
+    async sweep(at: Date = now()): Promise<{ fired: number }> {
+      const due = await db
+        .select()
+        .from(routineTriggers)
+        .where(and(eq(routineTriggers.enabled, true), isNotNull(routineTriggers.nextDueAt), lte(routineTriggers.nextDueAt, at)))
+        .orderBy(asc(routineTriggers.nextDueAt))
+        .limit(200);
+      let fired = 0;
+      for (const trigger of due) {
+        const schedule = trigger.schedule as RoutineSchedule | null;
+        if (!schedule) continue;
+        // Claim it first, by moving the due time forward. A second sweep overlapping this one then sees
+        // nothing due and cannot fire the same minute twice.
+        let next = nextDueAt(schedule, trigger.nextDueAt ?? at);
+        while (next && next.getTime() <= at.getTime()) next = nextDueAt(schedule, next);
+        const claimed = await db
+          .update(routineTriggers)
+          .set({ nextDueAt: next, lastFiredAt: at })
+          .where(and(eq(routineTriggers.id, trigger.id), eq(routineTriggers.nextDueAt, trigger.nextDueAt as Date)))
+          .returning({ id: routineTriggers.id });
+        if (claimed.length === 0) continue;
+        await fire(trigger.companyId, trigger.routineId, { trigger: "schedule", triggerId: trigger.id, actor: null, at });
+        fired += 1;
+      }
+      return { fired };
+    },
+  };
+  return service;
+}
+
+export type RoutineService = ReturnType<typeof createRoutineService>;

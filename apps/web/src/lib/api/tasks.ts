@@ -28,6 +28,13 @@ export interface TaskFilters {
   goalId?: string | undefined;
   parentTaskId?: string | undefined;
   q?: string | undefined;
+  /**
+   * P6b W10: leave the tasks a routine made out of the list.
+   *
+   * In a company that leans on routines most of the list is their output, which is why Paperclip's own list
+   * carries this control: without it the list cannot be read.
+   */
+  hideRoutineRuns?: boolean | undefined;
 }
 
 /** The query-string form of an actor the server's `ActorParam` reads: `agent:<id>` or `user:<id>`. */
@@ -43,6 +50,8 @@ export function buildTaskListSearch(filters: TaskFilters, cursor?: string): stri
   if (filters.parentTaskId) params.set("parentTaskId", filters.parentTaskId);
   const q = filters.q?.trim();
   if (q) params.set("q", q);
+  // Only when on: `hideRoutineRuns=false` in every URL would be noise in every log line and network panel.
+  if (filters.hideRoutineRuns) params.set("hideRoutineRuns", "true");
   if (cursor) params.set("cursor", cursor);
   const search = params.toString();
   return search ? `?${search}` : "";

@@ -39,6 +39,14 @@ const taskShape = {
   completedAt: z.iso.datetime().nullable(),
   /** P7 slice one: why the task is not moving, or null. The status is the workflow position; this is the sentence. */
   blockedReason: BlockedReason.nullable(),
+  /**
+   * P6b W10: the routine firing that wrote this task, when a routine did.
+   *
+   * The task list filters on it. In a company that leans on routines most of the list is their output, and a
+   * list that cannot separate work somebody asked for from work the clock asked for is unusable — which is
+   * why Paperclip's list has a `Hide routine runs` control at all.
+   */
+  routineRunId: Id.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
@@ -125,6 +133,15 @@ export const TaskListQuery = z.object({
   q: z.string().trim().min(1).max(200).optional(),
   /** Only tasks that carry a blocked reason. */
   blocked: z.coerce.boolean().optional(),
+  /**
+   * P6b W10: leave out the tasks a routine made.
+   *
+   * In a company that leans on routines most of the list is their output, and a list that cannot separate
+   * work somebody asked for from work the clock asked for is unusable. The inverse — only routine output —
+   * is `routineRunsOnly`, which is how somebody checks what the clock has been doing.
+   */
+  hideRoutineRuns: z.coerce.boolean().optional(),
+  routineRunsOnly: z.coerce.boolean().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
   cursor: z.string().min(1).optional(),
