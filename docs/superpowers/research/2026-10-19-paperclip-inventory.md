@@ -64,7 +64,7 @@ Three renames matter because they are what the operator reads:
 | `/artifacts`, `/board-chat` | Board-room chat + artifacts | missing — two separate surfaces, wrongly collapsed into one row here. Artifacts is a top-level media gallery; see A0 |
 | `/decisions`, `/decisions/queues/:key` | Decision inbox/queues | done (P6b W9): `/c/[slug]/decisions` and `/c/[slug]/decisions/queues/[key]`, with a `decisions` sidebar entry beside Approvals |
 | `/routines`, `/routines/:id/:section` | Scheduled/triggered agent routines | done (P6b W10): `/c/[slug]/routines`, `/c/[slug]/routines/[id]/[section]` (overview, triggers, runs, history) and `/c/[slug]/routines/runs`, with a `routines` sidebar entry beside Tasks |
-| `/cases`, `/pipelines/*`, `/review-queue`, `/status`, `/learnings` | Pipeline/case management, status cards | missing |
+| `/cases`, `/pipelines/*`, `/review-queue`, `/status`, `/learnings` | Pipeline/case management, status cards | partial: cases, pipelines and the review queue in P6b W11; status cards in W8. `/learnings` is P7 |
 | `/workspaces`, `/execution-workspaces/:id/{services,configuration,runtime-logs,issues,routines}` | Execution workspace detail | missing |
 | `/auth`, `/cli-auth`, `/board-claim/:token`, `/u/:userSlug` | Auth, CLI device login, user profiles | missing |
 | `/mcp-connect`, `/apps/assistant-connection` | Connect external assistants over MCP | missing |
@@ -82,7 +82,7 @@ Three renames matter because they are what the operator reads:
 | Projects `routes/projects.ts` | CRUD, access members, repositories, workspaces CRUD, workspace runtime commands/services | partial: list/create/get/patch |
 | Goals `routes/goals.ts` | list/create/get/patch/delete | exists (HOS adds tree + by-slug) |
 | Comments / Activity `routes/activity.ts` | company activity feed + create, per-issue activity, per-issue runs, run→issues, agent-action audit + CSV export | partial: per-task merged thread only |
-| Documents (in issues/cases/pipelines/routines routes) | keyed docs per owner, revisions, restore, locks, annotation threads/comments, memberships | partial: CRUD, revisions, restore, and annotation threads with comments and resolve (P6b W10, written against documents so every owner has them). Locks and per-document memberships remain |
+| Documents (in issues/cases/pipelines/routines routes) | keyed docs per owner, revisions, restore, locks, annotation threads/comments, memberships | partial: CRUD, revisions, restore, and annotation threads with comments and resolve (P6b W10, written against documents so every owner has them — task, agent, goal, company, routine, pipeline and case). Locks and per-document memberships remain |
 | Approvals `routes/approvals.ts` | list/create/get, approve/reject/resubmit, comments, linked issues | missing |
 | Budgets/Costs `routes/costs.ts` | cost events, finance events, summary, by agent/model/provider/project/user/biller, quota windows, subscriptions, budgets overview, budget patch per company and per agent, data quality, accounting invoices/adjustments/repair/retry/import/health/inspect | missing |
 | Runs/Heartbeats (`routes/agents.ts`, `issues-checkout-wakeup.ts`) | `GET /companies/:id/heartbeat-runs`, `/live-runs`, `/heartbeat-runs/:runId` + `/events` + `/log` + `/provider-trace` + `/workspace-operations`, cancel, watchdog-decisions, `/instance/scheduler-heartbeats` | missing |

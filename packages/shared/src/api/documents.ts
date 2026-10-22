@@ -3,8 +3,12 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { SourceTrust } from "./trust";
 
-/** P6b W10 adds `routine`: a routine owns documents like anything else, rather than needing a table of its own. */
-export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task", "routine"]);
+/**
+ * W10 added `routine` and W11 `pipeline` and `case`: each owns documents like anything else, rather than
+ * needing a table of its own. Paperclip has `routine_documents`, `pipeline_documents` and `case_documents`;
+ * three enum values say the same thing and bring revisions, restore and annotations with them.
+ */
+export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task", "routine", "pipeline", "case"]);
 export type DocumentOwnerKind = z.infer<typeof DocumentOwnerKind>;
 
 export const DocumentFormat = z.enum(["markdown"]);

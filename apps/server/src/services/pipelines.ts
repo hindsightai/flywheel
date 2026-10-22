@@ -1,0 +1,960 @@
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  agents,
+  caseBlockers,
+  caseEvents,
+  caseLabels,
+  caseTaskLinks,
+  cases,
+  companies,
+  documents,
+  labels,
+  newId,
+  pipelineAutomationExecutions,
+  pipelineStages,
+  pipelineTransitions,
+  pipelines,
+  tasks,
+  type Database,
+  type Executor,
+} from "@hindsight-os/db";
+import type {
+  Actor,
+  AutomationExecution,
+  Case,
+  CaseAttention,
+  CaseBlocker,
+  CaseBlockerCreate,
+  CaseContextPack,
+  CaseCreate,
+  CaseEvent,
+  CaseEventKind,
+  CasePatch,
+  CaseRollup,
+  CaseTaskLink,
+  CaseTree,
+  IntakeField,
+  LabelColor,
+  Pipeline,
+  PipelineCreate,
+  PipelineHealth,
+  PipelinePatch,
+  PipelineStage,
+  PipelineStageCreate,
+  PipelineStagePatch,
+  PipelineTransition,
+  StageAutomation,
+  Task,
+  TaskCreate,
+} from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { findCompanyById } from "../repos/companies";
+import type { Logger } from "../log";
+
+export interface PipelineServiceDeps {
+  db: Database;
+  log: Logger;
+  /** The task service's own transactional create: a case's work is an ordinary task. */
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
+  now?: () => Date;
+}
+
+type PipelineRow = typeof pipelines.$inferSelect;
+type StageRow = typeof pipelineStages.$inferSelect;
+type CaseRow = typeof cases.$inferSelect;
+
+/**
+ * The intake form's answers, checked against the form.
+ *
+ * Refused at the door rather than stored and dealt with later: a case whose required field is missing is a
+ * case nobody can work, and the person filing it is the only one who knows the answer.
+ */
+export function validateFields(form: IntakeField[], fields: Record<string, unknown>): void {
+  for (const field of form) {
+    const value = fields[field.key];
+    const missing = value === undefined || value === null || value === "";
+    if (field.required && missing) throw new ValidationError(`${field.label} is needed`, { field: `fields.${field.key}` });
+    if (missing) continue;
+    if (field.kind === "number" && typeof value !== "number") throw new ValidationError(`${field.label} is a number`, { field: `fields.${field.key}` });
+    if (field.kind === "choice" && !field.options.includes(String(value))) throw new ValidationError(`${field.label} is not one of its options`, { field: `fields.${field.key}` });
+  }
+  // Fields the form does not name are dropped by the caller, not refused: a form that lost a field should
+  // not make every case filed before the change unreadable.
+}
+
+export function createPipelineService(deps: PipelineServiceDeps) {
+  const { db, log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  // ---- pipelines ----
+
+  const automationOf = (raw: unknown): StageAutomation => {
+    if (raw && typeof raw === "object" && (raw as { kind?: unknown }).kind === "create_task") return raw as StageAutomation;
+    return { kind: "none" };
+  };
+
+  async function stagesOf(companyId: string, pipelineIds: string[]): Promise<Map<string, PipelineStage[]>> {
+    const byPipeline = new Map<string, PipelineStage[]>();
+    if (pipelineIds.length === 0) return byPipeline;
+    const rows = await db.select().from(pipelineStages).where(inArray(pipelineStages.pipelineId, pipelineIds)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+    const counts = await db
+      .select({ stageId: cases.stageId, n: sql<number>`count(*)::int` })
+      .from(cases)
+      .where(and(eq(cases.companyId, companyId), eq(cases.status, "open")))
+      .groupBy(cases.stageId);
+    const open = new Map(counts.map((row) => [row.stageId, Number(row.n)]));
+    const owners = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const ownerName = new Map(owners.map((row) => [row.id, row.name]));
+    for (const row of rows) {
+      const stage: PipelineStage = {
+        id: row.id,
+        key: row.key,
+        name: row.name,
+        description: row.description,
+        position: row.position,
+        ownerAgentId: row.ownerAgentId,
+        ownerAgentName: row.ownerAgentId ? (ownerName.get(row.ownerAgentId) ?? null) : null,
+        automation: automationOf(row.automation),
+        isTerminal: row.isTerminal,
+        slaMinutes: row.slaMinutes,
+        openCount: open.get(row.id) ?? 0,
+      };
+      byPipeline.set(row.pipelineId, [...(byPipeline.get(row.pipelineId) ?? []), stage]);
+    }
+    return byPipeline;
+  }
+
+  async function assemblePipelines(companyId: string, rows: PipelineRow[]): Promise<Pipeline[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const stages = await stagesOf(companyId, ids);
+    const edges = await db.select().from(pipelineTransitions).where(inArray(pipelineTransitions.pipelineId, ids));
+    const openCounts = await db
+      .select({ pipelineId: cases.pipelineId, n: sql<number>`count(*)::int` })
+      .from(cases)
+      .where(and(eq(cases.companyId, companyId), eq(cases.status, "open")))
+      .groupBy(cases.pipelineId);
+    const open = new Map(openCounts.map((row) => [row.pipelineId, Number(row.n)]));
+    return rows.map((row) => ({
+      id: row.id,
+      key: row.key,
+      name: row.name,
+      description: row.description,
+      enabled: row.enabled,
+      intakeForm: (row.intakeForm as IntakeField[] | null) ?? [],
+      stages: stages.get(row.id) ?? [],
+      transitions: edges.filter((edge) => edge.pipelineId === row.id).map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
+      openCaseCount: open.get(row.id) ?? 0,
+      createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+  }
+
+  async function loadPipelineRow(companyId: string, pipelineId: string): Promise<PipelineRow> {
+    const [row] = await db.select().from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
+    if (!row) throw new NotFoundError("Pipeline not found", { pipelineId });
+    return row;
+  }
+
+  async function onePipeline(companyId: string, pipelineId: string): Promise<Pipeline> {
+    const assembled = await assemblePipelines(companyId, [await loadPipelineRow(companyId, pipelineId)]);
+    const found = assembled[0];
+    if (!found) throw new NotFoundError("Pipeline not found", { pipelineId });
+    return found;
+  }
+
+  // ---- cases ----
+
+  const toBlocker = (row: typeof caseBlockers.$inferSelect): CaseBlocker => ({
+    id: row.id,
+    cause: row.cause,
+    detail: row.detail,
+    since: row.since.toISOString(),
+    resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
+  });
+
+  const toEvent = (row: typeof caseEvents.$inferSelect): CaseEvent => ({
+    id: row.id,
+    kind: row.kind,
+    data: row.data,
+    actor: row.actorKind && row.actorId ? ({ kind: row.actorKind, id: row.actorId } as Actor) : null,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+  /**
+   * The cases, with the five things their card needs.
+   *
+   * Assembled in a handful of queries over the whole page rather than per case: a list of fifty cases must
+   * not be two hundred and fifty round trips, and the blockers and the next stages are the two things the
+   * card cannot be drawn without.
+   */
+  async function assembleCases(companyId: string, rows: CaseRow[]): Promise<Case[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const pipelineIds = [...new Set(rows.map((row) => row.pipelineId).filter((id): id is string => id !== null))];
+    const stageRows = pipelineIds.length > 0 ? await db.select().from(pipelineStages).where(inArray(pipelineStages.pipelineId, pipelineIds)) : [];
+    const stageById = new Map(stageRows.map((row) => [row.id, row]));
+    const pipelineRows = pipelineIds.length > 0 ? await db.select().from(pipelines).where(inArray(pipelines.id, pipelineIds)) : [];
+    const pipelineById = new Map(pipelineRows.map((row) => [row.id, row]));
+    const edges = pipelineIds.length > 0 ? await db.select().from(pipelineTransitions).where(inArray(pipelineTransitions.pipelineId, pipelineIds)) : [];
+    const labelRows = await db
+      .select({ caseId: caseLabels.caseId, label: labels })
+      .from(caseLabels)
+      .innerJoin(labels, eq(labels.id, caseLabels.labelId))
+      .where(inArray(caseLabels.caseId, ids));
+    const blockerRows = await db.select().from(caseBlockers).where(and(inArray(caseBlockers.caseId, ids), isNull(caseBlockers.resolvedAt)));
+    const linkRows = await db
+      .select({ caseId: caseTaskLinks.caseId, role: caseTaskLinks.role, taskId: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status })
+      .from(caseTaskLinks)
+      .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
+      .where(inArray(caseTaskLinks.caseId, ids));
+    const childCounts = await db
+      .select({ parentCaseId: cases.parentCaseId, n: sql<number>`count(*)::int` })
+      .from(cases)
+      .where(and(eq(cases.companyId, companyId), inArray(cases.parentCaseId, ids)))
+      .groupBy(cases.parentCaseId);
+    const children = new Map(childCounts.map((row) => [row.parentCaseId, Number(row.n)]));
+    const agentRows = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const agentName = new Map(agentRows.map((row) => [row.id, row.name]));
+
+    return rows.map((row) => {
+      const stage = row.stageId ? stageById.get(row.stageId) : undefined;
+      const next = row.stageId
+        ? edges
+            .filter((edge) => edge.fromStageId === row.stageId)
+            .map((edge) => ({ stageId: edge.toStageId, stageName: stageById.get(edge.toStageId)?.name ?? "", requiresApproval: edge.requiresApproval }))
+        : [];
+      return {
+        id: row.id,
+        identifier: row.identifier,
+        title: row.title,
+        description: row.description,
+        fields: row.fields,
+        status: row.status,
+        priority: row.priority,
+        pipelineId: row.pipelineId,
+        pipelineKey: row.pipelineId ? (pipelineById.get(row.pipelineId)?.key ?? null) : null,
+        stageId: row.stageId,
+        stageName: stage?.name ?? null,
+        claimedByAgentId: row.claimedByAgentId,
+        claimedByAgentName: row.claimedByAgentId ? (agentName.get(row.claimedByAgentId) ?? null) : null,
+        claimedAt: row.claimedAt?.toISOString() ?? null,
+        parentCaseId: row.parentCaseId,
+        enteredStageAt: row.enteredStageAt?.toISOString() ?? null,
+        resolvedAt: row.resolvedAt?.toISOString() ?? null,
+        resolution: row.resolution,
+        labels: labelRows.filter((entry) => entry.caseId === row.id).map((entry) => ({ id: entry.label.id, name: entry.label.name, color: entry.label.color as LabelColor })),
+        blockers: blockerRows.filter((entry) => entry.caseId === row.id).map(toBlocker),
+        tasks: linkRows
+          .filter((entry) => entry.caseId === row.id)
+          .map((entry): CaseTaskLink => ({ taskId: entry.taskId, taskIdentifier: entry.identifier, taskTitle: entry.title, taskStatus: entry.status, role: entry.role === "output" ? "output" : "work" })),
+        nextStages: next,
+        childCount: children.get(row.id) ?? 0,
+        createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async function loadCaseRow(companyId: string, caseId: string): Promise<CaseRow> {
+    const [row] = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+    if (!row) throw new NotFoundError("Case not found", { caseId });
+    return row;
+  }
+
+  async function oneCase(companyId: string, caseId: string): Promise<Case> {
+    const assembled = await assembleCases(companyId, [await loadCaseRow(companyId, caseId)]);
+    const found = assembled[0];
+    if (!found) throw new NotFoundError("Case not found", { caseId });
+    return found;
+  }
+
+  async function record(tx: Executor, companyId: string, caseId: string, kind: CaseEventKind, data: Record<string, unknown>, actor: RequestActor | null): Promise<void> {
+    await tx.insert(caseEvents).values({ id: newId(), companyId, caseId, kind, data, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null });
+  }
+
+  /** Allocated under a row lock, exactly as a task's identifier is: a count would reuse a deleted case's number. */
+  async function allocateIdentifier(tx: Executor, companyId: string, pipelineId: string | null): Promise<string> {
+    if (pipelineId) {
+      const [pipeline] = await tx.select().from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).for("update");
+      if (!pipeline) throw new NotFoundError("Pipeline not found", { pipelineId });
+      await tx.update(pipelines).set({ nextCaseNumber: pipeline.nextCaseNumber + 1 }).where(eq(pipelines.id, pipeline.id));
+      return `${pipeline.key.toUpperCase()}-${pipeline.nextCaseNumber}`;
+    }
+    const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    await tx.update(companies).set({ nextCaseNumber: company.nextCaseNumber + 1 }).where(eq(companies.id, company.id));
+    return `CASE-${company.nextCaseNumber}`;
+  }
+
+  /**
+   * A stage's automation, run once for a case arriving in it.
+   *
+   * Every attempt is written down, including "there is nothing to run": a stage with no automation and a
+   * stage whose automation failed look identical from the outside otherwise, and only one of them is a
+   * problem. A failure does not roll the transition back — the case *has* moved, and pretending otherwise
+   * would leave the stage and the timeline disagreeing — so it is recorded as retryable instead.
+   */
+  async function runAutomation(companyId: string, caseId: string, stage: StageRow | undefined, actor: RequestActor | null, attempt = 1): Promise<void> {
+    const automation = automationOf(stage?.automation);
+    const write = async (outcome: "ran" | "skipped" | "failed", detail: string, taskId: string | null) => {
+      await db.insert(pipelineAutomationExecutions).values({ id: newId(), companyId, caseId, stageId: stage?.id ?? null, outcome, detail, taskId, attempt });
+    };
+    if (!stage || automation.kind === "none") {
+      await write("skipped", stage ? "This stage runs nothing." : "The case is in no stage.", null);
+      return;
+    }
+    const assignee = automation.assignTo === "stage_owner" ? stage.ownerAgentId : automation.assignTo === "nobody" ? null : automation.assignTo;
+    try {
+      const subject = await loadCaseRow(companyId, caseId);
+      const task = await db.transaction((tx) =>
+        deps.tasks.createWithin(
+          tx,
+          companyId,
+          {
+            title: automation.taskTitle.replaceAll("{case}", subject.identifier).replaceAll("{title}", subject.title),
+            description: automation.instructions,
+            status: "todo",
+            priority: subject.priority,
+            assignee: assignee ? { kind: "agent", id: assignee } : null,
+            parentTaskId: null,
+            projectId: null,
+            goalId: null,
+            dueDate: null,
+          },
+          actor,
+        ),
+      );
+      await db.insert(caseTaskLinks).values({ caseId, taskId: task.id, role: "work" }).onConflictDoNothing();
+      await write("ran", "", task.id);
+      await db.transaction((tx) => record(tx, companyId, caseId, "automation", { stageId: stage.id, taskId: task.id }, actor));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      log.warn("stage automation failed", { companyId, caseId, stageId: stage.id, error: message });
+      await write("failed", message, null);
+    }
+  }
+
+  const service = {
+    // ---- pipelines ----
+
+    async listPipelines(companyId: string): Promise<Pipeline[]> {
+      await requireCompany(companyId);
+      const rows = await db.select().from(pipelines).where(eq(pipelines.companyId, companyId)).orderBy(asc(pipelines.name));
+      return assemblePipelines(companyId, rows);
+    },
+
+    getPipeline: onePipeline,
+
+    async createPipeline(companyId: string, input: PipelineCreate, actor: RequestActor | null): Promise<Pipeline> {
+      await requireCompany(companyId);
+      const id = newId();
+      try {
+        await db.transaction(async (tx) => {
+          await tx.insert(pipelines).values({
+            id,
+            companyId,
+            key: input.key,
+            name: input.name.trim(),
+            description: input.description,
+            intakeForm: input.intakeForm,
+            createdByKind: actor?.kind ?? null,
+            createdById: actor?.id ?? null,
+          });
+          for (const [index, stage] of input.stages.entries()) {
+            await tx.insert(pipelineStages).values({
+              id: newId(),
+              companyId,
+              pipelineId: id,
+              key: stage.key,
+              name: stage.name.trim(),
+              description: stage.description,
+              position: stage.position || index,
+              ownerAgentId: stage.ownerAgentId,
+              automation: stage.automation,
+              isTerminal: stage.isTerminal,
+              slaMinutes: stage.slaMinutes,
+            });
+          }
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError("A pipeline with that key already exists", { field: "key" });
+        throw err;
+      }
+      return onePipeline(companyId, id);
+    },
+
+    async patchPipeline(companyId: string, pipelineId: string, input: PipelinePatch): Promise<Pipeline> {
+      await loadPipelineRow(companyId, pipelineId);
+      const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.name !== undefined) changes.name = input.name.trim();
+      if (input.description !== undefined) changes.description = input.description;
+      if (input.enabled !== undefined) changes.enabled = input.enabled;
+      if (input.intakeForm !== undefined) changes.intakeForm = input.intakeForm;
+      await db.update(pipelines).set(changes).where(eq(pipelines.id, pipelineId));
+      return onePipeline(companyId, pipelineId);
+    },
+
+    async removePipeline(companyId: string, pipelineId: string): Promise<void> {
+      const deleted = await db.delete(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).returning({ id: pipelines.id });
+      if (deleted.length === 0) throw new NotFoundError("Pipeline not found", { pipelineId });
+    },
+
+    async addStage(companyId: string, pipelineId: string, input: PipelineStageCreate): Promise<Pipeline> {
+      await loadPipelineRow(companyId, pipelineId);
+      try {
+        await db.insert(pipelineStages).values({
+          id: newId(),
+          companyId,
+          pipelineId,
+          key: input.key,
+          name: input.name.trim(),
+          description: input.description,
+          position: input.position,
+          ownerAgentId: input.ownerAgentId,
+          automation: input.automation,
+          isTerminal: input.isTerminal,
+          slaMinutes: input.slaMinutes,
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError("A stage with that key already exists in this pipeline", { field: "key" });
+        throw err;
+      }
+      return onePipeline(companyId, pipelineId);
+    },
+
+    async patchStage(companyId: string, pipelineId: string, stageId: string, input: PipelineStagePatch): Promise<Pipeline> {
+      const [stage] = await db
+        .select()
+        .from(pipelineStages)
+        .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId)))
+        .limit(1);
+      if (!stage) throw new NotFoundError("Stage not found", { stageId });
+      const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.name !== undefined) changes.name = input.name.trim();
+      if (input.description !== undefined) changes.description = input.description;
+      if (input.position !== undefined) changes.position = input.position;
+      if (input.ownerAgentId !== undefined) changes.ownerAgentId = input.ownerAgentId;
+      if (input.automation !== undefined) changes.automation = input.automation;
+      if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
+      if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
+      await db.update(pipelineStages).set(changes).where(eq(pipelineStages.id, stageId));
+      return onePipeline(companyId, pipelineId);
+    },
+
+    /**
+     * Removing a stage.
+     *
+     * Refused while a case is in it. The alternative — moving those cases somewhere, or leaving them in a
+     * stage that no longer exists — is a decision about somebody's work, and the person deleting a stage
+     * has not been asked to make it.
+     */
+    async removeStage(companyId: string, pipelineId: string, stageId: string): Promise<Pipeline> {
+      const occupied = await db.select({ id: cases.id }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.stageId, stageId))).limit(1);
+      if (occupied.length > 0) throw new ConflictError("There are cases in that stage; move them first", { field: "stageId" });
+      const deleted = await db
+        .delete(pipelineStages)
+        .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId)))
+        .returning({ id: pipelineStages.id });
+      if (deleted.length === 0) throw new NotFoundError("Stage not found", { stageId });
+      return onePipeline(companyId, pipelineId);
+    },
+
+    /**
+     * The whole transition graph, replaced.
+     *
+     * Every edge is checked against this pipeline's own stages first, and nothing is written until they all
+     * pass: half a graph is a pipeline that routes work into a dead end.
+     */
+    async putTransitions(companyId: string, pipelineId: string, transitions: PipelineTransition[]): Promise<Pipeline> {
+      await loadPipelineRow(companyId, pipelineId);
+      const stages = await db.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId));
+      const known = new Set(stages.map((row) => row.id));
+      for (const edge of transitions) {
+        if (!known.has(edge.fromStageId) || !known.has(edge.toStageId)) throw new ValidationError("A transition must join two stages of this pipeline", { field: "transitions" });
+        if (edge.fromStageId === edge.toStageId) throw new ValidationError("A stage cannot follow itself", { field: "transitions" });
+      }
+      await db.transaction(async (tx) => {
+        await tx.delete(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, pipelineId));
+        if (transitions.length > 0) {
+          await tx.insert(pipelineTransitions).values(
+            transitions.map((edge) => ({ companyId, pipelineId, fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
+          );
+        }
+      });
+      return onePipeline(companyId, pipelineId);
+    },
+
+    /** Per stage: how many are open, how long the oldest has waited, how many are late and how many are stuck. */
+    async health(companyId: string, pipelineId: string): Promise<PipelineHealth> {
+      await loadPipelineRow(companyId, pipelineId);
+      const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId)).orderBy(asc(pipelineStages.position));
+      const openCases = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.pipelineId, pipelineId), eq(cases.status, "open")));
+      const blocked = await db
+        .select({ caseId: caseBlockers.caseId })
+        .from(caseBlockers)
+        .where(and(eq(caseBlockers.companyId, companyId), isNull(caseBlockers.resolvedAt)));
+      const blockedIds = new Set(blocked.map((row) => row.caseId));
+      const at = now();
+      return {
+        pipelineId,
+        stages: stages.map((stage) => {
+          const here = openCases.filter((row) => row.stageId === stage.id);
+          const entered = here.map((row) => row.enteredStageAt).filter((value): value is Date => value !== null);
+          const oldest = entered.sort((a, b) => a.getTime() - b.getTime())[0];
+          const sla = stage.slaMinutes;
+          const overdue = sla === null ? 0 : here.filter((row) => row.enteredStageAt !== null && at.getTime() - row.enteredStageAt.getTime() > sla * 60_000).length;
+          return {
+            stageId: stage.id,
+            stageName: stage.name,
+            openCount: here.length,
+            oldestEnteredAt: oldest?.toISOString() ?? null,
+            overdueCount: overdue,
+            blockedCount: here.filter((row) => blockedIds.has(row.id)).length,
+          };
+        }),
+      };
+    },
+
+    /**
+     * The cases that need somebody, and why.
+     *
+     * Three reasons, in the order they matter: blocked (something is in the way), overdue (it has sat longer
+     * than the stage says it should) and unclaimed (nobody has picked it up in a stage that has an owner).
+     * A case can be all three; it is listed under the first, because a reader acting on it acts once.
+     */
+    async attention(companyId: string, pipelineId?: string): Promise<CaseAttention> {
+      await requireCompany(companyId);
+      const conditions = [eq(cases.companyId, companyId), eq(cases.status, "open")];
+      if (pipelineId) conditions.push(eq(cases.pipelineId, pipelineId));
+      const rows = await db.select().from(cases).where(and(...conditions));
+      if (rows.length === 0) return { items: [] };
+      const stageRows = await db.select().from(pipelineStages).where(eq(pipelineStages.companyId, companyId));
+      const stageById = new Map(stageRows.map((row) => [row.id, row]));
+      const blockers = await db
+        .select()
+        .from(caseBlockers)
+        .where(and(eq(caseBlockers.companyId, companyId), isNull(caseBlockers.resolvedAt), inArray(caseBlockers.caseId, rows.map((row) => row.id))));
+      const oldestBlocker = new Map<string, Date>();
+      for (const blocker of blockers) {
+        const current = oldestBlocker.get(blocker.caseId);
+        if (!current || blocker.since < current) oldestBlocker.set(blocker.caseId, blocker.since);
+      }
+      const assembled = await assembleCases(companyId, rows);
+      const byId = new Map(assembled.map((row) => [row.id, row]));
+      const at = now();
+      const items: CaseAttention["items"] = [];
+      for (const row of rows) {
+        const subject = byId.get(row.id);
+        if (!subject) continue;
+        const stage = row.stageId ? stageById.get(row.stageId) : undefined;
+        const blockedSince = oldestBlocker.get(row.id);
+        if (blockedSince) {
+          items.push({ case: subject, reason: "blocked", since: blockedSince.toISOString() });
+          continue;
+        }
+        if (stage?.slaMinutes && row.enteredStageAt && at.getTime() - row.enteredStageAt.getTime() > stage.slaMinutes * 60_000) {
+          items.push({ case: subject, reason: "overdue", since: row.enteredStageAt.toISOString() });
+          continue;
+        }
+        if (stage?.ownerAgentId && row.claimedByAgentId === null) {
+          items.push({ case: subject, reason: "unclaimed", since: (row.enteredStageAt ?? row.createdAt).toISOString() });
+        }
+      }
+      return { items: items.sort((a, b) => a.since.localeCompare(b.since)) };
+    },
+
+    // ---- cases ----
+
+    async listCases(companyId: string, query: { pipelineId?: string; stageId?: string; status?: Case["status"] | "all"; claimed?: boolean; parentCaseId?: string | null } = {}): Promise<Case[]> {
+      await requireCompany(companyId);
+      const conditions = [eq(cases.companyId, companyId)];
+      if (query.pipelineId) conditions.push(eq(cases.pipelineId, query.pipelineId));
+      if (query.stageId) conditions.push(eq(cases.stageId, query.stageId));
+      if (query.status && query.status !== "all") conditions.push(eq(cases.status, query.status));
+      if (query.claimed === true) conditions.push(ne(cases.claimedByAgentId, sql`null`));
+      if (query.claimed === false) conditions.push(isNull(cases.claimedByAgentId));
+      if (query.parentCaseId === null) conditions.push(isNull(cases.parentCaseId));
+      else if (query.parentCaseId) conditions.push(eq(cases.parentCaseId, query.parentCaseId));
+      const rows = await db.select().from(cases).where(and(...conditions)).orderBy(desc(cases.createdAt)).limit(200);
+      return assembleCases(companyId, rows);
+    },
+
+    getCase: oneCase,
+
+    /**
+     * Filing a case.
+     *
+     * A case with a pipeline enters its first stage and that stage's automation runs. The intake answers are
+     * checked against the pipeline's form first: a case missing a required answer is one nobody can work.
+     */
+    async createCase(companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<Case> {
+      await requireCompany(companyId);
+      let firstStage: StageRow | undefined;
+      let form: IntakeField[] = [];
+      if (input.pipelineId) {
+        const pipeline = await loadPipelineRow(companyId, input.pipelineId);
+        if (!pipeline.enabled) throw new ConflictError("That pipeline is turned off", { field: "pipelineId" });
+        form = (pipeline.intakeForm as IntakeField[] | null) ?? [];
+        const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipeline.id)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+        firstStage = stages[0];
+        if (!firstStage) throw new ConflictError("That pipeline has no stages yet", { field: "pipelineId" });
+      }
+      validateFields(form, input.fields);
+      // Answers the form does not ask for are dropped rather than refused; see `validateFields`.
+      const kept = form.length === 0 ? input.fields : Object.fromEntries(form.map((field) => [field.key, input.fields[field.key]]).filter(([, value]) => value !== undefined));
+      if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId);
+
+      const id = newId();
+      await db.transaction(async (tx) => {
+        const identifier = await allocateIdentifier(tx, companyId, input.pipelineId);
+        await tx.insert(cases).values({
+          id,
+          companyId,
+          pipelineId: input.pipelineId,
+          stageId: firstStage?.id ?? null,
+          identifier,
+          title: input.title.trim(),
+          description: input.description,
+          fields: kept,
+          priority: input.priority,
+          parentCaseId: input.parentCaseId,
+          enteredStageAt: firstStage ? now() : null,
+          createdByKind: actor?.kind ?? null,
+          createdById: actor?.id ?? null,
+        });
+        if (input.labelIds.length > 0) await tx.insert(caseLabels).values(input.labelIds.map((labelId) => ({ caseId: id, labelId })));
+        await record(tx, companyId, id, "created", { identifier, stageId: firstStage?.id ?? null }, actor);
+      });
+      // Outside the transaction: the automation makes a task, and a task's creation enqueues a wake.
+      if (firstStage) await runAutomation(companyId, id, firstStage, actor);
+      return oneCase(companyId, id);
+    },
+
+    async patchCase(companyId: string, caseId: string, input: CasePatch, actor: RequestActor | null): Promise<Case> {
+      const row = await loadCaseRow(companyId, caseId);
+      const changes: Record<string, unknown> = { updatedAt: now() };
+      if (input.title !== undefined) changes.title = input.title.trim();
+      if (input.description !== undefined) changes.description = input.description;
+      if (input.priority !== undefined) changes.priority = input.priority;
+      if (input.parentCaseId !== undefined) {
+        if (input.parentCaseId === caseId) throw new ValidationError("A case cannot be its own parent", { field: "parentCaseId" });
+        if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId);
+        changes.parentCaseId = input.parentCaseId;
+      }
+      if (input.fields !== undefined) {
+        const pipeline = row.pipelineId ? await loadPipelineRow(companyId, row.pipelineId) : null;
+        const form = (pipeline?.intakeForm as IntakeField[] | null) ?? [];
+        validateFields(form, input.fields);
+        changes.fields = input.fields;
+      }
+      await db.update(cases).set(changes).where(eq(cases.id, caseId));
+      void actor;
+      return oneCase(companyId, caseId);
+    },
+
+    async removeCase(companyId: string, caseId: string): Promise<void> {
+      const deleted = await db.delete(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).returning({ id: cases.id });
+      if (deleted.length === 0) throw new NotFoundError("Case not found", { caseId });
+    },
+
+    /**
+     * Claiming, which is how two agents do not both pick up the same case.
+     *
+     * One conditional UPDATE: the claim is taken only if nobody holds it, so two claims arriving together
+     * end with one winner and one refusal rather than with the second overwriting the first.
+     */
+    async claim(companyId: string, caseId: string, agentId: string, actor: RequestActor | null): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      const claimed = await db
+        .update(cases)
+        .set({ claimedByAgentId: agentId, claimedAt: now(), updatedAt: now() })
+        .where(and(eq(cases.companyId, companyId), eq(cases.id, caseId), isNull(cases.claimedByAgentId)))
+        .returning({ id: cases.id });
+      if (claimed.length === 0) throw new ConflictError("Somebody else is already on that case", { caseId });
+      await db.transaction((tx) => record(tx, companyId, caseId, "claimed", { agentId }, actor));
+      return oneCase(companyId, caseId);
+    },
+
+    async release(companyId: string, caseId: string, actor: RequestActor | null): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      await db.update(cases).set({ claimedByAgentId: null, claimedAt: null, updatedAt: now() }).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId)));
+      await db.transaction((tx) => record(tx, companyId, caseId, "released", {}, actor));
+      return oneCase(companyId, caseId);
+    },
+
+    /**
+     * Moving a case to the next stage — the invariant this whole workstream is about.
+     *
+     * The move is legal only if somebody drew the edge. The refusal names the stages rather than their ids,
+     * because "Triage cannot go straight to Done" is something a person can act on and
+     * "no transition 4f3c… → 91ab…" is not.
+     */
+    async transition(companyId: string, caseId: string, toStageId: string, note: string, actor: RequestActor | null): Promise<Case> {
+      const row = await loadCaseRow(companyId, caseId);
+      if (!row.pipelineId || !row.stageId) throw new ConflictError("That case is not in a pipeline", { caseId });
+      if (row.status !== "open") throw new ConflictError("That case is already finished", { status: row.status });
+      const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, row.pipelineId));
+      const from = stages.find((stage) => stage.id === row.stageId);
+      const to = stages.find((stage) => stage.id === toStageId);
+      if (!to) throw new NotFoundError("Stage not found in this pipeline", { stageId: toStageId });
+      const [edge] = await db
+        .select()
+        .from(pipelineTransitions)
+        .where(and(eq(pipelineTransitions.pipelineId, row.pipelineId), eq(pipelineTransitions.fromStageId, row.stageId), eq(pipelineTransitions.toStageId, toStageId)))
+        .limit(1);
+      if (!edge) throw new ValidationError(`${from?.name ?? "That stage"} does not lead to ${to.name}`, { field: "toStageId", fromStage: from?.name ?? null, toStage: to.name });
+
+      await db.transaction(async (tx) => {
+        await tx.update(cases).set({ stageId: toStageId, enteredStageAt: now(), updatedAt: now() }).where(eq(cases.id, caseId));
+        await record(tx, companyId, caseId, "transitioned", { fromStageId: row.stageId, toStageId, fromStage: from?.name ?? null, toStage: to.name, note }, actor);
+      });
+      await runAutomation(companyId, caseId, to, actor);
+      return oneCase(companyId, caseId);
+    },
+
+    /** Where it may go from here. The same edges the transition checks, so the two cannot disagree. */
+    async suggestTransitions(companyId: string, caseId: string): Promise<{ stageId: string; stageName: string; requiresApproval: boolean }[]> {
+      return (await oneCase(companyId, caseId)).nextStages;
+    },
+
+    async resolve(companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<Case> {
+      const row = await loadCaseRow(companyId, caseId);
+      if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
+      await db.transaction(async (tx) => {
+        await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
+        await record(tx, companyId, caseId, "resolved", { resolution }, actor);
+      });
+      return oneCase(companyId, caseId);
+    },
+
+    async reopen(companyId: string, caseId: string, actor: RequestActor | null): Promise<Case> {
+      const row = await loadCaseRow(companyId, caseId);
+      if (row.status === "open") throw new ConflictError("That case is already open", { caseId });
+      await db.transaction(async (tx) => {
+        await tx.update(cases).set({ status: "open", resolvedAt: null, updatedAt: now() }).where(eq(cases.id, caseId));
+        await record(tx, companyId, caseId, "reopened", {}, actor);
+      });
+      return oneCase(companyId, caseId);
+    },
+
+    async events(companyId: string, caseId: string): Promise<CaseEvent[]> {
+      await loadCaseRow(companyId, caseId);
+      const rows = await db.select().from(caseEvents).where(eq(caseEvents.caseId, caseId)).orderBy(asc(caseEvents.createdAt));
+      return rows.map(toEvent);
+    },
+
+    async note(companyId: string, caseId: string, body: string, actor: RequestActor | null): Promise<CaseEvent[]> {
+      await loadCaseRow(companyId, caseId);
+      await db.transaction((tx) => record(tx, companyId, caseId, "note", { body }, actor));
+      return service.events(companyId, caseId);
+    },
+
+    async blockers(companyId: string, caseId: string): Promise<CaseBlocker[]> {
+      await loadCaseRow(companyId, caseId);
+      const rows = await db.select().from(caseBlockers).where(eq(caseBlockers.caseId, caseId)).orderBy(desc(caseBlockers.since));
+      return rows.map(toBlocker);
+    },
+
+    async block(companyId: string, caseId: string, input: CaseBlockerCreate, actor: RequestActor | null): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      const id = newId();
+      await db.transaction(async (tx) => {
+        await tx.insert(caseBlockers).values({ id, companyId, caseId, cause: input.cause, detail: input.detail, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+        await record(tx, companyId, caseId, "blocked", { blockerId: id, cause: input.cause, detail: input.detail }, actor);
+      });
+      return oneCase(companyId, caseId);
+    },
+
+    async unblock(companyId: string, caseId: string, blockerId: string, actor: RequestActor | null): Promise<Case> {
+      const resolved = await db
+        .update(caseBlockers)
+        .set({ resolvedAt: now() })
+        .where(and(eq(caseBlockers.companyId, companyId), eq(caseBlockers.caseId, caseId), eq(caseBlockers.id, blockerId), isNull(caseBlockers.resolvedAt)))
+        .returning({ id: caseBlockers.id, cause: caseBlockers.cause });
+      const cleared = resolved[0];
+      if (!cleared) throw new NotFoundError("Blocker not found, or already cleared", { blockerId });
+      await db.transaction((tx) => record(tx, companyId, caseId, "unblocked", { blockerId, cause: cleared.cause }, actor));
+      return oneCase(companyId, caseId);
+    },
+
+    /** The whole set, like a task's labels: an add-and-remove pair would make two requests disagree. */
+    async putLabels(companyId: string, caseId: string, labelIds: string[]): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      if (labelIds.length > 0) {
+        const known = await db.select({ id: labels.id }).from(labels).where(and(eq(labels.companyId, companyId), inArray(labels.id, labelIds)));
+        if (known.length !== new Set(labelIds).size) throw new NotFoundError("One of those labels is not in this company", { field: "labelIds" });
+      }
+      await db.transaction(async (tx) => {
+        await tx.delete(caseLabels).where(eq(caseLabels.caseId, caseId));
+        if (labelIds.length > 0) await tx.insert(caseLabels).values([...new Set(labelIds)].map((labelId) => ({ caseId, labelId })));
+      });
+      return oneCase(companyId, caseId);
+    },
+
+    async linkTask(companyId: string, caseId: string, taskId: string, role: "work" | "output", actor: RequestActor | null): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+      if (!task) throw new NotFoundError("Task not found in this company", { taskId });
+      await db.transaction(async (tx) => {
+        await tx.insert(caseTaskLinks).values({ caseId, taskId, role }).onConflictDoUpdate({ target: [caseTaskLinks.caseId, caseTaskLinks.taskId], set: { role } });
+        await record(tx, companyId, caseId, "linked", { taskId, role }, actor);
+      });
+      return oneCase(companyId, caseId);
+    },
+
+    async unlinkTask(companyId: string, caseId: string, taskId: string, actor: RequestActor | null): Promise<Case> {
+      await loadCaseRow(companyId, caseId);
+      const removed = await db.delete(caseTaskLinks).where(and(eq(caseTaskLinks.caseId, caseId), eq(caseTaskLinks.taskId, taskId))).returning({ taskId: caseTaskLinks.taskId });
+      if (removed.length === 0) throw new NotFoundError("That task is not linked to this case", { taskId });
+      await db.transaction((tx) => record(tx, companyId, caseId, "unlinked", { taskId }, actor));
+      return oneCase(companyId, caseId);
+    },
+
+    /** One level: the case and its children, each saying how many of its own it has. */
+    async tree(companyId: string, caseId: string): Promise<CaseTree> {
+      const root = await oneCase(companyId, caseId);
+      const rows = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.parentCaseId, caseId))).orderBy(asc(cases.createdAt));
+      const children = await assembleCases(companyId, rows);
+      return { root, children: children.map((child) => ({ case: child, childCount: child.childCount })) };
+    },
+
+    /**
+     * Where the whole thing stands.
+     *
+     * Counts the case and its children together, because "is this done" about a case with children is a
+     * question about all of them — a parent marked resolved over two open children is the answer nobody
+     * wants.
+     */
+    async rollup(companyId: string, caseId: string): Promise<CaseRollup> {
+      const root = await loadCaseRow(companyId, caseId);
+      const children = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.parentCaseId, caseId)));
+      const all = [root, ...children];
+      const blocked = await db
+        .select({ caseId: caseBlockers.caseId })
+        .from(caseBlockers)
+        .where(and(eq(caseBlockers.companyId, companyId), isNull(caseBlockers.resolvedAt), inArray(caseBlockers.caseId, all.map((row) => row.id))));
+      const open = all.filter((row) => row.status === "open").length;
+      return {
+        caseId,
+        status: root.status,
+        total: all.length,
+        open,
+        resolved: all.filter((row) => row.status === "resolved").length,
+        blocked: new Set(blocked.map((row) => row.caseId)).size,
+        allDone: open === 0,
+      };
+    },
+
+    /**
+     * Everything an agent needs to work the case, in one read.
+     *
+     * The alternative is six requests from a harness paying by the token for each, and a prompt assembled
+     * from six answers that may not agree with each other.
+     */
+    async contextPack(companyId: string, caseId: string): Promise<CaseContextPack> {
+      const subject = await oneCase(companyId, caseId);
+      const [pipelineRow] = subject.pipelineId ? await db.select().from(pipelines).where(eq(pipelines.id, subject.pipelineId)).limit(1) : [];
+      const docs = await db
+        .select({ id: documents.id, key: documents.key, title: documents.title })
+        .from(documents)
+        .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "case"), eq(documents.ownerId, caseId)));
+      const childRows = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.parentCaseId, caseId))).orderBy(asc(cases.createdAt));
+      return {
+        case: subject,
+        pipeline: pipelineRow
+          ? { key: pipelineRow.key, name: pipelineRow.name, stageName: subject.stageName, nextStages: subject.nextStages.map((stage) => stage.stageName) }
+          : null,
+        events: await service.events(companyId, caseId),
+        documents: docs,
+        children: childRows.map((row) => ({ id: row.id, identifier: row.identifier, title: row.title, status: row.status })),
+      };
+    },
+
+    // ---- automation ----
+
+    async automationExecutions(companyId: string, caseId: string): Promise<AutomationExecution[]> {
+      await loadCaseRow(companyId, caseId);
+      const rows = await db
+        .select({ execution: pipelineAutomationExecutions, stageName: pipelineStages.name, taskIdentifier: tasks.identifier })
+        .from(pipelineAutomationExecutions)
+        .leftJoin(pipelineStages, eq(pipelineStages.id, pipelineAutomationExecutions.stageId))
+        .leftJoin(tasks, eq(tasks.id, pipelineAutomationExecutions.taskId))
+        .where(eq(pipelineAutomationExecutions.caseId, caseId))
+        .orderBy(desc(pipelineAutomationExecutions.createdAt));
+      return rows.map((row) => ({
+        id: row.execution.id,
+        stageId: row.execution.stageId,
+        stageName: row.stageName,
+        outcome: row.execution.outcome,
+        detail: row.execution.detail,
+        taskId: row.execution.taskId,
+        taskIdentifier: row.taskIdentifier,
+        attempt: row.execution.attempt,
+        createdAt: row.execution.createdAt.toISOString(),
+      }));
+    },
+
+    /**
+     * Try a failed automation again.
+     *
+     * Only a failure is retryable: a `skipped` attempt did the right thing and an attempt that `ran` already
+     * made the task, so retrying either would be making a second task nobody asked for.
+     */
+    async retryAutomation(companyId: string, caseId: string, executionId: string, actor: RequestActor | null): Promise<AutomationExecution[]> {
+      const [execution] = await db
+        .select()
+        .from(pipelineAutomationExecutions)
+        .where(and(eq(pipelineAutomationExecutions.companyId, companyId), eq(pipelineAutomationExecutions.caseId, caseId), eq(pipelineAutomationExecutions.id, executionId)))
+        .limit(1);
+      if (!execution) throw new NotFoundError("Automation attempt not found", { executionId });
+      if (execution.outcome !== "failed") throw new ConflictError("Only a failed attempt can be retried", { outcome: execution.outcome });
+      const [stage] = execution.stageId ? await db.select().from(pipelineStages).where(eq(pipelineStages.id, execution.stageId)).limit(1) : [];
+      await runAutomation(companyId, caseId, stage, actor, execution.attempt + 1);
+      return service.automationExecutions(companyId, caseId);
+    },
+
+    /** Run the current stage's automation again, whatever happened last time. The operator asked for it. */
+    async rerunStage(companyId: string, caseId: string, actor: RequestActor | null): Promise<AutomationExecution[]> {
+      const row = await loadCaseRow(companyId, caseId);
+      const [stage] = row.stageId ? await db.select().from(pipelineStages).where(eq(pipelineStages.id, row.stageId)).limit(1) : [];
+      const attempts = await db
+        .select({ attempt: pipelineAutomationExecutions.attempt })
+        .from(pipelineAutomationExecutions)
+        .where(and(eq(pipelineAutomationExecutions.caseId, caseId), row.stageId ? eq(pipelineAutomationExecutions.stageId, row.stageId) : isNull(pipelineAutomationExecutions.stageId)))
+        .orderBy(desc(pipelineAutomationExecutions.attempt))
+        .limit(1);
+      await runAutomation(companyId, caseId, stage, actor, (attempts[0]?.attempt ?? 0) + 1);
+      return service.automationExecutions(companyId, caseId);
+    },
+
+    /**
+     * The review queue: every open case sitting in a stage nobody has claimed, across every pipeline.
+     *
+     * Paperclip has a page for this because it is the question a person opens the product to answer — what
+     * is waiting for me — and it is not answerable from any one pipeline's page.
+     */
+    async reviewQueue(companyId: string): Promise<Case[]> {
+      await requireCompany(companyId);
+      const rows = await db
+        .select()
+        .from(cases)
+        .where(and(eq(cases.companyId, companyId), eq(cases.status, "open"), isNull(cases.claimedByAgentId)))
+        .orderBy(asc(cases.enteredStageAt), asc(cases.createdAt))
+        .limit(200);
+      return assembleCases(companyId, rows);
+    },
+  };
+  return service;
+}
+
+export type PipelineService = ReturnType<typeof createPipelineService>;

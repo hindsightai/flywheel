@@ -172,6 +172,40 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "documents/{id}/annotations/{annotationId}", "tasks:write"],
   ["DELETE", "documents/{id}/annotations/{annotationId}", "tasks:write"],
   ["POST", "documents/{id}/annotations/{annotationId}/comments", "tasks:write"],
+  /**
+   * Cases and pipelines: filing and working a case is work; the pipeline's shape is configuration.
+   *
+   * A pipeline's stages, its transition graph and its intake form decide how every case routes, so they are
+   * `company:configure` — changing them changes what happens to work nobody has looked at yet. Everything
+   * about an individual case is `tasks:write`, because a case is a piece of work: filing one, claiming it,
+   * moving it along an edge somebody already drew, and resolving it.
+   */
+  ["POST", "pipelines", "company:configure"],
+  ["PATCH", "pipelines/{id}", "company:configure"],
+  ["DELETE", "pipelines/{id}", "company:configure"],
+  ["POST", "pipelines/{id}/stages", "company:configure"],
+  ["PATCH", "pipelines/{id}/stages/{stageId}", "company:configure"],
+  ["DELETE", "pipelines/{id}/stages/{stageId}", "company:configure"],
+  ["PUT", "pipelines/{id}/transitions", "company:configure"],
+  ["POST", "pipelines/{id}/cases", "tasks:write"],
+  ["POST", "pipelines/{id}/cases/batch", "tasks:write"],
+  ["POST", "cases", "tasks:write"],
+  ["PATCH", "cases/{id}", "tasks:write"],
+  ["DELETE", "cases/{id}", "tasks:write"],
+  ["POST", "cases/{id}/claim", "tasks:write"],
+  ["POST", "cases/{id}/release", "tasks:write"],
+  ["POST", "cases/{id}/transition", "tasks:write"],
+  ["POST", "cases/{id}/resolve", "tasks:write"],
+  ["POST", "cases/{id}/reopen", "tasks:write"],
+  ["POST", "cases/{id}/notes", "tasks:write"],
+  ["POST", "cases/{id}/blockers", "tasks:write"],
+  ["DELETE", "cases/{id}/blockers/{blockerId}", "tasks:write"],
+  ["PUT", "cases/{id}/labels", "tasks:write"],
+  ["PUT", "cases/{id}/tasks", "tasks:write"],
+  ["DELETE", "cases/{id}/tasks/{taskId}", "tasks:write"],
+  /** Re-running an automation makes a task, which is the same authority as making one by hand. */
+  ["POST", "cases/{id}/automation/rerun", "tasks:write"],
+  ["POST", "cases/{id}/automation/{executionId}/retry", "tasks:write"],
   ["POST", "routines", "tasks:write"],
   ["PATCH", "routines/{id}", "tasks:write"],
   ["DELETE", "routines/{id}", "tasks:write"],
