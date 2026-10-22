@@ -37,7 +37,9 @@
     "secrets": "Secrets",
     "settings": "Settings",
     "expand": "Expand sidebar",
-    "collapse": "Collapse sidebar"
+    "collapse": "Collapse sidebar",
+    "running": "{count, plural, one {1 running} other {# running}}",
+    "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}"
   },
   "palette": {
     "open": "Search",

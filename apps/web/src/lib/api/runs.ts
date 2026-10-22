@@ -56,11 +56,18 @@ export function useRuns(companyId: string, filters: RunFilters = {}) {
   return useQuery({ queryKey: queryKeys.runs(companyId, filters), queryFn: ({ signal }) => fetchRuns(companyId, filters, undefined, signal) });
 }
 
-/** Refetches every 5 s while anything is live, and every 15 s while nothing is: a run the runtime starts on its own has to show up without a reload. */
-export function useLiveRuns(companyId: string) {
+/**
+ * Refetches every 5 s while anything is live, and every 15 s while nothing is: a run the runtime starts on its
+ * own has to show up without a reload.
+ *
+ * `enabled` because this is now called from the sidebar, which renders before the slug has resolved to a company
+ * — and a query that is not gated fires at `/companies//runs/live` on every page load.
+ */
+export function useLiveRuns(companyId: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.liveRuns(companyId),
     queryFn: ({ signal }) => fetchLiveRuns(companyId, signal),
+    enabled: options.enabled ?? true,
     refetchInterval: (query) => (query.state.data ? (query.state.data.items.length > 0 ? 5000 : 15000) : false),
   });
 }

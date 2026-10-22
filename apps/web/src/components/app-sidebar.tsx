@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { companyHref, NAV_ITEMS, type NavGroup, type NavItem } from "@/components/nav-items";
+import { RunningSignal } from "@/components/running-signal";
 
 const STORAGE_KEY = "hos-sidebar";
 
@@ -17,7 +18,7 @@ const STORAGE_KEY = "hos-sidebar";
  * Every section is still a link and names itself through its `title`; the expanded labels, the group headings and the
  * collapse control appear at the widths where the preference can change anything.
  */
-export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: number | undefined }) {
+export function AppSidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; inboxCount?: number | undefined; runningCount?: number | undefined }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
@@ -80,6 +81,12 @@ export function AppSidebar({ slug, inboxCount }: { slug: string; inboxCount?: nu
         {group("work")}
         {group("company", t("companySection"))}
         <div className="flex-1" />
+        {/*
+          Above the system group rather than beside a nav item: it is not a place to go, it is the state of the
+          company, and pinning it to the bottom of the nav puts it where the eye already rests after reading the
+          list. It disappears entirely when nothing is running.
+        */}
+        <RunningSignal slug={slug} count={runningCount} collapsed={collapsed} />
         {group("system")}
       </nav>
       {/* The preference only changes anything from `md` up, so the control that sets it lives there. */}
