@@ -138,6 +138,9 @@ export const backupStatus = hos.enum("backup_status", ["running", "succeeded", "
 export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist", "muted"]);
 export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal"]);
 
+// ---- P6b W4 labels, attachments, folders, assets ----
+export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -2825,4 +2828,140 @@ export const resourceMemberships = hos.table(
     primaryKey({ columns: [t.companyId, t.userId, t.resourceKind, t.resourceId] }),
     index("resource_memberships_resource_idx").on(t.companyId, t.resourceKind, t.resourceId),
   ],
+);
+
+
+// ---- P6b W4: labels, attachments, folders and the bytes behind them ----
+
+/** A name and a colour, unique per company. The colour is a token name, not a hex value — see the check. */
+export const labels = hos.table(
+  "labels",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    /**
+     * One of the design system's own names rather than a hex value.
+     *
+     * A free-text colour is how a product ends up with forty near-identical greens, none of which survive a
+     * theme change — and this product has a dark theme that a stored `#16a34a` would ignore.
+     */
+    color: text("color").notNull().default("neutral"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("labels_company_name_uq").on(t.companyId, sql`lower(${t.name})`),
+    check("labels_color", sql`${t.color} in ('neutral', 'info', 'success', 'warning', 'danger', 'primary')`),
+  ],
+);
+
+export const taskLabels = hos.table(
+  "task_labels",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    labelId: uuid("label_id")
+      .notNull()
+      .references(() => labels.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.labelId] }), index("task_labels_label_idx").on(t.labelId)],
+);
+
+/**
+ * The bytes: one row per stored file, whatever points at it.
+ *
+ * `sha256` is the content, and `object_key` is where it is. They are separate because two uploads of the
+ * same file are one set of bytes and two assets — deduplicating them would mean deleting one attachment
+ * silently emptied another.
+ *
+ * `provider` is where the bytes live (`local` today). Nothing here is ever served from a path a client
+ * supplies: a request names an asset id, and the server resolves the key.
+ */
+export const assets = hos.table(
+  "assets",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull().default("local"),
+    objectKey: text("object_key").notNull(),
+    contentType: text("content_type").notNull(),
+    byteSize: bigint("byte_size", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    /** What the uploader called it. Rendered as a label, never used to build a path. */
+    originalFilename: text("original_filename"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("assets_company_object_key_uq").on(t.companyId, t.objectKey),
+    index("assets_company_created_idx").on(t.companyId, t.createdAt),
+    actorPair("assets_created_by_pair", t.createdByKind, t.createdById),
+  ],
+);
+
+/** An asset shown on a task, optionally under one comment. One asset belongs to one attachment. */
+export const taskAttachments = hos.table(
+  "task_attachments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "cascade" })
+      .unique(),
+    commentId: uuid("comment_id").references(() => taskComments.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("task_attachments_task_idx").on(t.companyId, t.taskId)],
+);
+
+/**
+ * A place to put things, per company, nested.
+ *
+ * `parent_id` restricts rather than cascades on delete: deleting a folder that still holds folders should
+ * fail loudly, not take an unknown amount of somebody's filing with it. The service empties first.
+ *
+ * `system_key` marks the ones the product makes and nobody may delete — "My tasks" and the like.
+ */
+export const folders = hos.table(
+  "folders",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    kind: folderKind("kind").notNull(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => folders.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    systemKey: text("system_key"),
+    position: integer("position").notNull().default(0),
+    /** Whose folder it is, when it is somebody's rather than the company's. */
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("folders_company_kind_slug_uq").on(t.companyId, t.kind, t.slug),
+    index("folders_company_kind_position_idx").on(t.companyId, t.kind, t.position),
+  ],
+);
+
+/** What is in a folder. A thing can be in one folder per kind, which is what the primary key says. */
+export const folderItems = hos.table(
+  "folder_items",
+  {
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => folders.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.folderId, t.itemId] }), index("folder_items_item_idx").on(t.itemId)],
 );

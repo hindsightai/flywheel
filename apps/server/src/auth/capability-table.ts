@@ -99,6 +99,18 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "tasks/{id}/dismiss", "company:read"],
   ["PUT", "users/me/inbox-agent-policy", "company:read"],
   ["PUT", "resource-memberships/me/{resourceKind}/{resourceId}", "company:read"],
+  // P6b W4. Labels and folders are how the company files its work, so they move with the work itself; an
+  // upload is a write to the company's own storage and needs the same.
+  ["POST", "labels", "tasks:write"],
+  ["DELETE", "labels/{labelId}", "tasks:write"],
+  ["PUT", "tasks/{id}/labels", "tasks:write"],
+  ["POST", "assets", "tasks:write"],
+  ["POST", "tasks/{id}/attachments", "tasks:write"],
+  ["DELETE", "tasks/{id}/attachments/{attachmentId}", "tasks:write"],
+  ["POST", "folders", "tasks:write"],
+  ["PATCH", "folders/{id}", "tasks:write"],
+  ["DELETE", "folders/{id}", "tasks:write"],
+  ["POST", "folders/items/move", "tasks:write"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],

@@ -113,4 +113,11 @@ export const queryKeys = {
   attention: (companyId: string) => ["company", companyId, "attention"] as const,
   inboxAgentPolicy: (companyId: string) => ["company", companyId, "inbox-agent-policy"] as const,
   announcements: ["announcements"] as const,
+  // P6b W4: labels, attachments and folders.
+  labels: (companyId: string) => ["company", companyId, "labels"] as const,
+  taskLabels: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "labels"] as const,
+  taskAttachments: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "attachments"] as const,
+  /** The prefix of every folder kind, so one invalidation refreshes all three. */
+  foldersRoot: (companyId: string) => ["company", companyId, "folders"] as const,
+  folders: (companyId: string, kind: string) => ["company", companyId, "folders", kind] as const,
 };
