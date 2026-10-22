@@ -1,0 +1,570 @@
+# P6b implementation plan — skills, plugins, routines, pipelines, auth, and every remaining surface
+
+> **For agentic workers:** this plan is executed task-by-task, in the written order. Steps use `- [ ]` so progress is
+> trackable across sessions. Nothing here may be reordered for convenience: the order is a dependency order, and the
+> first workstream changes a seam every later one reads.
+
+**Goal:** close every remaining row of `docs/superpowers/research/2026-10-19-paperclip-inventory.md` that P6b owns, so
+Hindsight-OS has real users and roles, skills, plugins, routines, cases and pipelines, decisions, and the remaining
+operator surfaces — at Paperclip's behaviour, under Hindsight's names, with no copied code, copy, assets or names.
+
+**Architecture:** unchanged. Hono + `@hono/zod-openapi` on the server, Zod 4 contracts in `@hindsight-os/shared` as
+the single source of truth, Drizzle on postgres.js in `@hindsight-os/db`, Next.js App Router + next-intl + TanStack
+Query in `apps/web`. Every new resource follows the existing shape: schema → migration → repo → service → route →
+shared contract → web hook → page → tests at each layer.
+
+**Tech stack additions (deliberately few):**
+- `node:crypto` `scrypt` for password hashing. No new auth dependency, no better-auth. Reason in Decisions.
+- `node:child_process` + the system `git` for skill sources. No git library.
+- No new runtime dependency for plugins: the host loads ESM modules the operator installed.
+
+---
+
+## Sizing, stated honestly before the work starts
+
+P6b is ~95 new tables on top of our 77, ~290 endpoints, and ~35 pages. It is larger than P5a, P5b and P6a combined.
+I am going to work it straight through in the order below and I will not stop at a convenient midpoint. But the
+quality bar this repository holds — a biting test for every property, every fix verified by breaking it — does not
+compress, so the honest statement is: **the order below is chosen so that whatever is finished is whole.** Each
+workstream ends on a green gate and a commit. If morning arrives at workstream 11, workstreams 1–10 are shipped
+features and not scaffolding, and the roadmap will say exactly where the line fell. I will not report a partial
+workstream as done.
+
+---
+
+## Cross-cutting rules (these bind every task below)
+
+1. **The exact-equality catalogues are the drift defence, and they grow with every migration.**
+   - `EXPECTED_TABLES` in `packages/db/src/migrate.test.ts` — currently 77 entries; every new table is added here in
+     the same commit that adds it.
+   - The OpenAPI **paths** list *and* the **component-name** list in `apps/server/src/routes/openapi.test.ts`, both
+     sorted. Every new route lands in both.
+   - The message-code ↔ `apps/web/messages/en.json` equality tests. The server composes no operator-facing prose: it
+     returns a code plus params and the web renders it.
+2. **A test that passes with the fix removed is not evidence.** Every behavioural claim in this plan is verified by
+   deleting the implementation line, watching the named test fail, and restoring from a byte-identical backup copy —
+   **never `git checkout`**, which has already destroyed uncommitted work once in this project.
+3. **CHECK constraints are rewritten, not appended.** Four of the five cross-branch defects in P5b were a constraint
+   that lost values because two changes each rewrote the whole `CHECK (... IN (...))`. Every migration that touches
+   `member_role`, `invite_type`, or any new union **asserts the full value set afterwards** in `migrate.test.ts`.
+4. **Migration ordering.** The migrator applies journal entries whose `when` exceeds the newest already applied, not
+   journal order. After every batch of generated migrations run `node scripts/restamp-migrations.mjs` and re-run
+   `scripts/restamp-migrations.test.mjs`. Migrations in this plan start at **0026**.
+5. **Never `pnpm db:reset`.** Never kill a process I did not start. Never commit `.env`. Port 8888 only.
+6. **Shared-database hazard.** Suites run under an isolated `HOS_DATABASE_URL` base name; never mutate the tree while
+   a suite is running.
+7. **Every commit is authored by Chris Latimer `<chris.latimer@vectorize.io>` with no AI attribution of any kind.**
+8. **Hindsight stays invisible.** No bank id, scope tag, or the word "Hindsight" in product copy.
+9. **Only enhancements that remove a step.** A new required field, a new manual trigger, or a new naming decision is a
+   regression and does not ship.
+
+---
+
+## Decisions taken before starting (so they are not re-litigated at 3am)
+
+**D1 — Auth is hand-rolled on our own stack, not better-auth.** Paperclip uses better-auth with its own four tables
+and its own migration ownership. Adopting it would put a second migration authority next to Drizzle and fight the
+`EXPECTED_TABLES` equality catalogue that is this project's main drift defence. Parity is behavioural: sessions,
+sign-in, sign-out, invites, roles. We implement those in our idiom — `scrypt` from `node:crypto` (N=2^15, r=8, p=1,
+32-byte salt, timing-safe compare), an opaque 256-bit session token stored as a SHA-256 digest, an httpOnly,
+SameSite=Lax, Secure-when-not-localhost cookie. No password is ever logged, returned, or placed on a command line.
+
+**D2 — Local mode survives.** `CurrentUserResolver` in `apps/server/src/auth/current-user.ts` is already the seam
+(8 files, 20 call sites). It gains a session-reading implementation. When the instance has not been claimed, the
+local operator resolver still answers, so `pnpm dev` keeps working with no login and install-to-first-result stays
+one command. The first sign-in claims the instance and from then on the session resolver is authoritative.
+
+**D3 — Agent chat is a task, not a new entity.** Paperclip models a direct chat as an issue carrying
+`conversationAgentId`, `conversationUserId`, `conversationState`, gated on an experimental instance setting. We do the
+same with three columns on `tasks` and one flag, rather than a parallel message store that would need its own
+thread, attachments and read state.
+
+**D4 — Plugins load from a directory the operator controls, and their UI is served under a strict CSP.** A plugin is
+an ESM package with a manifest. The host never evaluates a string. Plugin UI is served from `/_plugins/:id/ui/*`
+with `default-src 'self'`, no inline script, and a per-plugin path prefix. Plugin database access is namespaced; a
+plugin cannot read another plugin's rows or any core table.
+
+**D5 — The decision model is optional and degrades to nothing.** `decision-models` picks an LLM for decision
+summarisation. With no model configured every endpoint still answers and the summary field is absent. No surface
+requires a model to function.
+
+**D6 — Shipped first-party skills are written fresh under Hindsight names.** Paperclip ships nine. We ship an
+equivalent set authored from the behaviour, never from its text.
+
+**D7 — Authority is role-shaped *and* resource-shaped, because Paperclip's is both.** The open question at the end of
+`docs/superpowers/research/2026-10-21-who-may-do-what.md` — role or resource — is answered by the specification
+rather than by preference: Paperclip carries `member_role` (role-shaped), `principal_permission_grants` (capability
+grants that add to a role) and `resource_memberships` (per-project, per-agent, per-document). All three are in this
+plan: the first two in W1, the third in W3.
+
+**D8 — P6b ships parity, not the separation-of-duties layer.** Scenarios 3, 8 and 9 of `who-may-do-what.md`
+(self-approval refusal, the person-through-agent intersection, per-person non-repudiation) are *beyond* Paperclip:
+in Paperclip any human may approve. Two of the three would also add a step, which this project's standing rule
+forbids. What W1 does deliver is the thing those scenarios are blocked on — a real acting user on every request and
+on every audit row, so the answer to "which person caused this" stops being "the one operator". The layer itself is
+written up at the end of W15 as the first item of a successor phase, with the acceptance criteria already in that
+document.
+
+---
+
+## Workstream order and why
+
+```
+W1  auth and identity            ← every later workstream reads the actor
+W2  instance                     ← needs instance admins
+W3  inbox, announcements, badges ← needs users and instance settings
+W4  labels, attachments, folders, assets
+W5  activity hub and timeline
+W6  artifacts and board chat
+W7  per-agent chat               ← needs W2's experimental flag and W4's attachments
+W8  status cards and summary slots
+W9  decisions, queues, triage, retention, models, training
+W10 routines
+W11 cases and pipelines          ← reads W10's automation and W9's decisions
+W12 skills                       ← reads W1's roles for policy
+W13 plugins                      ← the largest, and depends on W2, W4, W5
+W14 company export and import    ← must come last: it serialises everything above
+W15 review and close
+```
+
+---
+
+# W1 — Auth and identity
+
+**Tables (11 new, 1 widened, 1 extended).** Migration `0026_real_users.sql`.
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `user_credentials` | password per user | `user_id` PK, `password_hash`, `password_updated_at` |
+| `sessions` | opaque session tokens | `id`, `user_id`, `token_digest` unique, `expires_at`, `created_ip`, `user_agent`, `revoked_at` |
+| `verifications` | email / invite verification artefacts | `id`, `identifier`, `value_digest`, `expires_at`, `consumed_at` |
+| `invites` | `company_join` and `bootstrap_ceo` | `id`, `company_id` nullable, `type`, `email`, `role`, `token_digest`, `expires_at`, `accepted_at`, `accepted_by_user_id`, `revoked_at`, `created_by_user_id` |
+| `join_requests` | human / agent / both | `id`, `company_id`, `kind`, `requested_by_user_id`, `note`, `status`, `decided_at`, `decided_by_user_id` |
+| `instance_user_roles` | instance admins | `user_id`, `role` (`instance_admin`), PK both |
+| `principal_permission_grants` | per-member capability grants | `id`, `company_id`, `user_id`, `capability`, `granted_by_user_id`, `granted_at` |
+| `board_api_keys` | operator-scoped API keys | `id`, `user_id`, `company_id` nullable, `name`, `key_digest`, `last_four`, `last_used_at`, `revoked_at` |
+| `cli_auth_challenges` | device login | `id`, `code`, `user_code`, `status`, `user_id` nullable, `expires_at`, `approved_at`, `token_digest` |
+| `user_company_preferences` | last company, defaults | `user_id`, `company_id`, `preferences` jsonb |
+| `user_sidebar_preferences` | per-company sidebar state | `user_id`, `company_id`, `preferences` jsonb |
+
+**Widened:** `member_role` gains `operator` and `viewer` → `owner | admin | operator | viewer | member`. The
+migration **rewrites the whole constraint** and `migrate.test.ts` asserts all five values are accepted and a sixth
+is rejected.
+
+**Extended:** `users` gains `slug` (unique per instance, for `/u/:slug`), `email` becomes unique and not-null for
+real users, plus `title`, `bio`, `timezone`, `archived_at`, `last_seen_at`. The seeded local operator keeps working:
+its row gets a generated slug in the migration.
+
+**Endpoints (34).** New `apps/server/src/routes/auth.ts` and `apps/server/src/routes/access.ts`.
+
+```
+POST   /api/v1/auth/sign-in                      POST   /api/v1/auth/sign-out
+GET    /api/v1/auth/session                      POST   /api/v1/auth/password
+GET    /api/v1/me/profile                        PATCH  /api/v1/me/profile
+POST   /api/v1/bootstrap/claim
+GET    /api/v1/companies/{companyId}/members     PATCH  /api/v1/companies/{companyId}/members/{userId}
+POST   /api/v1/companies/{companyId}/members/{userId}/archive
+PATCH  /api/v1/companies/{companyId}/members/{userId}/grants
+GET    /api/v1/companies/{companyId}/user-directory
+POST   /api/v1/companies/{companyId}/invites     GET    /api/v1/companies/{companyId}/invites
+GET    /api/v1/invites/{token}                   POST   /api/v1/invites/{token}/accept
+POST   /api/v1/invites/{inviteId}/revoke
+GET    /api/v1/companies/{companyId}/join-requests
+POST   /api/v1/companies/{companyId}/join-requests/{requestId}/approve
+POST   /api/v1/companies/{companyId}/join-requests/{requestId}/reject
+GET    /api/v1/board-api-keys                    POST   /api/v1/board-api-keys
+DELETE /api/v1/board-api-keys/{keyId}
+GET    /api/v1/board-claim/{token}               POST   /api/v1/board-claim/{token}/claim
+POST   /api/v1/cli-auth/challenges               GET    /api/v1/cli-auth/challenges/{id}
+POST   /api/v1/cli-auth/challenges/{id}/approve  POST   /api/v1/cli-auth/challenges/{id}/cancel
+GET    /api/v1/cli-auth/me                       POST   /api/v1/cli-auth/revoke-current
+GET    /api/v1/admin/users                       POST   /api/v1/admin/users/{userId}/promote
+POST   /api/v1/admin/users/{userId}/demote
+GET    /api/v1/admin/users/{userId}/company-access
+PUT    /api/v1/admin/users/{userId}/company-access
+GET    /api/v1/companies/{companyId}/users/{userSlug}/profile
+```
+
+**Authorisation.** One module, `apps/server/src/auth/capabilities.ts`, holding the capability matrix from
+`docs/superpowers/research/2026-10-21-who-may-do-what.md`: role → capability set, plus per-user grants that add (never remove).
+Every route declares its capability; a single middleware enforces it. The matrix is a frozen object and the test
+asserts it exactly, so a silently widened role fails the suite.
+
+**Web pages (9).** `/auth` (sign-in), `/auth/claim` (first-run instance claim), `/c/[slug]/settings/members`,
+`/c/[slug]/settings/invites`, `/c/[slug]/settings/access`, `/c/[slug]/inbox/requests`, `/cli-auth`,
+`/board-claim/[token]`, `/u/[userSlug]`. Plus `/c/[slug]/settings/profile`.
+
+**The enhancement that removes a step:** accepting an invite signs the user in and lands them on the company's first
+actionable task, not on a login screen.
+
+**Tasks**
+
+- [ ] W1.1 Schema + migration 0026; restamp; `EXPECTED_TABLES` grows to 88; constraint test asserts all five roles.
+- [ ] W1.2 `packages/shared/src/api/auth.ts` Zod contracts; message codes added to `en.json` with equality test.
+- [ ] W1.3 `apps/server/src/auth/passwords.ts` (scrypt) + test: same password verifies, wrong fails, digest never
+      equals input, hashing twice yields different stored values.
+- [ ] W1.4 `apps/server/src/auth/sessions.ts` — mint, read, revoke, expire. Test: a revoked token resolves to nobody;
+      an expired one resolves to nobody; the raw token is never stored (assert the column holds a digest).
+- [ ] W1.5 `sessionResolver` added beside `localOperatorResolver`; the resolver chooses by whether the instance is
+      claimed. Test: unclaimed → local operator; claimed + no cookie → 401; claimed + cookie → that user.
+- [ ] W1.6 `capabilities.ts` + middleware + the frozen-matrix test.
+- [ ] W1.7 `routes/auth.ts` (sign-in/out/session/password/profile) + route tests.
+- [ ] W1.8 `routes/access.ts` part 1 — members, directory, grants, archive.
+- [ ] W1.9 `routes/access.ts` part 2 — invites (create, list, landing, accept, revoke) incl. `bootstrap_ceo`.
+- [ ] W1.10 `routes/access.ts` part 3 — join requests.
+- [ ] W1.11 `routes/access.ts` part 4 — board API keys, board claim.
+- [ ] W1.12 `routes/access.ts` part 5 — CLI device login challenges.
+- [ ] W1.13 `routes/admin.ts` — instance admins, user list, company access.
+- [ ] W1.14 Web: sign-in, claim, member/invite/access/profile pages, join-request queue, `/u/[slug]`, CLI auth,
+      board claim. Each with a Jest test that bites.
+- [ ] W1.15 **Toast eligibility, finally true.** `live-toasts.tsx` currently cannot answer "is this mine" because
+      there is one operator. Implement the server-side participation rule (creator, human assignee, comment author,
+      explicit `[Name](user://ID)` mention) in `apps/server/src/services/task-participation.ts`, surface it on the
+      event, and make the toast obey it. Remove the deferral comment and the roadmap note.
+- [ ] W1.16 Full gate; commit `feat(auth): real users, sessions, roles, invites and keys`.
+
+---
+
+# W2 — Instance
+
+**Tables (2).** Migration `0027_instance.sql`: `instance_settings` (singleton: `general` jsonb, `experimental` jsonb,
+`default_environment_id`, `claimed_at`), `instance_database_backups` (`id`, `path`, `size_bytes`, `status`,
+`started_at`, `finished_at`, `error_code`).
+
+**Endpoints (14).** `GET|PATCH /instance/settings`, `.../general`, `.../experimental`;
+`GET|POST|DELETE /instance/task-drain`; `GET /instance/lifecycle`; `POST /instance/lifecycle/unarchive-primary`;
+`POST /instance/database-backups`; `GET /instance/database-backups`; `GET /instance/stacks`.
+
+**Behaviour that matters:** task drain stops new runs being admitted and says so in the standing signal; lifecycle
+reports what is draining and what is still in flight. `experimental.enableAgentChat` is the flag W7 reads.
+
+**Pages (2):** `/instance/settings` (general) and `/instance/settings/experimental`, both instance-admin only.
+
+- [ ] W2.1 Schema + migration 0027 + catalogue.
+- [ ] W2.2 Settings service with a typed `general`/`experimental` shape and a defaults-merge test.
+- [ ] W2.3 Task drain wired into the admission gate; test: with drain on, a wake is deferred and the reason sentence
+      says the instance is draining.
+- [ ] W2.4 Database backups (pg_dump via the configured URL, written under the instance data dir, never to the repo;
+      the URL never appears on a command line — passed by environment).
+- [ ] W2.5 Cloud stacks listing (read-only).
+- [ ] W2.6 Pages + tests. Gate. Commit.
+
+---
+
+# W3 — Inbox views, announcements, attention, badges, policies
+
+**Tables (6).** Migration `0028_inbox_and_announcements.sql`: `task_inbox_archives`, `user_inbox_agent_policies`,
+`announcements`, `announcement_publications`, `announcement_dismissals`, `resource_memberships`.
+
+**Endpoints (16).** Inbox views `mine|recent|unread|blocked|all` as a `view` parameter on the existing inbox route
+plus archive/unarchive, `GET/POST/DELETE inbox-dismissals`, `GET/PUT users/{id}/inbox-agent-policy` (me and other),
+`GET /companies/{id}/attention`, `GET /companies/{id}/sidebar-badges`, announcements current/image/animation/dismiss,
+`GET/PUT resource-memberships/me/...` for projects, agents and documents.
+
+**Pages:** the inbox gains the five tabs (the blocked tab already has its pill and age from P6a), announcements render
+as a dismissible banner, the sidebar reads real badge counts rather than one.
+
+- [ ] W3.1–W3.6 one task per group, each with a biting test; gate; commit.
+
+---
+
+# W4 — Labels, attachments, folders, assets
+
+**Tables (6).** Migration `0029_labels_attachments_folders.sql`: `labels`, `task_labels`, `task_attachments`,
+`folders`, `folder_items`, `assets`.
+
+**Endpoints (17).** labels list/create/delete and attach/detach; task attachments list/create/content/delete;
+folders list/create/ensure-mine/patch/move-items/move/delete; assets image upload, company logo, content fetch.
+
+**Rules:** uploads are size- and type-limited; content is served with `Content-Disposition: attachment` and a
+non-executable content type; an asset id is a UUID and never a user-supplied path. A filename from a client never
+reaches the filesystem unsanitised — one test for traversal.
+
+- [ ] W4.1–W4.5; gate; commit.
+
+---
+
+# W5 — Activity hub and timeline
+
+**Tables (1).** `agent_action_audit` (`id`, `company_id`, `agent_id`, `action`, `claim`, `entity_type`, `entity_id`,
+`result`, `details`, `created_at`). Migration `0030_agent_action_audit.sql`.
+
+**Endpoints (7).** `GET /companies/{id}/activity`, `POST /companies/{id}/activity`,
+`GET /companies/{id}/audit/agent-actions`, `.../agent-actions.csv`, `GET /tasks/{id}/activity`,
+`GET /tasks/{id}/runs`, `GET /runs/{runId}/tasks`.
+
+**Pages (5).** `/c/[slug]/activity` becomes a hub with tabs `runs | costs | budgets | timeline` — costs and budgets
+already exist as pages and move under the hub without losing their routes; `timeline` is the cross-entity feed.
+
+**CSV rule:** the export is streamed, quotes every field, and prefixes a leading `=`, `+`, `-` or `@` with `'` so a
+spreadsheet never executes a cell. One test per injection character.
+
+- [ ] W5.1–W5.4; gate; commit.
+
+---
+
+# W6 — Artifacts and board chat
+
+**Tables (3).** `artifacts`, `board_chat_sessions`, `board_chat_messages`. Migration `0031_artifacts_and_board_chat.sql`.
+
+**Endpoints (5).** `GET /companies/{id}/artifacts`, `GET /artifacts/{id}`, `GET /artifacts/{id}/content`,
+`POST /board/chat/stream` (SSE), `GET /companies/{id}/board/chat/sessions`.
+
+**Pages (2).** `/c/[slug]/artifacts` (a media gallery, not a list) and `/c/[slug]/board-chat`.
+
+Board chat streams over the same SSE plumbing P6a built for `/companies/{id}/events/stream`, including its
+`typeof EventSource === "undefined"` guard.
+
+- [ ] W6.1–W6.4; gate; commit.
+
+---
+
+# W7 — Per-agent chat
+
+**Columns (3) on `tasks`:** `conversation_agent_id`, `conversation_user_id`, `conversation_state`.
+Migration `0032_agent_chat.sql`. No new tables — see D3.
+
+**Endpoints (3).** `GET /companies/{id}/chats`, `GET /companies/{id}/chats/{agentRef}`,
+`POST /companies/{id}/chats/{agentRef}` (resolves or opens the one chat; GET never creates).
+
+**Gate:** 404 when `experimental.enableAgentChat` is off. Test asserts the flag actually gates it.
+
+**Pages (2).** `/c/[slug]/chats` and `/c/[slug]/chats/[agentRef]`.
+
+- [ ] W7.1–W7.3; gate; commit.
+
+---
+
+# W8 — Status cards and summary slots
+
+**Tables (3).** `status_cards`, `status_card_updates`, `summary_slots` (+ revisions stored on the slot).
+Migration `0033_status_and_summaries.sql`.
+
+**Endpoints (16).** The twelve status-card operations (list/create/get/patch/delete, updates, summary revisions,
+recompile, refresh, dry-run, put query, put summary) and the four summary-slot operations (get, revisions, generate,
+put) scoped by `scopeKind` and `slotKey`.
+
+**Pages (1).** `/c/[slug]/status`.
+
+A card with no model configured still renders its query result; only the written summary is absent (D5).
+
+- [ ] W8.1–W8.4; gate; commit.
+
+---
+
+# W9 — Decisions, queues, triage, retention, models, training
+
+**Tables (12).** `decisions`, `decision_bundles`, `decision_queues`, `decision_queue_items`, `decision_triage`,
+`decision_triage_events`, `decision_retention`, `decision_archive_proposals`, `decision_target_tasks`,
+`decision_effect_executions`, `decision_invocations`, `decision_training_examples`.
+Migration `0034_decisions.sql`.
+
+**Endpoints (33).** decisions create/list/stats/get/decide/dismiss/cancel, archive proposals, bundles; queues
+list/create/patch, items list/add/remove, seed rules; triage get/put; retention patch/archive/revive; model
+get/put/availability/test/history; training create/preview/list/export.jsonl/get/patch/delete.
+
+**Pages (2).** `/c/[slug]/decisions` and `/c/[slug]/decisions/queues/[key]`.
+
+**Decision card parity (the gap A7 names explicitly):** title phrased as the question, the ask in full, a `Details`
+disclosure, a dismiss ×, and two buttons that take the gate's own verbs when the gate supplies them, with the gate
+identity shown as a monospace chip. Our current card has the question and generic actions; this closes it.
+
+- [ ] W9.1–W9.8; gate; commit.
+
+---
+
+# W10 — Routines
+
+**Tables (6).** `routines`, `routine_revisions`, `routine_runs`, `routine_triggers`, `routine_documents`,
+`routine_webhook_test_receipts`. Migration `0035_routines.sql`.
+
+**Endpoints (18).** list/create/get/patch; revisions list and restore; description annotations (list, get thread,
+create, comment, patch); runs list; triggers create/patch/delete/rotate-secret; run now; and the public fire
+endpoint `POST /routine-triggers/public/{publicId}/fire`.
+
+**The public endpoint is the security-sensitive one.** It is unauthenticated by design, so: the secret is compared
+with a timing-safe compare, the body size is capped, the response never reveals whether the routine exists, every
+fire is rate-limited per `publicId`, and a rotated secret invalidates the previous one immediately. Five tests, one
+per property.
+
+**Pages (2).** `/c/[slug]/routines` and `/c/[slug]/routines/[id]/[section]`.
+
+- [ ] W10.1–W10.7; gate; commit.
+
+---
+
+# W11 — Cases and pipelines
+
+**Tables (16).** `pipelines`, `pipeline_stages`, `pipeline_transitions`, `pipeline_documents`, `pipeline_cases`,
+`pipeline_case_events`, `pipeline_case_blockers`, `pipeline_case_documents`, `pipeline_case_task_links`,
+`pipeline_automation_executions`, `cases`, `case_documents`, `case_events`, `case_labels`, `case_attachments`,
+`case_task_links`. Migration `0036_cases_and_pipelines.sql`.
+
+**Endpoints (71).** The full pipelines surface (list, attention, create, review-cases + bulk, get, health,
+intake-form, patch, stages CRUD + automation-env, transitions put, documents + revisions + restore, cases create and
+batch, breakdown, list) and the full case surface (get, documents with locks and annotations, children + tree,
+patch, claim, release, transition, suggest-transition, resolve-suggestion, acknowledge-drift, review, blockers,
+open-conversation, task links, outputs, events, rollup, context-pack, automation retry-plan / retry / per-automation
+retry / current-stage rerun).
+
+**Pages (5).** `/c/[slug]/pipelines`, `/c/[slug]/pipelines/[id]/settings`, `/c/[slug]/cases`,
+`/c/[slug]/cases/[id]`, `/c/[slug]/review-queue`.
+
+**The invariant to defend with a biting test:** a transition is legal only if `pipeline_transitions` holds the
+`(from, to)` pair; an illegal transition is refused with a code, and the refusal names the stage, not an id.
+
+- [ ] W11.1–W11.12 (stages/transitions, case lifecycle, documents+locks+annotations, automation, review queue, rollup
+      and context pack, pages); gate; commit.
+
+---
+
+# W12 — Skills
+
+**Tables (9).** `company_skills`, `company_skill_versions`, `company_skill_files`, `company_skill_stars`,
+`company_skill_comments`, `company_skill_test_inputs`, `company_skill_test_runs`, `company_skill_test_run_templates`,
+`company_skill_policies` (+ `company_skill_repository_snapshots`, `skill_sources`). Migration `0037_skills.sql`.
+
+**Packages:** new `packages/skills-catalog` holding the frontmatter contract, the catalog builder and the shipped
+first-party skills (D6).
+
+**Frontmatter contract** (parsed, validated with Zod, and the validator is the spec):
+`name`, `description`, `version`, `inputs[]`, `outputs[]`, `tags[]`, `license`, `requires[]`.
+An invalid frontmatter is a named error with the failing field, never a stack trace.
+
+**Git-backed sources.** `skill_sources` holds a remote URL, a branch, credentials **by vault key, never by value**,
+and a last-refreshed stamp. Clone and fetch shell out to `git` with an argument array (never a shell string), into a
+directory under the instance data dir, with the remote URL validated against an allowed-scheme list. A credential is
+passed by a short-lived askpass helper and never appears in a command line or a log.
+
+**Endpoints (69).** The 59 of `company-skills`, the 4 of `company-skill-policy`, and the 6 of `teams-catalog`.
+
+**Pages (4).** `/c/[slug]/skills`, `/c/[slug]/skills/sources`, `/c/[slug]/skills/studio/[skillId]`,
+`/c/[slug]/teams/catalog`.
+
+- [ ] W12.1 schema + migration + catalogue.
+- [ ] W12.2 frontmatter contract + validator tests (one per failing field).
+- [ ] W12.3 catalog builder + the shipped first-party skills.
+- [ ] W12.4 git sources: clone, refresh, discover, preview, adopt, branches, project repositories — with the
+      argument-array test and the credential-never-on-the-command-line test.
+- [ ] W12.5 skills CRUD, files, versions, fork + fork-precheck, rename, reset, import, install-catalog, audit,
+      install-update, update-status.
+- [ ] W12.6 stars, comments, categories.
+- [ ] W12.7 test inputs, test runs (create, get, cancel, delete), run templates.
+- [ ] W12.8 skill policy get/put/delete/evaluate.
+- [ ] W12.9 team catalog: global list, files, get, installed, preview, install.
+- [ ] W12.10 the four pages, Skill Studio included; gate; commit.
+
+---
+
+# W13 — Plugins
+
+The largest single workstream, and a product inside the product.
+
+**Tables (13).** `plugins`, `plugin_config`, `plugin_company_settings`, `plugin_state`, `plugin_entities`,
+`plugin_database_namespaces`, `plugin_migrations`, `plugin_jobs`, `plugin_job_runs`, `plugin_logs`,
+`plugin_webhook_deliveries`, `plugin_managed_resources`, `plugin_lifecycle_acknowledgments`.
+Migration `0038_plugins.sql`.
+
+**Packages (3 new):**
+- `packages/plugin-sdk` — the typed contract a plugin implements: manifest, lifecycle hooks
+  (`install`, `enable`, `disable`, `upgrade`, `uninstall`), config schema, jobs, webhooks, tools, UI contributions,
+  the bridge, and the namespaced database handle.
+- `packages/create-hindsight-plugin` — the scaffolder. One command produces a plugin that builds, installs, enables
+  and shows a page.
+- `packages/plugin-examples` — two working examples that are also the integration tests.
+
+**Host:** `apps/server/src/plugins/` — loader, registry, lifecycle runner, job scheduler, log sink, webhook router,
+bridge (data, action, SSE stream), managed resources, namespaced migrations.
+
+**Isolation rules, each with a biting test:**
+1. A plugin's database handle can only reach its own namespace; a query naming a core table is refused.
+2. A plugin's UI is served under `/_plugins/{id}/ui/*` with `default-src 'self'` and no inline script; a path outside
+   the plugin's directory is refused (traversal test).
+3. A failing lifecycle hook disables the plugin and records the error; it never takes the server down.
+4. A plugin's config values that are marked secret are stored as vault keys and never returned by any listing.
+5. A webhook delivery is recorded with its status and never retried into a loop.
+
+**Endpoints (32).** The 30 of `plugins.ts` plus the 2 of static UI serving.
+
+**Pages (4).** `/instance/plugins` (manager), `/c/[slug]/settings/plugins`, `/c/[slug]/plugins/[pluginId]`, and the
+contributed-route host `/c/[slug]/p/[...pluginRoute]`.
+
+- [ ] W13.1 SDK package + contract tests.
+- [ ] W13.2 schema + migration + catalogue.
+- [ ] W13.3 loader, registry, install/upgrade/enable/disable/delete with lifecycle acknowledgments.
+- [ ] W13.4 config + config test + secret-valued config.
+- [ ] W13.5 namespaced database + migrations + the isolation test.
+- [ ] W13.6 jobs, job runs, trigger, and the scheduler.
+- [ ] W13.7 logs + health + dashboard.
+- [ ] W13.8 webhooks + deliveries.
+- [ ] W13.9 bridge: data, action, SSE stream.
+- [ ] W13.10 tools + execute (routed through the existing tool-access policy, not around it).
+- [ ] W13.11 managed resources + local folders.
+- [ ] W13.12 UI contributions + static serving + CSP + traversal test.
+- [ ] W13.13 scaffolder + two examples, installed and enabled in an integration test.
+- [ ] W13.14 the four pages; gate; commit.
+
+---
+
+# W14 — Company export and import
+
+**Tables (2).** `company_exports`, `company_import_jobs`. Migration `0039_portability.sql`.
+
+**Endpoints (8).** `POST /companies/{id}/exports/preview`, `POST /companies/{id}/exports`,
+`GET /companies/{id}/exports/{exportId}`, `GET /companies/{id}/export/fidelity`,
+`POST /companies/{id}/imports/preview`, `POST /companies/{id}/imports/apply`,
+`GET /companies/import-jobs/{jobId}`, `GET /exports/{exportId}/content`.
+
+**Why it is last:** the bundle must serialise every entity the previous thirteen workstreams added. The **fidelity
+report** is the honest part of this feature — it names what the bundle cannot carry (secret values, session tokens,
+API keys, plugin runtime state, cloned skill-source working trees) rather than silently dropping them.
+
+**The rule that must hold, with a biting test:** no exported bundle contains a secret value, a password hash, a
+session token digest, or an API key digest. One test per class, asserting absence by scanning the serialised bundle.
+
+**Pages (2).** `/c/[slug]/settings/export`, `/c/[slug]/settings/import`.
+
+- [ ] W14.1 the bundle schema, versioned, with an exact-equality test over the entity list so a new table added later
+      fails this test until someone decides whether it is exportable.
+- [ ] W14.2 export + fidelity; W14.3 import preview + apply; W14.4 pages; gate; commit.
+
+---
+
+# W15 — Review and close
+
+- [ ] W15.1 Walk every row of `docs/superpowers/research/2026-10-19-paperclip-inventory.md` A0–A8 and update the HOS
+      column from the code, not from memory. Rows owned by P4b stay `missing` and are listed explicitly so the
+      remaining gap is named rather than implied.
+- [ ] W15.2 Re-run the Flows in the roadmap's review sections that P6b touches.
+- [ ] W15.3 Update `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`: P6b status, what shipped, what
+      was deferred and why.
+- [ ] W15.4 Final gate — `pnpm check` exit 0 — under an isolated `HOS_DATABASE_URL`, on a quiescent tree.
+- [ ] W15.5 Migrate the dev database once, at the end, and confirm its existing companies, agents and tasks survive.
+- [ ] W15.6 Merge to `develop`.
+
+---
+
+## Totals this plan commits to
+
+| | Count |
+|---|---|
+| New tables | 95 (77 → 172) |
+| Migrations | 0026 – 0039 |
+| New endpoints | ~290 |
+| New web pages | ~35 |
+| New workspace packages | 5 (`skills-catalog`, `plugin-sdk`, `create-hindsight-plugin`, `plugin-examples`, plus the catalog data) |
+
+## What I will report in the morning
+
+**Chris's call, 2026-10-21: do not stop at a workstream boundary — keep going into the next one.** So the rule is:
+
+- Every *completed* workstream is merged to `develop`, green, and whole.
+- The one in flight at morning stays on its own branch, `p6b/w<N>-<name>`, never on `develop`, so the tree Chris
+  opens is always buildable and the dev database is never left half-migrated. Its migration is generated but is the
+  last journal entry, and `pnpm db:migrate` against the dev database is only ever run from `develop`.
+- The report names, per workstream: shipped / in flight / not started — never "partly done" as a status for
+  something merged. For each shipped one, the commit, the test counts, and the properties verified by breaking
+  them. For the one in flight, exactly which task of that workstream is finished, which is open, and what the next
+  command is.
+
+**Confirmed before starting:** auth is hand-rolled (D1), not better-auth.
