@@ -38,8 +38,16 @@ export interface PublicMcpToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawS
   /** Every scope this tool needs. All of them must be in the grant, or the tool is neither listed nor callable. */
   scopes: readonly PublicMcpScope[];
   readOnly: boolean;
+  /** P5b close: answered by the host itself (subscriptions, tickets) rather than dispatched into the surface. */
+  local?: boolean;
   call(args: z.infer<z.ZodObject<Shape>>, companyId: string): PublicMcpRequestSpec;
 }
+
+/**
+ * The idempotency key a writing tool may carry. A client that never saw the answer to a write retries with the
+ * same id and the same arguments and gets the recorded answer; the same id with different arguments is refused.
+ */
+export const requestId = z.uuid().optional().describe("A new UUID for this action. Repeat it, with identical arguments, when retrying after an uncertain result; never reuse it for a different action.");
 
 const Id = z.string().min(1);
 
@@ -61,6 +69,13 @@ const query = (params: Record<string, unknown>): string => {
     search.set(key, String(value));
   }
   return search.size > 0 ? `?${search}` : "";
+};
+
+/** The surface never sees the idempotency key; it is the door's, recorded in the receipt. */
+const withoutRequestId = <T extends { requestId?: string | undefined }>(a: T): Omit<T, "requestId"> => {
+  const { requestId: _omit, ...rest } = a;
+  void _omit;
+  return rest;
 };
 
 const define = <Shape extends z.ZodRawShape>(d: PublicMcpToolDescriptor<Shape>) => Object.freeze(d) as PublicMcpToolDescriptor<z.ZodRawShape>;
@@ -144,7 +159,7 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     name: "create_task",
     title: "Create task",
     description: "Open a task, optionally assigned to an agent, who is woken to pick it up. Created as you.",
-    input: {
+    input: { requestId, 
       title: z.string().min(1).max(200),
       description: z.string().max(50_000).default(""),
       assigneeAgentId: Id.optional(),
@@ -155,13 +170,13 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     },
     scopes: ["tasks:write"],
     readOnly: false,
-    call: (a, companyId) => ({ method: "POST", path: company(companyId, "/tasks"), body: a }),
+    call: (a, companyId) => ({ method: "POST", path: company(companyId, "/tasks"), body: withoutRequestId(a) }),
   }),
   define({
     name: "update_task",
     title: "Update task",
     description: "Change a task's title, description, status (todo, in_progress, in_review, done, blocked) or priority.",
-    input: {
+    input: { requestId, 
       taskId: Id,
       title: z.string().min(1).max(200).optional(),
       description: z.string().max(50_000).optional(),
@@ -170,13 +185,13 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     },
     scopes: ["tasks:write"],
     readOnly: false,
-    call: ({ taskId, ...patch }, companyId) => ({ method: "PATCH", path: company(companyId, `/tasks/${taskId}`), body: patch }),
+    call: ({ taskId, ...patch }, companyId) => ({ method: "PATCH", path: company(companyId, `/tasks/${taskId}`), body: withoutRequestId(patch) }),
   }),
   define({
     name: "comment_on_task",
     title: "Comment on a task",
     description: "Say something on a task's thread, in markdown. The comment is yours and is attributed to you.",
-    input: { taskId: Id, body: z.string().min(1).max(50_000) },
+    input: { requestId,  taskId: Id, body: z.string().min(1).max(50_000) },
     scopes: ["tasks:write"],
     readOnly: false,
     call: (a, companyId) => ({ method: "POST", path: company(companyId, `/tasks/${a.taskId}/comments`), body: { body: a.body } }),
@@ -214,10 +229,10 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     name: "write_document",
     title: "Revise a document",
     description: "Replace a document's body, leaving a revision attributed to you.",
-    input: { documentId: Id, body: z.string().max(500_000), summary: z.string().max(500).optional() },
+    input: { requestId,  documentId: Id, body: z.string().max(500_000), summary: z.string().max(500).optional() },
     scopes: ["documents:write"],
     readOnly: false,
-    call: ({ documentId, ...rest }, companyId) => ({ method: "PUT", path: company(companyId, `/documents/${documentId}`), body: rest }),
+    call: ({ documentId, ...rest }, companyId) => ({ method: "PUT", path: company(companyId, `/documents/${documentId}`), body: withoutRequestId(rest) }),
   }),
 ]);
 

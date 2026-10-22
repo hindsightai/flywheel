@@ -134,6 +134,8 @@ export const PublicMcpTokenRequest = z
     code_verifier: z.string().max(200).optional(),
     redirect_uri: z.string().max(2000).optional(),
     refresh_token: z.string().max(400).optional(),
+    /** RFC 8628's grant: the code the device was handed, polled until a person has decided. */
+    device_code: z.string().max(400).optional(),
     client_id: z.string().max(200).optional(),
     resource: z.string().max(2000).optional(),
   })
@@ -176,6 +178,7 @@ export const PublicMcpAuthorizationServerMetadata = z
     token_endpoint: z.string(),
     registration_endpoint: z.string(),
     revocation_endpoint: z.string(),
+    device_authorization_endpoint: z.string(),
     scopes_supported: z.array(z.string()),
     response_types_supported: z.array(z.string()),
     grant_types_supported: z.array(z.string()),
@@ -183,3 +186,29 @@ export const PublicMcpAuthorizationServerMetadata = z
     code_challenge_methods_supported: z.array(z.literal("S256")),
   })
   .meta({ id: "PublicMcpAuthorizationServerMetadata" });
+
+// ---- P5b close: the leftovers ----
+
+/** RFC 8628 §3.1: what a device asks for. `scope` is space-delimited like everywhere else in OAuth. */
+export const PublicMcpDeviceAuthorizationRequest = z
+  .object({ client_id: z.string().min(1).max(200), scope: z.string().max(500).optional(), resource: z.string().max(2000).optional() })
+  .meta({ id: "PublicMcpDeviceAuthorizationRequest" });
+export type PublicMcpDeviceAuthorizationRequest = z.infer<typeof PublicMcpDeviceAuthorizationRequest>;
+
+/** RFC 8628 §3.2: the two codes, where to type the short one, and how often to ask. */
+export const PublicMcpDeviceAuthorizationResponse = z
+  .object({ device_code: z.string(), user_code: z.string(), verification_uri: z.string(), verification_uri_complete: z.string(), expires_in: z.number().int(), interval: z.number().int() })
+  .meta({ id: "PublicMcpDeviceAuthorizationResponse" });
+
+/** The decision taken on the device page: the code, the page's nonce, the company, the scopes left ticked. */
+export const PublicMcpDeviceConsent = z
+  .object({ userCode: z.string().min(1).max(20), nonce: z.string().min(1).max(200), decision: z.enum(["approve", "deny"]), companyId: Id, "scopes[]": z.union([z.array(PublicMcpScope), PublicMcpScope]).optional().transform((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v])) })
+  .meta({ id: "PublicMcpDeviceConsent" });
+export type PublicMcpDeviceConsent = z.infer<typeof PublicMcpDeviceConsent>;
+
+/** A subscription as the operator sees it: which assistant asked, for what, and whether it is still being served. */
+export const PublicMcpSubscription = z
+  .object({ id: Id, companyId: Id, grantId: Id, clientName: z.string(), userName: z.string(), taskId: Id.nullable(), urlOrigin: z.string(), cursorAt: z.iso.datetime(), expiresAt: z.iso.datetime(), stoppedAt: z.iso.datetime().nullable(), stopReason: z.string().nullable(), delivered: z.number().int(), failed: z.number().int(), createdAt: z.iso.datetime() })
+  .meta({ id: "PublicMcpSubscription" });
+export type PublicMcpSubscription = z.infer<typeof PublicMcpSubscription>;
+export const PublicMcpSubscriptionList = z.object({ items: z.array(PublicMcpSubscription) }).meta({ id: "PublicMcpSubscriptionList" });

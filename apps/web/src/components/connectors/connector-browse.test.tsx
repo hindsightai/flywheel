@@ -141,3 +141,59 @@ describe("browsing the catalogue", () => {
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
   });
 });
+
+describe("connecting directly", () => {
+  const direct = (methods: ConnectorListItem["methods"], over: Partial<ConnectorListItem> = {}) => item({ identity: "linear", slug: "linear", name: "Linear", sources: ["builtin"], toolkits: {}, methods, ...over });
+  const apiKey = { key: "api_key", label: "Paste a Linear key", auth: "api_key" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [{ key: "apiKey", label: "Linear API key", type: "password" as const, required: true, secret: true }] };
+  const signIn = { key: "sign_in", label: "Sign in to Linear", auth: "oauth" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [] };
+  const result = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "linear", provider: "direct", toolkit: "Linear", status, authorizationUrl, accounts: [], messageCode: status, messageParams: { service: "Linear" } });
+
+  /** A service nobody's aggregator offers, with a method of its own, is still connectable — that was the gap. */
+  it("offers Connect on a service reached only by its own method, and sends the key as a value, never to the page", async () => {
+    const calls = mockFetch([...routes({ items: [direct([apiKey])], composio: false }), { method: "POST", path: /\/connectors\/linear\/connect$/u, status: 200, body: result("connected") }]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("heading", { name: "Connect Linear" })).toBeInTheDocument();
+    expect(screen.getByText("Connects to https://mcp.linear.app/mcp")).toBeInTheDocument();
+    const box = screen.getByLabelText("Linear API key");
+    expect(box).toHaveAttribute("type", "password");
+    await userEvent.type(box, "lin_api_xyz");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/connectors/linear/connect"))).toBe(true));
+    expect(calls.find((call) => call.url.endsWith("/connectors/linear/connect"))!.body).toEqual({ method: "api_key", values: { apiKey: "lin_api_xyz" } });
+  });
+
+  it("lets the operator pick between a sign-in and a key, and opens the browser for the sign-in", async () => {
+    const opened: string[] = [];
+    const original = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const calls = mockFetch([...routes({ items: [direct([signIn, apiKey])], composio: false }), { method: "POST", path: /\/connectors\/linear\/connect$/u, status: 200, body: result("authorization_required", "https://login.linear.app/authorize?state=abc") }, { path: /\/connectors\/linear\/status\?provider=direct/u, body: result("authorization_required") }]);
+      renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      expect(screen.getByRole("radio", { name: "Sign in to Linear" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.queryByLabelText("Linear API key")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(opened).toEqual(["https://login.linear.app/authorize?state=abc"]));
+      expect(calls.find((call) => call.url.endsWith("/connectors/linear/connect"))!.body).toEqual({ method: "sign_in", values: {} });
+      expect(await screen.findByRole("button", { name: "Waiting…" })).toBeDisabled();
+    } finally {
+      window.open = original;
+    }
+  });
+
+  it("asks for the address where the method has none", async () => {
+    const open = { key: "open", label: "Connect Shopify", auth: "none" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: null, serverUrlPlaceholder: "https://your-store.myshopify.com/api/mcp", fields: [] };
+    const calls = mockFetch([...routes({ items: [direct([open], { identity: "shopify", slug: "shopify", name: "Shopify" })], composio: false }), { method: "POST", path: /\/connectors\/shopify\/connect$/u, status: 200, body: { ...result("connected"), identity: "shopify", toolkit: "Shopify" } }]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const submit = screen.getAllByRole("button", { name: "Connect" }).at(-1)!;
+    expect(submit).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Server address"), "https://acme.myshopify.com/api/mcp");
+    await userEvent.click(submit);
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/connectors/shopify/connect"))!.body).toEqual({ method: "open", serverUrl: "https://acme.myshopify.com/api/mcp", values: {} }));
+  });
+});

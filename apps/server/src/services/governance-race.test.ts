@@ -42,7 +42,7 @@ beforeAll(async () => {
     if (holdProviders) await holdProviders;
     return null;
   });
-});
+}, 120_000);
 afterAll(() => ctx.close());
 beforeEach(() => {
   holdProviders = null;

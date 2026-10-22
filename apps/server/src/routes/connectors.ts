@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorSource } from "@hindsight-os/shared";
+import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { ConnectorAppsService } from "../services/connector-apps";
 import type { ConnectorConnectService } from "../services/connector-connect";
+import type { ConnectorDirectService } from "../services/connector-direct";
 import type { ConnectorsService } from "../services/connectors";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -40,7 +41,7 @@ const connectRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/connectors/{identity}/connect",
   tags,
-  summary: "Authorize this service inside the chosen aggregator, and say whether it is connected or needs a sign-in",
+  summary: "Connect this service — through the chosen aggregator, or directly by one of its own methods — and say whether it is connected or needs a sign-in",
   request: { params: IdentityParam, body: { required: true, content: { "application/json": { schema: ConnectorConnectRequest } } } },
   responses: {
     200: { description: "What the aggregator answered", content: { "application/json": { schema: ConnectorConnectResult } } },
@@ -55,9 +56,9 @@ const statusRoute = createRoute({
   path: "/api/v1/companies/{companyId}/connectors/{identity}/status",
   tags,
   summary: "What the aggregator already holds for this service, so a card can show which account is authorized",
-  request: { params: IdentityParam, query: z.object({ provider: AggregatorProvider }) },
+  request: { params: IdentityParam, query: z.object({ provider: ConnectorRoute }) },
   responses: {
-    200: { description: "What the aggregator answered", content: { "application/json": { schema: ConnectorConnectResult } } },
+    200: { description: "What the aggregator answered, or the state of the company's own connection on the direct route", content: { "application/json": { schema: ConnectorConnectResult } } },
     400: errorResponse("That aggregator does not offer this service"),
     404: errorResponse("Company or connector not found"),
     409: errorResponse("No aggregator account is connected, or it is waiting on a credential"),
@@ -102,7 +103,7 @@ const appsSyncRoute = createRoute({
   responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
 });
 
-export function connectorRoutes(deps: { connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
+export function connectorRoutes(deps: { connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => {
     const user = await deps.currentUser(c);
@@ -111,12 +112,16 @@ export function connectorRoutes(deps: { connectors: ConnectorsService; connector
   app.openapi(connectRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
     const user = await deps.currentUser(c);
-    return c.json(await deps.connectorConnect.connect(companyId, user.id, identity, c.req.valid("json").provider), 200);
+    const body = c.req.valid("json");
+    if ("provider" in body) return c.json(await deps.connectorConnect.connect(companyId, user.id, identity, body.provider), 200);
+    return c.json(await deps.connectorDirect.connect(companyId, identity, body), 200);
   });
   app.openapi(statusRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
     const user = await deps.currentUser(c);
-    return c.json(await deps.connectorConnect.status(companyId, user.id, identity, c.req.valid("query").provider), 200);
+    const { provider } = c.req.valid("query");
+    if (provider === "direct") return c.json(await deps.connectorDirect.status(companyId, identity), 200);
+    return c.json(await deps.connectorConnect.status(companyId, user.id, identity, provider), 200);
   });
   app.openapi(appsStateRoute, async (c) => {
     const user = await deps.currentUser(c);

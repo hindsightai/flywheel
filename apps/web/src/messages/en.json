@@ -1369,6 +1369,36 @@
         "no_management_tool": "This account cannot list its services. Refresh its actions above.",
         "arcade_needs_project_key": "Arcade needs a project API key before it can list the services you have connected. Your agents can still use it."
       }
+    },
+    "direct": {
+      "title": "Connect {service}",
+      "method": "How to connect",
+      "how": {
+        "oauth": "Sign in to {service} in your browser; nothing is pasted here.",
+        "api_key": "Paste a key from {service}. It is stored once, in the vault, and never shown again.",
+        "none": "{service} needs no credential for this."
+      },
+      "address": "Server address",
+      "addressHint": "Where this service's MCP server lives for your account.",
+      "addressFixed": "Connects to {url}",
+      "cancel": "Cancel",
+      "connect": "Connect",
+      "signIn": "Sign in",
+      "connecting": "Connecting…"
+    },
+    "assistants": {
+      "title": "Assistants connected to this company",
+      "subtitle": "Each acts as the person who connected it, within what they agreed to.",
+      "asUser": "as {name}",
+      "lastUsed": "last used {when}",
+      "revoke": "Disconnect",
+      "revoked": "{name} is disconnected.",
+      "taskSubscription": "Told about one task at {origin}",
+      "companySubscription": "Told about every task at {origin}",
+      "delivered": "{count, plural, =0 {nothing delivered yet} one {1 delivered} other {# delivered}}",
+      "stopped": "Stopped: {reason}",
+      "until": "until {when}",
+      "stop": "Stop"
     }
   },
   "tools": {

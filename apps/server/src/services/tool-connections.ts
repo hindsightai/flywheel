@@ -3,6 +3,7 @@ import { classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCre
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpConnector, McpSession, McpToolDescriptor } from "../mcp/client";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
@@ -25,6 +26,11 @@ export interface ToolConnectionsDeps {
   connector: McpConnector;
   /** P6b W13: a session backed by a plugin's worker, for connections whose transport is `plugin`. */
   pluginSessions?: { open(companyId: string, pluginKey: string, caller: SlotCaller): Promise<McpSession> } | undefined;
+  /**
+   * P5b close: the `OAuthClientProvider` a session on an `oauth` connection is opened with, over the vault keys
+   * the sign-in wrote. Null for every other kind of connection, and absent where nothing can sign in (tests).
+   */
+  oauthProvider?: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | undefined;
   /**
    * Where a `local_stdio` connection's session comes from: a pooled child process, not a fresh spawn per call.
    * Only a type import, so there is no runtime cycle with the service that imports `sanitizeFailure` from here.
@@ -198,10 +204,12 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       if (!deps.pluginSessions) throw new ConflictError("This instance has no plugin host", { connectionId: row.id });
       return deps.pluginSessions.open(row.companyId, String(row.config.pluginKey ?? ""), caller);
     }
+    const authProvider = deps.oauthProvider?.(row) ?? undefined;
     return deps.connector({
       transport: row.transport as "mcp_http" | "local_stdio" | "rest_api",
       config: { ...row.config, __connectionId: row.id },
       credentials,
+      ...(authProvider ? { authProvider } : {}),
       signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
     });
   }

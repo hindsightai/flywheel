@@ -19,7 +19,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Slack",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.slack.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Slack in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -41,7 +52,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Notion",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.notion.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Notion in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -63,7 +85,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Linear",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.linear.app/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Linear in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Linear key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.linear.app/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Linear API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Linear a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -84,7 +140,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to GitHub",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://api.githubcopilot.com/mcp/",
+          "fields": [],
+          "whenToUse": "Sign in to GitHub in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a GitHub key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://api.githubcopilot.com/mcp/",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "GitHub API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand GitHub a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -105,7 +195,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Gmail",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://gmailmcp.googleapis.com/mcp/v1",
+          "fields": [],
+          "whenToUse": "Sign in to Gmail in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -127,7 +228,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Drive",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://drivemcp.googleapis.com/mcp/v1",
+          "fields": [],
+          "whenToUse": "Sign in to Google Drive in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -149,7 +261,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Sheets",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://sheetsmcp.googleapis.com/mcp/v1",
+          "fields": [],
+          "whenToUse": "Sign in to Google Sheets in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -170,7 +293,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Calendar",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://calendarmcp.googleapis.com/mcp/v1",
+          "fields": [],
+          "whenToUse": "Sign in to Google Calendar in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": true
     },
@@ -192,7 +326,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Google Docs",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://docsmcp.googleapis.com/mcp/v1",
+          "fields": [],
+          "whenToUse": "Sign in to Google Docs in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -214,7 +359,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Jira",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.atlassian.com/v1/mcp/authv2",
+          "fields": [],
+          "whenToUse": "Sign in to Jira in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -257,7 +413,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Asana",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.asana.com/v2/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Asana in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -299,7 +466,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to ClickUp",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.clickup.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to ClickUp in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -320,7 +498,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to monday.com",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.monday.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to monday.com in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -342,7 +531,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Airtable",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.airtable.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Airtable in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Airtable key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.airtable.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Airtable API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Airtable a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -407,7 +630,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Stripe",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.stripe.com",
+          "fields": [],
+          "whenToUse": "Sign in to Stripe in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Stripe key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.stripe.com",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Stripe API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Stripe a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -428,7 +685,19 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "open",
+          "label": "Connect Shopify",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": null,
+          "fields": [],
+          "serverUrlPlaceholder": "https://…",
+          "whenToUse": "Shopify needs no credential for this server."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -640,7 +909,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Box",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.box.com",
+          "fields": [],
+          "whenToUse": "Sign in to Box in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -684,7 +964,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Miro",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.miro.com/",
+          "fields": [],
+          "whenToUse": "Sign in to Miro in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -705,7 +996,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to PostHog",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.posthog.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to PostHog in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a PostHog key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.posthog.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PostHog API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PostHog a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -726,7 +1051,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Mixpanel",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.mixpanel.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Mixpanel in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -790,7 +1126,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Sentry",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://mcp.sentry.dev/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Sentry in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -833,7 +1180,54 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "api_key_us",
+          "label": "Paste a PagerDuty key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.pagerduty.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PagerDuty API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PagerDuty a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        },
+        {
+          "key": "api_key_eu",
+          "label": "Paste a PagerDuty key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.eu.pagerduty.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "PagerDuty API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand PagerDuty a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -854,7 +1248,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Vercel",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.vercel.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Vercel in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -875,7 +1280,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Cloudflare",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.cloudflare.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Cloudflare in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Cloudflare key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.cloudflare.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Cloudflare API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Cloudflare a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -896,7 +1335,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Railway",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.railway.com",
+          "fields": [],
+          "whenToUse": "Sign in to Railway in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -1003,7 +1453,41 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Supabase",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.supabase.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Supabase in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "api_key",
+          "label": "Paste a Supabase key",
+          "auth": "api_key",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.supabase.com/mcp",
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Supabase API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "whenToUse": "When you would rather hand Supabase a key you made than sign in; the key is stored once, in the vault, and never shown again."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -1108,7 +1592,28 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Hugging Face",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S2",
+          "serverUrl": "https://huggingface.co/mcp?login&gradio=none",
+          "fields": [],
+          "whenToUse": "Sign in to Hugging Face in your browser; no key is made and nothing is pasted."
+        },
+        {
+          "key": "open",
+          "label": "Connect Hugging Face",
+          "auth": "none",
+          "transport": "mcp_http",
+          "riskTier": "S1",
+          "serverUrl": "https://huggingface.co/mcp",
+          "fields": [],
+          "whenToUse": "Hugging Face needs no credential for this server."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -1279,7 +1784,18 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Calendly",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S3",
+          "serverUrl": "https://mcp.calendly.com",
+          "fields": [],
+          "whenToUse": "Sign in to Calendly in your browser; no key is made and nothing is pasted."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     },
@@ -1342,7 +1858,65 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "sign_in",
+          "label": "Sign in to Xero",
+          "auth": "oauth",
+          "transport": "mcp_http",
+          "riskTier": "S4",
+          "serverUrl": "https://mcp.xero.com/mcp",
+          "fields": [],
+          "whenToUse": "Sign in to Xero in your browser; no key is made and nothing is pasted."
+        }
+      ],
+      "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "browseruse",
+      "slug": "browser-use",
+      "name": "Browser Use",
+      "description": "Cloud browsers an agent can drive: open a page, read it, fill a form, run a task.",
+      "categories": [
+        "productivity"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Browser Use key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S3",
+          "serverUrl": "https://api.browser-use.com/api/v4",
+          "keyPlacement": {
+            "location": "header",
+            "name": "X-Browser-Use-API-Key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Browser Use API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "bu_…",
+              "help": "Make the key with read and write permissions; a key cannot be widened after the fact."
+            }
+          ],
+          "whenToUse": "Browser Use is reached with a key from its dashboard; there is no sign-in."
+        }
+      ],
       "docsUrl": null,
       "featured": false
     }

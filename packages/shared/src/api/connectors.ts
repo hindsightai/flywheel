@@ -223,15 +223,34 @@ export const ConnectorAppAccount = z
   .meta({ id: "ConnectorAppAccount" });
 export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
 
-/** Which aggregator to go through. A service offered by both is two routes to the same thing, and the operator picks. */
-export const ConnectorConnectRequest = z.object({ provider: AggregatorProvider }).meta({ id: "ConnectorConnectRequest" });
+/**
+ * How to connect: through an aggregator the company holds, or directly by one of the definition's own methods.
+ *
+ * The direct shape carries the method's field values. A `secret` field's value lands in the vault under a key
+ * the server derives and is never read back; it is in this request and then nowhere a listing can reach.
+ */
+export const ConnectorConnectViaAggregator = z.object({ provider: AggregatorProvider }).meta({ id: "ConnectorConnectViaAggregator" });
+export const ConnectorConnectDirect = z
+  .object({
+    method: z.string().min(1).max(64),
+    /** Where the method has no fixed address: the operator's own server URL. */
+    serverUrl: z.url().max(2048).optional(),
+    values: z.record(z.string().max(64), z.string().max(16384)).default({}),
+  })
+  .meta({ id: "ConnectorConnectDirect" });
+export const ConnectorConnectRequest = z.union([ConnectorConnectViaAggregator, ConnectorConnectDirect]).meta({ id: "ConnectorConnectRequest" });
 export type ConnectorConnectRequest = z.infer<typeof ConnectorConnectRequest>;
+export type ConnectorConnectDirect = z.infer<typeof ConnectorConnectDirect>;
+
+/** Which route a status question is about: one of the aggregators, or the company's own connection to the service. */
+export const ConnectorRoute = z.enum([...AggregatorProvider.options, "direct"]);
+export type ConnectorRoute = z.infer<typeof ConnectorRoute>;
 
 export const ConnectorConnectResult = z
   .object({
     identity: z.string().min(1).max(120),
-    provider: AggregatorProvider,
-    /** What this aggregator calls the service. Worth answering, because it is what the operator sees in its console. */
+    provider: ConnectorRoute,
+    /** What this aggregator calls the service, or the connection's own name on a direct route. */
     toolkit: z.string().min(1).max(200),
     status: ConnectorSetupStatus,
     /** Where to send the browser, and null in every other case. Never a link the aggregator did not vouch for. */

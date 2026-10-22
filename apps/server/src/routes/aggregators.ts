@@ -1,6 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorOAuthStart, AggregatorOAuthStarted, AggregatorProvider } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
+import { NotFoundError } from "../errors";
+import type { ConnectorDirectService } from "../services/connector-direct";
 import type { AggregatorsService } from "../services/aggregators";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -81,7 +83,7 @@ const callbackPage = (heading: string, detail: string): string =>
   `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
   `<div><h1>${heading}</h1><p>${detail}</p></div>`;
 
-export function aggregatorRoutes(deps: { aggregators: AggregatorsService }) {
+export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connectorDirect?: ConnectorDirectService | undefined }) {
   const app = new OpenAPIHono<AppEnv>();
 
   /**
@@ -97,8 +99,15 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService }) {
       return c.html(callbackPage("Sign-in did not finish", "Nothing was changed. Close this tab and try again from the Connectors page."), 400);
     }
     try {
-      const { provider } = await deps.aggregators.completeOAuth(state, code);
-      return c.html(callbackPage("Signed in", `Your ${provider === "arcade" ? "Arcade" : "Composio"} account is connected. You can close this tab.`));
+      // An aggregator's sign-in first; a direct connection's (P5b close) when no aggregator claims the state.
+      try {
+        const { provider } = await deps.aggregators.completeOAuth(state, code);
+        return c.html(callbackPage("Signed in", `Your ${provider === "arcade" ? "Arcade" : "Composio"} account is connected. You can close this tab.`));
+      } catch (err) {
+        if (!deps.connectorDirect || !(err instanceof NotFoundError)) throw err;
+        const { name } = await deps.connectorDirect.completeOAuth(state, code);
+        return c.html(callbackPage("Signed in", `${name} is connected. You can close this tab.`));
+      }
     } catch {
       // The provider's own words are not repeated here: this page is reached by a browser that followed a link
       // from somewhere we do not control, and it is rendering next to a freshly minted token.
