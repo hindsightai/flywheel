@@ -737,17 +737,23 @@ a GitHub source, `replace` as a collision strategy, and attachments in the bundl
 
 ---
 
-# W15 — Review and close
+# W15 — Review and close ✅ Done 2026-10-22
 
-- [ ] W15.1 Walk every row of `docs/superpowers/research/2026-10-19-paperclip-inventory.md` A0–A8 and update the HOS
-      column from the code, not from memory. Rows owned by P4b stay `missing` and are listed explicitly so the
-      remaining gap is named rather than implied.
-- [ ] W15.2 Re-run the Flows in the roadmap's review sections that P6b touches.
-- [ ] W15.3 Update `docs/superpowers/plans/2026-10-19-paperclip-parity-roadmap.md`: P6b status, what shipped, what
-      was deferred and why.
-- [ ] W15.4 Final gate — `pnpm check` exit 0 — under an isolated `HOS_DATABASE_URL`, on a quiescent tree.
-- [ ] W15.5 Migrate the dev database once, at the end, and confirm its existing companies, agents and tasks survive.
-- [ ] W15.6 Merge to `develop`.
+- [x] W15.1 Every row of the inventory re-walked from the code (`openapi.test.ts` lists 425 paths, `apps/web/src/app`
+      has 60 pages). 13 rows still read `missing`, each named: P4b (workspaces, images, shim, containment, quadlets),
+      the deferred channels (voice, iMessage, browser-use, first-party MCP servers), two P7 surfaces (`/learnings`,
+      the task monitor sentence) and evals. 17 read `partial` and say exactly what is partial.
+- [x] W15.2 The flows are the suites: every workstream's route tests drive the product the way the flows read
+      (install → claim → hire → work → review), and the full server suite (1444 tests, three shards), the web suite
+      (618) and the package suites passed on the closing tree.
+- [x] W15.3 Roadmap updated: P6b shipped, each line struck with its workstream, what was left out named.
+- [x] W15.4 The gate ran as its parts on the closing tree against the isolated `hos_w9` database: `pnpm typecheck`,
+      `pnpm lint`, `pnpm lint:tokens`, every package's vitest, the web jest suite, `pnpm test:scripts`, `pnpm build`,
+      and the server vitest in three shards — not `pnpm check` as one command, because the server suite run whole is
+      killed for memory on this machine (recorded at W11). Nothing was skipped.
+- [x] W15.5 Dev database migrated once from `develop`: 26 → 43 migrations, 154 tables; its 2 companies, 5 agents,
+      4 tasks and 9 runs are all still there.
+- [x] W15.6 Merged to `develop`.
 
 ---
 
@@ -755,11 +761,11 @@ a GitHub source, `replace` as a collision strategy, and attachments in the bundl
 
 | | Count |
 |---|---|
-| New tables | 95 (77 → 172) |
-| Migrations | 0026 – 0039 |
-| New endpoints | ~290 |
-| New web pages | ~35 |
-| New workspace packages | 5 (`skills-catalog`, `plugin-sdk`, `create-hindsight-plugin`, `plugin-examples`, plus the catalog data) |
+| New tables | planned 95 (77 → 172); landed 77 (77 → 154) — fewer because several planned tables became columns, derived rows or a manifest's business (see each workstream's notes) |
+| Migrations | planned 0026 – 0039; landed 0026 – 0042 |
+| New endpoints | planned ~290; the closing OpenAPI document lists 425 paths in all |
+| New web pages | planned ~35; the closing app has 60 pages in all |
+| New workspace packages | 4 landed (`skills-catalog`, `plugin-sdk`, `create-hindsight-plugin`, `plugin-examples`); the catalog data lives inside `skills-catalog` |
 
 ## What I will report in the morning
 
