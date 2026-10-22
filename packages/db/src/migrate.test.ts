@@ -27,6 +27,8 @@ export const EXPECTED_TABLES = [
   "hindsight_links", "instance_database_backups", "instance_settings", "instance_user_roles", "invites",
   "join_requests", "labels",
   "pipeline_automation_executions", "pipeline_stages", "pipeline_transitions", "pipelines",
+  "plugin_company_settings", "plugin_config", "plugin_job_runs", "plugin_job_schedules", "plugin_lifecycle_acknowledgments",
+  "plugin_logs", "plugin_managed_resources", "plugin_migrations", "plugin_state", "plugin_webhook_deliveries", "plugins",
   "principal_permission_grants", "projects",
   "public_mcp_clients", "public_mcp_grants", "public_mcp_requests", "public_mcp_tokens", "queued_comments", "resource_memberships", "routine_revisions", "routine_runs", "routine_triggers", "routines", "run_events", "run_logs",
   "run_usage_receipts", "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs",

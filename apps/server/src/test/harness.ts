@@ -248,6 +248,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const deps = {
     log: silentLog,
     db: t.db,
+    sql: t.sql,
     hindsight: options.hindsight ?? hindsight,
     // The production resolver, not the local-only one: it falls back to the seeded operator while the instance
     // is unclaimed, which every suite that creates no password is, so the path under test is the shipped path.
@@ -334,6 +335,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       // Before the tables go: a slot the last test started is a live child in the service's map, and the row it
       // points at is about to be truncated. Nothing this suite starts is allowed to outlive the test that did.
       await services.toolRuntime.stopAll();
+      // Same for plugin workers: a child the last test installed must not outlive it, and its schema goes with its row.
+      await services.plugins.stopAll();
       fakeMcp.reset();
       fakeProvider.reset();
       fakeSlack.reset();
@@ -346,12 +349,14 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       claudePty = new FakePty();
       ctx.claudePty = claudePty;
       await t.reset();
+      for (const { nspname } of await t.sql<{ nspname: string }[]>`select nspname from pg_namespace where nspname like 'plugin_%'`) await t.sql.unsafe(`drop schema if exists "${nspname}" cascade`);
       hindsight.reset();
       ctx.operator = await operator();
     },
     async close() {
       services.runtime.stop();
       await services.toolRuntime.stopAll();
+      await services.plugins.stopAll();
       await settle();
       await t.close();
     },

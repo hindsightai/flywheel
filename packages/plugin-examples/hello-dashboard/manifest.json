@@ -1,0 +1,17 @@
+{
+  "id": "hindsight.hello-dashboard",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "displayName": "Hello dashboard",
+  "description": "A page, a scheduled job, a data source and per-company state. The smallest plugin that does everything.",
+  "author": "Hindsight",
+  "categories": ["example"],
+  "capabilities": ["state:read-write", "config:read", "stream:emit", "activity:write"],
+  "entrypoints": { "worker": "./worker.mjs", "ui": "./ui" },
+  "config": [
+    { "key": "greeting", "label": "Greeting", "kind": "text", "default": "Hello", "perCompany": true },
+    { "key": "shout", "label": "Shout it", "kind": "boolean", "default": false }
+  ],
+  "jobs": [{ "key": "tick", "displayName": "Tick", "description": "Counts up once an hour, per company.", "schedule": { "kind": "interval", "everyMinutes": 60 } }],
+  "ui": [{ "kind": "page", "key": "home", "displayName": "Hello", "entry": "index.html", "nav": "company", "order": 10 }]
+}

@@ -609,14 +609,16 @@ in it, each marked installed or behind.
 thing with no second taxonomy to keep in step. Test run *templates*: a saved input is one. The `teams-catalog`
 surface as a separate page: it is the Discover tab.
 
-# W13 — Plugins
+# W13 — Plugins ✅ Done 2026-10-22
 
 The largest single workstream, and a product inside the product.
 
-**Tables (13).** `plugins`, `plugin_config`, `plugin_company_settings`, `plugin_state`, `plugin_entities`,
-`plugin_database_namespaces`, `plugin_migrations`, `plugin_jobs`, `plugin_job_runs`, `plugin_logs`,
-`plugin_webhook_deliveries`, `plugin_managed_resources`, `plugin_lifecycle_acknowledgments`.
-Migration `0038_plugins.sql`.
+**Tables (11, not 13).** `plugins`, `plugin_config`, `plugin_company_settings`, `plugin_state`, `plugin_migrations`,
+`plugin_job_runs`, `plugin_job_schedules`, `plugin_logs`, `plugin_webhook_deliveries`, `plugin_managed_resources`,
+`plugin_lifecycle_acknowledgments`. Migration `0041_plugins.sql`. `plugin_entities` and `plugin_database_namespaces`
+were not needed: the namespace is derived from the id (`plugin_<slug>_<sha256:8>`, fixed for life) and lives on the
+`plugins` row; a plugin's own rows live in its own schema and the host never models them. `plugin_jobs` became
+`plugin_job_schedules`, because the job definitions are the manifest's and only the next-due time is state.
 
 **Packages (3 new):**
 - `packages/plugin-sdk` — the typed contract a plugin implements: manifest, lifecycle hooks
@@ -637,25 +639,48 @@ bridge (data, action, SSE stream), managed resources, namespaced migrations.
 4. A plugin's config values that are marked secret are stored as vault keys and never returned by any listing.
 5. A webhook delivery is recorded with its status and never retried into a loop.
 
-**Endpoints (32).** The 30 of `plugins.ts` plus the 2 of static UI serving.
+**Endpoints (33 over 30 paths, plus the static door).** `routes/plugins.ts`: 20 instance-admin routes under
+`/api/v1/plugins` (gated by `requireInstanceAdmin`), 12 company routes under `/api/v1/companies/{id}/plugins`
+(gated by the capability table: enable/disable/config/run are `company:configure`, the bridge is `company:read`), and the
+public webhook door `POST /api/v1/plugin-webhooks/{pluginKey}/{endpointKey}` (self-authenticating, 1 MiB cap). The
+static door `GET /_plugins/{pluginKey}/ui/*` is `plugins/ui.ts`.
 
-**Pages (4).** `/instance/plugins` (manager), `/c/[slug]/settings/plugins`, `/c/[slug]/plugins/[pluginId]`, and the
-contributed-route host `/c/[slug]/p/[...pluginRoute]`.
+**How it is built.** A plugin is a directory with a `manifest.json` (validated by `@hindsight-os/plugin-sdk`'s
+`parseManifest`, refused by field) and a worker module the host forks as its own process, speaking JSON-RPC 2.0
+over stdio with the worker's stdout as the wire (`console` is rewired to a `log` notification). The SDK runs under
+Node's own type stripping, so a plugin needs no build step and the two examples are plain `.mjs`. Every
+worker→host method is gated on a capability the manifest declared, once, in `plugins/worker.ts`. Config marked
+`secret` is written to the company's vault under `PLUGIN_<VENDOR>_<NAME>_<FIELD>` and the row keeps only that key.
+Plugin tools are a `transport: "plugin"` tool connection whose session is the manifest's tool list and whose calls
+are `tool.execute` on the worker, so they go through the same profile and policy as every connector's tools.
 
-- [ ] W13.1 SDK package + contract tests.
-- [ ] W13.2 schema + migration + catalogue.
-- [ ] W13.3 loader, registry, install/upgrade/enable/disable/delete with lifecycle acknowledgments.
-- [ ] W13.4 config + config test + secret-valued config.
-- [ ] W13.5 namespaced database + migrations + the isolation test.
-- [ ] W13.6 jobs, job runs, trigger, and the scheduler.
-- [ ] W13.7 logs + health + dashboard.
-- [ ] W13.8 webhooks + deliveries.
-- [ ] W13.9 bridge: data, action, SSE stream.
-- [ ] W13.10 tools + execute (routed through the existing tool-access policy, not around it).
-- [ ] W13.11 managed resources + local folders.
-- [ ] W13.12 UI contributions + static serving + CSP + traversal test.
-- [ ] W13.13 scaffolder + two examples, installed and enabled in an integration test.
-- [ ] W13.14 the four pages; gate; commit.
+**Isolation rules, each verified by breaking the line and watching the test fail** (`scratchpad/break-w13.mjs`,
+eight properties; `break-w13-web.mjs`, four): rule 1 in `database.test.ts` and through a worker in
+`plugins.test.ts` ("rule 1 through the worker"), rule 2 in `ui.test.ts` and "serves the page", rule 3 twice (a hook
+that throws; a worker that `process.exit`s), rule 4 ("a webhook is recorded once…" and the instance-scope refusal),
+rule 5 ("a delivery the handler fails is `failed` once and never tried again").
+
+**Deliberately not built.** Local folders for plugins (W4's folders are a company's; a plugin's files stay in its
+directory). `tab` and `widget` UI contributions are declared, validated and listed but not yet mounted on entity
+pages — only `page` contributions render, in a frame on the API origin. `host.call` offers four methods
+(`tasks.list`, `tasks.create`, `agents.list`, `cases.list`); `http:fetch` is declared for the manifest's reader but
+the worker process has the network regardless, so it is informational. A plugin's page talks to the host only
+through the bridge; there is no postMessage channel to the shell.
+
+- [x] W13.1 SDK package + contract tests (manifest: one test per failing field; worker: a PassThrough host).
+- [x] W13.2 schema + migration 0041 + catalogue.
+- [x] W13.3 loader, registry, install/upgrade/enable/disable/delete with lifecycle acknowledgments.
+- [x] W13.4 config + config test + secret-valued config.
+- [x] W13.5 namespaced database + migrations + the isolation test.
+- [x] W13.6 jobs, job runs, Run now, and the scheduler as a runtime phase (`plugin-jobs`, 30 s).
+- [x] W13.7 logs (capped per plugin by the sweep) + health + dashboard.
+- [x] W13.8 webhooks + deliveries, no retry column by design.
+- [x] W13.9 bridge: data, action, SSE stream.
+- [x] W13.10 tools + execute through the existing tool-access policy.
+- [x] W13.11 managed resources (local folders: not built, see above).
+- [x] W13.12 UI contributions + static serving + CSP + traversal test.
+- [x] W13.13 scaffolder + two examples, installed and enabled in an integration test (14 tests).
+- [x] W13.14 the four pages (20 web tests); gate; commit.
 
 ---
 

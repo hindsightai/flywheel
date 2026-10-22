@@ -54,6 +54,8 @@ function deps(overrides: Partial<Parameters<typeof createApp>[0]["deps"]> = {}) 
     log: silentLog,
     // No query runs in this file; drizzle.mock throws if one does.
     db: drizzle.mock({ schema }),
+    // Same for the raw client: nothing here reaches a plugin schema.
+    sql: {} as unknown as Parameters<typeof createApp>[0]["deps"]["sql"],
     hindsight: createFakeHindsight(),
     currentUser: async () => operator,
     ...overrides,

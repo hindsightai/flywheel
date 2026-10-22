@@ -12,7 +12,10 @@
   "dependencies": {
     "@hindsight-os/db": "workspace:*",
     "@hindsight-os/hindsight-client": "workspace:*",
+    "@hindsight-os/plugin-examples": "workspace:*",
+    "@hindsight-os/plugin-sdk": "workspace:*",
     "@hindsight-os/shared": "workspace:*",
+    "@hindsight-os/skills-catalog": "workspace:*",
     "@hono/node-server": "^2.1.5",
     "@hono/zod-openapi": "^1.6.3",
     "@modelcontextprotocol/sdk": "1.32.1",
@@ -20,8 +23,7 @@
     "hono": "^4.13.13",
     "modal": "0.11.1",
     "postgres": "^3.4.9",
-    "zod": "^4.6.7",
-    "@hindsight-os/skills-catalog": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

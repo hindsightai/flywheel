@@ -1,6 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Button } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { BudgetSection } from "@/components/budgets/budget-section";
@@ -18,7 +20,15 @@ export function SettingsPage() {
   const t = useTranslations("settings");
   return (
     <PageContainer>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/c/${company.slug}/settings/plugins`}>{t("plugins")}</Link>
+          </Button>
+        }
+      />
       <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.mission])}`} company={company} />
       {/* The company scope: the one limit that covers everything, wherever the spending happens. */}
       <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} />

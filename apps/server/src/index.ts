@@ -44,6 +44,7 @@ export function main() {
   const deps = {
     log,
     db: database,
+    sql: db.sql,
     hindsight,
     currentUser: sessionResolver(database),
     registry,
@@ -52,6 +53,8 @@ export function main() {
   };
   const services = createServices({ config, deps });
   const app = createApp({ config, deps, services });
+  // Every enabled plugin's worker comes up at boot, not in `createServices`: the harness decides when.
+  void services.plugins.startEnabled().catch((err) => log.error("could not start plugins", { error: describeError(err) }));
 
   // Every company needs somewhere for its agents to run. New ones get it in their create transaction; this is the
   // one-off for the companies that existed before P4a, and it is idempotent, so it costs one query per company.

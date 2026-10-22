@@ -23,6 +23,8 @@ export interface ToolConnectionsDeps {
   trust: Pick<TrustService, "assertCanBindConnection">;
   /** The connector seam. The app chooses it once; the tests hand over an in-process fake. */
   connector: McpConnector;
+  /** P6b W13: a session backed by a plugin's worker, for connections whose transport is `plugin`. */
+  pluginSessions?: { open(companyId: string, pluginKey: string, caller: SlotCaller): Promise<McpSession> } | undefined;
   /**
    * Where a `local_stdio` connection's session comes from: a pooled child process, not a fresh spawn per call.
    * Only a type import, so there is no runtime cycle with the service that imports `sanitizeFailure` from here.
@@ -187,8 +189,17 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     // What comes back is a lease, so the `finally { session.close() }` every caller writes releases it rather
     // than killing a process the next call would have reused.
     if (row.transport === "local_stdio") return deps.runtime.session({ companyId: row.companyId, connection: row, credentials, caller });
+    /**
+     * P6b W13: a plugin's tools. The session is the plugin's worker, so the call goes through this same path
+     * — the policy, the approval, the audit row and the deadline — and the only thing a plugin adds is where
+     * the tool runs. Routed *through* the policy, never around it.
+     */
+    if (row.transport === "plugin") {
+      if (!deps.pluginSessions) throw new ConflictError("This instance has no plugin host", { connectionId: row.id });
+      return deps.pluginSessions.open(row.companyId, String(row.config.pluginKey ?? ""), caller);
+    }
     return deps.connector({
-      transport: row.transport as ToolConnection["transport"],
+      transport: row.transport as "mcp_http" | "local_stdio" | "rest_api",
       config: { ...row.config, __connectionId: row.id },
       credentials,
       signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),

@@ -1940,7 +1940,8 @@
     },
     "documents": {
       "heading": "Documents"
-    }
+    },
+    "plugins": "Plugins"
   },
   "auth": {
     "title": "Sign in",
@@ -2142,7 +2143,8 @@
     "noBackups": "No backups yet",
     "noBackupsHint": "Take one before an upgrade.",
     "stacks": "Deployments",
-    "noStacks": "This instance runs here, and nowhere else."
+    "noStacks": "This instance runs here, and nowhere else.",
+    "plugins": "Plugins"
   },
   "announcements": {
     "more": "Read more",
@@ -2607,6 +2609,131 @@
       "policy": "Who may be given what",
       "policyOrigins": "Allowed kinds",
       "policySaved": "Policy saved."
+    }
+  },
+  "plugins": {
+    "title": "Plugins",
+    "subtitle": "Products inside the product, each in its own process with its own database and only what it declared.",
+    "adminOnly": "Instance administrators only",
+    "adminOnlyHint": "Ask an administrator if you need a plugin installed.",
+    "empty": "No plugins installed.",
+    "emptyHint": "Point at a directory with a manifest.json in it, or install one of the examples.",
+    "install": "Install",
+    "pathLabel": "Directory on this machine",
+    "pathHint": "The plugin runs in place, so an author edits and presses Reload. A manifest that asks for something it may not have is refused by name.",
+    "installFromPath": "Install",
+    "examples": "Or an example:",
+    "installed": "{name} installed. Enable it to start it.",
+    "installedWithError": "{name} installed, but its install hook failed. The card says why.",
+    "enable": "Enable",
+    "disable": "Disable",
+    "restart": "Restart",
+    "reload": "Reload",
+    "uninstall": "Uninstall",
+    "uninstallConfirm": "Yes, uninstall it",
+    "keep": "Keep it",
+    "uninstalled": "{name} uninstalled. Its tables and its secrets are gone.",
+    "acted": {
+      "enable": "{name} is on.",
+      "disable": "{name} is off.",
+      "restart": "{name} restarted.",
+      "upgrade": "{name} reloaded from disk."
+    },
+    "mayDo": "May:",
+    "nothingDeclared": "nothing beyond its own code",
+    "jobsCount": "{count, plural, =0 {no jobs} one {1 job} other {# jobs}}",
+    "webhooksCount": "{count, plural, =0 {no webhooks} one {1 webhook} other {# webhooks}}",
+    "toolsCount": "{count, plural, =0 {no tools} one {1 tool} other {# tools}}",
+    "pagesCount": "{count, plural, =0 {no pages} one {1 page} other {# pages}}",
+    "onFor": "{count, plural, =0 {on for no company yet} one {on for 1 company} other {on for # companies}}",
+    "status": {
+      "installed": "Installed",
+      "enabled": "On",
+      "disabled": "Off",
+      "error": "Error",
+      "workerDown": "worker down"
+    },
+    "config": {
+      "none": "Nothing to configure.",
+      "save": "Save",
+      "saved": "Saved.",
+      "test": "Test",
+      "testOk": "It works.",
+      "testFailed": "It did not work.",
+      "secretSet": "Set",
+      "secretUnset": "Not set",
+      "secretPlaceholder": "Paste the value",
+      "secretSetPlaceholder": "Paste a new value to replace it",
+      "clearSecret": "Clear",
+      "keepSecret": "Keep it"
+    },
+    "company": {
+      "title": "Plugins",
+      "subtitle": "Which plugins are on for this company, and what each is told.",
+      "manage": "Install and manage",
+      "empty": "No plugins are on for this instance.",
+      "emptyHint": "An administrator installs and enables plugins for the whole instance; then each company turns them on here.",
+      "open": "Open",
+      "turnOn": "Turn on {name} for this company",
+      "turnOff": "Turn off {name} for this company",
+      "turnedOn": "{name} is on for this company.",
+      "turnedOff": "{name} is off for this company.",
+      "configHeading": "For this company"
+    },
+    "dashboard": {
+      "title": "Plugin",
+      "settings": "Settings",
+      "health": {
+        "ok": "Well",
+        "degraded": "Degraded",
+        "error": "Error",
+        "stopped": "Stopped"
+      },
+      "workerUp": "The worker is running.",
+      "workerDown": "The worker is not running.",
+      "checkedAt": "Checked {when}",
+      "jobs": "Jobs",
+      "onRequest": "On request",
+      "nextDue": "Next {when}",
+      "runNow": "Run now",
+      "instanceJob": "Runs once for the instance",
+      "ran": "{name} ran.",
+      "runFailed": "{name} failed.",
+      "run": {
+        "queued": "Queued",
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "failed": "Failed",
+        "timed_out": "Timed out",
+        "cancelled": "Cancelled"
+      },
+      "webhooks": "Webhooks",
+      "webhooksHint": "Give a sender this address. Every delivery is recorded with how it went; nothing is retried by this instance.",
+      "delivery": {
+        "received": "Received",
+        "handled": "Handled",
+        "rejected": "Rejected",
+        "failed": "Failed"
+      },
+      "tools": "Tools for agents",
+      "toolsHint": "Offered through the same policy as every connector's tools; an agent reaches them only if its profile allows.",
+      "log": "Log",
+      "logEmpty": "Nothing logged yet.",
+      "acks": "Lifecycle",
+      "acksEmpty": "No hook has run yet.",
+      "ackOk": "ok in {ms} ms",
+      "ackFailed": "failed",
+      "managed": "Made by this plugin",
+      "managedHint": "Things the plugin created in this company. They stay when it is uninstalled.",
+      "notOn": "Not on for this company",
+      "notOnHint": "Turn it on in the company's plugin settings."
+    },
+    "page": {
+      "title": "Plugin page",
+      "dashboard": "Dashboard",
+      "notFound": "No such page",
+      "notFoundHint": "The plugin is not on for this company, or it has no page by that name.",
+      "settings": "Plugin settings"
     }
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "@hindsight-os/plugin-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": { "zod": "^4.6.7" },
+  "devDependencies": { "@types/node": "^24.10.0", "vitest": "^5.0.5" }
+}

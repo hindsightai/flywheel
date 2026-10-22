@@ -3,7 +3,7 @@ import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
 import { SecretKey } from "./secrets";
 
-export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api"]);
+export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api", "plugin"]);
 export const ToolApplicationStatus = z.enum(["active", "disabled", "archived"]);
 /** Lower-case, because it is the first half of every tool name the harness sees (`notion__search_pages`). */
 export const ApplicationKey = z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/, "Use a short lower-case key, e.g. notion");
@@ -13,7 +13,7 @@ export const ApplicationKey = z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/, "Use a
  * exports of one name — a value here, a type there — is an ambiguous star re-export (TS2308).
  */
 export const ToolRiskLevelSchema = z.enum(TOOL_RISK_LEVELS);
-export const ToolTransport = z.enum(["mcp_http", "local_stdio", "rest_api"]);
+export const ToolTransport = z.enum(["mcp_http", "local_stdio", "rest_api", "plugin"]);
 export const ToolConnectionStatus = z.enum(["draft", "active", "disabled"]);
 export const ToolConnectionHealth = z.enum(["unchecked", "healthy", "degraded", "failed", "missing_secret"]);
 export const ToolCatalogEntryStatus = z.enum(["active", "disabled", "quarantined", "removed"]);
