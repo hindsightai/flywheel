@@ -271,6 +271,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "plugins/{pluginKey}/bridge/action", "company:read"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],
   ["DELETE", "public-mcp/connections/{id}", "connections:configure"],
+  ["DELETE", "public-mcp/subscriptions/{id}", "connections:configure"],
   ["DELETE", "queued-comments/{id}", "tasks:write"],
   ["DELETE", "relations/{id}", "tasks:write"],
   ["POST", "runs/{id}/cancel", "runs:control"],

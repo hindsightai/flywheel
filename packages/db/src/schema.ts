@@ -4487,3 +4487,122 @@ export const companyImportJobs = hos.table(
   },
   (t) => [index("company_import_jobs_company_idx").on(t.companyId, t.createdAt)],
 );
+
+// ---- P5b close: the public MCP server's leftovers — device codes, receipts, subscriptions, file tickets ----
+
+/**
+ * A device-code sign-in in flight (RFC 8628): the assistant polls with the device code while a person types the
+ * user code into a page here. Both codes are stored hashed; the user code is short and typed, so it also has
+ * an expiry of minutes and a cap on how many may be pending at once.
+ */
+export const publicMcpDeviceRequests = hos.table(
+  "public_mcp_device_requests",
+  {
+    id: uuid("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => publicMcpClients.id, { onDelete: "cascade" }),
+    deviceCodeHash: text("device_code_hash").notNull().unique(),
+    userCodeHash: text("user_code_hash").notNull().unique(),
+    requestedScopes: jsonb("requested_scopes").$type<string[]>().notNull().default([]),
+    resource: text("resource").notNull().default(""),
+    status: text("status").notNull().default("pending"),
+    grantId: uuid("grant_id"),
+    /** The nonce the page carried, so a decision is one taken on a page this server rendered. */
+    consentNonceHash: text("consent_nonce_hash"),
+    intervalSeconds: integer("interval_seconds").notNull().default(5),
+    nextPollAt: tz("next_poll_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("public_mcp_device_status", sql`${t.status} in ('pending', 'approved', 'denied', 'consumed')`), index("public_mcp_device_expiry_idx").on(t.expiresAt)],
+);
+
+/**
+ * The idempotency ledger for writes through the door. A client that never saw the answer to a write retries
+ * with the same `requestId` and the same arguments and gets the recorded answer; the same id with different
+ * arguments is refused, because that is not a retry.
+ */
+export const publicMcpReceipts = hos.table(
+  "public_mcp_receipts",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => publicMcpGrants.id, { onDelete: "cascade" }),
+    operation: text("operation").notNull(),
+    requestId: uuid("request_id").notNull(),
+    argumentsHash: text("arguments_hash").notNull(),
+    status: text("status").notNull().default("reserved"),
+    result: jsonb("result").$type<unknown>(),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [uniqueIndex("public_mcp_receipts_request_uq").on(t.grantId, t.operation, t.requestId), check("public_mcp_receipts_status", sql`${t.status} in ('reserved', 'completed')`)],
+);
+
+/**
+ * A client asking to be told when something changes: a task's thread, or every task's. The signing secret is
+ * in the vault under a key named by the row and is answered to the client once, at subscription.
+ */
+export const publicMcpSubscriptions = hos.table(
+  "public_mcp_subscriptions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => publicMcpGrants.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    /** Activity at or before this moment has been delivered or was there before the subscription. */
+    cursorAt: tz("cursor_at").notNull(),
+    expiresAt: tz("expires_at").notNull(),
+    stoppedAt: tz("stopped_at"),
+    stopReason: text("stop_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("public_mcp_subscriptions_company_idx").on(t.companyId, t.stoppedAt), index("public_mcp_subscriptions_grant_idx").on(t.grantId)],
+);
+
+/** One event on its way to one subscription: three attempts, then the subscription is stopped and says so. */
+export const publicMcpDeliveries = hos.table(
+  "public_mcp_deliveries",
+  {
+    id: uuid("id").primaryKey(),
+    subscriptionId: uuid("subscription_id")
+      .notNull()
+      .references(() => publicMcpSubscriptions.id, { onDelete: "cascade" }),
+    event: jsonb("event").$type<Record<string, unknown>>().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: tz("next_attempt_at").notNull().defaultNow(),
+    lastStatus: integer("last_status"),
+    deliveredAt: tz("delivered_at"),
+    failedAt: tz("failed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("public_mcp_deliveries_due_idx").on(t.nextAttemptAt, t.deliveredAt, t.failedAt)],
+);
+
+/** A short-lived, single-use URL to put a file on a task or take one off it. The token is stored hashed. */
+export const publicMcpFileTickets = hos.table(
+  "public_mcp_file_tickets",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => publicMcpGrants.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id"),
+    contentType: text("content_type"),
+    maxBytes: integer("max_bytes"),
+    usedAt: tz("used_at"),
+    expiresAt: tz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("public_mcp_file_tickets_kind", sql`${t.kind} in ('upload', 'download')`), index("public_mcp_file_tickets_expiry_idx").on(t.expiresAt)],
+);

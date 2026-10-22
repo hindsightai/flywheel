@@ -8,6 +8,7 @@ import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
+import { AssistantConnections } from "@/components/connectors/assistant-connections";
 import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
@@ -51,6 +52,7 @@ export function ConnectorsPage() {
         this says where they can be reached, and which one of them answers when somebody knocks.
       */}
       <ChatChannels companyId={company.id} />
+      <AssistantConnections companyId={company.id} />
       <ConnectorBrowse companyId={company.id} />
       {connections.isPending ? (
         <TableSkeleton rows={3} />

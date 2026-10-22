@@ -13,6 +13,7 @@ import { pluginRoutes } from "./routes/plugins";
 import { portabilityRoutes } from "./routes/portability";
 import { createPortabilityService } from "./services/portability";
 import { createConnectorDirectService } from "./services/connector-direct";
+import { createPublicMcpExtras, type PublicMcpExtrasDeps } from "./services/public-mcp-extras";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
@@ -176,6 +177,8 @@ export type AppDeps = HealthDeps & {
   pluginExamples?: (() => readonly { key: string; displayName: string; description: string; path: string }[]) | undefined;
   /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a test hands in one that never dials out. */
   oauthAuth?: typeof mcpAuth | undefined;
+  /** P5b close: how a subscription delivery leaves; a test is the other end. */
+  publicMcpFetch?: PublicMcpExtrasDeps["fetch"];
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -442,7 +445,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // instance's public URL, and a way to ask who is at the browser. The surface it dispatches a tool call into is
   // attached in `createApp`, because the surface *is* the app. See the long comment at the top of
   // `services/public-mcp.ts` for why an inbound caller acts as the person who consented and nothing else.
-  const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl });
+  const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
+  /** P5b close: the device grant, receipts, subscriptions and file tickets the door was missing. */
+  const publicMcpExtras = createPublicMcpExtras({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, secrets, attachments, fetch: deps.publicMcpFetch });
+  const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, extras: publicMcpExtras });
   toolApprovalRef.open = toolActionRequests.open;
   toolActionsRef.decideFromApproval = toolActionRequests.decideFromApproval;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
@@ -508,7 +514,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     },
   });
   pluginRef.current = pluginsService;
-  const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   /** P6b W14: a company as a bundle. Reads through the services that own each entity, so it carries exactly what they say. */
   const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, goals, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
   const overview = createOverviewService({ db: deps.db, inbox });
@@ -559,6 +564,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await routines.sweep(now);
     },
   });
+  /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
+  runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
   runtime.registerPhase("plugin-jobs", {
     everyMs: 30_000,
@@ -567,12 +574,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -665,7 +672,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolRuntimeRoutes({ toolRuntime }));
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
   app.route("/", toolGatewayRoutes({ toolGateways }));
-  app.route("/", publicMcpConnectionRoutes({ publicMcp }));
+  app.route("/", publicMcpConnectionRoutes({ publicMcp, extras: publicMcpExtras }));
   app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
   // Outside /api/v1, and so outside the agent-surface guard: a gateway token is neither the operator nor an
   // agent key, and `mcp-gateway.ts` is the only place it is ever verified.
@@ -673,7 +680,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Outside /api/v1 for the same reason: an access token belonging to a grant is a third credential, verified
   // in `public-mcp.ts` and nowhere else. The metadata documents it publishes are at `/.well-known/*`, which has
   // to be the instance root because that is where an OAuth client looks.
-  app.route("/", publicMcpRoutes({ publicMcp, currentUser: deps.currentUser }));
+  app.route("/", publicMcpRoutes({ publicMcp, extras: publicMcpExtras, currentUser: deps.currentUser }));
   app.route("/", onboardingRoutes({ onboarding, currentUser: deps.currentUser }));
 
   app.doc("/openapi.json", {

@@ -28,6 +28,7 @@ import * as repo from "../repos/public-mcp";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import { findUserById } from "../repos/users";
 import { PUBLIC_MCP_CATALOG, PUBLIC_MCP_CATALOG_SCOPES, type PublicMcpToolDescriptor } from "./public-mcp-catalog";
+import { DEVICE_GRANT, EXTRA_TOOLS, type PublicMcpExtras } from "./public-mcp-extras";
 
 /**
  * ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -145,6 +146,8 @@ export interface PublicMcpDeps {
   log: Logger;
   /** Where this instance is reachable. Every URL in every metadata document is built from it. */
   publicUrl: string;
+  /** P5b close: the device grant, receipts, subscriptions and tickets. */
+  extras: PublicMcpExtras;
 }
 
 /** Fifteen minutes: long enough for a session of work, short enough that a leaked one is a small window. */
@@ -177,6 +180,12 @@ export const publicMcpPaths = {
   token: "/mcp/public/oauth/token",
   register: "/mcp/public/oauth/register",
   revoke: "/mcp/public/oauth/revoke",
+  /** RFC 8628 §3.1: where a device asks for its codes. */
+  device: "/mcp/public/oauth/device",
+  /** Where a person types the short code and consents. */
+  devicePage: "/mcp/public/device",
+  upload: "/mcp/public/files/upload",
+  download: "/mcp/public/files/download",
 } as const;
 
 /** What the consent screen needs to show, and nothing it does not. */
@@ -229,7 +238,7 @@ const originOf = (uri: string): string => {
 };
 
 /** Space-delimited scope strings, with anything this server does not know dropped rather than argued about. */
-const parseScopes = (scope: string | undefined): PublicMcpScope[] => {
+export const parseScopes = (scope: string | undefined): PublicMcpScope[] => {
   const asked = (scope ?? "").split(/\s+/).filter(Boolean);
   const known = asked.filter((s): s is PublicMcpScope => PublicMcpScope.safeParse(s).success);
   return [...new Set(known)];
@@ -329,9 +338,10 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         token_endpoint: url(publicMcpPaths.token),
         registration_endpoint: url(publicMcpPaths.register),
         revocation_endpoint: url(publicMcpPaths.revoke),
+        device_authorization_endpoint: url(publicMcpPaths.device),
         scopes_supported: [...PUBLIC_MCP_CATALOG_SCOPES],
         response_types_supported: ["code"],
-        grant_types_supported: ["authorization_code", "refresh_token"],
+        grant_types_supported: ["authorization_code", "refresh_token", DEVICE_GRANT],
         token_endpoint_auth_methods_supported: ["none"],
         code_challenge_methods_supported: ["S256" as const],
       };
@@ -368,7 +378,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         client_id_issued_at: Math.floor(row.createdAt.getTime() / 1000),
         client_name: row.clientName,
         redirect_uris: row.redirectUris,
-        grant_types: ["authorization_code", "refresh_token"],
+        grant_types: ["authorization_code", "refresh_token", DEVICE_GRANT],
         response_types: ["code"],
         token_endpoint_auth_method: "none" as const,
       };
@@ -560,7 +570,25 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
     async exchange(input: PublicMcpTokenRequest): Promise<{ access_token: string; token_type: "Bearer"; expires_in: number; scope: string; refresh_token?: string }> {
       if (input.grant_type === "authorization_code") return service.exchangeCode(input);
       if (input.grant_type === "refresh_token") return service.exchangeRefresh(input);
+      if (input.grant_type === DEVICE_GRANT) return service.exchangeDevice(input);
       throw new ValidationError(`This server does not serve the ${input.grant_type} grant`, { oauthError: "unsupported_grant_type" });
+    },
+
+    /** RFC 8628 §3.4–3.5: the device's poll. Every refusal is the RFC's own code, so the device knows whether to wait, slow down or give up. */
+    async exchangeDevice(input: PublicMcpTokenRequest) {
+      if (!input.device_code) throw new ValidationError("This grant needs the device_code", { oauthError: "invalid_request" });
+      const outcome = await deps.extras.deviceToken(input.device_code, input.client_id);
+      if (!outcome.ok) {
+        const sentence: Record<typeof outcome.error, string> = {
+          authorization_pending: "Nobody has decided yet. Keep polling at the interval.",
+          slow_down: `Polling too fast. Wait ${outcome.interval ?? 10} seconds between polls.`,
+          expired_token: "That device code has expired. Start again.",
+          access_denied: "The person said no.",
+          invalid_grant: "That device code cannot be exchanged",
+        };
+        throw new ValidationError(sentence[outcome.error], { oauthError: outcome.error });
+      }
+      return service.issue(outcome.grant, new Date());
     },
 
     /**
@@ -705,7 +733,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
      */
     listTools(caller: PublicMcpCaller): PublicMcpToolDescriptor[] {
       const held = new Set(caller.scopes);
-      return PUBLIC_MCP_CATALOG.filter((tool) => tool.scopes.every((scope) => held.has(scope)));
+      return [...PUBLIC_MCP_CATALOG, ...EXTRA_TOOLS].filter((tool) => tool.scopes.every((scope) => held.has(scope)));
     },
 
     /**
@@ -721,7 +749,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
      * "what has this person done" without either question needing a second table.
      */
     async callTool(caller: PublicMcpCaller, name: string, args: Record<string, unknown>): Promise<{ ok: boolean; value: unknown; message: string }> {
-      const tool = PUBLIC_MCP_CATALOG.find((t) => t.name === name);
+      const tool = [...PUBLIC_MCP_CATALOG, ...EXTRA_TOOLS].find((t) => t.name === name);
       const trail = async (outcome: "success" | "failure" | "denied", reasonCode: string, details: Record<string, unknown> = {}) => {
         await audit({
           id: newId(),
@@ -753,7 +781,20 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         return { ok: false, value: null, message: `Those arguments are not what ${name} takes: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}. Nothing was done.` };
       }
 
-      const spec = tool.call(parsed.data, caller.companyId);
+      // The host's own tools (subscriptions, tickets): answered here, under the same scope cap and the same trail.
+      if (tool.local) {
+        const answer = await deps.extras.call(caller, name, parsed.data as Record<string, unknown>);
+        await trail(answer.ok ? "success" : "denied", answer.ok ? "public_mcp_tool_ok" : "public_mcp_tool_refused");
+        return answer;
+      }
+      const requestId = typeof (parsed.data as { requestId?: unknown }).requestId === "string" ? (parsed.data as { requestId: string }).requestId : undefined;
+      return deps.extras.withReceipt(caller, name, tool.readOnly ? undefined : requestId, parsed.data as Record<string, unknown>, async () => service.dispatch(caller, tool, parsed.data, trail));
+    },
+
+    /** The dispatch into the surface, as the person; split out so a receipt can wrap it. */
+    async dispatch(caller: PublicMcpCaller, tool: PublicMcpToolDescriptor, data: unknown, trail: (outcome: "success" | "failure" | "denied", reasonCode: string, details?: Record<string, unknown>) => Promise<void>): Promise<{ ok: boolean; value: unknown; message: string }> {
+      const name = tool.name;
+      const spec = tool.call(data as never, caller.companyId);
       // The grant is scoped to one company, and this is the line that makes that true no matter what a
       // catalogue entry says. No tool takes a company argument, so this can only ever fire on a code change.
       if (!spec.path.startsWith(`/api/v1/companies/${caller.companyId}/`)) {

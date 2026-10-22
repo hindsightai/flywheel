@@ -152,6 +152,8 @@ export interface TestContextOptions {
   claimLockTimeoutMs?: number;
   /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a suite hands in one that never dials out. */
   oauthAuth?: AppDeps["oauthAuth"];
+  /** P5b close: where subscription deliveries go; a suite is the other end. */
+  publicMcpFetch?: AppDeps["publicMcpFetch"];
   /**
    * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
    * holds a transaction open across an await: suites run in parallel against one database by default, and
@@ -272,6 +274,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
     skillCatalog: options.skillCatalog,
     oauthAuth: options.oauthAuth,
+    publicMcpFetch: options.publicMcpFetch,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",

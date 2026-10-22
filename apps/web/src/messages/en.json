@@ -1385,6 +1385,20 @@
       "connect": "Connect",
       "signIn": "Sign in",
       "connecting": "Connecting…"
+    },
+    "assistants": {
+      "title": "Assistants connected to this company",
+      "subtitle": "Each acts as the person who connected it, within what they agreed to.",
+      "asUser": "as {name}",
+      "lastUsed": "last used {when}",
+      "revoke": "Disconnect",
+      "revoked": "{name} is disconnected.",
+      "taskSubscription": "Told about one task at {origin}",
+      "companySubscription": "Told about every task at {origin}",
+      "delivered": "{count, plural, =0 {nothing delivered yet} one {1 delivered} other {# delivered}}",
+      "stopped": "Stopped: {reason}",
+      "until": "until {when}",
+      "stop": "Stop"
     }
   },
   "tools": {

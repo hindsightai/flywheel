@@ -108,7 +108,8 @@ describe("discovery", () => {
       // The advertised half of the mandatory rule: there is no `plain` here and no path that would accept one.
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
+      grant_types_supported: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+      device_authorization_endpoint: "http://hos.test/mcp/public/oauth/device",
     });
   });
 
@@ -430,13 +431,14 @@ describe("a scope can only subtract", () => {
   it("offers exactly the tools the consent covers", async () => {
     const company = await aCompany();
     const readOnly = await connect(company.id, ["tasks:read"]);
-    expect(toolNames(await resultOf(await rpc(readOnly.accessToken, "tools/list")))).toEqual(["get_task", "get_task_thread", "list_tasks"]);
+    // P5b close: subscriptions and a download ticket are reads of the thread, so a read-only consent gets them too.
+    expect(toolNames(await resultOf(await rpc(readOnly.accessToken, "tools/list")))).toEqual(["create_download_ticket", "get_task", "get_task_thread", "list_subscriptions", "list_tasks", "subscribe_events", "unsubscribe_events"]);
 
     const everything = await connect(company.id, ALL);
     expect(toolNames(await resultOf(await rpc(everything.accessToken, "tools/list")))).toEqual([
-      "comment_on_task", "create_task", "get_agent", "get_document", "get_task", "get_task_thread",
-      "list_agents", "list_document_revisions", "list_documents", "list_goals", "list_projects", "list_tasks",
-      "update_task", "write_document",
+      "comment_on_task", "create_download_ticket", "create_task", "create_upload_ticket", "get_agent", "get_document", "get_task", "get_task_thread",
+      "list_agents", "list_document_revisions", "list_documents", "list_goals", "list_projects", "list_subscriptions", "list_tasks",
+      "subscribe_events", "unsubscribe_events", "update_task", "write_document",
     ]);
   });
 

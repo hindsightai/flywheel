@@ -309,6 +309,13 @@
       "when": 1792708875160,
       "tag": "0043_direct_connect",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1792709288017,
+      "tag": "0044_public_mcp_leftovers",
+      "breakpoints": true
     }
   ]
 }

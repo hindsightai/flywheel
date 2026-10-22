@@ -6,7 +6,12 @@ import {
   PublicMcpClientRegistered,
   PublicMcpClientRegistration,
   PublicMcpConsent,
+  PublicMcpDeviceAuthorizationRequest,
+  PublicMcpDeviceAuthorizationResponse,
+  PublicMcpDeviceConsent,
   PublicMcpGrantList,
+  PublicMcpSubscription,
+  PublicMcpSubscriptionList,
   PublicMcpProtectedResourceMetadata,
   PublicMcpRevocation,
   PublicMcpTokenRequest,
@@ -17,9 +22,11 @@ import { parseBearer } from "../auth/agent-keys";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import { DomainError } from "../errors";
+import type { PublicMcpExtras } from "../services/public-mcp-extras";
 import {
   PUBLIC_MCP_PROTOCOL_VERSION,
   PublicMcpAuthorizeQuery,
+  parseScopes,
   publicMcpPaths,
   type PublicMcpConsentView,
   type PublicMcpService,
@@ -168,6 +175,106 @@ const getRoute = createRoute({
   responses: { 405: { description: "Use POST" } },
 });
 
+// ---- P5b close: the device grant and the file doors ----
+
+const deviceAuthorizeRoute = createRoute({
+  method: "post",
+  path: publicMcpPaths.device,
+  tags,
+  summary: "RFC 8628: a device with no browser asks for a device code and a short user code to show",
+  request: { body: Form(PublicMcpDeviceAuthorizationRequest) },
+  responses: {
+    200: { description: "The two codes, where to type the short one, and how often to poll", content: { "application/json": { schema: PublicMcpDeviceAuthorizationResponse } } },
+    400: { description: "An OAuth error body", content: { "application/json": { schema: z.object({ error: z.string(), error_description: z.string() }) } } },
+  },
+});
+const devicePageRoute = createRoute({
+  method: "get",
+  path: publicMcpPaths.devicePage,
+  tags,
+  summary: "Type the code an assistant showed you, and see exactly what it is asking for before granting it",
+  request: { query: z.object({ user_code: z.string().max(20).optional() }) },
+  responses: { 200: Html, 400: Html },
+});
+const deviceDecideRoute = createRoute({
+  method: "post",
+  path: publicMcpPaths.devicePage,
+  tags,
+  summary: "Record the decision taken on the device page",
+  request: { body: Form(PublicMcpDeviceConsent) },
+  responses: { 200: Html, 400: errorResponse("That code is not in progress any more"), 403: errorResponse("That consent did not come from the page it should have, or names a company you are not in"), 404: errorResponse("No such code") },
+});
+const TicketQuery = z.object({ ticket: z.string().min(1).max(200) });
+const uploadRoute = createRoute({
+  method: "put",
+  path: publicMcpPaths.upload,
+  tags,
+  summary: "PUT a file's bytes at the URL an upload ticket named; it is attached to the task the ticket was made for",
+  request: { query: TicketQuery },
+  responses: { 201: { description: "The attachment and asset ids", content: { "application/json": { schema: z.object({ attachmentId: z.string(), assetId: z.string() }) } } }, 400: errorResponse("Not the content type or size the ticket allows"), 404: errorResponse("That ticket is not usable") },
+});
+const downloadRoute = createRoute({
+  method: "get",
+  path: publicMcpPaths.download,
+  tags,
+  summary: "GET an attachment's bytes at the URL a download ticket named",
+  request: { query: TicketQuery },
+  responses: { 200: { description: "The file, as its own content type" }, 404: errorResponse("That ticket is not usable") },
+});
+const listSubscriptionsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/public-mcp/subscriptions",
+  tags,
+  summary: "Every event subscription an assistant holds in this company, and whether it is still served",
+  request: { params: CompanyIdParam },
+  responses: { 200: { description: "Subscriptions", content: { "application/json": { schema: PublicMcpSubscriptionList } } }, 404: errorResponse("Company not found") },
+});
+const stopSubscriptionRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/public-mcp/subscriptions/{id}",
+  tags,
+  summary: "Stop a subscription: nothing more is delivered to it",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "The subscription, stopped", content: { "application/json": { schema: PublicMcpSubscription } } }, 404: errorResponse("Not found") },
+});
+
+/** The page for a code typed by hand, and the one shown when a code is wrong. */
+function devicePromptPage(action: string, problem: string | null): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="referrer" content="no-referrer" />
+<title>Connect a device to Hindsight OS</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 32rem; margin: 0 auto; padding: 3rem 1rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 0.6rem; }
+  input { font: inherit; font-size: 1.4rem; letter-spacing: 0.15em; text-transform: uppercase; padding: 0.5rem 0.75rem; width: 12ch; }
+  button { font: inherit; padding: 0.6rem 1.15rem; border-radius: 8px; margin-left: 0.5rem; }
+  p.problem { color: #b42318; }
+</style>
+</head>
+<body><main>
+  <h1>Type the code your assistant showed you</h1>
+  ${problem ? `<p class="problem">${escape(problem)}</p>` : ""}
+  <form method="get" action="${escape(action)}">
+    <input name="user_code" placeholder="BCDF-GHJK" autocomplete="off" autofocus />
+    <button type="submit">Continue</button>
+  </form>
+</main></body>
+</html>`;
+}
+function doneDevicePage(granted: boolean): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="referrer" content="no-referrer" />
+<title>${granted ? "Connected" : "Not connected"}</title>
+<style>:root { color-scheme: light dark; } body { margin: 0; font: 15px/1.55 ui-sans-serif, system-ui, sans-serif; } main { max-width: 32rem; margin: 0 auto; padding: 3rem 1rem; }</style>
+</head>
+<body><main><h1>${granted ? "Connected" : "Not connected"}</h1><p>${granted ? "Your assistant can finish on its own now. You can close this page." : "Nothing was granted. You can close this page."}</p></main></body>
+</html>`;
+}
+
 // ---- The operator's view ----
 
 const listConnectionsRoute = createRoute({
@@ -212,7 +319,7 @@ const escape = (value: string): string =>
  * image: a consent screen that loaded a client-chosen asset would let the client decide what the page looks
  * like, which is the one thing a consent screen must not let it decide.
  */
-function consentPage(view: PublicMcpConsentView, action: string): string {
+function consentPage(view: PublicMcpConsentView, action: string, hidden: Record<string, string> = { requestId: view.requestId, nonce: view.nonce }): string {
   const scope = (g: PublicMcpConsentView["grants"][number]) => `
       <li>
         <label>
@@ -259,8 +366,9 @@ function consentPage(view: PublicMcpConsentView, action: string): string {
   <p class="sub">It will be sent back to <strong>${escape(view.redirectOrigin)}</strong>.</p>
   <p class="acting">This assistant will act <strong>as you</strong> &mdash; ${escape(view.user.displayName)}. It can do what you can do and nothing more, every action it takes is recorded under your name, and you can cut it off at any time.</p>
   <form method="post" action="${escape(action)}">
-    <input type="hidden" name="requestId" value="${escape(view.requestId)}" />
-    <input type="hidden" name="nonce" value="${escape(view.nonce)}" />
+${Object.entries(hidden)
+  .map(([name, value]) => `    <input type="hidden" name="${escape(name)}" value="${escape(value)}" />`)
+  .join("\n")}
     <fieldset>
       <legend>In which company</legend>
       <ul>${view.companies.map(company).join("")}</ul>
@@ -296,8 +404,39 @@ function problemPage(message: string): string {
 </html>`;
 }
 
-export function publicMcpRoutes(deps: { publicMcp: PublicMcpService; currentUser: CurrentUserResolver }) {
+export function publicMcpRoutes(deps: { publicMcp: PublicMcpService; extras: PublicMcpExtras; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
+
+  // ---- P5b close: the device grant and the file doors ----
+  app.openapi(deviceAuthorizeRoute, async (c) => {
+    try {
+      return c.json(await deps.extras.deviceAuthorize(c.req.valid("form"), parseScopes), 200);
+    } catch (err) {
+      if (err instanceof DomainError) return c.json({ error: typeof err.details?.oauthError === "string" ? err.details.oauthError : "invalid_request", error_description: err.message }, 400);
+      throw err;
+    }
+  });
+  app.openapi(devicePageRoute, async (c) => {
+    const code = c.req.valid("query").user_code;
+    if (!code) return c.html(devicePromptPage(publicMcpPaths.devicePage, null), 200);
+    const outcome = await deps.extras.describeDevice(code, await deps.currentUser(c));
+    if (outcome.kind === "error") return c.html(devicePromptPage(publicMcpPaths.devicePage, outcome.message), 400);
+    return c.html(consentPage(outcome.view, publicMcpPaths.devicePage, { userCode: code, nonce: outcome.view.nonce }), 200);
+  });
+  app.openapi(deviceDecideRoute, async (c) => {
+    const { granted } = await deps.extras.decideDevice(c.req.valid("form"), await deps.currentUser(c));
+    return c.html(doneDevicePage(granted), 200);
+  });
+  app.openapi(uploadRoute, async (c) => {
+    const ticket = c.req.valid("query").ticket;
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const result = await deps.extras.upload(ticket, c.req.header("content-type") ?? "application/octet-stream", bytes, c.req.header("x-filename") ?? null);
+    return c.json(result, 201);
+  });
+  app.openapi(downloadRoute, async (c) => {
+    const { bytes, contentType, filename } = await deps.extras.download(c.req.valid("query").ticket);
+    return c.body(new Uint8Array(bytes), 200, { "content-type": contentType, ...(filename ? { "content-disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"` } : {}) });
+  });
 
   /**
    * Nothing on these paths is cacheable and nothing on them should leak a referrer: a URL here carries an
@@ -435,8 +574,13 @@ export function publicMcpRoutes(deps: { publicMcp: PublicMcpService; currentUser
 }
 
 /** The operator's own routes, which are ordinary `/api/v1` and mounted with the rest of them. */
-export function publicMcpConnectionRoutes(deps: { publicMcp: PublicMcpService }) {
+export function publicMcpConnectionRoutes(deps: { publicMcp: PublicMcpService; extras: PublicMcpExtras }) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(listSubscriptionsRoute, async (c) => c.json({ items: await deps.extras.listSubscriptions(c.req.valid("param").companyId) }, 200));
+  app.openapi(stopSubscriptionRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.extras.stop(companyId, id), 200);
+  });
 
   app.openapi(listConnectionsRoute, async (c) => {
     const { companyId } = c.req.valid("param");
