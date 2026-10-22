@@ -35,6 +35,7 @@
     "tools": "Tools",
     "environments": "Environments",
     "secrets": "Secrets",
+    "people": "People",
     "settings": "Settings",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
@@ -1792,7 +1793,10 @@
     "signOut": "Sign out",
     "signedOut": "Signed out.",
     "localMode": "No sign-in needed yet",
-    "localModeHint": "Anyone who can reach this machine can use it. Create an account to close it."
+    "localModeHint": "Anyone who can reach this machine can use it. Create an account to close it.",
+    "someone": "Someone",
+    "account": "Account menu for {name}",
+    "yourAccount": "Your account"
   },
   "access": {
     "title": "People",
@@ -1858,5 +1862,70 @@
       "reject": "Decline",
       "rejected": "Request declined."
     }
+  },
+  "account": {
+    "title": "Your account",
+    "subtitle": "Your name, your handle, your password, and the keys that act as you.",
+    "name": "Name",
+    "handle": "Handle",
+    "handleHint": "Your page is at /u/<handle>.",
+    "handleTaken": "Somebody already has that handle.",
+    "jobTitle": "Title",
+    "bio": "About you",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "password": "Password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordTooShort": "Use at least 12 characters.",
+    "wrongPassword": "That is not your current password.",
+    "endsOtherSessions": "Changing this signs you out everywhere else.",
+    "changePassword": "Change password",
+    "passwordChanged": "Password changed.",
+    "otherSessionsEnded": "Every other session has ended.",
+    "apiKeys": "API keys",
+    "keyName": "Name",
+    "keyNameHint": "What uses it, so you know which one to revoke.",
+    "createKey": "Create key",
+    "keyOnce": "Copy this key now. It is not shown again.",
+    "noKeys": "No keys",
+    "noKeysHint": "Create one for a script that should act as you.",
+    "revokeKey": "Revoke",
+    "keyRevoked": "Key revoked."
+  },
+  "invite": {
+    "title": "You have been invited",
+    "subtitle": "One link, used once.",
+    "invitedBy": "{who} invited you to {company}.",
+    "invitedTo": "You have been invited to {company}.",
+    "thisCompany": "this company",
+    "alreadyHaveAccount": "You already have an account with this address. Sign in and the invitation will be waiting.",
+    "signInFirst": "Sign in",
+    "yourName": "Your name",
+    "choosePassword": "Choose a password",
+    "passwordHint": "At least 12 characters. Length beats punctuation.",
+    "passwordTooShort": "Use at least 12 characters.",
+    "join": "Join",
+    "joining": "Joining…",
+    "joined": "You are in."
+  },
+  "cliAuth": {
+    "title": "Sign in a terminal",
+    "subtitle": "Type the code your terminal is showing.",
+    "code": "Code",
+    "codeHint": "Eight characters, as shown, with the hyphen.",
+    "signInFirst": "Sign in first: a terminal is signed in as you.",
+    "approve": "Approve",
+    "approved": "That terminal is signed in.",
+    "refuse": "Refuse",
+    "cancelled": "Refused.",
+    "working": "Working…"
+  },
+  "profile": {
+    "title": "Profile",
+    "memberSince": "Joined {date}",
+    "notFound": "Nobody here has that handle",
+    "notFoundHint": "They may have left, or the link may be wrong."
   }
 }

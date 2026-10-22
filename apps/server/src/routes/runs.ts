@@ -2,13 +2,15 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, TERMINAL_RUN_STATUSES, WakeupResult, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList, type RunEvent } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import type { Database } from "@hindsight-os/db";
+import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
 import type { CompanyService } from "../services/companies";
 import type { Watchdog } from "../runtime/watchdog";
+import { isParticipant } from "../services/task-participation";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -74,6 +76,16 @@ export interface StreamOptions {
   replay: () => Promise<RunEvent[]>;
   /** Keeps only the frames this stream is about; the run stream takes everything on its channel. */
   accept?: ((event: RunEvent) => boolean) | undefined;
+  /**
+   * A second filter, asked just before a frame is written, for a question the subscription cannot answer
+   * synchronously — whether this particular reader is part of the task the frame is about.
+   *
+   * Separate from `accept` rather than making that async, because the two do different jobs at different
+   * moments: `accept` decides what this stream is *for* and runs on the bus callback; this decides what this
+   * *reader* may be told and needs the database. Merging them would put a query on the publish path of every
+   * subscriber, including the ones that do not care.
+   */
+  allow?: ((event: RunEvent) => Promise<boolean>) | undefined;
   /** Keepalive interval; 15 s in the product, shorter in a test. */
   pingMs?: number | undefined;
 }
@@ -106,7 +118,7 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
       while (!stream.aborted) {
         const event = queue.shift();
         if (event) {
-          if (event.seq === 0 || event.seq > cursor) {
+          if ((event.seq === 0 || event.seq > cursor) && (!options.allow || (await options.allow(event)))) {
             await stream.writeSSE({ event: event.kind, id: String(event.seq), data: JSON.stringify(event) });
             if (event.seq > 0) cursor = event.seq;
           }
@@ -135,7 +147,7 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
   return response;
 }
 
-export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver; companies: Pick<CompanyService, "get"> }) {
+export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver; principal: PrincipalResolver; db: Database; companies: Pick<CompanyService, "get"> }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.runs.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(liveRoute, async (c) => c.json(await deps.runs.live(c.req.valid("param").companyId), 200));
@@ -181,11 +193,33 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: 
   app.openapi(companyStreamRoute, async (c) => {
     const { companyId } = c.req.valid("param");
     await deps.companies.get(companyId); // 404 before the stream opens, as the per-run stream does
+    const reader = await requireUser(deps.principal, c);
+    /**
+     * One answer per task for the life of the stream.
+     *
+     * Participation can only grow while somebody is watching — a comment adds a participant, nothing removes
+     * one — so a cached `true` can never become wrong, and a cached `false` is at worst one missed toast for
+     * somebody who joined the conversation seconds ago and is therefore looking at the task anyway.
+     */
+    const decided = new Map<string, Promise<boolean>>();
     return streamRunEvents(c, deps.bus, {
       channel: `company:${companyId}`,
       replay: async () => [],
       // Terminal frames only. A run that has only just started is already visible in the standing signal.
       accept: (event) => event.kind === "status" && TERMINAL_RUN_STATUSES.includes(String(event.data.status)),
+      /**
+       * Paperclip's participation rule, now that there is more than one person to apply it to.
+       *
+       * A run with no task is company-wide work and reaches everybody: there is no task to be part of, so
+       * there is nobody it is not for.
+       */
+      allow: async (event) => {
+        const taskId = typeof event.data.taskId === "string" ? event.data.taskId : null;
+        if (!taskId) return true;
+        const cached = decided.get(taskId) ?? isParticipant(deps.db, companyId, taskId, reader.id);
+        decided.set(taskId, cached);
+        return cached;
+      },
     });
   });
   return app;

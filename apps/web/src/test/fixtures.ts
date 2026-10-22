@@ -66,6 +66,7 @@ import {
   ToolConnection,
   ToolInvocationSummary,
   ToolPolicy,
+  SessionResponse,
 } from "@hindsight-os/shared";
 import type { MockRoute } from "./mock-fetch";
 
@@ -184,6 +185,14 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
 export const cmo = (): Agent => agent();
 export const writer = (overrides: Partial<Agent> = {}): Agent => agent({ id: ids.writer, slug: "writer", role: "engineer", name: "Wren Ito", title: "Staff writer", charter: "", reportsToAgentId: ids.cmo, ...overrides });
 export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-hand", role: "general", name: "Old Hand", title: "Editor", status: "retired" });
+
+/**
+ * The session as the app asks for it on every page load. Local mode by default — unclaimed, with the seeded
+ * operator answering — because that is what every suite that does not care about auth is running against.
+ */
+export function session(overrides: Partial<SessionResponse> = {}): SessionResponse {
+  return { user: me().user, claimed: false, localMode: true, ...overrides };
+}
 
 export function me(): MeResponse {
   return {

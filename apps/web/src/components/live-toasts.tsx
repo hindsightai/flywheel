@@ -24,12 +24,12 @@ import { RunEvent, TERMINAL_RUN_STATUSES } from "@hindsight-os/shared";
  * 4. **Nothing from before the page was opened.** The stream replays nothing, and a toast about history is a
  *    notification about something the inbox already holds.
  *
- * Paperclip's fifth rule — that a task only qualifies if the viewer created it, is its assignee, has commented
- * on it, or is mentioned — is not implemented here, deliberately and with a note rather than silently.
- * `localOperatorResolver` returns one operator, so every task in the instance is theirs and the rule can only
- * ever answer true: it would be machinery with no observable effect, and the place it belongs is the server,
- * which is the only thing that knows who commented. When P6b brings real sign-in, the event gains a
- * `toastEligible` computed there and this gate reads it. Written down in the roadmap too.
+ 5. **Only a task the reader is part of** — they created it, they are its human assignee, they have commented
+ *    on it, or somebody has mentioned them in it. This one is not here: it is enforced on the server, in the
+ *    stream itself (`routes/runs.ts`, `services/task-participation.ts`), so a frame about somebody else's task
+ *    never reaches the browser at all. It has to be there — only the server knows who commented on a task this
+ *    browser has never opened — and P6a left it out on purpose, because with one seeded operator it could only
+ *    ever answer true. P6b's sign-in is what gave it something to say.
  */
 export function LiveToasts({ companyId, slug }: { companyId: string; slug: string }) {
   const t = useTranslations("runs.toast");

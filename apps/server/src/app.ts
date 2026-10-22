@@ -463,7 +463,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", goalRoutes({ goals }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
-  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, companies }));
+  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", environmentRoutes({ environments }));
   app.route("/", inboxRoutes({ inbox, principal }));
