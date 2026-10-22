@@ -157,4 +157,22 @@ export const queryKeys = {
   routineRuns: (companyId: string, scope: string) => ["company", companyId, "routines", "runs", scope] as const,
   routineRevisions: (companyId: string, routineId: string) => ["company", companyId, "routines", "revisions", routineId] as const,
   documentAnnotations: (companyId: string, documentId: string) => ["company", companyId, "documents", documentId, "annotations"] as const,
+  /**
+   * P6b W11: cases and pipelines, under one prefix.
+   *
+   * Moving a case changes the case, the pipeline's stage counts, the health page and the review queue at
+   * once. A call site that invalidated one of those would leave the other three stale.
+   */
+  casesRoot: (companyId: string) => ["company", companyId, "cases"] as const,
+  cases: (companyId: string, view: string) => ["company", companyId, "cases", "list", view] as const,
+  case: (companyId: string, caseId: string) => ["company", companyId, "cases", "one", caseId] as const,
+  caseEvents: (companyId: string, caseId: string) => ["company", companyId, "cases", "events", caseId] as const,
+  caseAutomation: (companyId: string, caseId: string) => ["company", companyId, "cases", "automation", caseId] as const,
+  caseTree: (companyId: string, caseId: string) => ["company", companyId, "cases", "tree", caseId] as const,
+  caseRollup: (companyId: string, caseId: string) => ["company", companyId, "cases", "rollup", caseId] as const,
+  reviewQueue: (companyId: string) => ["company", companyId, "cases", "review-queue"] as const,
+  caseAttention: (companyId: string) => ["company", companyId, "cases", "attention"] as const,
+  pipelines: (companyId: string) => ["company", companyId, "cases", "pipelines"] as const,
+  pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline", pipelineId] as const,
+  pipelineHealth: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline-health", pipelineId] as const,
 };

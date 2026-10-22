@@ -498,28 +498,61 @@ most.
 
 ---
 
-# W11 — Cases and pipelines
+# W11 — Cases and pipelines ✅ Done 2026-10-22
 
-**Tables (16).** `pipelines`, `pipeline_stages`, `pipeline_transitions`, `pipeline_documents`, `pipeline_cases`,
-`pipeline_case_events`, `pipeline_case_blockers`, `pipeline_case_documents`, `pipeline_case_task_links`,
-`pipeline_automation_executions`, `cases`, `case_documents`, `case_events`, `case_labels`, `case_attachments`,
-`case_task_links`. Migration `0036_cases_and_pipelines.sql`.
+**Tables (10, not Paperclip's 16).** `pipelines`, `pipeline_stages`, `pipeline_transitions`,
+`pipeline_automation_executions`, `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`,
+`case_attachments`. Migration `0039_cases_and_pipelines.sql`, plus `next_case_number` on `pipelines` and on
+`companies` so a case has a human address allocated the way a task's is.
 
-**Endpoints (71).** The full pipelines surface (list, attention, create, review-cases + bulk, get, health,
-intake-form, patch, stages CRUD + automation-env, transitions put, documents + revisions + restore, cases create and
-batch, breakdown, list) and the full case surface (get, documents with locks and annotations, children + tree,
-patch, claim, release, transition, suggest-transition, resolve-suggestion, acknowledge-drift, review, blockers,
-open-conversation, task links, outputs, events, rollup, context-pack, automation retry-plan / retry / per-automation
-retry / current-stage rerun).
+Six of Paperclip's sixteen are absent, and the reason is one decision taken twice:
 
-**Pages (5).** `/c/[slug]/pipelines`, `/c/[slug]/pipelines/[id]/settings`, `/c/[slug]/cases`,
-`/c/[slug]/cases/[id]`, `/c/[slug]/review-queue`.
+- **`cases` and `pipeline_cases` are one table.** Paperclip has the same object twice — with and without a
+  pipeline — each with its own parallel documents, events, blockers and task links. That is eight tables for
+  one idea. A nullable `pipeline_id` says the same thing, and means a case can be put into a pipeline later
+  without being copied into a different table first.
+- **`pipeline_documents`, `pipeline_case_documents` and `case_documents` are `documents`.** Two more
+  `document_owner_kind` values, and a pipeline's and a case's documents get revisions, restore and the
+  annotation threads W10 built, with nothing to keep in step.
 
-**The invariant to defend with a biting test:** a transition is legal only if `pipeline_transitions` holds the
-`(from, to)` pair; an illegal transition is refused with a code, and the refusal names the stage, not an id.
+**Endpoints (34 paths).** Pipelines: list, create, get, patch, delete, health, attention, stages add/patch/
+remove, transitions put, cases create and batch. Cases: list, create, get, patch, delete, claim, release,
+transition, suggest-transition, resolve, reopen, events, notes, blockers list/add/clear, labels put, task link
+and unlink, tree, rollup, context-pack, automation list/retry/rerun. Plus the review queue and the
+company-wide attention list.
 
-- [ ] W11.1–W11.12 (stages/transitions, case lifecycle, documents+locks+annotations, automation, review queue, rollup
-      and context pack, pages); gate; commit.
+**The invariant, defended.** A case moves only along an edge in `pipeline_transitions`, and the refusal names
+the stages: `Triage does not lead to Done`, not `no transition 4f3c… → 91ab…`. The whole graph is replaced in
+one write, with every edge checked against that pipeline's own stages before anything is written — a graph
+half-applied is a pipeline routing work into a dead end. The web shows the graph as a grid of checkboxes, and
+the case page offers only the stages the graph allows, because a button that produced a refusal is a button
+that should not have been there.
+
+**Automation is the one thing this product can do honestly.** A stage can create a task, assigned to the
+stage's owner, through the task service's own transactional create — the same path a routine's task takes.
+Every attempt is recorded, including "this stage runs nothing", and a failure does not undo the move: the case
+*has* moved, and pretending otherwise would leave the stage and the timeline disagreeing. Only a failure is
+retryable, because a skip did the right thing and a run already made the task.
+
+**Pages (5).** `/c/[slug]/cases`, `/c/[slug]/cases/[id]`, `/c/[slug]/pipelines`,
+`/c/[slug]/pipelines/[id]/settings` and `/c/[slug]/review-queue`, plus `cases` and `pipelines` sidebar entries
+beside the work they produce.
+
+- [x] W11.1 Ten tables, two widened enums, two case counters, migration 0039.
+- [x] W11.2 Contracts, including the stage automation union and the one-level case tree.
+- [x] W11.3 Pipelines: stages, the transition graph as one write, health and the attention list.
+- [x] W11.4 Cases: intake against the pipeline's form, identifiers from a counter, the claim as one
+      conditional UPDATE, and the transition invariant.
+- [x] W11.5 The timeline, blockers, labels, task links, children, rollup and the context pack.
+- [x] W11.6 Stage automation, its attempt record, and retry/rerun.
+- [x] W11.7 Five pages and the review queue.
+- [x] 30 service and route properties and 20 web properties verified by breaking them; gate; commit.
+
+**Deliberately not built, and why.** `resolve-suggestion` and `acknowledge-drift` are Paperclip's LLM pipeline
+answering its own questions (D5). Document *locks* and per-document memberships are a documents feature rather
+than a case one and are recorded in the inventory as the remaining gap there. `open-conversation` on a case is
+W7's chat pointed at a different owner; the case page links the tasks doing the work, which is where the
+conversation already happens.
 
 ---
 

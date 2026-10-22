@@ -43,6 +43,7 @@ import { artifactRoutes } from "./routes/artifacts";
 import { conversationRoutes } from "./routes/conversations";
 import { decisionRoutes } from "./routes/decisions";
 import { annotationRoutes } from "./routes/annotations";
+import { pipelineRoutes } from "./routes/pipelines";
 import { routineRoutes } from "./routes/routines";
 import { statusCardRoutes } from "./routes/status-cards";
 import { attachmentRoutes } from "./routes/attachments";
@@ -84,6 +85,7 @@ import { createConversationService } from "./services/conversations";
 import { createDecisionService } from "./services/decisions";
 import { createAnnotationService } from "./services/annotations";
 import { createFireLimiter } from "./services/fire-limit";
+import { createPipelineService } from "./services/pipelines";
 import { createRoutineService } from "./services/routines";
 import { createStatusCardService } from "./services/status-cards";
 import { createAuditService } from "./services/audit";
@@ -435,6 +437,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
   /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */
   const annotations = createAnnotationService({ db: deps.db });
+  // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
+  // task service the same way routines are.
+  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks });
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
@@ -484,12 +489,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await routines.sweep(now);
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -555,6 +560,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", decisionRoutes({ decisions, currentActor, principal }));
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
+  app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));
