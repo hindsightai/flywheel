@@ -147,6 +147,10 @@ export const artifactKind = hos.enum("artifact_kind", ["image", "video", "docume
 // ---- P6b W7 conversations ----
 export const conversationState = hos.enum("conversation_state", ["waiting", "answered"]);
 
+// ---- P6b W8 status cards ----
+export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
+export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -3097,5 +3101,116 @@ export const artifacts = hos.table(
       sql`(case when ${t.assetId} is not null then 1 else 0 end + case when ${t.documentId} is not null then 1 else 0 end + case when ${t.body} is not null then 1 else 0 end) = 1`,
     ),
     check("artifacts_kind_source", sql`(${t.kind} = 'document') = (${t.documentId} is not null) and (${t.kind} = 'text') = (${t.body} is not null)`),
+  ],
+);
+
+
+// ---- P6b W8: a watched set of work, and what is written about it ----
+
+/**
+ * A card that watches some work and says what changed.
+ *
+ * `query` is a structured filter over tasks — statuses, an assignee, labels, a project — and it is what makes
+ * the card work with no model at all. Paperclip starts from an English "interest prompt" and compiles it into
+ * the same shape; `interest_prompt` is kept for that, and is advisory until there is something to compile it
+ * with (see D5 in the plan: a surface that needs a model degrades to the part that does not).
+ *
+ * `fingerprint` is how "what changed" is answered without storing a copy of every task: a digest per watched
+ * task of the fields a reader would notice. Comparing digests finds the changes; storing the tasks would
+ * make this table grow with the board.
+ */
+export const statusCards = hos.table(
+  "status_cards",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    title: text("title").notNull(),
+    interestPrompt: text("interest_prompt").notNull().default(""),
+    query: jsonb("query").$type<Record<string, unknown>>().notNull().default({}),
+    state: statusCardState("state").notNull().default("active"),
+    /** The digest per watched task at the last refresh. Absent until the card has been refreshed once. */
+    fingerprint: jsonb("fingerprint").$type<Record<string, string>>(),
+    fingerprintAt: tz("fingerprint_at"),
+    /** The written summary, when there is a model to write one. Null is a card that still works. */
+    summary: text("summary"),
+    summaryAt: tz("summary_at"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    archivedAt: tz("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("status_cards_company_archived_idx").on(t.companyId, t.archivedAt), actorPair("status_cards_created_by_pair", t.createdByKind, t.createdById)],
+);
+
+/**
+ * One change the card noticed: a task that joined the watched set, left it, or moved within it.
+ *
+ * Rows rather than a count, because "three things changed" is not an answer anybody can act on and "ACME-12
+ * moved to review" is. Kept after the summary is written, so the card can show what the summary was about.
+ */
+export const statusCardUpdates = hos.table(
+  "status_card_updates",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    cardId: uuid("card_id")
+      .notNull()
+      .references(() => statusCards.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    taskIdentifier: text("task_identifier"),
+    /** `joined`, `left`, or `changed`. Text with a check rather than an enum: three values that may grow. */
+    changeKind: text("change_kind").notNull(),
+    detail: text("detail").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("status_card_updates_card_idx").on(t.cardId, t.createdAt),
+    check("status_card_updates_kind", sql`${t.changeKind} in ('joined', 'left', 'changed')`),
+  ],
+);
+
+/**
+ * A written summary that belongs to a thing rather than to a card: the company, a project, a goal, an agent.
+ *
+ * Keyed by scope and slot so one subject can carry several — "what happened this week" and "what is at risk"
+ * are different slots on the same project. Revisions are kept because a summary that silently replaces
+ * itself gives a reader no way to see what changed since they last looked.
+ */
+export const summarySlots = hos.table(
+  "summary_slots",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    scopeKind: summaryScopeKind("scope_kind").notNull(),
+    /** Null for the company scope, which has no id of its own beyond the company. */
+    scopeId: uuid("scope_id"),
+    slotKey: text("slot_key").notNull(),
+    body: text("body").notNull().default(""),
+    revision: integer("revision").notNull().default(1),
+    generatedAt: tz("generated_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("summary_slots_scope_uq").on(t.companyId, t.scopeKind, sql`coalesce(${t.scopeId}, '00000000-0000-0000-0000-000000000000'::uuid)`, t.slotKey)],
+);
+
+/** Every version of a slot's text, so a reader can see what changed since they last looked. */
+export const summarySlotRevisions = hos.table(
+  "summary_slot_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    slotId: uuid("slot_id")
+      .notNull()
+      .references(() => summarySlots.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // A unique index rather than a composite primary key: the row already has an `id`, and a table cannot
+    // have two primary keys — which is what the first version of this tried, and what Postgres refused.
+    uniqueIndex("summary_slot_revisions_slot_revision_uq").on(t.slotId, t.revision),
+    index("summary_slot_revisions_slot_idx").on(t.slotId, t.createdAt),
   ],
 );

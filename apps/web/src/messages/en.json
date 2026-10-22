@@ -32,6 +32,7 @@
     "projects": "Projects",
     "goals": "Goals",
     "artifacts": "Artifacts",
+    "status": "Status",
     "activity": "Activity",
     "costs": "Costs",
     "tools": "Tools",
@@ -2095,5 +2096,37 @@
     "talk": "Talk",
     "noAgents": "Nobody to talk to yet",
     "noAgentsHint": "Hire an agent first."
+  },
+  "status": {
+    "title": "Status",
+    "subtitle": "Cards that watch some work and tell you what changed.",
+    "cardTitle": "What to call it",
+    "titlePlaceholder": "What is stuck in engineering",
+    "status": {
+      "triage": "Triage",
+      "backlog": "Backlog",
+      "todo": "To do",
+      "in_progress": "In progress",
+      "in_review": "In review",
+      "blocked": "Blocked",
+      "done": "Done",
+      "cancelled": "Cancelled"
+    },
+    "blockedOnly": "Only stopped work",
+    "watch": "Watch",
+    "created": "Watching.",
+    "watching": "{count} watched",
+    "refresh": "Look again",
+    "nothingMoved": "Nothing moved.",
+    "moved": "{count} changed.",
+    "stopWatching": "Stop watching {title}",
+    "change": {
+      "joined": "Joined",
+      "left": "Left",
+      "changed": "Changed"
+    },
+    "noChanges": "Nothing has changed since this was made.",
+    "empty": "No cards yet",
+    "emptyHint": "Make one to watch a slice of the work."
   }
 }

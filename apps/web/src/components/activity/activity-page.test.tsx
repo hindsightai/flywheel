@@ -43,7 +43,7 @@ describe("ActivityPage", () => {
     mockFetch(routes(activityHub({ runs: [], today: { runs: 0, costCents: 0, failed: 0 } })));
     renderWithProviders(<ActivityPage />, { company: company() });
     expect(await screen.findByText("No runs yet")).toBeInTheDocument();
-    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["inbox", "approvals", "overview", "agents", "chats", "connectors", "org", "tasks", "projects", "goals", "artifacts", "activity", "costs", "tools", "environments", "secrets", "people", "settings"]);
+    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["inbox", "approvals", "overview", "agents", "chats", "connectors", "org", "tasks", "projects", "goals", "artifacts", "status", "activity", "costs", "tools", "environments", "secrets", "people", "settings"]);
     renderWithProviders(<AppSidebar slug="acme" />);
     expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/c/acme/activity");
   });
