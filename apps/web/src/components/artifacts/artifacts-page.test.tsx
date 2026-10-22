@@ -1,0 +1,110 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Artifact } from "@hindsight-os/shared";
+import { api, company, ids } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { ArtifactsPage } from "./artifacts-page";
+
+const base = api(`/companies/${ids.company}`);
+
+const artifact = (overrides: Partial<Artifact> = {}): Artifact => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81",
+  kind: "text",
+  title: "The summary",
+  asset: null,
+  documentId: null,
+  body: "Revenue was up.",
+  taskId: ids.task1,
+  taskIdentifier: "ACME-1",
+  taskTitle: "Quarterly report",
+  producedByRunId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
+  producedByAgentId: ids.writer,
+  producedByAgentName: "Wren Ito",
+  createdAt: "2026-10-22T00:00:00.000Z",
+  ...overrides,
+});
+
+const gallery = (items: Artifact[]): MockRoute[] => [
+  {
+    path: new RegExp("/artifacts"),
+    body: {
+      items,
+      groups: items.length
+        ? [{ taskId: ids.task1, taskIdentifier: "ACME-1", taskTitle: "Quarterly report", count: items.length, newestAt: items[0]!.createdAt, items }]
+        : [],
+      total: items.length,
+    },
+  },
+];
+
+describe("ArtifactsPage", () => {
+  it("shows what was produced, with the task it came from", async () => {
+    mockFetch(gallery([artifact()]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    expect(await screen.findByText("The summary")).toBeInTheDocument();
+    expect(screen.getByText("Quarterly report")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+  });
+
+  /** The reason the gallery exists: the output, one click from the run that made it. */
+  it("offers the run on every artifact that has one", async () => {
+    mockFetch(gallery([artifact(), artifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f82", title: "Hand-made", producedByRunId: null })]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    await screen.findByText("The summary");
+    expect(screen.getAllByRole("link", { name: "View run" })).toHaveLength(1);
+  });
+
+  it("shows text inline and a file as a download, never as a preview", async () => {
+    mockFetch(
+      gallery([
+        artifact(),
+        artifact({
+          id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f83",
+          kind: "image",
+          title: "A screenshot",
+          body: null,
+          asset: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f84", filename: "shot.png", contentType: "image/png", byteSize: 2048, createdBy: null, createdAt: "2026-10-22T00:00:00.000Z", url: "/api/v1/assets/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f84/content" },
+        }),
+      ]),
+    );
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    expect(await screen.findByText("Revenue was up.")).toBeInTheDocument();
+    const download = screen.getByRole("link", { name: "shot.png" });
+    expect(download).toHaveAttribute("download");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("asks the server for the kinds that are chosen, taking either of two", async () => {
+    mockFetch(gallery([artifact()]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Images" }));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("kind=image"), expect.anything()));
+    await userEvent.click(screen.getByRole("button", { name: "Videos" }));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("kind=image&kind=video"), expect.anything()));
+  });
+
+  it("switches between grouped and flat without asking the server again", async () => {
+    mockFetch(gallery([artifact()]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    await screen.findByText("The summary");
+    const before = (global.fetch as jest.Mock).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Show as one list" }));
+    expect(screen.queryByRole("link", { name: "ACME-1" })).toBeNull();
+    expect((global.fetch as jest.Mock).mock.calls.length).toBe(before);
+  });
+
+  it("says nothing has been produced rather than showing an empty grid", async () => {
+    mockFetch(gallery([]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    expect(await screen.findByText("Nothing produced yet")).toBeInTheDocument();
+  });
+
+  it("removes one", async () => {
+    const calls = mockFetch([{ method: "DELETE", path: new RegExp("/artifacts/"), status: 204 }, ...gallery([artifact()])]);
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    const card = (await screen.findByText("The summary")).closest("li") as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: "Remove The summary" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "DELETE")).toBe(true));
+  });
+});

@@ -113,6 +113,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "folders/items/move", "tasks:write"],
   // P6b W5. A note on the company feed is a contribution, like a comment.
   ["POST", "timeline/notes", "tasks:write"],
+  // P6b W6. An artifact is the output of work, so recording and removing one goes with the work.
+  ["POST", "artifacts", "tasks:write"],
+  ["DELETE", "artifacts/{id}", "tasks:write"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],
