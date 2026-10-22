@@ -7,9 +7,15 @@ type UserRow = typeof users.$inferSelect;
 export function toUser(row: UserRow): User {
   return {
     id: row.id,
+    slug: row.slug,
     displayName: row.displayName,
     email: row.email,
     avatarSeed: row.avatarSeed,
+    title: row.title,
+    bio: row.bio,
+    timezone: row.timezone,
+    lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

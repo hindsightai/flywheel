@@ -223,7 +223,7 @@ describe("which services an aggregator account has already authorized", () => {
   it("does not show one operator's authorizations to another", async () => {
     const { companyId, apps } = await withComposio(["github"]);
     const connection = (await ctx.services.toolConnections.listConnections(companyId)).find((row) => row.applicationKey === "composio")!;
-    const someoneElse = await ctx.db.insert(users).values({ id: newId(), displayName: "Colleague", email: "colleague@example.com", avatarSeed: "colleague" }).returning();
+    const someoneElse = await ctx.db.insert(users).values({ id: newId(), slug: "colleague", displayName: "Colleague", email: "colleague@example.com", avatarSeed: "colleague" }).returning();
 
     await ctx.db.insert(connectorAppSnapshots).values({
       id: newId(), companyId, connectionId: connection.id, userId: someoneElse[0]!.id, credentialKey: "theirs", toolkit: "github", status: "connected", accounts: [], checkedAt: new Date(),

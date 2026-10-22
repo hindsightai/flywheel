@@ -23,7 +23,18 @@ export const hos = pgSchema("hindsight_os");
 
 // Enums (one Postgres type each, inside the schema).
 export const actorKind = hos.enum("actor_kind", ["agent", "user"]);
-export const memberRole = hos.enum("member_role", ["owner", "admin", "member"]);
+/**
+ * What a person may do, in the five levels the product distinguishes.
+ *
+ * `operator` and `viewer` sit between `admin` and `member` deliberately: `operator` is somebody who runs the
+ * work — answers decisions, resumes agents, retries runs — without being able to change who may do what, and
+ * `viewer` can read everything and change nothing. Before P6b these two had nowhere to live and every person
+ * was effectively an owner, because the column was read by nothing.
+ *
+ * Kept in step with MEMBER_ROLES in packages/shared/src/domain/roles.ts; the migrate test checks the type
+ * against it, so a value added on one side and not the other fails the suite.
+ */
+export const memberRole = hos.enum("member_role", ["owner", "admin", "operator", "viewer", "member"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
 export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
@@ -112,6 +123,14 @@ export const toolRiskLevel = hos.enum("tool_risk_level", ["read", "write", "dest
 export const toolPolicyType = hos.enum("tool_policy_type", ["allow", "block", "require_approval", "rate_limit", "trust_rule"]);
 export const toolInvocationStatus = hos.enum("tool_invocation_status", ["pending", "awaiting_approval", "denied", "executing", "succeeded", "failed", "rate_limited"]);
 
+// ---- P6b W1 identity ----
+export const verificationPurpose = hos.enum("verification_purpose", ["email", "password_reset"]);
+export const inviteType = hos.enum("invite_type", ["company_join", "bootstrap_ceo"]);
+export const joinRequestKind = hos.enum("join_request_kind", ["human", "agent", "both"]);
+export const joinRequestStatus = hos.enum("join_request_status", ["pending", "approved", "rejected"]);
+export const instanceRole = hos.enum("instance_role", ["instance_admin"]);
+export const cliAuthStatus = hos.enum("cli_auth_status", ["pending", "approved", "cancelled", "expired", "collected"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -123,13 +142,35 @@ const companyId = () =>
 /** Spec §5 actor pattern: `<name>_kind` and `<name>_id` are both set or both null; existence is validated by the service. */
 const actorPair = (constraint: string, kind: AnyPgColumn, id: AnyPgColumn) => check(constraint, sql`(${kind} IS NULL) = (${id} IS NULL)`);
 
-export const users = hos.table("users", {
-  id: uuid("id").primaryKey(),
-  displayName: text("display_name").notNull(),
-  email: text("email"),
-  avatarSeed: text("avatar_seed").notNull(),
-  createdAt: createdAt(),
-});
+/**
+ * A person.
+ *
+ * `email` stays nullable, which looks wrong for an auth table and is not: the local operator that `pnpm dev`
+ * seeds has no email and never signs in, and making the column required would mean the one-command install
+ * needed an address before it could start. A real account always has one — the sign-up contract requires it —
+ * and the partial unique index below is what stops two accounts sharing it. Case is not an identity: the index
+ * is on `lower(email)`, so `A@b.com` and `a@b.com` are the same person.
+ *
+ * `slug` is the handle in `/u/:slug`. It is required and unique for everybody including the seeded operator,
+ * so a profile URL exists before anyone has signed in.
+ */
+export const users = hos.table(
+  "users",
+  {
+    id: uuid("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    displayName: text("display_name").notNull(),
+    email: text("email"),
+    avatarSeed: text("avatar_seed").notNull(),
+    title: text("title").notNull().default(""),
+    bio: text("bio").notNull().default(""),
+    timezone: text("timezone"),
+    lastSeenAt: tz("last_seen_at"),
+    archivedAt: tz("archived_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`).where(sql`${t.email} is not null`)],
+);
 
 export const companies = hos.table(
   "companies",
@@ -2363,4 +2404,249 @@ export const publicMcpTokens = hos.table(
     createdAt: createdAt(),
   },
   (t) => [check("public_mcp_tokens_kind", sql`${t.kind} in ('access', 'refresh')`), index("public_mcp_tokens_grant_idx").on(t.grantId, t.kind)],
+);
+
+// ---- P6b W1: real users, sessions, invites, roles and keys ----
+
+/**
+ * The password, and only ever its derived form.
+ *
+ * Separate from `users` for one reason that is worth the extra join: `SELECT * FROM users` happens in dozens of
+ * places and a hash that travels with every one of them is a hash that eventually gets logged, serialised into a
+ * response, or written into an export bundle. Keeping it in its own table makes reading it a deliberate act.
+ *
+ * `password_hash` holds a scrypt output with its parameters and salt encoded in the string. There is no column
+ * for the password itself and no endpoint anywhere returns this row.
+ */
+export const userCredentials = hos.table("user_credentials", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  passwordHash: text("password_hash").notNull(),
+  passwordUpdatedAt: tz("password_updated_at").notNull().defaultNow(),
+  createdAt: createdAt(),
+});
+
+/**
+ * A sign-in, stored the way every other bearer value in this schema is stored: the sha256 of the token and
+ * nothing else, so a database copy cannot be replayed as a login.
+ *
+ * `revoked_at` rather than a delete, because "who was signed in when this happened" is a question an audit asks
+ * about sessions that have since ended. Expiry and revocation are different facts and both are kept.
+ */
+export const sessions = hos.table(
+  "sessions",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: tz("expires_at").notNull(),
+    revokedAt: tz("revoked_at"),
+    lastSeenAt: tz("last_seen_at"),
+    userAgent: text("user_agent"),
+    createdIp: text("created_ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expiry_idx").on(t.expiresAt)],
+);
+
+/**
+ * A one-time proof: an email confirmation, a password reset, anything that is "present this value once, before
+ * it expires". The value is hashed like every other token here, and `consumed_at` is what makes it one-time —
+ * a second presentation finds the row already spent rather than finding nothing, which is the difference
+ * between "this link was used" and "this link never existed".
+ */
+export const verifications = hos.table(
+  "verifications",
+  {
+    id: uuid("id").primaryKey(),
+    purpose: verificationPurpose("purpose").notNull(),
+    identifier: text("identifier").notNull(),
+    valueHash: text("value_hash").notNull().unique(),
+    expiresAt: tz("expires_at").notNull(),
+    consumedAt: tz("consumed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("verifications_identifier_idx").on(t.purpose, t.identifier)],
+);
+
+/**
+ * An invitation to join, in the two kinds the product has: `company_join` for an ordinary member, and
+ * `bootstrap_ceo` for the first-run flow where accepting the invite is what brings a company's first agent into
+ * existence.
+ *
+ * `company_id` is nullable because a `bootstrap_ceo` invite can be minted before the company exists.
+ *
+ * `email` is advisory, not an authentication factor. The token is the authority; the email is who we expected to
+ * present it, and the landing page uses it to prefill. Treating it as a factor would mean an invite could be
+ * defeated by typing somebody else's address.
+ */
+export const invites = hos.table(
+  "invites",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    type: inviteType("type").notNull(),
+    email: text("email"),
+    role: memberRole("role").notNull().default("member"),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: tz("expires_at").notNull(),
+    acceptedAt: tz("accepted_at"),
+    acceptedByUserId: uuid("accepted_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: tz("revoked_at"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("invites_company_idx").on(t.companyId),
+    check("invites_company_required", sql`${t.type} = 'bootstrap_ceo' or ${t.companyId} is not null`),
+  ],
+);
+
+/**
+ * Somebody asking to be let in, rather than being invited. `kind` is what they are asking for: a seat for
+ * themselves, a key for an agent they run, or both — the three cases Paperclip's queue distinguishes, because
+ * approving a person and approving a piece of software are not the same decision.
+ */
+export const joinRequests = hos.table(
+  "join_requests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    kind: joinRequestKind("kind").notNull(),
+    requestedByUserId: uuid("requested_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    note: text("note").notNull().default(""),
+    status: joinRequestStatus("status").notNull().default("pending"),
+    decidedAt: tz("decided_at"),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("join_requests_company_status_idx").on(t.companyId, t.status),
+    unique("join_requests_one_open").on(t.companyId, t.requestedByUserId, t.status),
+  ],
+);
+
+/**
+ * Instance-wide authority, which is deliberately not a column on `users`.
+ *
+ * A row here is the whole grant, so revoking it is a delete and there is no "was admin, now false" state to get
+ * wrong. The only value today is `instance_admin`; it is an enum rather than a boolean so a second instance-wide
+ * role does not require a migration that rewrites the first one.
+ */
+export const instanceUserRoles = hos.table(
+  "instance_user_roles",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: instanceRole("role").notNull(),
+    grantedAt: createdAt(),
+    grantedByUserId: uuid("granted_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.role] })],
+);
+
+/**
+ * A capability granted to one person on top of their role.
+ *
+ * Grants only ever **add**. There is no deny row, and that is a design decision rather than an omission: a
+ * system with both grants and denials needs a precedence rule, and a precedence rule is the thing people get
+ * wrong in a security review. To take authority away you change the role.
+ */
+export const principalPermissionGrants = hos.table(
+  "principal_permission_grants",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    capability: text("capability").notNull(),
+    grantedByUserId: uuid("granted_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    grantedAt: createdAt(),
+  },
+  (t) => [unique("principal_grants_uq").on(t.companyId, t.userId, t.capability), index("principal_grants_user_idx").on(t.userId)],
+);
+
+/**
+ * An API key that acts as a person rather than as an agent.
+ *
+ * `agent_api_keys` already exists and answers "this run is that agent". This answers "this script is that
+ * operator", which is a different subject with a different authority, and conflating the two would mean a
+ * script inherited an agent's trust preset instead of its owner's role.
+ *
+ * `last_four` exists so a listing can identify a key; `key_hash` is the only copy of the value.
+ */
+export const boardApiKeys = hos.table(
+  "board_api_keys",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    lastFour: text("last_four").notNull(),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("board_api_keys_user_idx").on(t.userId)],
+);
+
+/**
+ * A terminal asking a browser to sign it in.
+ *
+ * Two codes, because they do different jobs: `device_code` is the long secret the CLI polls with and is never
+ * shown to a person, and `user_code` is the short string the person reads off their terminal and types into the
+ * browser. One value doing both jobs would have to be either too long to type or too short to be a secret.
+ *
+ * `token_hash` is filled on approval and is the session the CLI collects exactly once.
+ */
+export const cliAuthChallenges = hos.table(
+  "cli_auth_challenges",
+  {
+    id: uuid("id").primaryKey(),
+    deviceCodeHash: text("device_code_hash").notNull().unique(),
+    userCode: text("user_code").notNull().unique(),
+    status: cliAuthStatus("status").notNull().default("pending"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    label: text("label").notNull().default(""),
+    tokenHash: text("token_hash"),
+    collectedAt: tz("collected_at"),
+    approvedAt: tz("approved_at"),
+    expiresAt: tz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("cli_auth_challenges_expiry_idx").on(t.expiresAt)],
+);
+
+/** Which company a person lands on, and anything else that is a preference rather than a permission. */
+export const userCompanyPreferences = hos.table("user_company_preferences", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  lastCompanyId: uuid("last_company_id").references(() => companies.id, { onDelete: "set null" }),
+  preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: updatedAt(),
+});
+
+/** Collapsed sections, pinned items: per person, per company, and of no interest to anything but the sidebar. */
+export const userSidebarPreferences = hos.table(
+  "user_sidebar_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    companyId: companyId(),
+    preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default({}),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.companyId] })],
 );

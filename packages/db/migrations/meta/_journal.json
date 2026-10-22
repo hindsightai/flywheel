@@ -183,6 +183,20 @@
       "when": 1792620187633,
       "tag": "0025_github_in_the_constraint",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1792640195698,
+      "tag": "0026_snapshot_catch_up",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1792640256161,
+      "tag": "0027_real_users",
+      "breakpoints": true
     }
   ]
 }

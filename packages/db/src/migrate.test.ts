@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEMBER_ROLES } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
 import { migrate } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -13,26 +13,22 @@ import { createTestDatabase, type TestDatabase } from "./testing";
 
 export const EXPECTED_TABLES = [
   "agent_api_keys", "agent_task_sessions", "agent_wakeup_requests", "agents", "aggregator_accounts",
-  "approval_comments", "approvals",
-  "budget_incidents", "budget_policies", "budget_reservations",
+  "approval_comments", "approvals", "board_api_keys", "budget_incidents", "budget_policies", "budget_reservations",
   "chat_conversations", "chat_deliveries", "chat_endpoints", "chat_external_principals", "chat_identity_links",
-  "chat_message_links",
-  "companies", "company_members", "company_onboarding",
+  "chat_message_links", "cli_auth_challenges", "companies", "company_members", "company_onboarding",
   "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
-  "connection_grant_delegations", "connection_grants",
-  "connector_app_snapshots", "connector_app_syncs",
-  "cost_events", "document_revisions", "documents",
-  "environment_leases", "environments", "goals",
-  "hindsight_links", "projects",
-  "public_mcp_clients", "public_mcp_grants", "public_mcp_requests", "public_mcp_tokens",
-  "queued_comments", "run_events", "run_logs", "run_usage_receipts",
-  "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs", "supervisor_actions",
-  "task_activity", "task_approvals", "task_blockers", "task_checkouts", "task_comments", "task_inbox_dismissals",
-  "task_interactions", "task_read_states", "task_relations", "tasks", "tool_access_audit_events",
-  "tool_action_requests", "tool_applications", "tool_call_events", "tool_catalog_entries", "tool_connections",
-  "tool_invocations", "tool_mcp_gateway_sessions", "tool_mcp_gateway_tokens", "tool_mcp_gateways",
-  "tool_policies", "tool_profile_bindings", "tool_profile_entries", "tool_profiles",
-  "tool_rate_limit_counters", "tool_runtime_slots", "tool_stdio_templates", "user_secret_definitions", "users",
+  "connection_grant_delegations", "connection_grants", "connector_app_snapshots", "connector_app_syncs", "cost_events",
+  "document_revisions", "documents", "environment_leases", "environments", "goals", "hindsight_links",
+  "instance_user_roles", "invites", "join_requests", "principal_permission_grants", "projects", "public_mcp_clients",
+  "public_mcp_grants", "public_mcp_requests", "public_mcp_tokens", "queued_comments", "run_events", "run_logs",
+  "run_usage_receipts", "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs",
+  "sessions", "supervisor_actions", "task_activity", "task_approvals", "task_blockers", "task_checkouts",
+  "task_comments", "task_inbox_dismissals", "task_interactions", "task_read_states", "task_relations", "tasks",
+  "tool_access_audit_events", "tool_action_requests", "tool_applications", "tool_call_events", "tool_catalog_entries",
+  "tool_connections", "tool_invocations", "tool_mcp_gateway_sessions", "tool_mcp_gateway_tokens", "tool_mcp_gateways",
+  "tool_policies", "tool_profile_bindings", "tool_profile_entries", "tool_profiles", "tool_rate_limit_counters",
+  "tool_runtime_slots", "tool_stdio_templates", "user_company_preferences", "user_credentials",
+  "user_secret_definitions", "user_sidebar_preferences", "users", "verifications",
 ];
 
 const tableNames = async (): Promise<string[]> =>
@@ -378,5 +374,81 @@ describe("0021 the inbound public MCP server", () => {
     // No column a plaintext could be put in, by any name. A token that can be read back is a token that leaks.
     expect(columns.filter((c) => /^(token|access_token|refresh_token|secret|plaintext)$/.test(c))).toEqual([]);
     expect(await indexNames()).toEqual(expect.arrayContaining(["public_mcp_tokens_token_hash_unique", "public_mcp_requests_code_hash_uq"]));
+  });
+});
+
+describe("0026 and 0027: the snapshot catch-up, and real users", () => {
+  /**
+   * 0026 corrects drizzle's snapshot and must touch no data. An empty file is the claim; this is the check,
+   * because a later edit that "just adds one small thing" here would run against every existing instance with
+   * no migration of its own to review.
+   */
+  it("0026 contains no executable statement", async () => {
+    const sql = await readFile(new URL("../migrations/0026_snapshot_catch_up.sql", import.meta.url), "utf8");
+    const executable = sql
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("--"));
+    expect(executable).toEqual([]);
+  });
+
+  it("member_role carries all five levels, in authority order, and matches the shared list exactly", async () => {
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'member_role'
+      order by e.enumsortorder`;
+    // Exact equality, not containment: the failure this defends against is a value silently dropped, which a
+    // `arrayContaining` assertion would wave through.
+    expect(labels.map((row) => row.enumlabel)).toEqual([...MEMBER_ROLES]);
+  });
+
+  it("gives the seeded operator a handle, so a profile URL exists before anyone has signed in", async () => {
+    const [operator] = await t.sql<{ slug: string; display_name: string }[]>`
+      select slug, display_name from hindsight_os.users order by created_at, id limit 1`;
+    expect(operator?.display_name).toBe(OPERATOR_DISPLAY_NAME);
+    expect(operator?.slug).toMatch(/^[a-z0-9][a-z0-9-]*$/);
+  });
+
+  it("treats two spellings of one address as one person, and still allows users with no address at all", async () => {
+    const a = newId();
+    await t.db.insert(users).values({ id: a, slug: `case-a-${a.slice(0, 8)}`, displayName: "Case A", email: "Dana@Example.com", avatarSeed: a });
+    const b = newId();
+    await expect(
+      t.db.insert(users).values({ id: b, slug: `case-b-${b.slice(0, 8)}`, displayName: "Case B", email: "dana@example.com", avatarSeed: b }),
+    ).rejects.toThrow();
+    // Two users with no address are two users: the index is partial, which is what lets the local operator exist.
+    const c = newId();
+    const d = newId();
+    await t.db.insert(users).values({ id: c, slug: `none-c-${c.slice(0, 8)}`, displayName: "None C", email: null, avatarSeed: c });
+    await expect(
+      t.db.insert(users).values({ id: d, slug: `none-d-${d.slice(0, 8)}`, displayName: "None D", email: null, avatarSeed: d }),
+    ).resolves.toBeDefined();
+  });
+
+  it("refuses a company invite with no company, and allows a bootstrap invite without one", async () => {
+    const orphan = newId();
+    await expect(t.sql`
+      insert into hindsight_os.invites (id, company_id, type, token_hash, expires_at)
+      values (${orphan}, null, 'company_join', ${`h-${orphan}`}, now() + interval '1 day')`).rejects.toThrow();
+    const bootstrap = newId();
+    await expect(t.sql`
+      insert into hindsight_os.invites (id, company_id, type, token_hash, expires_at)
+      values (${bootstrap}, null, 'bootstrap_ceo', ${`h-${bootstrap}`}, now() + interval '1 day')`).resolves.toBeDefined();
+  });
+
+  it("keeps no column anywhere in W1 that a plaintext secret could be written to", async () => {
+    for (const table of ["user_credentials", "sessions", "verifications", "invites", "board_api_keys", "cli_auth_challenges"]) {
+      const columns = await columnNames(table);
+      expect(columns.filter((c) => /^(password|token|secret|device_code|api_key|value|plaintext)$/.test(c)), `${table} has a plaintext column`).toEqual([]);
+    }
+    // And the one value a person is meant to read back — the short code they type into a browser — is the only
+    // unhashed credential in the set, by design: it is useless without the device code it is paired with.
+    expect(await columnNames("cli_auth_challenges")).toEqual(expect.arrayContaining(["device_code_hash", "user_code", "token_hash"]));
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });

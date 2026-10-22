@@ -187,7 +187,19 @@ export const retiredAgent = (): Agent => agent({ id: ids.retired, slug: "old-han
 
 export function me(): MeResponse {
   return {
-    user: { id: ids.operator, displayName: "Local Operator", email: null, avatarSeed: ids.operator, createdAt: at },
+    user: {
+      id: ids.operator,
+      slug: "local-operator",
+      displayName: "Local Operator",
+      email: null,
+      avatarSeed: ids.operator,
+      title: "",
+      bio: "",
+      timezone: null,
+      lastSeenAt: null,
+      archivedAt: null,
+      createdAt: at,
+    },
     memberships: [{ companyId: ids.company, companySlug: "acme", companyName: "Acme Video", role: "owner" }],
   };
 }
