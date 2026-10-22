@@ -383,7 +383,20 @@
     "stopIt": "Stop it",
     "snoozed": "Waiting 30 more minutes",
     "dismissed": "Marked as fine",
-    "stopped": "Run stopped; it will be retried"
+    "stopped": "Run stopped; it will be retried",
+    "toast": {
+      "failed": {
+        "named": "{agent} stopped on {task}",
+        "agent": "{agent} stopped without finishing",
+        "plain": "A run stopped without finishing"
+      },
+      "cancelled": {
+        "named": "{agent} was cancelled on {task}",
+        "agent": "{agent} was cancelled",
+        "plain": "A run was cancelled"
+      },
+      "open": "Open"
+    }
   },
   "activity": {
     "title": "Activity",

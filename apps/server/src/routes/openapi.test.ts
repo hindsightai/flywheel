@@ -10,8 +10,6 @@ describe("OpenAPI document", () => {
   it("lists every foundation route and names every phase 3 response schema as a component", async () => {
     const doc = await (await ctx.request("GET", "/openapi.json")).json();
     expect(Object.keys(doc.paths).sort()).toEqual([
-      // P5b Task 5: the inbound door's discovery documents. At the instance root, not under /api/v1, because
-      // that is the one place an OAuth client is specified to look for them.
       "/.well-known/oauth-authorization-server",
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp/public",
@@ -103,6 +101,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/environments/{id}/delete-impact",
       "/api/v1/companies/{companyId}/environments/{id}/leases",
       "/api/v1/companies/{companyId}/environments/{id}/probe",
+      "/api/v1/companies/{companyId}/events/stream",
       "/api/v1/companies/{companyId}/goals",
       "/api/v1/companies/{companyId}/goals/by-slug/{slug}",
       "/api/v1/companies/{companyId}/goals/tree",
@@ -120,8 +119,6 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/projects/{id}",
       "/api/v1/companies/{companyId}/promotions",
       "/api/v1/companies/{companyId}/promotions/{id}/decide",
-      // P5b Task 5: the operator's own view of the inbound connections — what has been granted, and the one
-      // action that takes it back. Ordinary operator routes, so under /api/v1 with the rest of them.
       "/api/v1/companies/{companyId}/public-mcp/connections",
       "/api/v1/companies/{companyId}/public-mcp/connections/{id}",
       "/api/v1/companies/{companyId}/queued-comments/{id}",
@@ -220,9 +217,6 @@ describe("OpenAPI document", () => {
       "/api/v1/instance/harnesses/claude_local/login/{id}/code",
       "/api/v1/me",
       "/mcp/gateways/{publicId}",
-      // P5b Task 5: the inbound door and its authorization server. Outside /api/v1 for the gateway's reason —
-      // the credential is neither the operator's nor an agent's — and the only paths in this document a person
-      // reaches with a browser rather than a client reaching with a token.
       "/mcp/public",
       "/mcp/public/oauth/authorize",
       "/mcp/public/oauth/consent",
@@ -576,7 +570,7 @@ describe("OpenAPI document", () => {
       $ref: "#/components/schemas/DocumentDetail",
     });
     // The two event streams are documented as SSE, not JSON, so a generated client never tries to parse one as a body.
-    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream"]) {
+    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream", "/api/v1/companies/{companyId}/events/stream"]) {
       expect(Object.keys(doc.paths[path].get.responses["200"].content), path).toEqual(["text/event-stream"]);
     }
   });

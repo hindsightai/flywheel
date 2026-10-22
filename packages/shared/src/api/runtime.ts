@@ -128,6 +128,15 @@ export const WakeupList = z.object({ items: z.array(WakeupRequest) }).meta({ id:
 // ---- Runs ----
 
 export const RunStatus = z.enum(["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
+
+/**
+ * The statuses a run does not come back from. `scheduled_retry` is not one: the run is coming back.
+ *
+ * Named here rather than matched inline because two things read it — the company-wide event stream, which only
+ * carries terminal frames, and the live toasts, which only speak about runs that have stopped — and a list that
+ * disagreed between them would be a toast for something still running or silence for something that ended.
+ */
+export const TERMINAL_RUN_STATUSES: readonly string[] = ["completed", "failed", "cancelled"];
 export type RunStatus = z.infer<typeof RunStatus>;
 export const RunScope = z.enum(["company", "task"]);
 export type RunScope = z.infer<typeof RunScope>;
