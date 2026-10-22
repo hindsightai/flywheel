@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { InstanceExperimentalSettings } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { isApiError } from "@/lib/api/client";
 import { useBackups, useCloudStacks, useExperimentalSettings, useGeneralSettings, useLifecycle, usePatchExperimentalSettings, usePatchGeneralSettings, useSetDrain, useTakeBackup } from "@/lib/api/instance-settings";
@@ -45,7 +46,15 @@ export function InstanceSettingsPage() {
   }
   return (
     <PageContainer className="max-w-[720px] xl:max-w-[720px] 2xl:max-w-[720px]">
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/instance/plugins">{t("plugins")}</Link>
+          </Button>
+        }
+      />
       <GeneralPanel />
       <LifecyclePanel />
       <ExperimentalPanel />

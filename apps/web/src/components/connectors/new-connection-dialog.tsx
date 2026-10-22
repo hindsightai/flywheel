@@ -13,7 +13,7 @@ import { Field, fieldControlProps } from "@/components/field";
 
 const NONE = "none";
 type Transport = ToolConnectionCreate["transport"];
-const APPLICATION_TYPE = { mcp_http: "mcp_http", local_stdio: "mcp_stdio", rest_api: "rest_api" } as const;
+const APPLICATION_TYPE = { mcp_http: "mcp_http", local_stdio: "mcp_stdio", rest_api: "rest_api", plugin: "plugin" } as const;
 
 /**
  * Connect a tool. Standing rule 2: nothing here is a name the operator has to invent. The application key — the

@@ -4,7 +4,12 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import type { AgentHarness } from "@hindsight-os/shared";
+import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
+import type postgres from "postgres";
+import { EXAMPLE_PLUGINS } from "@hindsight-os/plugin-examples";
+import { createPluginService, type PluginService } from "./plugins/service";
+import { pluginUiRoutes } from "./plugins/ui";
+import { pluginRoutes } from "./routes/plugins";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
@@ -15,7 +20,7 @@ import type { CurrentUserResolver } from "./auth/current-user";
 import type { Config } from "./config";
 import { createSecretBox, loadInstanceKey } from "./crypto/secret-box";
 import type { AppEnv } from "./env";
-import { errorBody, toErrorResponse } from "./errors";
+import { ConflictError, errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
@@ -137,7 +142,7 @@ import { createToolGatewaysService } from "./services/tool-gateways";
 import { createPublicMcpService } from "./services/public-mcp";
 import { createToolInvocationsService, type ToolApprovalSeam } from "./services/tool-invocations";
 import { createToolPoliciesService } from "./services/tool-policies";
-import { createToolRuntimeService } from "./services/tool-runtime";
+import { createToolRuntimeService, type SlotCaller } from "./services/tool-runtime";
 import { createToolProfilesService } from "./services/tool-profiles";
 import { createTrustService } from "./services/trust";
 import { createWakeService } from "./services/wakes";
@@ -160,6 +165,10 @@ export type AppDeps = HealthDeps & {
   registry?: AdapterRegistry | undefined;
   /** Same shape, same reason, for sandbox providers: a test hands in its own fake so it can assert what the provider was asked to do. */
   providers?: ProviderRegistry | undefined;
+  /** P6b W13: the raw postgres.js client, for plugin schemas — the ORM has no business knowing those tables. */
+  sql: postgres.Sql;
+  /** And what `install` with `example` offers; defaults to the two shipped examples. */
+  pluginExamples?: (() => readonly { key: string; displayName: string; description: string; path: string }[]) | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -316,7 +325,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // transport is `local_stdio` is a child process, pooled per connection, and the credentials it needs reach it
   // on its environment and never on its command line.
   const toolRuntime = createToolRuntimeService({ db: deps.db, log: deps.log, connector, secrets, trust });
-  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime });
+  /**
+   * P6b W13: the plugin host is built after the tool layer (its sessions ride the same policy) but the tool
+   * layer needs a way to open a plugin session, so the reference is bound late. Nothing calls it before both exist.
+   */
+  const pluginRef: { current: PluginService | null } = { current: null };
+  const pluginSessions = { open: (companyId: string, pluginKey: string, caller: SlotCaller) => {
+    if (!pluginRef.current) throw new ConflictError("This instance has no plugin host", { pluginKey });
+    return pluginRef.current.openSession(companyId, pluginKey, caller);
+  } };
+  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
   // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
   // methods rather than the vault, because storing one well-known key per provider and naming it on the
@@ -454,6 +472,31 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
   const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
+  /**
+   * Plugins: a product inside the product, kept at arm's length. Without the raw client there is no host and
+   * the install route answers 409; the harness passes its own.
+   */
+  const pluginsService = createPluginService({
+    db: deps.db,
+    sql: deps.sql,
+    log: deps.log,
+    secrets: { put: (companyId, key, value) => secrets.put(companyId, key, value), readValue: (companyId, key) => secrets.readValue(companyId, key), remove: (companyId, key) => secrets.remove(companyId, key) },
+    examples: deps.pluginExamples ?? (() => EXAMPLE_PLUGINS),
+    hostVersion: "0.0.0",
+    hostApi: {
+      tasksList: (companyId) => tasks.list(companyId, TaskListQuery.parse({})),
+      // A task a plugin creates is created by the person who installed the plugin: a plugin is not an actor.
+      tasksCreate: async (companyId, input, pluginKey, installedByUserId) => {
+        if (!installedByUserId) throw new ConflictError("The plugin's installer is gone; nobody to create the task as", { pluginKey });
+        const task = await tasks.create(companyId, TaskCreate.parse(input), { kind: "user", id: installedByUserId });
+        await pluginsService.recordManagedResource(pluginKey, companyId, "task", task.id, task.id);
+        return task;
+      },
+      agentsList: (companyId) => agents.list(companyId),
+      casesList: (companyId) => pipelines.listCases(companyId),
+    },
+  });
+  pluginRef.current = pluginsService;
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const overview = createOverviewService({ db: deps.db, inbox });
   const activity = createActivityService({ db: deps.db, costs });
@@ -503,12 +546,20 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await routines.sweep(now);
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
+  runtime.registerPhase("plugin-jobs", {
+    everyMs: 30_000,
+    run: async (now) => {
+      await pluginsService.sweep(now);
+      await pluginsService.pruneLogs();
+    },
+  });
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -576,6 +627,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
+  app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));
+  app.route("/", pluginUiRoutes({ uiDirFor: (pluginKey) => pluginsService.uiDirFor(pluginKey) }));
   app.route("/", overviewRoutes({ overview, principal }));
   app.route("/", activityRoutes({ activity, audit, principal }));
   app.route("/", costRoutes({ costs, currentActor }));

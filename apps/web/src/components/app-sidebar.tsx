@@ -7,6 +7,7 @@ import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { companyHref, NAV_ITEMS, type NavGroup, type NavItem } from "@/components/nav-items";
 import { RunningSignal } from "@/components/running-signal";
+import { PluginNav } from "@/components/plugins/plugin-nav";
 
 const STORAGE_KEY = "hos-sidebar";
 
@@ -80,6 +81,8 @@ export function AppSidebar({ slug, inboxCount, runningCount = 0 }: { slug: strin
       <nav className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 pt-4">
         {group("work")}
         {group("company", t("companySection"))}
+        {/* P6b W13: the pages plugins add, below the product's own, for this company only. */}
+        <PluginNav slug={slug} collapsed={collapsed} />
         <div className="flex-1" />
         {/*
           Above the system group rather than beside a nav item: it is not a place to go, it is the state of the

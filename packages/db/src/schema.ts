@@ -151,6 +151,14 @@ export const conversationState = hos.enum("conversation_state", ["waiting", "ans
 export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
 export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
 
+// ---- P6b W13 plugins ----
+/** Where a plugin stands. `error` is a lifecycle hook that failed: the plugin is off and the manager says why. */
+export const pluginStatus = hos.enum("plugin_status", ["installed", "enabled", "disabled", "error"]);
+export const pluginJobRunStatus = hos.enum("plugin_job_run_status", ["queued", "running", "succeeded", "failed", "timed_out", "cancelled"]);
+export const pluginLogLevel = hos.enum("plugin_log_level", ["debug", "info", "warn", "error"]);
+export const pluginDeliveryStatus = hos.enum("plugin_delivery_status", ["received", "handled", "rejected", "failed"]);
+export const pluginLifecycleEvent = hos.enum("plugin_lifecycle_event", ["install", "enable", "disable", "upgrade", "uninstall"]);
+
 // ---- P6b W12 skills ----
 /** Where a skill came from. `authored` here, `catalog` shipped with the product, `source` pulled from a git repository. */
 export const skillOrigin = hos.enum("skill_origin", ["authored", "catalog", "source"]);
@@ -3269,6 +3277,237 @@ export const summarySlotRevisions = hos.table(
   ],
 );
 
+
+// ---- P6b W13: plugins — a product inside the product, kept at arm's length ----
+
+/**
+ * A plugin installed on this instance.
+ *
+ * The manifest is stored as read at install, so the host decides everything from a row rather than from a
+ * file somebody may have edited since. `pluginDir` is where the files live under the instance directory;
+ * `schemaName` is the Postgres schema that is the plugin's whole database, derived from the id and fixed for
+ * the life of the plugin so an upgrade keeps its tables.
+ */
+export const plugins = hos.table(
+  "plugins",
+  {
+    id: uuid("id").primaryKey(),
+    /** `vendor.name`, from the manifest. One install per id per instance. */
+    pluginKey: text("plugin_key").notNull().unique(),
+    version: text("version").notNull(),
+    manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
+    status: pluginStatus("status").notNull().default("installed"),
+    pluginDir: text("plugin_dir").notNull(),
+    schemaName: text("schema_name").notNull().unique(),
+    /** Why it is in `error`, in the hook's own words. Null otherwise. */
+    lastError: text("last_error"),
+    installedByUserId: uuid("installed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("plugins_status_idx").on(t.status)],
+);
+
+/**
+ * Config values the operator set, instance-wide or per company.
+ *
+ * A field the manifest marks `secret` is stored here as the **vault key** the value lives under, never the
+ * value. A listing returns that key and nothing more, and the worker reads the value through the vault at
+ * the moment it needs it.
+ */
+export const pluginConfig = hos.table(
+  "plugin_config",
+  {
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    /** Null is the instance-wide value. */
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: jsonb("value").$type<unknown>(),
+    /** Set on a secret field: the vault key the value is under, in that company's vault. */
+    secretKey: text("secret_key"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("plugin_config_scope_key_uq").on(t.pluginId, sql`coalesce(${t.companyId}, '00000000-0000-0000-0000-000000000000')`, t.key),
+    /** A value or a vault key, never both: a secret with a plain value beside it is a secret that leaked. */
+    check("plugin_config_one_of", sql`(${t.value} is null) or (${t.secretKey} is null)`),
+  ],
+);
+
+/** Which companies have the plugin on. Enabling is per company; installing is per instance. */
+export const pluginCompanySettings = hos.table(
+  "plugin_company_settings",
+  {
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.pluginId, t.companyId] })],
+);
+
+/** Small durable key-value state a worker keeps, scoped to a company or the instance. */
+export const pluginState = hos.table(
+  "plugin_state",
+  {
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: jsonb("value").$type<unknown>().notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("plugin_state_scope_key_uq").on(t.pluginId, sql`coalesce(${t.companyId}, '00000000-0000-0000-0000-000000000000')`, t.key)],
+);
+
+/** Which of the plugin's own migrations have been applied in its schema, in order. */
+export const pluginMigrations = hos.table(
+  "plugin_migrations",
+  {
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    appliedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.pluginId, t.key] })],
+);
+
+/** One run of a plugin job, whether scheduled or pressed. Written on start and finished in place. */
+export const pluginJobRuns = hos.table(
+  "plugin_job_runs",
+  {
+    id: uuid("id").primaryKey(),
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    jobKey: text("job_key").notNull(),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    status: pluginJobRunStatus("status").notNull().default("queued"),
+    triggeredBy: text("triggered_by").notNull().default("schedule"),
+    result: jsonb("result").$type<unknown>(),
+    error: text("error"),
+    startedAt: tz("started_at"),
+    finishedAt: tz("finished_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("plugin_job_runs_job_idx").on(t.pluginId, t.jobKey, t.createdAt)],
+);
+
+/** When each scheduled job is next due. Kept beside the runs so the sweep selects by index. */
+export const pluginJobSchedules = hos.table(
+  "plugin_job_schedules",
+  {
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    jobKey: text("job_key").notNull(),
+    nextDueAt: tz("next_due_at"),
+    lastRunAt: tz("last_run_at"),
+  },
+  (t) => [primaryKey({ columns: [t.pluginId, t.jobKey] }), index("plugin_job_schedules_due_idx").on(t.nextDueAt)],
+);
+
+/**
+ * The plugin's log, as the worker wrote it.
+ *
+ * Capped per plugin by a retention sweep, because a plugin that logs every tick would otherwise own the
+ * disk. A line is a line: the host never parses it for instructions.
+ */
+export const pluginLogs = hos.table(
+  "plugin_logs",
+  {
+    id: uuid("id").primaryKey(),
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id"),
+    level: pluginLogLevel("level").notNull(),
+    message: text("message").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("plugin_logs_plugin_idx").on(t.pluginId, t.createdAt)],
+);
+
+/**
+ * One webhook delivery, with how it went.
+ *
+ * Recorded before the worker sees it and finished in place. There is no retry column, on purpose: a delivery
+ * the worker rejected is rejected, and the sender retries on its own terms or not at all. A host that retried
+ * into a worker that keeps failing would be the loop the rule forbids.
+ */
+export const pluginWebhookDeliveries = hos.table(
+  "plugin_webhook_deliveries",
+  {
+    id: uuid("id").primaryKey(),
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    endpointKey: text("endpoint_key").notNull(),
+    companyId: uuid("company_id"),
+    status: pluginDeliveryStatus("status").notNull().default("received"),
+    /** Which signature header was present, never its value. */
+    signatureHeaderPresent: boolean("signature_header_present").notNull().default(false),
+    bodyBytes: integer("body_bytes").notNull().default(0),
+    responseStatus: integer("response_status"),
+    error: text("error"),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [index("plugin_webhook_deliveries_idx").on(t.pluginId, t.endpointKey, t.createdAt)],
+);
+
+/** A thing the plugin made in a company, so uninstall can list it and the operator can decide what happens to it. */
+export const pluginManagedResources = hos.table(
+  "plugin_managed_resources",
+  {
+    id: uuid("id").primaryKey(),
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    resourceKey: text("resource_key").notNull(),
+    /** The row it points at. Not a foreign key, because the kind varies; checked by the service on read. */
+    resourceId: uuid("resource_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("plugin_managed_resources_uq").on(t.pluginId, t.companyId, t.kind, t.resourceKey), index("plugin_managed_resources_resource_idx").on(t.resourceId)],
+);
+
+/**
+ * What each lifecycle hook said, kept.
+ *
+ * A failed hook is the reason a plugin is in `error`, and the sentence here is what the manager shows. A
+ * succeeded one is kept too, because "when was this last enabled, and did the hook run" is a question an
+ * operator asks when something is odd.
+ */
+export const pluginLifecycleAcknowledgments = hos.table(
+  "plugin_lifecycle_acknowledgments",
+  {
+    id: uuid("id").primaryKey(),
+    pluginId: uuid("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    event: pluginLifecycleEvent("event").notNull(),
+    companyId: uuid("company_id"),
+    ok: boolean("ok").notNull(),
+    error: text("error"),
+    durationMs: integer("duration_ms").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("plugin_lifecycle_ack_idx").on(t.pluginId, t.createdAt)],
+);
 
 // ---- P6b W12: skills — the company's operating doctrine, as files an agent reads ----
 

@@ -104,7 +104,7 @@ export function isAgentAllowed(method: string, path: string): boolean {
  * here — a path that reaches the door and proves nothing is still refused.
  */
 export const isSelfAuthenticatingPath = (path: string): boolean =>
-  /^\/api\/v1\/chat\/[^/]+\/events\/[^/]+$/.test(path) || /^\/api\/v1\/routine-triggers\/public\/[^/]+\/fire$/.test(path);
+  /^\/api\/v1\/chat\/[^/]+\/events\/[^/]+$/.test(path) || /^\/api\/v1\/routine-triggers\/public\/[^/]+\/fire$/.test(path) || /^\/api\/v1\/plugin-webhooks\/[^/]+\/[^/]+$/.test(path);
 
 /**
  * Default deny on the operator surface. Mounted on all of `/api/v1` ahead of every route, so the question "may an

@@ -16,6 +16,7 @@ export * from "./api/status-cards";
 export * from "./api/decisions";
 export * from "./api/cases";
 export * from "./api/skills";
+export * from "./api/plugins";
 export * from "./api/annotations";
 export * from "./api/routines";
 export * from "./api/attention";

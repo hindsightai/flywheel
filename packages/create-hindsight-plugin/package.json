@@ -1,0 +1,10 @@
+{
+  "name": "@hindsight-os/create-hindsight-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "create-hindsight-plugin": "./src/bin.mjs" },
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^24.10.0", "vitest": "^5.0.5" }
+}

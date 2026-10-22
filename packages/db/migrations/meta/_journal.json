@@ -288,6 +288,13 @@
       "when": 1792676776111,
       "tag": "0040_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1792679240902,
+      "tag": "0041_plugins",
+      "breakpoints": true
     }
   ]
 }

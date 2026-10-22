@@ -61,7 +61,7 @@ export const ConnectorMethod = z
     key: z.string().min(1).max(64),
     label: z.string().min(1).max(120),
     auth: ConnectorAuthKind,
-    transport: z.enum(["mcp_http", "local_stdio", "rest_api"]),
+    transport: z.enum(["mcp_http", "local_stdio", "rest_api", "plugin"]),
     riskTier: ConnectorRiskTier.default("S2"),
     /** Where the service lives, when it is the same address for everybody. Null where the operator supplies it. */
     serverUrl: z.string().max(2048).nullable().default(null),

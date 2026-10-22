@@ -185,4 +185,18 @@ export const queryKeys = {
   skillTestInputs: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-inputs", skillId] as const,
   skillTestRuns: (companyId: string, skillId: string) => ["company", companyId, "skills", "test-runs", skillId] as const,
   skillComments: (companyId: string, skillId: string) => ["company", companyId, "skills", "comments", skillId] as const,
+  /** P6b W13: plugins, instance and company views under one prefix — enabling one changes the manager and the company's navigation at once. */
+  pluginsRoot: () => ["plugins"] as const,
+  instancePlugins: (companyId: string | null) => ["plugins", "instance", companyId] as const,
+  pluginExamples: () => ["plugins", "examples"] as const,
+  pluginHealth: (pluginId: string) => ["plugins", "health", pluginId] as const,
+  pluginConfig: (plugin: string, companyId: string | null) => ["plugins", "config", plugin, companyId] as const,
+  pluginLogs: (pluginId: string, companyId: string | null) => ["plugins", "logs", pluginId, companyId] as const,
+  pluginAcks: (pluginId: string) => ["plugins", "acks", pluginId] as const,
+  pluginDeliveries: (pluginId: string, companyId: string | null) => ["plugins", "deliveries", pluginId, companyId] as const,
+  pluginJobRuns: (pluginId: string, jobKey: string, companyId: string | null) => ["plugins", "job-runs", pluginId, jobKey, companyId] as const,
+  companyPlugins: (companyId: string) => ["plugins", "company", companyId, "list"] as const,
+  companyPlugin: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "one", pluginKey] as const,
+  pluginDashboard: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "dashboard", pluginKey] as const,
+  pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
 };

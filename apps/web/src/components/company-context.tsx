@@ -16,6 +16,11 @@ import { PageSkeleton } from "@/components/page-skeleton";
 
 export const CompanyContext = createContext<Company | null>(null);
 
+/** The company when there is one; null outside a /c/[slug] route. For chrome that renders in both places. */
+export function useCompanyMaybe(): Company | null {
+  return useContext(CompanyContext);
+}
+
 /** The resolved company of the current /c/[slug] route. Pages read `.id` for API paths and `.slug` for links. */
 export function useCompany(): Company {
   const company = useContext(CompanyContext);

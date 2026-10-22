@@ -45,6 +45,11 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.nodeBuiltin } },
   },
   {
+    // A plugin's page runs in the browser, under its own CSP; the host never executes it.
+    files: ["packages/plugin-examples/**/ui/*.js"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     ignores: ["**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/"],
   },
 ];

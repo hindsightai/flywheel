@@ -252,6 +252,18 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "routines/{id}/triggers/{triggerId}/test", "company:read"],
 ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
+  /**
+   * Plugins: turning one on for the company, its config and pressing Run now are the company's configuration.
+   * The bridge is the plugin's own page talking to its own worker and is open to anybody who can see the
+   * company; what the plugin does with it is the plugin's, gated by the capabilities it declared.
+   */
+  ["POST", "plugins/{pluginKey}/enable", "company:configure"],
+  ["POST", "plugins/{pluginKey}/disable", "company:configure"],
+  ["PUT", "plugins/{pluginKey}/config", "company:configure"],
+  ["POST", "plugins/{pluginKey}/config/test", "company:configure"],
+  ["POST", "plugins/{pluginKey}/jobs/{jobKey}/run", "company:configure"],
+  ["POST", "plugins/{pluginKey}/bridge/data", "company:read"],
+  ["POST", "plugins/{pluginKey}/bridge/action", "company:read"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],
   ["DELETE", "public-mcp/connections/{id}", "connections:configure"],
   ["DELETE", "queued-comments/{id}", "tasks:write"],
