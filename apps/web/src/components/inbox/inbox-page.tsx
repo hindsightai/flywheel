@@ -8,7 +8,7 @@ import { Badge, Button, cn, IconButton, type BadgeProps } from "@hindsight-os/ui
 import { Link } from "@/i18n/navigation";
 import { useDismissInboxTask, useInbox } from "@/lib/api/inbox";
 import { ActorChip } from "@/components/actor-chip";
-import { BlockedReasonLine } from "@/components/blocked-reason";
+import { BlockedPill } from "@/components/inbox/blocked-pill";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -49,12 +49,26 @@ export function InboxPage() {
           {/* What needs one answer comes first; the four reason groups are the tasks behind it. */}
           <DecisionList decisions={inbox.data.decisions} companyId={company.id} slug={company.slug} />
           {REASONS.map((reason) => (
-            <ReasonGroup key={reason} reason={reason} items={inbox.data.items.filter((item) => item.reason === reason)} slug={company.slug} companyId={company.id} />
+            <ReasonGroup key={reason} reason={reason} items={stoppedLongestFirst(inbox.data.items.filter((item) => item.reason === reason))} slug={company.slug} companyId={company.id} />
           ))}
         </>
       )}
     </PageContainer>
   );
+}
+
+/**
+ * Longest-stopped first, which is the whole reason the age is on the row.
+ *
+ * An operator with six stalls wants the one that has been sitting for three days, not the one from nine minutes
+ * ago, and before this the order was whatever the server returned. A task that is not stopped at all sorts after
+ * every stopped one rather than being mixed in by an age it does not have.
+ */
+function stoppedLongestFirst(items: InboxItem[]): InboxItem[] {
+  return [...items].sort((a, b) => {
+    const since = (item: InboxItem) => (item.task.blockedReason ? new Date(item.task.blockedReason.since).getTime() : Number.POSITIVE_INFINITY);
+    return since(a) - since(b);
+  });
 }
 
 function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; items: InboxItem[]; slug: string; companyId: string }) {
@@ -78,7 +92,12 @@ function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; 
   );
 }
 
-/** Unread rows carry a dot, a bolder title, and the "Unread" text for assistive tech; every row can be dismissed; a stalled task carries its sentence under the title. */
+/**
+ * Unread rows carry a dot, a bolder title, and the "Unread" text for assistive tech; every row can be dismissed.
+ *
+ * A stopped task carries a pill and its age rather than its sentence. The sentence has not gone anywhere — it is
+ * on the task, pinned in the action strip — and a list of forty of them was a list nobody scanned.
+ */
 function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; companyId: string }) {
   const t = useTranslations("inbox");
   const dismiss = useDismissInboxTask(companyId);
@@ -93,8 +112,10 @@ function InboxRow({ item, slug, companyId }: { item: InboxItem; slug: string; co
           <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
           <span className={cn("min-w-0 flex-1 truncate text-[13px] text-foreground", unread ? "font-semibold" : "font-medium")}>{task.title}</span>
         </Link>
-        <BlockedReasonLine reason={task.blockedReason} />
+
       </span>
+      {/* The kind and the age, where the full sentence used to be: a row is scanned, a task is read. */}
+      <BlockedPill reason={task.blockedReason} />
       <PriorityBadge priority={task.priority} />
       <TaskStatusBadge status={task.status} />
       <ActorChip actor={task.assignee} companyId={companyId} />

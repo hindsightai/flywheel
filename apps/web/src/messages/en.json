@@ -175,6 +175,25 @@
       "awaiting_review": "Awaiting review",
       "assigned_to_you": "Assigned to you",
       "waiting": "Waiting"
+    },
+    "blocked": {
+      "kind": {
+        "needs_decision": "Needs decision",
+        "agent_stopped": "Agent stopped",
+        "budget": "Budget",
+        "setup": "Setup",
+        "waiting": "Waiting"
+      },
+      "stopped": {
+        "m": "stopped {value}m",
+        "h": "stopped {value}h",
+        "d": "stopped {value}d"
+      },
+      "stoppedTitle": {
+        "m": "{value, plural, one {Stopped for 1 minute} other {Stopped for # minutes}}",
+        "h": "{value, plural, one {Stopped for 1 hour} other {Stopped for # hours}}",
+        "d": "{value, plural, one {Stopped for 1 day} other {Stopped for # days}}"
+      }
     }
   },
   "decisions": {
@@ -500,6 +519,21 @@
       "clear": "Clear",
       "add": "Add",
       "self": "A task can't reference itself"
+    },
+    "strip": {
+      "working": "Working…",
+      "action": {
+        "resume_agent": "Resume agent",
+        "clear_error": "Clear the error"
+      },
+      "consequence": {
+        "resume_agent": "No new runs will start on this task until the agent is resumed.",
+        "clear_error": "No new runs will start until the error is cleared."
+      },
+      "done": {
+        "resume_agent": "Agent resumed",
+        "clear_error": "Error cleared"
+      }
     }
   },
   "task": {

@@ -1,0 +1,100 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import type { BlockedReason, Task } from "@hindsight-os/shared";
+import { Button } from "@hindsight-os/ui";
+import { useClearAgentError, useResumeAgent } from "@/lib/api/agents";
+import { TaskDecisions } from "@/components/tasks/task-decisions";
+import { BlockedReasonLine } from "@/components/blocked-reason";
+
+/**
+ * The one place on a task where the operator acts, and it does not scroll.
+ *
+ * Everything that currently stops this task lives here: the decision waiting for an answer, and — above it — a
+ * banner for a stop whose remedy is a single call we already have. On a task with nothing to act on there is no
+ * strip at all, which is the property that makes a pinned element tolerable.
+ *
+ * Why pinned. Before this, a task's sentence sat in the header and the decision sat above the description, so on
+ * any thread longer than a screen both scrolled away and left the operator to go and find the remedy themselves
+ * — on the agent's page, in another tab, having first worked out which agent. The flagship promise is "every
+ * stall shows one plain sentence; the system resolves it or asks exactly one question", and a sentence with no
+ * control attached neither resolves nor asks.
+ *
+ * What it deliberately does not do is decide *whether* a remedy is safe to apply unasked. That is P7's job. This
+ * builds the place a remedy appears and wires the ones whose fix is already one existing call.
+ */
+
+/** A stop this strip can offer a button for, and what the button does. Everything else gets the sentence alone. */
+type Remedy = "resume_agent" | "clear_error";
+
+const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
+  agent_paused: "resume_agent",
+  agent_error: "clear_error",
+  // `setup_invalid`, `no_harness` and the budget caps are stops an operator fixes by *changing something*, not by
+  // pressing one button, so they keep the sentence and no control. A button that opened a settings page would be
+  // a link pretending to be a remedy.
+};
+
+export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task; companyId: string; taskId: string; slug: string }) {
+  const t = useTranslations("tasks.strip");
+  const reason = task.blockedReason;
+  const agentId = task.assignee?.kind === "agent" ? task.assignee.id : null;
+  const remedy = reason ? REMEDY_FOR[reason.code] : undefined;
+
+  return (
+    <div
+      data-testid="task-action-strip"
+      /*
+        Sticky rather than fixed: it pins to the bottom of its own column, so it never covers another column's
+        content and it disappears with the column on a narrow screen instead of floating over the page.
+      */
+      className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 empty:hidden"
+    >
+      {reason && remedy && agentId ? <RemedyBanner reason={reason} remedy={remedy} companyId={companyId} agentId={agentId} /> : null}
+      {/* The sentence on its own, for a stop with no one-press fix. Pinned because reading it is the point. */}
+      {reason && !(remedy && agentId) ? <BlockedReasonLine reason={reason} /> : null}
+      <TaskDecisions companyId={companyId} taskId={taskId} slug={slug} />
+    </div>
+  );
+}
+
+/**
+ * Two lines and a button: what is stopped, what that means for the work, and the one thing that unstops it.
+ *
+ * The second line matters as much as the first. "CMO is paused" tells an operator a fact; "new runs will not
+ * start until the agent is resumed" tells them the consequence, which is what makes the button worth pressing.
+ */
+function RemedyBanner({ reason, remedy, companyId, agentId }: { reason: BlockedReason; remedy: Remedy; companyId: string; agentId: string }) {
+  const t = useTranslations("tasks.strip");
+  const resume = useResumeAgent(companyId, agentId);
+  const clearError = useClearAgentError(companyId, agentId);
+  const control = remedy === "resume_agent" ? resume : clearError;
+
+  return (
+    /*
+      Not a live region itself: `BlockedReasonLine` inside it already is one, and a status nested in a status is
+      announced twice and queried ambiguously.
+    */
+    <section data-remedy={remedy} className="flex flex-wrap items-center gap-3 rounded-[10px] border border-warning/40 bg-warning/5 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <BlockedReasonLine reason={reason} className="text-[13px] leading-[18px]" />
+        <p className="mt-0.5 pl-5 text-[12px] leading-[17px] text-muted-foreground">{t(`consequence.${remedy}`)}</p>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={control.isPending}
+        onClick={() =>
+          control.mutate(undefined, {
+            // The agent's own page says this when it does the same thing; the sentence belongs to the act, not
+            // to the page it was pressed on.
+            onSuccess: () => toast.success(t(`done.${remedy}`)),
+          })
+        }
+      >
+        {control.isPending ? t("working") : t(`action.${remedy}`)}
+      </Button>
+    </section>
+  );
+}

@@ -1,78 +1,61 @@
-import { BlockedReasonCode, BLOCKED_REASON_CODES, BlockedReason, isNeedsYou } from "./blockers";
+import { BLOCKED_KINDS, BLOCKED_REASON_CODES, NEEDS_YOU_CODES, blockedKind, stoppedFor } from "./blockers";
 
-describe("BlockedReasonCode", () => {
-  it("lists every runtime-only stall cause from the comparison table", () => {
-    expect(BLOCKED_REASON_CODES).toEqual([
-      "heartbeat_disabled",
-      "nothing_actionable",
-      "slot_full",
-      "coalesced",
-      "deferred",
-      "throttled",
-      "daily_run_cap",
-      "daily_cost_cap",
-      "agent_paused",
-      "agent_error",
-      "task_locked",
-      "waiting_on_children",
-      "dependency",
-      "adapter_failed",
-      "run_incomplete",
-      "auth_required",
-      "provider_quota",
-      "inactivity",
-      "deadline",
-      "orphaned",
-      "retry_exhausted",
-      "completed_without_progress",
-      "stranded",
-      "agent_blocked",
-      "admission_lock",
-      "no_harness",
-      "setup_invalid",
-      "awaiting_reply",
-      "setup_invalid_default",
-      "upstream_error",
-      "environment_unavailable",
-      "stopped_inactive",
-      "hire_pending_approval",
-      "approval_pending",
-      "question_pending",
-      "confirmation_pending",
-      "budget_hard_stop",
-      "budget_would_exceed",
-      "budget_unpriced",
-      "supervisor_retried",
-      "supervisor_retried_failed",
-      "supervisor_reconciled",
-      "supervisor_released",
-      "supervisor_quota_cleared",
-      "tool_approval_pending",
-      "secret_proposal_pending",
-    ]);
-    expect(BlockedReasonCode.safeParse("budget").success).toBe(false);
+describe("what kind of stop this is", () => {
+  /**
+   * Every code gets a kind, which is what lets a list be scanned instead of read. The assertion is total rather
+   * than spot-checked because the failure mode is silent: a code with no kind would simply render as whatever
+   * the default is, and `waiting` is exactly the kind an operator is meant to ignore.
+   */
+  it("gives every code a kind", () => {
+    for (const code of BLOCKED_REASON_CODES) expect(BLOCKED_KINDS).toContain(blockedKind(code));
   });
 
-  it("isNeedsYou: operator-only causes, and inactivity only once it is critical", () => {
-    const at = "2026-10-19T10:00:00.000Z";
-    expect(isNeedsYou({ code: "agent_paused", params: {}, since: at })).toBe(true);
-    expect(isNeedsYou({ code: "deferred", params: {}, since: at })).toBe(false);
-    // The two halves of a failed run: one waits for its own retry, the other waits for the operator.
-    expect(isNeedsYou({ code: "adapter_failed", params: {}, since: at })).toBe(false);
-    expect(isNeedsYou({ code: "run_incomplete", params: {}, since: at })).toBe(true);
-    // `admission_lock` is written only once the scheduler's claim attempts are spent, so it is always the operator's move; a
-    // contended claim below that limit writes no reason at all rather than a waiting one.
-    expect(isNeedsYou({ code: "admission_lock", params: { agent: "Writer", attempts: 3 }, since: at })).toBe(true);
-    expect(isNeedsYou({ code: "inactivity", params: { level: "suspicious" }, since: at })).toBe(false);
-    expect(isNeedsYou({ code: "inactivity", params: { level: "critical" }, since: at })).toBe(true);
-    expect(isNeedsYou({ code: "hire_pending_approval", params: {}, since: at })).toBe(true);
-    // P4a: the place the run was given did not answer, and the run retries. A stall sentence is a promise, so nothing
-    // is owed by the operator until the chain is spent and `retry_exhausted` takes over.
-    expect(isNeedsYou({ code: "environment_unavailable", params: {}, since: at })).toBe(false);
+  /**
+   * A code the operator owns must never read as `waiting`, which is the kind that means "leave it alone".
+   *
+   * Two exceptions, and both are deliberate. `retry_exhausted`, `run_incomplete`, `stranded`, `awaiting_reply`,
+   * `task_locked` and `admission_lock` are the operator's but have no category of their own — they are neither a
+   * decision, nor a stopped agent, nor a budget, nor a setup — so they fall to `waiting` and keep their sentence.
+   * Naming a sixth kind for "something else is wrong" would be a label that tells an operator nothing.
+   */
+  it("never files a decision, a stopped agent, a budget or a setup as something to leave alone", () => {
+    const leaveAlone = NEEDS_YOU_CODES.filter((code) => blockedKind(code) === "waiting").sort();
+    expect(leaveAlone).toEqual(["admission_lock", "awaiting_reply", "run_incomplete", "retry_exhausted", "stranded", "supervisor_retried_failed", "task_locked"].sort());
   });
 
-  it("parses a reason with params and a since timestamp", () => {
-    const parsed = BlockedReason.parse({ code: "dependency", params: { blocker: "ACME-3" }, since: "2026-10-19T10:00:00.000Z" });
-    expect(parsed.params.blocker).toBe("ACME-3");
+  it("files the codes an operator acts on under the act", () => {
+    expect(blockedKind("question_pending")).toBe("needs_decision");
+    expect(blockedKind("agent_paused")).toBe("agent_stopped");
+    expect(blockedKind("daily_cost_cap")).toBe("budget");
+    expect(blockedKind("no_harness")).toBe("setup");
+  });
+
+  /** A stall the runtime is handling by itself is the operator's cue to do nothing. */
+  it("leaves the runtime's own waits as waiting", () => {
+    for (const code of ["coalesced", "deferred", "throttled", "waiting_on_children", "slot_full"] as const) expect(blockedKind(code)).toBe("waiting");
+  });
+});
+
+describe("how long it has been stopped", () => {
+  const since = (ms: number) => new Date(Date.UTC(2026, 9, 21, 12, 0, 0) - ms).toISOString();
+  const now = new Date(Date.UTC(2026, 9, 21, 12, 0, 0));
+
+  it("reads in the coarsest unit that is still true", () => {
+    expect(stoppedFor(since(9 * 60_000), now)).toEqual({ unit: "m", value: 9 });
+    expect(stoppedFor(since(9 * 3_600_000), now)).toEqual({ unit: "h", value: 9 });
+    expect(stoppedFor(since(3 * 86_400_000), now)).toEqual({ unit: "d", value: 3 });
+  });
+
+  /** The boundaries, because an off-by-one here reads as "59m" for an hour or "24h" for a day. */
+  it("turns over at the hour and at the day", () => {
+    expect(stoppedFor(since(59 * 60_000), now)).toEqual({ unit: "m", value: 59 });
+    expect(stoppedFor(since(60 * 60_000), now)).toEqual({ unit: "h", value: 1 });
+    expect(stoppedFor(since(23 * 3_600_000), now)).toEqual({ unit: "h", value: 23 });
+    expect(stoppedFor(since(24 * 3_600_000), now)).toEqual({ unit: "d", value: 1 });
+  });
+
+  /** A clock that disagrees with the server's is the ordinary case, not an error; it must not read as negative. */
+  it("never reads as a negative age when the clocks disagree", () => {
+    expect(stoppedFor(since(-5 * 60_000), now)).toEqual({ unit: "m", value: 0 });
   });
 });

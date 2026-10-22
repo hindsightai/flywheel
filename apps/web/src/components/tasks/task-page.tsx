@@ -12,7 +12,6 @@ import { useMarkTaskRead } from "@/lib/api/inbox";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { PageContainer } from "@/components/app-shell";
-import { BlockedReasonLine } from "@/components/blocked-reason";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { EmptyState } from "@/components/empty-state";
@@ -21,7 +20,7 @@ import { MarkdownField } from "@/components/markdown-field";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
-import { TaskDecisions } from "@/components/tasks/task-decisions";
+import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
 import { TaskThread } from "@/components/tasks/task-thread";
 import { TaskTitle } from "@/components/tasks/task-title";
@@ -87,11 +86,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <DeleteTaskButton task={task} companyId={companyId} slug={slug} />
         </div>
         <TaskTitle task={task} companyId={companyId} />
-        <BlockedReasonLine reason={task.blockedReason} />
       </div>
-
-      {/* The inbox, inline: what is waiting on an answer here, before the work it is holding up. */}
-      <TaskDecisions companyId={companyId} taskId={task.id} slug={slug} />
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
@@ -125,6 +120,12 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <DocumentsPanel ownerKind="task" ownerId={task.id} />
             </TabsContent>
           </Tabs>
+          {/*
+            Last in the column and sticky to its bottom, so whatever stops this task stays on screen however
+            long the thread gets. It was in the header and above the description before, where both the sentence
+            and the decision scrolled away and left the operator to go and find the remedy themselves.
+          */}
+          <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
         </div>
         <TaskPropertiesPane task={task} companyId={companyId} slug={slug} />
       </div>

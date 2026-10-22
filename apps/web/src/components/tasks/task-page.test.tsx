@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -174,12 +174,57 @@ describe("TaskPage", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === `${base}/tasks/${ids.task1}/read`)).toBe(true));
   });
 
-  it("says in the header why the task is not moving, as a sentence", async () => {
-    mockFetch([...shared(), ...liveTask(taskDetail({ blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }))]);
+  /**
+   * The sentence moved out of the header and into the pinned strip, which is the point of the strip: in the
+   * header it scrolled away on any thread longer than a screen, and the operator was left to go and find the
+   * remedy on the agent's own page. Here it stays on screen and brings the remedy with it.
+   */
+  it("says why the task is not moving in the strip that does not scroll, with the remedy attached", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ assignee: { kind: "agent", id: ids.writer }, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }))]);
     open();
     await screen.findByRole("heading", { name: "Write the script" });
+    const strip = await screen.findByTestId("task-action-strip");
+    expect(within(strip).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+    // The consequence, which is what makes the button worth pressing, and the button itself.
+    expect(within(strip).getByText("No new runs will start on this task until the agent is resumed.")).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: "Resume agent" })).toBeInTheDocument();
+    // And it is no longer in the header, where it used to scroll away.
     const header = screen.getByTestId("task-header").parentElement as HTMLElement;
-    expect(within(header).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
+    expect(within(header).queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("resumes the agent from the strip, without sending the operator to another page", async () => {
+    const calls = mockFetch([
+      ...shared(),
+      ...liveTask(taskDetail({ assignee: { kind: "agent", id: ids.writer }, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) })),
+      { method: "POST", path: api(`/companies/${ids.company}/agents/${ids.writer}/resume`), body: agent({ id: ids.writer, status: "active" }) },
+    ]);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Resume agent" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith(`/agents/${ids.writer}/resume`))).toBe(true));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Agent resumed"));
+  });
+
+  /**
+   * A stop an operator fixes by changing something keeps the sentence and gets no button, because a button that
+   * opened a settings page would be a link pretending to be a remedy.
+   */
+  it("shows the sentence with no button for a stop that has no one-press fix", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ assignee: { kind: "agent", id: ids.writer }, blockedReason: blocked("daily_cost_cap", { agent: "Wren Ito", scope: "agent" }) }))]);
+    open();
+    const strip = await screen.findByTestId("task-action-strip");
+    expect(within(strip).getByRole("status")).toBeInTheDocument();
+    expect(within(strip).queryByRole("button", { name: "Resume agent" })).not.toBeInTheDocument();
+  });
+
+  /** Nothing to act on is no strip at all, which is what makes a pinned element tolerable. */
+  it("shows no strip on a task with nothing stopping it and nothing to answer", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ blockedReason: null }))]);
+    open();
+    await screen.findByRole("heading", { name: "Write the script" });
+    const strip = screen.getByTestId("task-action-strip");
+    // The container is always rendered; `empty:hidden` is what makes it invisible, so the assertion is on content.
+    expect(strip).toBeEmptyDOMElement();
   });
 
   it("shows the live run in the thread and queues the composer's comment for the next run", async () => {
