@@ -1,0 +1,175 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import { api, company, ids } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { RoutinePage } from "./routine-page";
+
+const base = api(`/companies/${ids.company}`);
+const routineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f40";
+const triggerId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f41";
+const SECRET = "hos_rt_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+
+const trigger = (overrides: Partial<RoutineTrigger> = {}): RoutineTrigger => ({
+  id: triggerId,
+  kind: "schedule",
+  enabled: true,
+  schedule: { kind: "interval", everyMinutes: 1440 },
+  describes: "Every day",
+  nextDueAt: "2026-10-23T09:00:00.000Z",
+  lastFiredAt: null,
+  publicId: null,
+  publicUrl: null,
+  secretRotatedAt: null,
+  createdAt: "2026-10-22T00:00:00.000Z",
+  ...overrides,
+});
+
+const publicTrigger = () => trigger({ kind: "public", schedule: null, describes: "When something posts to its address", nextDueAt: null, publicId: "abc123", publicUrl: "/api/v1/routine-triggers/public/abc123/fire" });
+
+const routine = (overrides: Partial<Routine> = {}): Routine => ({
+  id: routineId,
+  name: "Morning standup",
+  description: "Every weekday.",
+  instructions: "Read the board.",
+  taskTitle: "Standup for {date}",
+  agentId: ids.writer,
+  agentName: "Wren Ito",
+  projectId: null,
+  projectName: null,
+  goalId: null,
+  priority: 0,
+  enabled: true,
+  skipWhenOpen: true,
+  triggers: [trigger()],
+  lastRun: null,
+  nextDueAt: "2026-10-23T09:00:00.000Z",
+  revisionCount: 2,
+  createdBy: null,
+  createdAt: "2026-10-22T00:00:00.000Z",
+  updatedAt: "2026-10-22T00:00:00.000Z",
+  ...overrides,
+});
+
+const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f42",
+  routineId,
+  routineName: "Morning standup",
+  triggerId: null,
+  trigger: "manual",
+  outcome: "skipped",
+  taskId: null,
+  taskIdentifier: null,
+  detail: "The routine is off.",
+  startedBy: null,
+  createdAt: "2026-10-22T09:00:00.000Z",
+  ...overrides,
+});
+
+const routes = (current: Routine = routine(), extra: MockRoute[] = []): MockRoute[] => [
+  ...extra,
+  { path: `${base}/routines/${routineId}`, body: current },
+  { path: `${base}/routines/${routineId}/runs`, body: { items: [run()] } },
+  { path: `${base}/routines/${routineId}/revisions`, body: { items: [{ revisionNumber: 2, definition: {}, summary: "Moved it", author: null, createdAt: "2026-10-22T01:00:00.000Z" }, { revisionNumber: 1, definition: {}, summary: "Created", author: null, createdAt: "2026-10-22T00:00:00.000Z" }] } },
+  { method: "PATCH" as const, path: `${base}/routines/${routineId}`, status: 200, body: current },
+  { method: "POST" as const, path: `${base}/routines/${routineId}/triggers`, status: 201, body: { ...publicTrigger(), secret: SECRET } },
+  { method: "POST" as const, path: `${base}/routines/${routineId}/triggers/${triggerId}/rotate-secret`, status: 200, body: { ...publicTrigger(), secret: SECRET } },
+  { method: "POST" as const, path: `${base}/routines/${routineId}/triggers/${triggerId}/test`, status: 200, body: { run: run({ trigger: "test", detail: "Test fire: nothing was created." }) } },
+  { method: "DELETE" as const, path: `${base}/routines/${routineId}/triggers/${triggerId}`, status: 204 },
+  { method: "POST" as const, path: new RegExp("/revisions/\\d+/restore$"), status: 200, body: current },
+  { method: "POST" as const, path: `${base}/routines/${routineId}/run`, status: 200, body: { run: run() } },
+];
+
+describe("one routine", () => {
+  it("shows the four sections its URL names", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Morning standup" })).toBeInTheDocument();
+    for (const name of ["Overview", "Triggers", "Runs", "History"]) expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  });
+
+  it("edits the instructions and the task title together", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    const field = await screen.findByLabelText("What the agent is asked to do");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Read the board and post a summary.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ instructions: "Read the board and post a summary." });
+  });
+
+  it("says a schedule in words rather than making anybody read cron", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    expect(await screen.findByText("Every day")).toBeInTheDocument();
+  });
+
+  /**
+   * The secret is shown once, by the request that minted it, and the page says so.
+   *
+   * It is held in the component and nowhere else: a credential in a query cache or in local storage is a
+   * credential kept somewhere nobody chose to put it.
+   */
+  it("shows a new address's secret once, with the warning that it is the only time", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Add an address" }));
+    expect(await screen.findByTestId("trigger-secret")).toHaveTextContent(SECRET);
+    expect(screen.getByText("This is the only time the secret is shown. Copy it now.")).toBeInTheDocument();
+  });
+
+  it("shows the address to post to, and no secret, on a trigger that already exists", async () => {
+    mockFetch(routes(routine({ triggers: [publicTrigger()] })));
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    expect(await screen.findByTestId("trigger-url")).toHaveTextContent("/api/v1/routine-triggers/public/abc123/fire");
+    expect(screen.queryByTestId("trigger-secret")).toBeNull();
+  });
+
+  it("rotates a secret and shows the new one", async () => {
+    const calls = mockFetch(routes(routine({ triggers: [publicTrigger()] })));
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "New secret" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/rotate-secret"))).toBe(true));
+    expect(await screen.findByTestId("trigger-secret")).toHaveTextContent(SECRET);
+  });
+
+  /** A schedule trigger has no secret, so it is not offered one to rotate. */
+  it("offers no rotate on a schedule trigger", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    await screen.findByText("Every day");
+    expect(screen.queryByRole("button", { name: "New secret" })).toBeNull();
+  });
+
+  it("tests a trigger without creating anything", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Test it" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/test"))).toBe(true));
+  });
+
+  it("lists the runs that produced nothing with the sentence saying why", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="runs" />, { company: company() });
+    expect(await screen.findByText("Did nothing")).toBeInTheDocument();
+    expect(screen.getByText("The routine is off.")).toBeInTheDocument();
+  });
+
+  it("links a run to the task it made", async () => {
+    mockFetch(routes(routine(), [{ path: `${base}/routines/${routineId}/runs`, body: { items: [run({ outcome: "materialised", taskId: ids.task1, taskIdentifier: "ACME-1", detail: "" })] } }]));
+    renderWithProviders(<RoutinePage routineId={routineId} section="runs" />, { company: company() });
+    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+  });
+
+  it("lists every version and puts one back", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="history" />, { company: company() });
+    expect(await screen.findByText("Revision 2")).toBeInTheDocument();
+    expect(screen.getByText("Moved it")).toBeInTheDocument();
+    const first = screen.getByText("Revision 1").closest("li") as HTMLElement;
+    await userEvent.click(within(first).getByRole("button", { name: "Put this back" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/revisions/1/restore"))).toBe(true));
+  });
+});

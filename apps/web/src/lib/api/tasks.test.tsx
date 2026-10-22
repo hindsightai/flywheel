@@ -22,6 +22,15 @@ describe("buildTaskListSearch", () => {
       `?projectId=${ids.project}&goalId=${ids.goal}&parentTaskId=${ids.task1}&q=script&cursor=abc`,
     );
   });
+
+  /**
+   * P6b W10. Only when it is on: `hideRoutineRuns=false` in every URL would be noise in every log line and
+   * network panel, and it is the default anyway.
+   */
+  it("asks to hide routine runs only when the control is on", () => {
+    expect(buildTaskListSearch({ hideRoutineRuns: true })).toBe("?hideRoutineRuns=true");
+    expect(buildTaskListSearch({ hideRoutineRuns: undefined })).toBe("");
+  });
 });
 
 describe("useTasks", () => {

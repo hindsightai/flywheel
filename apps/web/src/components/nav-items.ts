@@ -1,6 +1,6 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, Repeat, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "connectors" | "org" | "tasks" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
+export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "connectors" | "org" | "tasks" | "routines" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -25,6 +25,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
   { id: "org", icon: Network, group: "company", segment: "org" },
   { id: "tasks", icon: ListChecks, group: "company", segment: "tasks" },
+  // P6b W10: in a company that is actually in use this is how most work starts, so it sits beside the tasks
+  // it produces rather than below the things that configure the place.
+  { id: "routines", icon: Repeat, group: "company", segment: "routines" },
   { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
   { id: "goals", icon: Target, group: "company", segment: "goals" },
   // P6b W6: the visible output of the whole system, beside the work that produced it.

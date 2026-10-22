@@ -262,6 +262,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     createdBy: { kind: "user", id: ids.operator },
     completedAt: null,
     blockedReason: null,
+    routineRunId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,

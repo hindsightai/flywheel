@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { newId, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
   Slug,
   slugify,
@@ -38,6 +39,11 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
       return (await findGoal(db, companyId, ownerId)) !== null;
     case "task":
       return (await findTask(db, companyId, ownerId)) !== null;
+    // P6b W10: a routine owns documents like anything else, which is why routines need no document table of their own.
+    case "routine": {
+      const [row] = await db.select({ id: routines.id }).from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, ownerId))).limit(1);
+      return row !== undefined;
+    }
     default: {
       const unreachable: never = ownerKind;
       throw new Error(`Unknown document owner kind ${String(unreachable)}`);

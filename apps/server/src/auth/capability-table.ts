@@ -158,7 +158,32 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "status-cards/{id}/refresh", "tasks:write"],
   ["PUT", "status-cards/{id}/summary", "tasks:write"],
   ["PUT", "summaries/{scopeKind}/{scopeId}/{slotKey}", "tasks:write"],
-  ["POST", "projects", "projects:write"],
+    /**
+   * Routines: writing one is work, and the clock behind it is configuration.
+   *
+   * `tasks:write` covers the definition and pressing Run now — a routine is a standing instruction about
+   * work, and somebody who may create tasks may write one. The triggers are `company:configure`, because a
+   * schedule and a public address are standing configuration of the instance rather than a piece of work:
+   * a public trigger in particular is an unauthenticated door into this company, and minting one is not the
+   * same decision as writing down what should happen daily.
+   */
+  /** Threads on a document are work about work: the same authority as writing the document they hang off. */
+  ["POST", "documents/{id}/annotations", "tasks:write"],
+  ["PATCH", "documents/{id}/annotations/{annotationId}", "tasks:write"],
+  ["DELETE", "documents/{id}/annotations/{annotationId}", "tasks:write"],
+  ["POST", "documents/{id}/annotations/{annotationId}/comments", "tasks:write"],
+  ["POST", "routines", "tasks:write"],
+  ["PATCH", "routines/{id}", "tasks:write"],
+  ["DELETE", "routines/{id}", "tasks:write"],
+  ["POST", "routines/{id}/revisions/{n}/restore", "tasks:write"],
+  ["POST", "routines/{id}/run", "tasks:write"],
+  ["POST", "routines/{id}/triggers", "company:configure"],
+  ["PATCH", "routines/{id}/triggers/{triggerId}", "company:configure"],
+  ["DELETE", "routines/{id}/triggers/{triggerId}", "company:configure"],
+  ["POST", "routines/{id}/triggers/{triggerId}/rotate-secret", "company:configure"],
+  /** A test fire writes no task; it proves an address and a secret, which is a read of the configuration. */
+  ["POST", "routines/{id}/triggers/{triggerId}/test", "company:read"],
+["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],
   ["DELETE", "public-mcp/connections/{id}", "connections:configure"],

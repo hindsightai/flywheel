@@ -1,0 +1,369 @@
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
+import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import { createCompany, createProject, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+
+const base = () => `/api/v1/companies/${companyId}`;
+const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
+
+type Created = Routine & { secret: string | null };
+const make = (body: Record<string, unknown> = {}) =>
+  json<Created>("POST", "/routines", { name: "Morning standup", taskTitle: "Standup for {date}", instructions: "Read the board and post a summary.", ...body });
+
+describe("a routine", () => {
+  it("is written once, with what it will ask for and who it will ask", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
+    const routine = await make({ agentId: agent.id, description: "Every weekday." });
+    expect(routine).toMatchObject({ name: "Morning standup", taskTitle: "Standup for {date}", agentId: agent.id, agentName: "Writer", enabled: true, skipWhenOpen: true });
+    // Revision 1 is written with it, so a routine is never a definition with no history.
+    expect(routine.revisionCount).toBe(1);
+  });
+
+  it("names the project it belongs to, so the list can be scanned", async () => {
+    const project = (await createProject(ctx, companyId, { key: "LNCH", name: "Launch" })) as { id: string };
+    const routine = await make({ projectId: project.id });
+    expect(routine).toMatchObject({ projectId: project.id, projectName: "Launch" });
+  });
+
+  /** Off is a state, not a deletion: the common act is "stop this for now". */
+  it("turns off and on without losing anything", async () => {
+    const routine = await make();
+    expect((await json<Routine>("PATCH", `/routines/${routine.id}`, { enabled: false })).enabled).toBe(false);
+    expect((await json<Routine>("PATCH", `/routines/${routine.id}`, { enabled: true })).enabled).toBe(true);
+  });
+
+  it("writes a revision for every change, and puts one back", async () => {
+    const routine = await make();
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { name: "Afternoon standup", summary: "Moved it" });
+    const revisions = await json<{ items: { revisionNumber: number; summary: string | null }[] }>("GET", `/routines/${routine.id}/revisions`);
+    expect(revisions.items.map((item) => item.revisionNumber)).toEqual([2, 1]);
+    expect(revisions.items[0]?.summary).toBe("Moved it");
+
+    const restored = await json<Routine>("POST", `/routines/${routine.id}/revisions/1/restore`);
+    expect(restored.name).toBe("Morning standup");
+    // The restore is itself a revision: the history stays a record of what happened.
+    const after = await json<{ items: { revisionNumber: number; summary: string | null }[] }>("GET", `/routines/${routine.id}/revisions`);
+    expect(after.items[0]).toMatchObject({ revisionNumber: 3, summary: "Restored revision 1" });
+  });
+
+  it("is not found in another company", async () => {
+    const routine = await make();
+    const other = (await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" })).id;
+    expect((await ctx.request("GET", `/api/v1/companies/${other}/routines/${routine.id}`)).status).toBe(404);
+  });
+});
+
+describe("what a firing produces", () => {
+  it("materialises a task assigned to the routine's agent, with the instructions as its description", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
+    const routine = await make({ agentId: agent.id });
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(run).toMatchObject({ outcome: "materialised", trigger: "manual" });
+    expect(run.taskId).not.toBeNull();
+    const task = await json<{ title: string; description: string; assignee: { kind: string; id: string } | null; routineRunId: string | null }>("GET", `/tasks/${run.taskId}`);
+    expect(task.description).toBe("Read the board and post a summary.");
+    expect(task.assignee).toEqual({ kind: "agent", id: agent.id });
+    // The stamp the task list filters on.
+    expect(task.routineRunId).toBe(run.id);
+  });
+
+  /** Thirty tasks called "Standup" is an unreadable list, which is why the title is a template. */
+  it("substitutes the date into the task title", async () => {
+    const routine = await make();
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    const task = await json<{ title: string }>("GET", `/tasks/${run.taskId}`);
+    expect(task.title).toMatch(/^Standup for \d{4}-\d{2}-\d{2}$/);
+  });
+
+  /** A fire that did nothing is still a run: "why is there no task today" has to have an answer. */
+  it("records a skip when the routine is off, and says so", async () => {
+    const routine = await make({ enabled: false });
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(run).toMatchObject({ outcome: "skipped", detail: "The routine is off.", taskId: null });
+  });
+
+  /**
+   * A daily routine whose task takes three days otherwise leaves three open copies of the same work, and
+   * nobody can tell which one is being done.
+   */
+  it("does not make a second task while the last one is still open", async () => {
+    const routine = await make();
+    const first = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    const second = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(second.run.outcome).toBe("skipped");
+    expect(second.run.detail).toContain("is still open");
+
+    // Once the task is closed it makes the next one.
+    await ctx.db.update(tasksTable).set({ status: "done" }).where(eq(tasksTable.id, first.run.taskId as string));
+    expect((await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`)).run.outcome).toBe("materialised");
+  });
+
+  it("makes one anyway when the routine says to", async () => {
+    const routine = await make({ skipWhenOpen: false });
+    await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect((await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`)).run.outcome).toBe("materialised");
+  });
+
+  it("lists every firing, newest first, including the ones that produced nothing", async () => {
+    const routine = await make({ enabled: false });
+    await json<unknown>("POST", `/routines/${routine.id}/run`);
+    await json<unknown>("POST", `/routines/${routine.id}/run`);
+    const runs = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
+    expect(runs.items).toHaveLength(2);
+    expect(runs.items.every((item) => item.outcome === "skipped")).toBe(true);
+    expect(runs.items[0]?.routineName).toBe("Morning standup");
+  });
+
+  it("puts the last firing on the routine, so the list needs one request", async () => {
+    const routine = await make();
+    await json<unknown>("POST", `/routines/${routine.id}/run`);
+    const listed = (await json<{ items: Routine[] }>("GET", "/routines")).items[0];
+    expect(listed?.lastRun).toMatchObject({ outcome: "materialised", trigger: "manual" });
+  });
+});
+
+/**
+ * The reason the stamp exists.
+ *
+ * Paperclip's task list has a `Hide routine runs` control because in a company that leans on routines most of
+ * the list is their output. Without the filter the list is unusable; without the stamp the filter is
+ * impossible.
+ */
+describe("telling routine output from work somebody asked for", () => {
+  it("leaves routine output out when asked, and keeps only it when asked the other way", async () => {
+    const routine = await make();
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    const byHand = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Somebody asked for this" })).json()) as { id: string };
+
+    const all = await json<{ items: { id: string }[] }>("GET", "/tasks");
+    expect(all.items.map((item) => item.id).sort()).toEqual([run.taskId as string, byHand.id].sort());
+
+    const hidden = await json<{ items: { id: string }[] }>("GET", "/tasks?hideRoutineRuns=true");
+    expect(hidden.items.map((item) => item.id)).toEqual([byHand.id]);
+
+    const only = await json<{ items: { id: string; routineRunId: string | null }[] }>("GET", "/tasks?routineRunsOnly=true");
+    expect(only.items.map((item) => item.id)).toEqual([run.taskId as string]);
+    expect(only.items[0]?.routineRunId).toBe(run.id);
+  });
+});
+
+describe("the clock", () => {
+  const schedule = (everyMinutes: number) => ({ kind: "schedule" as const, schedule: { kind: "interval" as const, everyMinutes } });
+
+  it("is created with the routine and says when it next comes round", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    expect(routine.triggers).toHaveLength(1);
+    expect(routine.triggers[0]).toMatchObject({ kind: "schedule", enabled: true, describes: "Every hour" });
+    expect(routine.nextDueAt).not.toBeNull();
+  });
+
+  it("refuses a schedule it cannot keep", async () => {
+    expect((await ctx.request("POST", `${base()}/routines`, { name: "Bad", taskTitle: "x", trigger: { kind: "schedule", schedule: { kind: "cron", expression: "not cron", timeZone: "UTC" } } })).status).toBe(400);
+    expect((await ctx.request("POST", `${base()}/routines`, { name: "Bad", taskTitle: "x", trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * *", timeZone: "Mars/Olympus" } } })).status).toBe(400);
+    // And a schedule trigger with no schedule at all.
+    expect((await ctx.request("POST", `${base()}/routines`, { name: "Bad", taskTitle: "x", trigger: { kind: "schedule", schedule: null } })).status).toBe(400);
+  });
+
+  /** The sweep is what makes a schedule a schedule; everything above it is bookkeeping. */
+  it("fires when its time has come, and not before", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 0 });
+    const [due] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    const at = new Date((due?.nextDueAt as Date).getTime() + 1000);
+    expect(await ctx.services.routines.sweep(at)).toEqual({ fired: 1 });
+
+    const runs = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
+    expect(runs.items[0]).toMatchObject({ outcome: "materialised", trigger: "schedule", triggerId });
+  });
+
+  /**
+   * A sweep that ran late must not push the schedule later, or an hourly routine drifts by the sweep's own
+   * lateness every hour until it is firing at twenty past.
+   */
+  it("advances from the time that was due, not from when the sweep happened to run", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    const [before] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    const wasDue = before?.nextDueAt as Date;
+    // Swept two minutes late.
+    await ctx.services.routines.sweep(new Date(wasDue.getTime() + 120_000));
+    const [after] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    expect((after?.nextDueAt as Date).getTime()).toBe(wasDue.getTime() + 3_600_000);
+  });
+
+  /** A routine that was off for a week must not fire a week of catch-up runs when it comes back. */
+  it("skips past every time it missed rather than firing them all", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    const [before] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    const wasDue = before?.nextDueAt as Date;
+    // Ten hours later: one firing, and the next due time is in the future.
+    const at = new Date(wasDue.getTime() + 10 * 3_600_000);
+    expect(await ctx.services.routines.sweep(at)).toEqual({ fired: 1 });
+    expect((await json<{ items: RoutineRun[] }>("GET", "/routine-runs")).items).toHaveLength(1);
+    const [after] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    expect((after?.nextDueAt as Date).getTime()).toBeGreaterThan(at.getTime());
+  });
+
+  it("does not fire a trigger that is turned off", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    const [due] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}/triggers/${triggerId}`, { enabled: false });
+    expect(await ctx.services.routines.sweep(new Date((due?.nextDueAt as Date).getTime() + 1000))).toEqual({ fired: 0 });
+  });
+
+  /**
+   * Re-enabling must not fire once for every minute it was off.
+   *
+   * The due time is backdated first, which is what a week switched off actually leaves behind: without the
+   * restart the next sweep would see a time long past and work through it.
+   */
+  it("restarts the clock when a trigger is turned back on", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}/triggers/${triggerId}`, { enabled: false });
+    const longPast = new Date(Date.now() - 7 * 24 * 3_600_000);
+    await ctx.db.update(routineTriggers).set({ nextDueAt: longPast }).where(eq(routineTriggers.id, triggerId));
+
+    const back = await json<RoutineTrigger>("PATCH", `/routines/${routine.id}/triggers/${triggerId}`, { enabled: true });
+    expect(new Date(back.nextDueAt as string).getTime()).toBeGreaterThan(Date.now());
+    // And the next sweep fires once at most, not once for every hour it was off.
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 0 });
+  });
+
+  it("takes effect from the edit when the schedule is changed", async () => {
+    const routine = await make({ trigger: schedule(1440) });
+    const triggerId = routine.triggers[0]?.id as string;
+    const changed = await json<RoutineTrigger>("PATCH", `/routines/${routine.id}/triggers/${triggerId}`, { schedule: { kind: "interval", everyMinutes: 5 } });
+    expect(changed.describes).toBe("Every 5 minutes");
+    expect(new Date(changed.nextDueAt as string).getTime()).toBeLessThan(Date.now() + 6 * 60_000);
+  });
+});
+
+/**
+ * The public door, which anybody on the internet can reach.
+ *
+ * Five properties, one test each, and each one verified by removing the line that implements it.
+ */
+describe("the public trigger", () => {
+  const publicTrigger = () => ({ kind: "public" as const, schedule: null });
+  const fire = (publicId: string, init: RequestInit = {}) => ctx.app.request(`/api/v1/routine-triggers/public/${publicId}/fire`, { method: "POST", ...init });
+
+  const withPublic = async () => {
+    const routine = await make({ trigger: publicTrigger() });
+    const trigger = routine.triggers[0] as RoutineTrigger;
+    return { routine, trigger, secret: routine.secret as string };
+  };
+
+  it("hands the secret over once, with the address to post to", async () => {
+    const { routine, trigger, secret } = await withPublic();
+    expect(secret).toMatch(/^hos_rt_[0-9a-f]{64}$/);
+    expect(trigger.publicId).not.toBeNull();
+    expect(trigger.publicUrl).toContain(`/api/v1/routine-triggers/public/${trigger.publicId}/fire`);
+    // And never again: a read of the routine has the address and no secret anywhere in it.
+    const read = await json<Routine>("GET", `/routines/${routine.id}`);
+    expect(JSON.stringify(read)).not.toContain(secret);
+    expect(JSON.stringify(read)).toContain(trigger.publicId as string);
+  });
+
+  it("fires the routine when the secret is right", async () => {
+    const { routine, trigger, secret } = await withPublic();
+    const res = await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${secret}` } });
+    // 202: the work is a task somebody will pick up, not something finished by the time this answers.
+    expect(res.status).toBe(202);
+    const runs = await json<{ items: RoutineRun[] }>("GET", `/routines/${routine.id}/runs`);
+    expect(runs.items[0]).toMatchObject({ outcome: "materialised", trigger: "public" });
+  });
+
+  /**
+   * A header, and never a URL.
+   *
+   * A secret in a query string is written to every access log it passes through, kept in browser history and
+   * sent onward in a `Referer`. The leak outlives the request by years and nobody involved can see it
+   * happen, so the convenient spelling is refused outright.
+   */
+  it("takes the secret in a header and refuses it in the URL", async () => {
+    const { trigger, secret } = await withPublic();
+    expect((await fire(trigger.publicId as string, { headers: { "x-hos-routine-secret": secret } })).status).toBe(202);
+    expect((await ctx.app.request(`/api/v1/routine-triggers/public/${trigger.publicId}/fire?secret=${secret}`, { method: "POST" })).status).toBe(401);
+  });
+
+  /**
+   * Property 3: the answer never says whether the routine exists.
+   *
+   * An unknown address, a wrong secret and a disabled trigger answer identically, because anything else is
+   * an enumeration tool pointed at a company's internals.
+   */
+  it("answers a wrong secret, an unknown address and a disabled trigger exactly the same", async () => {
+    const { routine, trigger, secret } = await withPublic();
+    const wrong = await fire(trigger.publicId as string, { headers: { authorization: "Bearer hos_rt_0000" } });
+    const unknown = await fire("nosuchaddress", { headers: { authorization: `Bearer ${secret}` } });
+    await ctx.request("PATCH", `${base()}/routines/${routine.id}/triggers/${trigger.id}`, { enabled: false });
+    const off = await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${secret}` } });
+
+    for (const res of [wrong, unknown, off]) expect(res.status).toBe(401);
+    const bodies = await Promise.all([wrong, unknown, off].map((res) => res.text()));
+    expect(new Set(bodies).size).toBe(1);
+  });
+
+  /** Property 5: a rotated secret is dead at once. There is no grace period, which is the point of rotating. */
+  it("kills the previous secret the moment a new one is minted", async () => {
+    const { routine, trigger, secret } = await withPublic();
+    const rotated = await json<RoutineTrigger & { secret: string }>("POST", `/routines/${routine.id}/triggers/${trigger.id}/rotate-secret`);
+    expect(rotated.secret).not.toBe(secret);
+    expect((await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${secret}` } })).status).toBe(401);
+    expect((await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${rotated.secret}` } })).status).toBe(202);
+  });
+
+  /** Property 2: the body is capped, and the cap is checked before the body is read. */
+  it("refuses a body larger than the cap", async () => {
+    const { trigger, secret } = await withPublic();
+    const big = "x".repeat(17 * 1024);
+    const res = await fire(trigger.publicId as string, { headers: { authorization: `Bearer ${secret}`, "content-type": "text/plain", "content-length": String(big.length) }, body: big });
+    expect(res.status).toBe(413);
+  });
+
+  /** Property 4: every fire is counted, per address, and a flood cannot hold its own window open. */
+  it("rate-limits one address without touching another", async () => {
+    const { trigger, secret } = await withPublic();
+    const second = await withPublic();
+    const auth = { authorization: `Bearer ${secret}` };
+    let refused = 0;
+    for (let i = 0; i < 70; i += 1) {
+      const res = await fire(trigger.publicId as string, { headers: auth });
+      if (res.status === 429) refused += 1;
+    }
+    expect(refused).toBeGreaterThan(0);
+    // The other address is unaffected: the limit is per address, not per door.
+    expect((await fire(second.trigger.publicId as string, { headers: { authorization: `Bearer ${second.secret}` } })).status).not.toBe(429);
+  });
+
+  /** A test fire proves the address and the secret and creates nothing, which is what makes it safe to press. */
+  it("tests the wiring without creating anything", async () => {
+    const { routine, trigger } = await withPublic();
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/triggers/${trigger.id}/test`);
+    expect(run).toMatchObject({ outcome: "skipped", trigger: "test", taskId: null });
+    expect(run.detail).toContain("nothing was created");
+  });
+
+  it("refuses to rotate the secret of a trigger that has none", async () => {
+    const routine = await make({ trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 60 } } });
+    const triggerId = routine.triggers[0]?.id as string;
+    expect((await ctx.request("POST", `${base()}/routines/${routine.id}/triggers/${triggerId}/rotate-secret`)).status).toBe(400);
+  });
+});

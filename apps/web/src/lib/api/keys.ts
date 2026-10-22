@@ -147,4 +147,14 @@ export const queryKeys = {
   decisionModelHistory: (companyId: string) => ["company", companyId, "decisions", "model-history"] as const,
   decisionExamples: (companyId: string) => ["company", companyId, "decisions", "examples"] as const,
   decisionPrior: (companyId: string, decisionId: string) => ["company", companyId, "decisions", "prior", decisionId] as const,
+  /**
+   * P6b W10: routines. One prefix, because a firing changes the routine's last run, the runs list and the
+   * next due time at once, and a call site that named one of those would leave the others stale.
+   */
+  routinesRoot: (companyId: string) => ["company", companyId, "routines"] as const,
+  routines: (companyId: string) => ["company", companyId, "routines", "list"] as const,
+  routine: (companyId: string, routineId: string) => ["company", companyId, "routines", "one", routineId] as const,
+  routineRuns: (companyId: string, scope: string) => ["company", companyId, "routines", "runs", scope] as const,
+  routineRevisions: (companyId: string, routineId: string) => ["company", companyId, "routines", "revisions", routineId] as const,
+  documentAnnotations: (companyId: string, documentId: string) => ["company", companyId, "documents", documentId, "annotations"] as const,
 };

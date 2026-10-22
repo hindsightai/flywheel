@@ -1,0 +1,179 @@
+import { z } from "zod";
+import { Actor } from "./actors";
+import { Id, Slug } from "../domain/slug";
+
+/**
+ * How a routine starts.
+ *
+ * An interval is "every N minutes from the last firing". A cron expression is the five standard fields in a
+ * named timezone, because "every weekday at 09:00" means nine in the morning where the company is — a
+ * schedule that drifts by an hour twice a year is a schedule nobody trusts.
+ */
+export const IntervalSchedule = z.object({ kind: z.literal("interval"), everyMinutes: z.number().int().min(1).max(525_600) }).meta({ id: "IntervalSchedule" });
+export const CronSchedule = z
+  .object({ kind: z.literal("cron"), expression: z.string().min(1).max(100), timeZone: z.string().min(1).max(64).default("UTC") })
+  .meta({ id: "CronSchedule" });
+export const RoutineSchedule = z.discriminatedUnion("kind", [IntervalSchedule, CronSchedule]).meta({ id: "RoutineSchedule" });
+export type RoutineSchedule = z.infer<typeof RoutineSchedule>;
+
+export const ROUTINE_TRIGGER_KINDS = ["schedule", "public"] as const;
+export const RoutineTriggerKind = z.enum(ROUTINE_TRIGGER_KINDS);
+export type RoutineTriggerKind = z.infer<typeof RoutineTriggerKind>;
+
+export const ROUTINE_RUN_TRIGGERS = ["schedule", "public", "manual", "test"] as const;
+export const RoutineRunTrigger = z.enum(ROUTINE_RUN_TRIGGERS);
+export type RoutineRunTrigger = z.infer<typeof RoutineRunTrigger>;
+
+export const ROUTINE_RUN_OUTCOMES = ["materialised", "skipped", "refused"] as const;
+export const RoutineRunOutcome = z.enum(ROUTINE_RUN_OUTCOMES);
+export type RoutineRunOutcome = z.infer<typeof RoutineRunOutcome>;
+
+/**
+ * What starts a routine, as the product shows it.
+ *
+ * A public trigger carries its address — the `publicId` in the URL other people's systems post to — and
+ * never its secret. The secret is shown once, when it is minted or rotated, and is a hash from then on.
+ */
+export const RoutineTrigger = z
+  .object({
+    id: Id,
+    kind: RoutineTriggerKind,
+    enabled: z.boolean(),
+    schedule: RoutineSchedule.nullable(),
+    /** In words, so nobody has to read cron to know when their routine runs. */
+    describes: z.string(),
+    nextDueAt: z.iso.datetime().nullable(),
+    lastFiredAt: z.iso.datetime().nullable(),
+    publicId: z.string().nullable(),
+    /** The URL to post to. Null on a schedule trigger. */
+    publicUrl: z.string().nullable(),
+    secretRotatedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "RoutineTrigger" });
+export type RoutineTrigger = z.infer<typeof RoutineTrigger>;
+
+/** The secret, the once. Returned by create and by rotate, and never by a read. */
+export const RoutineTriggerSecret = RoutineTrigger.extend({ secret: z.string() }).meta({ id: "RoutineTriggerSecret" });
+export type RoutineTriggerSecret = z.infer<typeof RoutineTriggerSecret>;
+
+export const RoutineTriggerCreate = z
+  .object({ kind: RoutineTriggerKind, schedule: RoutineSchedule.nullable().default(null), enabled: z.boolean().default(true) })
+  .meta({ id: "RoutineTriggerCreate" });
+export type RoutineTriggerCreate = z.infer<typeof RoutineTriggerCreate>;
+
+export const RoutineTriggerPatch = z
+  .object({ schedule: RoutineSchedule.nullable().optional(), enabled: z.boolean().optional() })
+  .meta({ id: "RoutineTriggerPatch" });
+export type RoutineTriggerPatch = z.infer<typeof RoutineTriggerPatch>;
+
+/** One firing, whether or not it produced anything. A fire that did nothing is still a run. */
+export const RoutineRun = z
+  .object({
+    id: Id,
+    routineId: Id,
+    routineName: z.string(),
+    triggerId: Id.nullable(),
+    trigger: RoutineRunTrigger,
+    outcome: RoutineRunOutcome,
+    taskId: Id.nullable(),
+    taskIdentifier: z.string().nullable(),
+    detail: z.string(),
+    startedBy: Actor.nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "RoutineRun" });
+export type RoutineRun = z.infer<typeof RoutineRun>;
+
+export const RoutineRunList = z.object({ items: z.array(RoutineRun) }).meta({ id: "RoutineRunList" });
+export type RoutineRunList = z.infer<typeof RoutineRunList>;
+
+/**
+ * A recurring piece of work, written once.
+ *
+ * In the company that is actually in daily use this is how most work starts, so the row carries what the
+ * list needs to be scanned: who owns it, which project it belongs to, when it last ran and how that went.
+ */
+export const Routine = z
+  .object({
+    id: Id,
+    name: z.string(),
+    description: z.string(),
+    instructions: z.string(),
+    taskTitle: z.string(),
+    agentId: Id.nullable(),
+    agentName: z.string().nullable(),
+    projectId: Id.nullable(),
+    projectName: z.string().nullable(),
+    goalId: Id.nullable(),
+    priority: z.number().int().min(0).max(4),
+    enabled: z.boolean(),
+    skipWhenOpen: z.boolean(),
+    triggers: z.array(RoutineTrigger),
+    /** The last firing, so the list can say when and how it went without a second request. */
+    lastRun: RoutineRun.nullable(),
+    /** The soonest any of its enabled triggers is due. Null when nothing is scheduled. */
+    nextDueAt: z.iso.datetime().nullable(),
+    revisionCount: z.number().int().positive(),
+    createdBy: Actor.nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "Routine" });
+export type Routine = z.infer<typeof Routine>;
+
+export const RoutineList = z.object({ items: z.array(Routine) }).meta({ id: "RoutineList" });
+export type RoutineList = z.infer<typeof RoutineList>;
+
+export const RoutineCreate = z
+  .object({
+    name: z.string().min(1).max(120),
+    description: z.string().max(5000).default(""),
+    instructions: z.string().max(50_000).default(""),
+    /** `{date}`, `{time}` and `{name}` are substituted, so a month of runs does not read as one repeated line. */
+    taskTitle: z.string().min(1).max(200),
+    agentId: Id.nullable().default(null),
+    projectId: Id.nullable().default(null),
+    goalId: Id.nullable().default(null),
+    priority: z.number().int().min(0).max(4).default(0),
+    enabled: z.boolean().default(true),
+    skipWhenOpen: z.boolean().default(true),
+    /** Created with its first trigger, so a routine is never a definition with no way to start. */
+    trigger: RoutineTriggerCreate.nullable().default(null),
+  })
+  .meta({ id: "RoutineCreate" });
+export type RoutineCreate = z.infer<typeof RoutineCreate>;
+
+export const RoutinePatch = z
+  .object({
+    name: z.string().min(1).max(120).optional(),
+    description: z.string().max(5000).optional(),
+    instructions: z.string().max(50_000).optional(),
+    taskTitle: z.string().min(1).max(200).optional(),
+    agentId: Id.nullable().optional(),
+    projectId: Id.nullable().optional(),
+    goalId: Id.nullable().optional(),
+    priority: z.number().int().min(0).max(4).optional(),
+    enabled: z.boolean().optional(),
+    skipWhenOpen: z.boolean().optional(),
+    /** The sentence that goes on the revision this patch writes. */
+    summary: z.string().max(500).optional(),
+  })
+  .meta({ id: "RoutinePatch" });
+export type RoutinePatch = z.infer<typeof RoutinePatch>;
+
+/** Every version of the definition, so a change can be undone. */
+export const RoutineRevision = z
+  .object({ revisionNumber: z.number().int().positive(), definition: z.record(z.string(), z.unknown()), summary: z.string().nullable(), author: Actor.nullable(), createdAt: z.iso.datetime() })
+  .meta({ id: "RoutineRevision" });
+export type RoutineRevision = z.infer<typeof RoutineRevision>;
+
+export const RoutineRevisionList = z.object({ items: z.array(RoutineRevision) }).meta({ id: "RoutineRevisionList" });
+export type RoutineRevisionList = z.infer<typeof RoutineRevisionList>;
+
+/** What a fire did. `test` fires materialise nothing by design, so somebody can prove the wiring works first. */
+export const RoutineFireResult = z.object({ run: RoutineRun }).meta({ id: "RoutineFireResult" });
+export type RoutineFireResult = z.infer<typeof RoutineFireResult>;
+
+export const RoutineFolderCreate = z.object({ name: z.string().min(1).max(80), slug: Slug.optional() }).meta({ id: "RoutineFolderCreate" });
+export type RoutineFolderCreate = z.infer<typeof RoutineFolderCreate>;

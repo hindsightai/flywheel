@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { TaskStatus, type Agent, type Goal, type Project, type User } from "@hindsight-os/shared";
 import {
   Button,
+  Checkbox,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -109,6 +110,15 @@ export function TaskFiltersBar({
           ))}
         </SelectContent>
       </Select>
+      {/*
+        * P6b W10. In a company that leans on routines most of the list is their output, so this is the
+        * control that makes the list readable rather than a nicety — it is beside the filters because it is
+        * one, not tucked into a menu.
+        */}
+      <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+        <Checkbox checked={filters.hideRoutineRuns === true} aria-label={t("hideRoutineRuns")} onCheckedChange={(checked) => set({ hideRoutineRuns: checked === true ? true : undefined })} />
+        {t("hideRoutineRuns")}
+      </label>
       {hasFilters(filters) ? (
         <Button variant="ghost" size="sm" onClick={() => onChange({})}>
           <X />
