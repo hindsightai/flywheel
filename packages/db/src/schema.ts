@@ -144,6 +144,9 @@ export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifa
 // ---- P6b W6 artifacts ----
 export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
 
+// ---- P6b W7 conversations ----
+export const conversationState = hos.enum("conversation_state", ["waiting", "answered"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -381,6 +384,20 @@ export const tasks = hos.table(
     blockedSince: tz("blocked_since"),
     /** The run that created the task through the agent API (Task 9 counts delegation as an effect). */
     createdByRunId: uuid("created_by_run_id"),
+    /**
+     * P6b W7: a task that *is* a conversation.
+     *
+     * Three columns rather than a parallel message store, which is how Paperclip models both a direct chat
+     * with one agent and the board-room chat. The reason is the thread: a conversation needs comments, read
+     * state, attachments, a run that answers and a blocked sentence when nobody does — all of which a task
+     * already has, and all of which a second store would have to grow and keep in step.
+     *
+     * Set together or not at all. `conversation_state` is whose move it is: `waiting` on the agent,
+     * `answered` on the person.
+     */
+    conversationAgentId: uuid("conversation_agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    conversationUserId: uuid("conversation_user_id").references(() => users.id, { onDelete: "set null" }),
+    conversationState: conversationState("conversation_state"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -391,6 +408,11 @@ export const tasks = hos.table(
     index("tasks_company_goal_idx").on(t.companyId, t.goalId),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
+    /**
+     * One conversation per person per agent. Without this a double-click on "chat" makes two threads and the
+     * person's history is split between them with no way to tell which is which.
+     */
+    uniqueIndex("tasks_conversation_uq").on(t.companyId, t.conversationAgentId, t.conversationUserId),
     check("tasks_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
     actorPair("tasks_assignee_pair", t.assigneeKind, t.assigneeId),
     actorPair("tasks_created_by_pair", t.createdByKind, t.createdById),

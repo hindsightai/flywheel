@@ -33,7 +33,11 @@ beforeAll(async () => {
   // Suites share one database and `reset()` truncates every table, which waits for an exclusive lock — so a held row
   // lock here would stall whichever unrelated file happened to reset at that moment and look like its bug, not ours.
   // Manual runtime: the scheduler is a third writer of sentences and this is about the two that contend.
-  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "govrace" });
+  // `freshDatabase`: this suite owns its database, so it is dropped and recreated rather than inherited. A
+  // database kept across commits carries the migration watermark of whatever schema created it, and a later
+  // run then re-applies a migration whose table already exists — which fails in `beforeAll` and reads like
+  // a flaky race under load. It cost an hour once; it will not again.
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "govrace", freshDatabase: true });
   ctx.services.governance.register(async () => {
     if (holdProviders) await holdProviders;
     return null;
@@ -157,7 +161,14 @@ describe("two governance writers on one task", () => {
       const stranded = tasks.filter((t) => t.blockedReason?.code === "agent_paused" && onAgent !== "agent_paused").map((t) => t.title);
       expect(stranded).toEqual([]);
     }
-  });
+    /**
+     * Twelve rounds, each a reset, a company, a hire, two tasks, two contending writes and two reads — forty-odd
+     * round trips against a real database. That was never a five-second test; it simply never ran on a machine
+     * busy with 1,200 others until the suite grew, and then it failed as a timeout that reads exactly like a
+     * flaky race. The repetition is the point (one pass of a race means nothing), so the budget moves, not the
+     * loop.
+     */
+  }, 60_000);
 
   it("ends with the answer standing whichever of the two commits first", async () => {
     for (const delayTheAnswer of [0, 120]) {

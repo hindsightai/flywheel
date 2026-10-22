@@ -343,19 +343,22 @@ sidebar beside the work that produced it.
 
 ---
 
-# W7 — Per-agent chat
+# W7 — Per-agent chat and board chat  ✅ **Done 2026-10-22**
 
 **Columns (3) on `tasks`:** `conversation_agent_id`, `conversation_user_id`, `conversation_state`.
-Migration `0032_agent_chat.sql`. No new tables — see D3.
+Migration `0034_agent_chat.sql`. No new tables — see D3.
 
-**Endpoints (3).** `GET /companies/{id}/chats`, `GET /companies/{id}/chats/{agentRef}`,
+**Endpoints (4).** `GET /companies/{id}/chats`, `GET /companies/{id}/chats/{agentRef}`,
 `POST /companies/{id}/chats/{agentRef}` (resolves or opens the one chat; GET never creates).
 
 **Gate:** 404 when `experimental.enableAgentChat` is off. Test asserts the flag actually gates it.
 
 **Pages (2).** `/c/[slug]/chats` and `/c/[slug]/chats/[agentRef]`.
 
-- [ ] W7.1–W7.3; gate; commit.
+- [x] W7.1 Three columns on `tasks` plus a unique index (migration 0034); no new tables, per D3.
+- [x] W7.2 Open/find/list, gated on the experimental flag, with a read that never creates.
+- [x] W7.3 Board chat as the same thing with the company's CEO — no code of its own, which is the point.
+- [x] W7.4 The chats page, and two flaky-looking gate failures tracked to their real causes (below).
 
 ---
 

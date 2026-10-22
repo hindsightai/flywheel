@@ -116,6 +116,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // P6b W6. An artifact is the output of work, so recording and removing one goes with the work.
   ["POST", "artifacts", "tasks:write"],
   ["DELETE", "artifacts/{id}", "tasks:write"],
+  // P6b W7. Opening a conversation makes a task, so it needs what making a task needs.
+  ["POST", "chats/{agentRef}", "tasks:write"],
+  ["POST", "board-chat", "tasks:write"],
   ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "promotions/{id}/decide", "approvals:decide"],

@@ -226,3 +226,5 @@ export function createInstanceService(deps: InstanceServiceDeps) {
     },
   };
 }
+
+export type InstanceService = ReturnType<typeof createInstanceService>;

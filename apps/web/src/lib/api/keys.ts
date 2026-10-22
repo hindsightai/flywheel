@@ -126,4 +126,6 @@ export const queryKeys = {
   // P6b W6: the gallery. The filters are in the key, so a filter change is a different query.
   artifactsRoot: (companyId: string) => ["company", companyId, "artifacts"] as const,
   artifacts: (companyId: string, query: string) => ["company", companyId, "artifacts", query] as const,
+  // P6b W7: conversations, which are tasks that happen to be conversations.
+  chats: (companyId: string) => ["company", companyId, "chats"] as const,
 };
