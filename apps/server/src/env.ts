@@ -14,5 +14,5 @@ import type { Logger } from "./log";
  */
 export type AppEnv = {
   Bindings: { actingPrincipal?: Principal };
-  Variables: { requestId: string; log: Logger; principal?: Principal };
+  Variables: { requestId: string; log: Logger; principal?: Principal; sessionId?: string };
 };

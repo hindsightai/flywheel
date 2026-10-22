@@ -5,7 +5,7 @@ import { createDatabase } from "@hindsight-os/db";
 import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createAdapterRegistry } from "./adapters/registry";
 import { createApp, createServices } from "./app";
-import { localOperatorResolver } from "./auth/current-user";
+import { sessionResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { createLogger } from "./log";
@@ -45,7 +45,7 @@ export function main() {
     log,
     db: database,
     hindsight,
-    currentUser: localOperatorResolver(database),
+    currentUser: sessionResolver(database),
     registry,
     pingPostgres: () => db.ping(),
     pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
