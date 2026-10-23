@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PenLine, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
@@ -15,7 +15,7 @@ import { SidebarAccount } from "@/components/shell/sidebar-account";
 import { SidebarCompany } from "@/components/shell/sidebar-company";
 import { navRowClass } from "@/components/shell/nav-row";
 import { useShell } from "@/components/shell/shell-context";
-import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
+import { QuickTask } from "@/components/shell/quick-task";
 
 /**
  * P9 W1: the sidebar is the company's home. Its mark and switcher at the top; New task and Search, which an operator
@@ -29,6 +29,18 @@ export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; 
   const company = useCompanyMaybe();
   const recents = useRecentTasks(company?.id ?? null);
   const [taskOpen, setTaskOpen] = useState(false);
+
+  // ⌘⇧N / Ctrl+Shift+N from anywhere in the company opens the quick composer.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        setTaskOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const renderItem = (item: NavItem) => {
     const href = companyHref(slug, item.segment);
@@ -109,7 +121,7 @@ export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; 
       <div className="border-t border-border px-2 py-2">
         <SidebarAccount slug={slug} collapsed={collapsed} />
       </div>
-      {company ? <NewTaskDialog open={taskOpen} onOpenChange={setTaskOpen} companyId={company.id} /> : null}
+      {company ? <QuickTask open={taskOpen} onOpenChange={setTaskOpen} companyId={company.id} /> : null}
     </aside>
   );
 }

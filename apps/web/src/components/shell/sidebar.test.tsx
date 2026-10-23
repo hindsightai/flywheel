@@ -74,7 +74,8 @@ describe("Sidebar", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByTestId("palette-open")).toHaveTextContent("true");
     await user.click(screen.getByRole("button", { name: "New task" }));
-    expect(await screen.findByRole("dialog", { name: "Create task" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "What needs doing" })).toBeInTheDocument();
   });
 
   it("lists the viewer's recent tasks, newest first", () => {

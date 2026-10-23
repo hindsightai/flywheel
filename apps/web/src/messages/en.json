@@ -619,6 +619,41 @@
     "loadingMore": "Loading…",
     "viewList": "List view",
     "viewBoard": "Board view",
+    "viewTree": "Tree view",
+    "view": "View",
+    "toolbar": "Task tools",
+    "filters": "Filters",
+    "views": {
+      "label": "Quick views",
+      "all": "All",
+      "active": "Active",
+      "backlog": "Backlog",
+      "done": "Done",
+      "recent": "Recent"
+    },
+    "sort": {
+      "label": "Sort",
+      "updated": "Last updated",
+      "created": "Newest",
+      "priority": "Priority",
+      "due": "Due date"
+    },
+    "group": {
+      "label": "Group",
+      "none": "No grouping",
+      "day": "By day",
+      "status": "By status",
+      "assignee": "By assignee",
+      "project": "By project"
+    },
+    "groups": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "tree": {
+      "show": "{count, plural, one {Show 1 subtask} other {Show # subtasks}}",
+      "hide": "{count, plural, one {Hide 1 subtask} other {Hide # subtasks}}"
+    },
     "search": "Search tasks",
     "searchPlaceholder": "Search by title or identifier",
     "filterStatus": "Status",
@@ -715,6 +750,14 @@
         "failed": "the browser failed"
       }
     },
+    "quick": {
+      "title": "New task",
+      "description": "Say what you want done. The first line is the title.",
+      "field": "What needs doing",
+      "placeholder": "What needs doing? The first line is the title…",
+      "more": "More options",
+      "send": "Create task"
+    },
     "newDialog": {
       "heading": "Create task",
       "description": "Give the task a title. It starts in Todo; everything else can change later.",
@@ -774,6 +817,36 @@
     "tabDocuments": "Documents",
     "tabFiles": "Files",
     "tabBrowser": "Browser",
+    "showMore": "Show more",
+    "showLess": "Show less",
+    "composerFor": "Message {name} — say what you want done",
+    "copyComment": "Copy comment",
+    "copied": "Copied",
+    "copyFailed": "Could not copy",
+    "helpful": "Helpful",
+    "notHelpful": "Not helpful",
+    "feedbackSaved": "Remembered. The agent will know next time.",
+    "moreActions": "More actions",
+    "copyLink": "Copy link",
+    "copyIdentifier": "Copy identifier",
+    "linkCopied": "Link copied",
+    "identifierCopied": "Identifier copied",
+    "hideRail": "Hide properties",
+    "showRail": "Show properties",
+    "run": {
+      "worked": "Worked"
+    },
+    "rail": {
+      "work": "Work",
+      "relationships": "Relationships",
+      "monitor": "Monitor",
+      "about": "About",
+      "labels": "Labels",
+      "createdBy": "Created by",
+      "created": "Created",
+      "updated": "Updated",
+      "completed": "Completed"
+    },
     "threadEmpty": "No comments yet",
     "threadEmptyHint": "Start the conversation. Activity on the task appears here too.",
     "composerLabel": "Comment",

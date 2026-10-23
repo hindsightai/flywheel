@@ -107,7 +107,7 @@ describe("AgentPage", () => {
     mockFetch([...routes(), { path: `${base}/tasks?assignee=agent%3A${ids.writer}`, body: { items: [task()], nextCursor: null } }, { path: api("/me"), body: me() }]);
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     await user.click(await screen.findByRole("tab", { name: "Tasks" }));
-    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(await screen.findByRole("link", { name: /ACME-1/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
     expect(screen.getByText("Write the script")).toBeInTheDocument();
   });
 

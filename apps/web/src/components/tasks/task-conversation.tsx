@@ -1,0 +1,344 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import type { Run, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  Button,
+  buttonVariants,
+  cn,
+  IconButton,
+  Label,
+  RelativeTime,
+  RunStatusGlyph,
+  Textarea,
+} from "@hindsight-os/ui";
+import { useMe } from "@/lib/api/me";
+import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
+import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
+import { formatMoney } from "@/lib/format";
+import { ActivityLine, useProjectKeys } from "@/components/activity-line";
+import { ActorMark, useActorLabel } from "@/components/actor-chip";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { Markdown } from "@/components/markdown";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { LiveRunBlock, useElapsed } from "@/components/runs/live-run-block";
+import { CommentComposer } from "@/components/tasks/comment-composer";
+import { InteractionCard } from "@/components/tasks/interaction-card";
+import { TaskActionStrip } from "@/components/tasks/task-action-strip";
+
+type Entry = { at: string; item: ThreadItem } | { at: string; run: Run };
+
+/** When a thread item happened. An interaction is timed by the moment the agent asked. */
+function threadItemAt(item: ThreadItem): string {
+  if (item.type === "comment") return item.comment.createdAt;
+  if (item.type === "activity") return item.activity.createdAt;
+  return item.interaction.createdAt;
+}
+
+/** Runs slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
+export function mergeRuns(items: ThreadItem[], runs: Run[]): Entry[] {
+  const shown = new Set(runs.map((run) => run.id));
+  const entries: Entry[] = items
+    .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
+    .map((item) => ({ at: threadItemAt(item), item }));
+  for (const run of runs) entries.push({ at: run.createdAt, run });
+  return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+const DESCRIPTION_FOLD = 600;
+
+/**
+ * P9 W4: the task as a conversation. The description opens it, as the first thing said; each comment is a turn with
+ * the author's mark; a run is one line that opens into the full block; the thing waiting for an answer and the
+ * composer are pinned to the bottom together, so however long the thread gets the next move is on screen.
+ */
+export function TaskConversation({ companyId, task, slug }: { companyId: string; task: TaskDetail; slug: string }) {
+  const t = useTranslations("task");
+  const thread = useThread(companyId, task.id);
+  const runs = useTaskRuns(companyId, task.id);
+  const me = useMe();
+  const projectKeys = useProjectKeys(companyId);
+  const label = useActorLabel(companyId);
+
+  if (thread.isPending) return <CardSkeleton className="h-40" />;
+  if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
+  const runItems = runs.data?.items ?? [];
+  const entries = mergeRuns(thread.data.items, runItems);
+  const liveRun = runItems.some((run) => isLiveStatus(run.status));
+  const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
+  const assigneeName = task.assignee ? label(task.assignee) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <DescriptionEntry task={task} companyId={companyId} />
+      {entries.length === 0 ? (
+        <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
+      ) : (
+        <ol aria-label={t("tabThread")} className="flex flex-col gap-3">
+          {entries.map((entry) =>
+            "run" in entry ? (
+              <li key={`run-${entry.run.id}`}>
+                <RunEntry run={entry.run} task={task} companyId={companyId} />
+              </li>
+            ) : entry.item.type === "comment" ? (
+              <li key={`comment-${entry.item.comment.id}`}>
+                <CommentEntry comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} />
+              </li>
+            ) : entry.item.type === "activity" ? (
+              <li key={`activity-${entry.item.activity.id}`} className="px-3">
+                <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
+              </li>
+            ) : (
+              // Read-only: the thread is the record of what was asked; the live form is pinned below, once.
+              <li key={`interaction-${entry.item.interaction.id}`}>
+                <InteractionCard interaction={entry.item.interaction} companyId={companyId} readOnly />
+              </li>
+            ),
+          )}
+        </ol>
+      )}
+      {/*
+        Pinned to the bottom of the column: what stops the task and what is waiting for an answer, then the composer.
+        Sticky rather than fixed so it never covers the rail and leaves with the column on a narrow screen.
+      */}
+      <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
+        <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} assigneeName={assigneeName} />
+      </div>
+    </div>
+  );
+}
+
+/** The description as the opening turn: the creator's mark, when, the markdown; long ones fold at six-ish lines. */
+function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: string }) {
+  const t = useTranslations("task");
+  const label = useActorLabel(companyId);
+  const patch = usePatchTask(companyId, task.id);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(task.description);
+  const [expanded, setExpanded] = useState(false);
+  const author = task.createdBy ? label(task.createdBy) : null;
+  const long = task.description.length > DESCRIPTION_FOLD;
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    patch.mutate(
+      { description: draft },
+      {
+        onSuccess: () => {
+          toast.success(t("descriptionSaved"));
+          setEditing(false);
+        },
+      },
+    );
+  };
+
+  return (
+    <article aria-label={t("description")} data-testid="task-description" className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+      <header className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        {task.createdBy && author ? <ActorMark actor={task.createdBy} name={author} size="xs" /> : null}
+        {author ? <span className="font-medium text-foreground">{author}</span> : <span className="font-medium text-foreground">{t("description")}</span>}
+        <RelativeTime at={task.createdAt} ago />
+        {!editing ? (
+          <span className="ml-auto flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+            <IconButton
+              aria-label={t("edit")}
+              onClick={() => {
+                setDraft(task.description);
+                setEditing(true);
+              }}
+            >
+              <Pencil />
+            </IconButton>
+          </span>
+        ) : null}
+      </header>
+      {editing ? (
+        <form onSubmit={save} className="flex flex-col gap-2">
+          <Label htmlFor="task-description" className="sr-only">
+            {t("description")}
+          </Label>
+          <Textarea id="task-description" value={draft} onChange={(event) => setDraft(event.target.value)} rows={10} autoFocus className="font-mono text-[12px]" />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" variant="outline" size="sm" disabled={patch.isPending || draft === task.description}>
+              {patch.isPending ? t("saving") : t("save")}
+            </Button>
+          </div>
+        </form>
+      ) : task.description ? (
+        <>
+          <div className={cn("relative", long && !expanded && "max-h-40 overflow-hidden")}>
+            <Markdown>{task.description}</Markdown>
+            {long && !expanded ? <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" /> : null}
+          </div>
+          {long ? (
+            <button type="button" onClick={() => setExpanded((v) => !v)} className="self-start text-[12px] font-medium text-primary hover:underline">
+              {expanded ? t("showLess") : t("showMore")}
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">{t("descriptionEmpty")}</p>
+      )}
+    </article>
+  );
+}
+
+/** One run as one line — the glyph, "Worked", how long, what it cost — that opens into the full block. Live runs are open. */
+function RunEntry({ run, task, companyId }: { run: Run; task: TaskDetail; companyId: string }) {
+  const t = useTranslations("task.run");
+  const tr = useTranslations("runs.status");
+  const live = isLiveStatus(run.status);
+  const [open, setOpen] = useState(live);
+  const elapsed = useElapsed(run.startedAt, run.status === "running");
+  const duration = run.startedAt && run.finishedAt ? Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000)) : null;
+  const durationText = duration === null ? (run.status === "running" ? elapsed : null) : duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`;
+  const shown = live || open;
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={shown} className="flex h-8 items-center gap-2 self-start rounded-md px-2 text-[12px] text-muted-foreground hover:bg-accent/60 hover:text-foreground">
+        {shown ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        <RunStatusGlyph status={run.status} label={tr(run.status)} size="sm" />
+        <span className="font-medium text-foreground">{run.status === "completed" ? t("worked") : tr(run.status)}</span>
+        {durationText ? <span className="tabular-nums">· {durationText}</span> : null}
+        {run.billedCents !== null ? <span className="tabular-nums">· {formatMoney(run.billedCents)}</span> : null}
+        <RelativeTime at={run.finishedAt ?? run.createdAt} ago className="ml-1" />
+      </button>
+      {shown ? <LiveRunBlock run={run} task={task} companyId={companyId} /> : null}
+    </div>
+  );
+}
+
+function CommentEntry({ comment, companyId, own }: { comment: TaskComment; companyId: string; own: boolean }) {
+  const t = useTranslations("task");
+  const tt = useTranslations("tasks");
+  const label = useActorLabel(companyId);
+  const patch = usePatchComment(companyId);
+  const remove = useDeleteComment(companyId);
+  const react = useReactToComment(companyId);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(comment.body);
+  const [verdict, setVerdict] = useState<"up" | "down" | null>(null);
+  const author = label(comment.author) ?? tt("someone");
+  const byAgent = comment.author?.kind === "agent";
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body || patch.isPending) return;
+    patch.mutate({ commentId: comment.id, patch: { body } }, { onSuccess: () => setEditing(false) });
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(comment.body);
+      toast.success(t("copied"));
+    } catch {
+      toast.error(t("copyFailed"));
+    }
+  };
+  const judge = (next: "up" | "down") => {
+    react.mutate(
+      { commentId: comment.id, reaction: { verdict: next } },
+      {
+        onSuccess: () => {
+          setVerdict(next);
+          toast.success(t("feedbackSaved"));
+        },
+      },
+    );
+  };
+
+  return (
+    <article aria-label={author} className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+      <header className="flex items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
+        {comment.author ? <ActorMark actor={comment.author} name={author} size="xs" /> : null}
+        <span className="font-medium text-foreground">{author}</span>
+        <RelativeTime at={comment.createdAt} ago />
+        {comment.editedAt ? <span>· {t("edited")}</span> : null}
+        {!editing ? (
+          <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+            <IconButton aria-label={t("copyComment")} onClick={() => void copy()}>
+              <Copy />
+            </IconButton>
+            {byAgent ? (
+              <>
+                <IconButton aria-label={t("helpful")} aria-pressed={verdict === "up"} active={verdict === "up"} disabled={react.isPending} onClick={() => judge("up")}>
+                  <ThumbsUp />
+                </IconButton>
+                <IconButton aria-label={t("notHelpful")} aria-pressed={verdict === "down"} active={verdict === "down"} disabled={react.isPending} onClick={() => judge("down")}>
+                  <ThumbsDown />
+                </IconButton>
+              </>
+            ) : null}
+            {own ? (
+              <>
+                <IconButton
+                  aria-label={t("editComment")}
+                  onClick={() => {
+                    setDraft(comment.body);
+                    setEditing(true);
+                  }}
+                >
+                  <Pencil />
+                </IconButton>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <IconButton aria-label={t("deleteComment")} disabled={remove.isPending}>
+                      <Trash2 />
+                    </IconButton>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t("deleteCommentHeading")}</AlertDialogTitle>
+                      <AlertDialogDescription>{t("deleteCommentDescription")}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+                      <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => remove.mutate(comment.id)}>
+                        {t("confirmDeleteComment")}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </header>
+      {editing ? (
+        <form onSubmit={save} className="flex flex-col gap-2">
+          <Label htmlFor={`comment-${comment.id}`} className="sr-only">
+            {t("editComment")}
+          </Label>
+          <Textarea id={`comment-${comment.id}`} value={draft} onChange={(event) => setDraft(event.target.value)} rows={4} autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" variant="outline" size="sm" disabled={patch.isPending || !draft.trim()}>
+              {t("saveComment")}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Markdown>{comment.body}</Markdown>
+      )}
+    </article>
+  );
+}

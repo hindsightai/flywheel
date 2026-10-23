@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, run, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -157,7 +157,9 @@ describe("TaskPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([...shared(), ...liveTask(), { method: "DELETE", path: `${base}/tasks/${ids.task1}` }]);
     open();
-    await user.click(await screen.findByRole("button", { name: "Delete task" }));
+    // P9 W4: deleting is behind the overflow menu, not a button in the header.
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete task" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete ACME-1?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete task" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks"));
@@ -188,9 +190,8 @@ describe("TaskPage", () => {
     // The consequence, which is what makes the button worth pressing, and the button itself.
     expect(within(strip).getByText("No new runs will start on this task until the agent is resumed.")).toBeInTheDocument();
     expect(within(strip).getByRole("button", { name: "Resume agent" })).toBeInTheDocument();
-    // And it is no longer in the header, where it used to scroll away.
-    const header = screen.getByTestId("task-header").parentElement as HTMLElement;
-    expect(within(header).queryByRole("status")).not.toBeInTheDocument();
+    // And it is not in the header, where it used to scroll away.
+    expect(within(screen.getByTestId("task-header")).queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("resumes the agent from the strip, without sending the operator to another page", async () => {
@@ -248,5 +249,72 @@ describe("TaskPage", () => {
     await user.click(screen.getByRole("button", { name: "Interrupt and send" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
     expect(calls.filter((c) => c.method === "POST")[1]?.body).toEqual({ body: "Stop and read this.", mode: "interrupt" });
+  });
+
+  /** P9 W4: the task reads as a conversation — the description opens it, each turn carries its author, the rail is grouped. */
+  describe("as a conversation", () => {
+    it("opens with the description as the creator's first turn, and names the assignee in the composer", async () => {
+      mockFetch([...shared(), ...liveTask(taskDetail({ description: "Make it **short**." }))]);
+      open();
+      const description = await screen.findByRole("article", { name: "Description" });
+      expect(await within(description).findByText("Local Operator")).toBeInTheDocument();
+      expect(within(description).getByTestId("markdown")).toHaveTextContent("Make it **short**.");
+      // The breadcrumb: the section links back, then the title, then the identifier.
+      const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(within(crumbs).getByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/c/acme/tasks");
+      expect(within(crumbs).getByText("ACME-1")).toBeInTheDocument();
+      expect(await screen.findByPlaceholderText("Message Wren Ito — say what you want done")).toBeInTheDocument();
+    });
+
+    it("lets the operator judge an agent's turn with one click, and remembers it", async () => {
+      const user = userEvent.setup();
+      const agentComment = comment({ author: { kind: "agent", id: ids.writer } });
+      const calls = mockFetch([
+        ...shared().filter((r) => !String(r.path).endsWith("/thread")),
+        ...liveTask(),
+        { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "comment", comment: agentComment }] } },
+        { method: "POST", path: `${base}/comments/${ids.comment}/reaction`, status: 204 },
+      ]);
+      open();
+      const turn = await screen.findByRole("article", { name: "Wren Ito" });
+      await user.click(within(turn).getByRole("button", { name: "Not helpful" }));
+      await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ verdict: "down" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Remembered. The agent will know next time."));
+      // An operator's own turn can be edited, not judged.
+      expect(within(turn).queryByRole("button", { name: "Edit comment" })).toBeNull();
+    });
+
+    it("folds a finished run to one line that opens into the full block", async () => {
+      const user = userEvent.setup();
+      mockFetch([
+        ...shared().filter((r) => !String(r.path).endsWith("/runs")),
+        ...liveTask(),
+        { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [run()], nextCursor: null } },
+        { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [], nextAfter: null } },
+      ]);
+      open();
+      const line = await screen.findByRole("button", { name: /Worked/ });
+      expect(line).toHaveAttribute("aria-expanded", "false");
+      expect(line).toHaveTextContent("20s");
+      expect(screen.queryByRole("article", { name: "Finished" })).toBeNull();
+      await user.click(line);
+      expect(await screen.findByRole("article", { name: "Finished" })).toBeInTheDocument();
+    });
+
+    it("keeps documents, files and the browser in sheets off the conversation, and groups the rail", async () => {
+      const user = userEvent.setup();
+      mockFetch([...shared(), ...liveTask(), { path: `${base}/documents?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } }, { path: new RegExp(`${base}/documents`), body: { items: [] } }]);
+      open();
+      await screen.findByRole("heading", { name: "Write the script" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Documents" }));
+      expect(await screen.findByRole("dialog", { name: "Documents" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      const rail = screen.getByRole("complementary", { name: "Properties" });
+      const groups = within(rail).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+      expect(groups).toEqual(["Work", "Relationships", "Monitor", "About"]);
+      await user.click(within(rail).getByRole("tab", { name: /Subtasks/ }));
+      expect(await within(rail).findByText("No subtasks")).toBeInTheDocument();
+    });
   });
 });

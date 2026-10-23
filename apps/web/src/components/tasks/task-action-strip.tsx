@@ -48,11 +48,8 @@ export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task;
   return (
     <div
       data-testid="task-action-strip"
-      /*
-        Sticky rather than fixed: it pins to the bottom of its own column, so it never covers another column's
-        content and it disappears with the column on a narrow screen instead of floating over the page.
-      */
-      className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 empty:hidden"
+      /* P9 W4: pinned by the conversation, together with the composer, so the next move and the place to make it sit side by side. */
+      className="flex flex-col gap-3 empty:hidden"
     >
       {reason && remedy && (agentId || remedy === "check_now") ? <RemedyBanner reason={reason} remedy={remedy} companyId={companyId} agentId={agentId ?? ""} taskId={taskId} /> : null}
       {/* The sentence on its own, for a stop with no one-press fix. Pinned because reading it is the point. */}
