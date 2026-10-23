@@ -537,7 +537,6 @@
       "scheduled_retry": "Waiting to retry"
     },
     "event": {
-      "tool_use": "Used {tool}",
       "tool_result": "Tool result",
       "system": "System",
       "stderr": "Error output",
