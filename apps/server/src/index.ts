@@ -8,9 +8,10 @@ import { createApp, createServices } from "./app";
 import { sessionResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
+import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
 
-export function main() {
+export async function main() {
   let config;
   try {
     config = loadConfig();
@@ -25,6 +26,13 @@ export function main() {
   const log = createLogger(config.logLevel);
   const db = createDb(config.databaseUrl);
   const database = createDatabase(db.sql);
+  // The code and the database agree before the first query; see migrate-on-boot.ts for the day they did not.
+  try {
+    await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.HOS_MIGRATIONS_DIR });
+  } catch (err) {
+    log.error("the database could not be migrated; refusing to start against a schema the code does not match", { error: describeError(err) });
+    process.exit(1);
+  }
   // Spec §7: provisioning is real unless asked otherwise. While Hindsight is down the real client answers 502
   // hindsight_unavailable and the shell shows the banner; nothing is simulated behind the operator's back.
   const hindsight =
@@ -111,4 +119,4 @@ export function main() {
 }
 
 // Only boot when run directly, so tests and tooling can import this module.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void main();

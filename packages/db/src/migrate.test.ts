@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEMBER_ROLES } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
-import { migrate } from "./migrate";
+import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
 import { EXPECTED_TABLES } from "./tables";
@@ -433,5 +433,21 @@ describe("0026 and 0027: the snapshot catch-up, and real users", () => {
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+
+  /** A server reloaded with new code asks this before its first query, so it must agree with what the migrator did. */
+  it("knows which migrations are pending: none after migrate, and one the journal names that the database has not seen", async () => {
+    expect(await pendingMigrations(t.db)).toEqual([]);
+    const dir = await mkdtemp(join(tmpdir(), "hos-journal-"));
+    try {
+      await cp(join(MIGRATIONS_DIR, "meta"), join(dir, "meta"), { recursive: true });
+      const journal = JSON.parse(await readFile(join(dir, "meta", "_journal.json"), "utf8")) as { entries: Array<{ idx: number; version: string; when: number; tag: string; breakpoints: boolean }> };
+      const last = journal.entries.at(-1)!;
+      journal.entries.push({ idx: last.idx + 1, version: last.version, when: last.when + 1000, tag: "9999_not_yet", breakpoints: true });
+      await writeFile(join(dir, "meta", "_journal.json"), JSON.stringify(journal));
+      expect(await pendingMigrations(t.db, { dir })).toEqual(["9999_not_yet"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
