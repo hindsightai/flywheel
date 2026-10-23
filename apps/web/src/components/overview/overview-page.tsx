@@ -111,7 +111,7 @@ export function OverviewPage() {
             }
           />
         ) : (
-          <ul aria-labelledby="overview-activity" className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+          <ul aria-labelledby="overview-activity" className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
             {data.recentActivity.map(({ activity, task }) => (
               <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
                 <Link href={`${tasksHref}/${task.identifier}`} className="shrink-0 font-mono text-[12px] text-muted-foreground hover:underline">

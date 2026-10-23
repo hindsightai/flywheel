@@ -148,7 +148,7 @@ export function ApprovalDetailPage({ approvalId }: { approvalId: string }) {
         ) : (
           <ol className="flex flex-col gap-3">
             {row.comments.map((entry) => (
-              <li key={entry.id} className="flex flex-col gap-2 rounded-[16px] border border-border bg-card p-[21px]">
+              <li key={entry.id} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-[21px]">
                 <div className="flex items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
                   <Avatar name={label(entry.author) ?? ""} size="xs" />
                   <span className="font-medium text-foreground">{label(entry.author)}</span>

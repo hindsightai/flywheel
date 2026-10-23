@@ -121,7 +121,7 @@ function CommentItem({ comment, companyId, own }: { comment: TaskComment; compan
   };
 
   return (
-    <article aria-label={author} className="flex flex-col gap-2 rounded-[16px] border border-border bg-card p-[21px]">
+    <article aria-label={author} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-[21px]">
       <header className="flex items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
         <Avatar name={author} size="xs" />
         <span className="font-medium text-foreground">{author}</span>

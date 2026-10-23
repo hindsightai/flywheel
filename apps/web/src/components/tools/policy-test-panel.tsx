@@ -25,7 +25,7 @@ export function PolicyTestPanel({ companyId, agents, policies, profiles, onClose
   const namedProfile = (ids: string[]) => profiles.find((profile) => ids.includes(profile.id))?.name ?? t("unnamedProfile");
 
   return (
-    <div className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[17px]">
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[17px]">
       <div className="flex flex-wrap items-center gap-3">
         <Select
           value={agentId ?? undefined}

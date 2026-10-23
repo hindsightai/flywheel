@@ -98,7 +98,7 @@ function RunsTab() {
         <StatTile label={t("runsToday")} value={data.today.runs} icon={<Play />} />
         <StatTile label={t("failedToday")} value={data.today.failed} icon={<AlertTriangle />} iconBadgeClassName="bg-danger/10 text-danger" />
         {/* The tile answers "how much"; the Costs page answers "on what", which is the next thing anyone asks. */}
-        <Link href={`/c/${company.slug}/costs`} className="rounded-[16px] transition-opacity hover:opacity-90">
+        <Link href={`/c/${company.slug}/costs`} className="rounded-lg transition-opacity hover:opacity-90">
           <StatTile label={t("spentToday")} value={formatMoney(data.today.costCents)} icon={<Activity />} iconBadgeClassName="bg-info/10 text-info" />
         </Link>
       </div>
@@ -110,7 +110,7 @@ function RunsTab() {
         <h2 id="activity-feed" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
           {t("feed")}
         </h2>
-        <ul aria-labelledby="activity-feed" className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+        <ul aria-labelledby="activity-feed" className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
           {data.feed.map(({ activity, task }) => (
             <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
               <Link href={`/c/${company.slug}/tasks/${task.identifier}`} className="shrink-0 font-mono text-[12px] text-muted-foreground hover:underline">

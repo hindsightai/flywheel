@@ -3,7 +3,11 @@
     "name": "Hindsight OS"
   },
   "theme": {
-    "toggle": "Toggle theme"
+    "toggle": "Toggle theme",
+    "heading": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "Match the system"
   },
   "design": {
     "title": "Design showcase",
@@ -16,7 +20,10 @@
     "chooseCompany": "Choose a company",
     "switchCompany": "Switch company",
     "companies": "Companies",
-    "createCompany": "Create company"
+    "createCompany": "Create company",
+    "invitePeople": "Invite people to {company}",
+    "settings": "Settings",
+    "invite": "Invite people"
   },
   "nav": {
     "sidebar": "Navigation",
@@ -24,7 +31,7 @@
     "inbox": "Inbox",
     "approvals": "Approvals",
     "decisions": "Decisions",
-    "overview": "Overview",
+    "overview": "Dashboard",
     "agents": "Agents",
     "skills": "Skills",
     "chats": "Chats",
@@ -45,6 +52,25 @@
     "secrets": "Secrets",
     "people": "People",
     "settings": "Settings",
+    "audit": "Audit",
+    "export": "Export",
+    "import": "Import",
+    "plugins": "Plugins",
+    "supervisor": "Supervisor",
+    "instanceSettings": "Instance settings",
+    "instancePlugins": "Instance plugins",
+    "newTask": "New task",
+    "search": "Search",
+    "workSection": "Work",
+    "recentSection": "Recent tasks",
+    "breadcrumb": "Breadcrumb",
+    "settingsGroups": {
+      "company": "Company",
+      "data": "Data",
+      "extend": "Extend",
+      "instance": "Instance"
+    },
+    "backToCompany": "Back to {company}",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
@@ -62,6 +88,9 @@
     "companies": "Companies",
     "createCompany": "Create company",
     "tasks": "Tasks",
+    "recent": "Recent",
+    "jump": "Jump to",
+    "openIdentifier": "Open {identifier}",
     "searchHint": "Type two or more characters to search tasks"
   },
   "health": {

@@ -2,7 +2,6 @@ import { screen, within } from "@testing-library/react";
 import { activityHub, api, cmo, company, ids, me, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { AppSidebar } from "@/components/app-sidebar";
 import { NAV_ITEMS } from "@/components/nav-items";
 import { ActivityPage } from "./activity-page";
 
@@ -43,8 +42,8 @@ describe("ActivityPage", () => {
     mockFetch(routes(activityHub({ runs: [], today: { runs: 0, costCents: 0, failed: 0 } })));
     renderWithProviders(<ActivityPage />, { company: company() });
     expect(await screen.findByText("No runs yet")).toBeInTheDocument();
-    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["inbox", "approvals", "decisions", "overview", "agents", "skills", "chats", "connectors", "org", "tasks", "routines", "cases", "pipelines", "learnings", "projects", "goals", "artifacts", "status", "activity", "costs", "tools", "environments", "secrets", "people", "settings"]);
-    renderWithProviders(<AppSidebar slug="acme" />);
-    expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/c/acme/activity");
+    // P9 W1: ten entries; the audit entry is the last of the company group and points at this page.
+    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["overview", "inbox", "tasks", "projects", "routines", "artifacts", "agents", "skills", "connectors", "audit"]);
+    expect(NAV_ITEMS.find((item) => item.id === "audit")?.segment).toBe("activity");
   });
 });

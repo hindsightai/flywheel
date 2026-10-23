@@ -177,7 +177,7 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
               <EmptyState icon={ListChecks} title={t("noTasks")} description={t("noTasksHint")} />
             ) : (
               groups.map((group) => (
-                <section key={group.status} aria-labelledby={`stage-${group.status}`} className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+                <section key={group.status} aria-labelledby={`stage-${group.status}`} className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
                   <div className="flex items-center gap-2 border-b border-border/60 bg-muted/40 px-[21px] py-2">
                     <h3 id={`stage-${group.status}`} className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
                       {ts(group.status)}
@@ -210,7 +210,7 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
             {linkedProjects.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">{t("noProjects")}</p>
             ) : (
-              <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+              <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
                 {linkedProjects.map((project) => (
                   <li key={project.id} className="flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
                     <Link href={`/c/${slug}/projects/${project.id}`} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">

@@ -125,7 +125,7 @@ function ReasonGroup({ reason, items, slug, companyId }: { reason: InboxReason; 
         </h2>
         <span className="text-[11px] tabular-nums text-muted-foreground">{items.length}</span>
       </div>
-      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+      <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
         {items.map((item) => (
           <InboxRow key={item.task.id} item={item} slug={slug} companyId={companyId} />
         ))}

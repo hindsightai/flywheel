@@ -44,7 +44,7 @@ export function BudgetSection({ companyId, scopeKind, scopeId }: { companyId: st
   const percent = policy && policy.amountCents > 0 ? Math.min(100, Math.round((policy.observedCents / policy.amountCents) * 100)) : 0;
 
   return (
-    <section className="flex flex-col gap-4 rounded-[16px] border border-border bg-card p-[21px]">
+    <section className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("heading")}</h2>
         {policy?.state === "hard_stop" || policy?.pausedForBudget ? <Badge variant="destructive">{t("paused")}</Badge> : policy?.state === "warning" ? <Badge variant="warning">{t("nearLimit")}</Badge> : null}

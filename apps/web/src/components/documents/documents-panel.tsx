@@ -49,7 +49,7 @@ export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: Doc
   }
 
   return (
-    <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-[16px] border border-border bg-card p-[21px]">
+    <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>
         {newButton}

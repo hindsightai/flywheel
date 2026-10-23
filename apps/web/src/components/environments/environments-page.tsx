@@ -75,7 +75,7 @@ export function EnvironmentsPage() {
                     aria-current={chosen}
                     onClick={() => setChosenId(environment.id)}
                     className={cn(
-                      "flex w-full min-w-0 flex-col items-start gap-2 rounded-[16px] border bg-card p-4 text-left transition-colors",
+                      "flex w-full min-w-0 flex-col items-start gap-2 rounded-lg border bg-card p-4 text-left transition-colors",
                       chosen ? "border-primary" : "border-border hover:border-primary/40",
                     )}
                   >

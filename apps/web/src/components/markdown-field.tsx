@@ -28,7 +28,7 @@ export function MarkdownField({
   const [draft, setDraft] = useState(value);
 
   return (
-    <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{label}</h2>
         {!editing ? (

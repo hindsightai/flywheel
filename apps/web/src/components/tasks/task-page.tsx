@@ -12,6 +12,7 @@ import { isApiError } from "@/lib/api/client";
 import { useMarkTaskRead } from "@/lib/api/inbox";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
+import { rememberRecentTask } from "@/lib/recent-tasks";
 import { PageContainer } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
@@ -78,6 +79,10 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   useEffect(() => {
     markRead(task.id);
   }, [markRead, task.id]);
+  // P9 W1: opening the task also puts it at the top of the sidebar's recent list.
+  useEffect(() => {
+    rememberRecentTask(companyId, { identifier: task.identifier, title: task.title });
+  }, [companyId, task.identifier, task.title]);
 
   return (
     <PageContainer>

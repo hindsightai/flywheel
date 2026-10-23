@@ -37,7 +37,7 @@ export function DecisionList({ decisions, companyId, slug }: { decisions: InboxD
         </h2>
         <span className="text-[11px] tabular-nums text-muted-foreground">{decisions.length}</span>
       </div>
-      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+      <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
         {decisions.map((decision) => (
           <DecisionRow key={keyOf(decision)} decision={decision} companyId={companyId} slug={slug} />
         ))}

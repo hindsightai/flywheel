@@ -53,7 +53,7 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
           : t(run.status === "completed" ? "finished" : run.status);
 
   return (
-    <article aria-label={heading} data-run-id={run.id} className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+    <article aria-label={heading} data-run-id={run.id} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <header className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
         <Avatar name={agentName} size="xs" />
         {/* The run changes state under the operator, so the sentence and the badge are announced when they change. */}

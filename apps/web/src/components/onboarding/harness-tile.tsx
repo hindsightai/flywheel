@@ -20,7 +20,7 @@ export function HarnessTile({ harness, selected, onSelect }: { harness: Detected
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full flex-col items-start gap-1.5 rounded-[16px] border bg-card p-[21px] text-left transition-colors",
+        "flex w-full flex-col items-start gap-1.5 rounded-lg border bg-card p-[21px] text-left transition-colors",
         selected ? "border-primary ring-1 ring-primary" : "border-border hover:border-foreground/30",
       )}
     >

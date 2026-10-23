@@ -42,7 +42,7 @@ export function CommentComposer({ companyId, taskId, liveRun = false }: { compan
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 rounded-[16px] border border-border bg-card p-[21px]">
+    <form onSubmit={submit} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-[21px]">
       <Label htmlFor="comment-body" className="sr-only">
         {t("composerLabel")}
       </Label>

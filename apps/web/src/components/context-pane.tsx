@@ -13,7 +13,7 @@ export function ContextPane({ children, label }: { children: React.ReactNode; la
 
 export function ContextPaneSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{title}</h2>
       <dl className="flex flex-col gap-3">{children}</dl>
     </section>

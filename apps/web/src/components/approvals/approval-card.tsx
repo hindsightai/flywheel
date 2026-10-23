@@ -35,7 +35,7 @@ export function ApprovalCard({ approval, companyId, slug }: { approval: Approval
   const revisable = hireAgentId(approval) === null;
 
   return (
-    <article aria-label={approval.title} className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+    <article aria-label={approval.title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex flex-wrap items-center gap-2">
         <Link href={`/c/${slug}/approvals/${approval.id}`} className="text-[14px] font-semibold leading-[20px] text-foreground hover:underline">
           {approval.title}

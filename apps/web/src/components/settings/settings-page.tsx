@@ -1,8 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { BudgetSection } from "@/components/budgets/budget-section";
@@ -20,26 +18,7 @@ export function SettingsPage() {
   const t = useTranslations("settings");
   return (
     <PageContainer>
-      <PageHeader
-        title={t("title")}
-        description={t("subtitle")}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/settings/export`}>{t("export")}</Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/settings/import`}>{t("import")}</Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/settings/plugins`}>{t("plugins")}</Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/settings/supervisor`}>{t("supervisor")}</Link>
-            </Button>
-          </div>
-        }
-      />
+      <PageHeader title={t("title")} />
       <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.mission])}`} company={company} />
       {/* The company scope: the one limit that covers everything, wherever the spending happens. */}
       <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} />
