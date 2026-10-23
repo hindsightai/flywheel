@@ -258,6 +258,37 @@ describe("a browser one replica launched", () => {
 });
 
 /** An attached handle does not own the browser's life: only a deliberate end reaches the relay. */
+/** The three-strike count lives on the row: any replica sweeps any row, and the strikes add up across them. */
+describe("a browser the sweep cannot reach", () => {
+  it("is closed after three failed attaches counted across replicas, a success on any replica starting the count over, and the relay is told", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    const at = (seconds: number) => new Date(Date.now() + seconds * 1000);
+    second.state.refuse = true;
+    // Two strikes from the replica that only attaches.
+    await two.services.browsers.sweep(at(6));
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", attachFailures: 1 });
+    await two.services.browsers.sweep(at(12));
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", attachFailures: 2 });
+    // The replica that launched it still reaches it: the count starts over, for every replica.
+    await one.services.browsers.sweep(at(18));
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", attachFailures: 0 });
+    // Two more strikes, and the third closes it, from wherever it lands.
+    await two.services.browsers.sweep(at(24));
+    await two.services.browsers.sweep(at(30));
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", attachFailures: 2 });
+    expect(relayCalls).toEqual([]);
+    await two.services.browsers.sweep(at(36));
+    const closed = await sessionRow(sessionId);
+    expect(closed).toMatchObject({ status: "closed", error: "The browser could not be reached", endpointRef: null });
+    // The relay was told from the stored endpoint before the endpoint went, so its Chromium does not live on
+    // until the relay's own idle reap; and the lease is over.
+    expect(relayCalls).toEqual([{ method: "DELETE", url: `${RELAY_URL}/sessions/s-1`, authorization: `Bearer ${RELAY_TOKEN}` }]);
+    const [lease] = await one.db.select().from(environmentLeases).where(eq(environmentLeases.id, closed.environmentLeaseId!));
+    expect(lease!.status).toBe("released");
+    expect(logLines.join("\n")).not.toContain(RELAY_TOKEN);
+  });
+});
+
 describe("a replica that attached", () => {
   it("leaves the browser running when its socket drops or it shuts down, and ends it exactly once on browser_end", async () => {
     const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };

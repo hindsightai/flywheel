@@ -131,21 +131,31 @@ describe("the browser launcher an environment answers with", () => {
   });
 });
 
-/** D5: the `browser-pools` phase tops up every sandbox place that asked for a pool, and touches nothing else. */
+/**
+ * D5: the `browser-pools` phase reconciles every sandbox place whose config has ever named a pool size — to that
+ * size while the place is enabled, to zero once it is disabled or the size is zero, so the pods a pool once made
+ * are trimmed rather than forgotten — and touches nothing else.
+ */
 describe("the browser pool phase", () => {
-  it("calls ensureBrowserPool only for an enabled sandbox environment whose provider runs browsers and whose config asks for a pool", async () => {
+  it("reconciles a sandbox environment with a pool to its size, a disabled one and a size of zero to nothing, and skips the rest", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const pooled = await aSandboxEnvironment(ctx, company.id, { name: "Pooled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 2 } });
     await aSandboxEnvironment(ctx, company.id, { name: "No pool" });
-    await aSandboxEnvironment(ctx, company.id, { name: "Zero", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 0 } });
+    const zero = await aSandboxEnvironment(ctx, company.id, { name: "Zero", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 0 } });
     const disabled = await aSandboxEnvironment(ctx, company.id, { name: "Disabled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 2 } });
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/environments/${disabled.id}`, { status: "disabled" });
     await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
     await anEnvironment(ctx, company.id, { name: "Build box", config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" }, browserPoolSize: 2 } });
 
     ctx.fakeProvider.poolCreated = 2;
-    expect(await ctx.services.environments.ensureBrowserPools(new Date())).toEqual({ created: 2, failed: 0 });
-    expect(ctx.fakeProvider.pools).toEqual([{ environmentId: pooled.id, size: 2 }]);
+    // Three visits — the pool, the disabled pool and the zero — each answering the fake's two; the place whose
+    // config never named a size and the SSH box are not visited at all.
+    expect(await ctx.services.environments.ensureBrowserPools(new Date())).toEqual({ created: 6, failed: 0 });
+    expect(ctx.fakeProvider.pools).toEqual([
+      { environmentId: disabled.id, size: 0 },
+      { environmentId: pooled.id, size: 2 },
+      { environmentId: zero.id, size: 0 },
+    ]);
 
     // A provider that declares no browser keeps no pool, whatever the config says.
     ctx.fakeProvider.pools.length = 0;

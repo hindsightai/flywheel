@@ -146,7 +146,7 @@ export function company(overrides: Partial<Company> = {}): Company {
     name: "Acme Video",
     description: "Short videos for small businesses.",
     mission: "One great video a week.",
-    settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2 } },
+    settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } } },
     taskKey: "ACME",
     nextTaskNumber: 1,
     pauseReason: null,

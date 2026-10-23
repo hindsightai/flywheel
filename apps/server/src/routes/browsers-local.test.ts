@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { browserSessions, environmentLeases } from "@hindsight-os/db";
+import { browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
@@ -279,7 +279,7 @@ describe("the company's cap on open browsers", () => {
 
   it("refuses the agent at the cap with the sentence, and raising the cap in Settings lets the next one start", async () => {
     // A company made before the cap existed carries the default, filled in on read rather than migrated.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).settings.browsers).toEqual({ maxOpen: 2 });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).settings.browsers).toEqual({ maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } });
     await setCap(1);
     const first = await call("browser_start", { url: "https://example.com/" });
     expect(first.status, first.message).toBe("ok");
@@ -414,6 +414,167 @@ describe("saved logins", () => {
     expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "PROXY"))).toBeNull();
     expect(await identities()).toEqual([]);
     expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`)).json()).toEqual({ allowedProfileIds: [], maxCostUsd: null });
+  });
+});
+
+/** D6: the company's proxy is the door every self-hosted browser leaves by, unless a saved login has its own. */
+describe("the company's egress proxy", () => {
+  const EGRESS = "http://egress-user:egress-pass@gateway.example.net:3128";
+  const identitiesPath = () => `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`;
+  const setEgress = async (proxyUrl: string | null) => {
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/browser-egress`, { proxyUrl });
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+
+  it("is applied to every browser the company opens, a saved login's own proxy wins, and none is applied once it is cleared", async () => {
+    await setEgress(EGRESS);
+    // The agent's browser: the proxy's address on the launch, its credentials answered over CDP and nowhere else.
+    const first = await call("browser_start", { url: "https://example.com/" });
+    expect(first.status, first.message).toBe("ok");
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
+    expect(JSON.stringify(chromium.state.launches)).not.toContain("egress-pass");
+    expect(sent("Fetch.enable")).toHaveLength(1);
+    await call("browser_end", { sessionId: first.result!.sessionId as string });
+
+    // A login with a proxy of its own keeps it: the site tied that login to that address.
+    const own = await (await ctx.request("POST", identitiesPath(), { name: "LinkedIn page", origins: ["https://www.linkedin.com"], proxyUrl: "http://proxy-user:proxy-pass@egress.example.net:8080" })).json();
+    // The device probe the creation opened has no login yet, so it left through the company's.
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
+    const ownSignIn = await ctx.request("POST", `${identitiesPath()}/${own.id}/sign-in`);
+    expect(ownSignIn.status, await ownSignIn.clone().text()).toBe(200);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
+
+    // A login with none takes the company's, for the sign-in and for the check alike.
+    const plain = await (await ctx.request("POST", identitiesPath(), { name: "Channel", origins: ["https://www.youtube.com"] })).json();
+    const plainSignIn = await ctx.request("POST", `${identitiesPath()}/${plain.id}/sign-in`);
+    expect(plainSignIn.status, await plainSignIn.clone().text()).toBe(200);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
+    await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://gateway.example.net:3128");
+
+    // Cleared: the next browser leaves by no door in particular, and the login's own is still its own.
+    await setEgress(null);
+    await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBeUndefined();
+    await ctx.request("POST", `${identitiesPath()}/${own.id}/check`);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
+  });
+});
+
+/** D7: a self-hosted browser's minutes go to the ledger at the company's price, whole minutes at a time, once. */
+describe("the meter", () => {
+  const row = async (id: string) => (await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, id)))[0]!;
+  const events = async () => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/cost-events`)).json()).items as Array<Record<string, unknown>>);
+  const due = (id: string) => ctx.db.update(browserSessions).set({ nextPollAt: new Date(Date.now() - 1000) }).where(eq(browserSessions.id, id));
+  const setPrice = async (pricePerMinuteCents: number) => {
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}`, { settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2, pricePerMinuteCents } } });
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+
+  it("books whole minutes at the company's price, once, nothing at price zero, and the last partial minute as a whole one at close", async () => {
+    const { sessionId } = (await call("browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    // Open three minutes and twenty seconds ago: the row's clock is set back, because it is the only clock the
+    // meter reads, and a sweep on the real clock then sees a browser that has been open that long.
+    await ctx.db.update(browserSessions).set({ createdAt: new Date(Date.now() - 200_000) }).where(eq(browserSessions.id, sessionId));
+    await due(sessionId);
+    // The open-source default: price zero books nothing, and the clock does not move.
+    await ctx.services.browsers.sweep();
+    expect(await events()).toEqual([]);
+    expect((await row(sessionId)).billedThroughAt).toBeNull();
+
+    await setPrice(5);
+    await due(sessionId);
+    await ctx.services.browsers.sweep();
+    const booked = await events();
+    expect(booked).toHaveLength(1);
+    expect(booked[0]).toMatchObject({ provider: "self_hosted_browser", model: "chromium", costCents: 15, agentId: agent.id, taskId: task.id, status: "reported" });
+    const after = await row(sessionId);
+    // Forward by exactly the three minutes, not to now: the twenty seconds are still on the clock.
+    expect(after.billedThroughAt!.getTime()).toBe(after.createdAt.getTime() + 180_000);
+    expect(after.status).toBe("running");
+
+    // A second sweep on the same minutes books nothing: twenty seconds is not a minute.
+    await due(sessionId);
+    await ctx.services.browsers.sweep();
+    expect(await events()).toHaveLength(1);
+    expect((await row(sessionId)).billedThroughAt!.getTime()).toBe(after.billedThroughAt!.getTime());
+
+    // Close: the twenty seconds are a whole minute, under the next key.
+    const ended = await call("browser_end", { sessionId });
+    expect(ended.status, ended.message).toBe("ok");
+    const all = await events();
+    expect(all).toHaveLength(2);
+    expect(all.reduce((sum, e) => sum + (e.costCents as number), 0)).toBe(20);
+    const closed = await row(sessionId);
+    expect(closed.status).toBe("closed");
+    expect(closed.billedThroughAt!.getTime()).toBe(closed.createdAt.getTime() + 240_000);
+    // The keys are the session and the minute's ordinal from the open, so the same minutes carry the same key
+    // on every replica and a sweep that runs twice for them books nothing twice.
+    const keys = (await ctx.db.select({ key: costEvents.idempotencyKey }).from(costEvents).where(eq(costEvents.companyId, companyId))).map((k) => k.key).sort();
+    expect(keys).toEqual([`browser:${sessionId}:0`, `browser:${sessionId}:3`]);
+    // Nothing more once closed, whatever the sweep does.
+    await due(sessionId);
+    await ctx.services.browsers.sweep();
+    expect(await events()).toHaveLength(2);
+    expect(JSON.stringify(await (await ctx.request("GET", `/api/v1/companies/${companyId}/costs/breakdown?by=provider`)).json())).toContain("self_hosted_browser");
+  });
+});
+
+/** D7: the hourly phase checks each allowed login a day after its last check, a few per company at a time. */
+describe("the scheduled check of saved logins", () => {
+  const identitiesPath = () => `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`;
+  const make = async (name: string, origin: string) => (await (await ctx.request("POST", identitiesPath(), { name, origins: [origin] })).json()) as { id: string };
+  const allow = (ids: string[]) => ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: ids, maxCostUsd: null });
+  const stamp = (id: string, agoMs: number) => ctx.db.update(browserIdentities).set({ lastCheckedAt: new Date(Date.now() - agoMs) }).where(eq(browserIdentities.id, id));
+  const checkedAt = async () => Object.fromEntries((await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.companyId, companyId))).map((r) => [r.id, r.lastCheckedAt?.getTime() ?? null]));
+  const HOUR = 3600_000;
+
+  it("checks a login last checked a day ago and one never checked, leaves one checked two hours ago and one the connection does not allow, on throwaway leases it releases", async () => {
+    const stale = await make("Stale", "https://www.youtube.com");
+    const fresh = await make("Fresh", "https://www.linkedin.com");
+    const never = await make("Never", "https://example.org");
+    const unlisted = await make("Unlisted", "https://example.net");
+    await allow([stale.id, fresh.id, never.id]);
+    await stamp(stale.id, 25 * HOUR);
+    await stamp(fresh.id, 2 * HOUR);
+    await stamp(unlisted.id, 48 * HOUR);
+    // The four device probes the creations opened are not what this test counts.
+    chromium.state.launches.length = 0;
+    chromium.state.killed = 0;
+    const leasesBefore = (await ctx.db.select().from(environmentLeases)).length;
+
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(2);
+    const stamped = await checkedAt();
+    expect(Date.now() - stamped[stale.id]!).toBeLessThan(HOUR);
+    expect(Date.now() - stamped[never.id]!).toBeLessThan(HOUR);
+    expect(Date.now() - stamped[fresh.id]!).toBeGreaterThan(HOUR);
+    expect(Date.now() - stamped[unlisted.id]!).toBeGreaterThan(24 * HOUR);
+    // Two throwaway browsers, each closed again, each under a lease of its own that is released and names no session.
+    expect(chromium.state.launches).toHaveLength(2);
+    expect(chromium.state.killed).toBe(2);
+    const leases = await ctx.db.select().from(environmentLeases);
+    expect(leases.length - leasesBefore).toBe(2);
+    expect(leases.every((l) => l.status === "released" && l.browserSessionId === null)).toBe(true);
+    expect(await list()).toHaveLength(0);
+    // Nothing is due for a day now: the next hour's run opens nothing.
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(0);
+    expect(chromium.state.launches).toHaveLength(2);
+  });
+
+  it("spreads the work: at most five per company per run, oldest first, the rest an hour later", async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 7; i += 1) made.push((await make(`Login ${i}`, `https://site${i}.example.com`)).id);
+    await allow(made);
+    for (let i = 0; i < 7; i += 1) await stamp(made[i]!, (30 + i) * HOUR);
+    chromium.state.launches.length = 0;
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(5);
+    expect(chromium.state.launches).toHaveLength(5);
+    const first = await checkedAt();
+    // The five least recently checked went first; the two freshest of the stale wait an hour.
+    expect(made.filter((id) => Date.now() - first[id]! > HOUR)).toEqual([made[0], made[1]]);
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(2);
+    expect(Object.values(await checkedAt()).every((at) => Date.now() - at! < HOUR)).toBe(true);
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(0);
   });
 });
 

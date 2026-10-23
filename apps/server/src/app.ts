@@ -609,8 +609,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
   runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });
-  /** Browsers: the run's progress and cost, the browsers the provider opened, and the idle clock. */
+  /** Browsers: the run's progress and cost, the browsers the provider opened, the idle clock, and the self-hosted meter (D7). */
   runtime.registerPhase("browser-sessions", { everyMs: 10_000, run: (now) => browsers.sweep(now).then(() => undefined) });
+  // Saved logins (D7): each one an agent may open is checked once a day, a few per company per hour, so a login
+  // that lapsed is in the attention feed before a task fails on it. Hourly, because the check opens a browser.
+  runtime.registerPhase("browser-identity-checks", { everyMs: 3_600_000, run: (now) => browsers.checkDueIdentities(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
   runtime.registerPhase("plugin-jobs", {
     everyMs: 30_000,
@@ -724,7 +727,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
-  app.route("/", browserRoutes({ browsers, principal }));
+  app.route("/", browserRoutes({ browsers, companies, principal }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own

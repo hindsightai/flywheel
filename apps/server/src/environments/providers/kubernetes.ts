@@ -197,12 +197,14 @@ interface PodView {
   podIP: string | null;
   /** The kubelet's `Ready` condition, which for a browser pod is the relay's own `/healthz` answering. */
   ready: boolean;
+  /** `metadata.creationTimestamp`, as a time; what the pool measures a pod that never became Ready against. */
+  createdAt: number | null;
 }
 
 /** One pod object, as the API returns it alone or inside a list's `items`. */
 function readPodObject(value: unknown): PodView {
   const pod = value as {
-    metadata?: { name?: unknown };
+    metadata?: { name?: unknown; creationTimestamp?: unknown };
     status?: {
       phase?: unknown;
       podIP?: unknown;
@@ -215,8 +217,10 @@ function readPodObject(value: unknown): PodView {
   const scheduled = pod.status?.conditions?.find((c) => c.type === "PodScheduled" && c.status === "False");
   const terminated = first?.state?.terminated?.exitCode;
   const ready = pod.status?.conditions?.some((c) => c.type === "Ready" && c.status === "True") ?? false;
+  const created = typeof pod.metadata?.creationTimestamp === "string" ? Date.parse(pod.metadata.creationTimestamp) : Number.NaN;
   return {
     name: typeof pod.metadata?.name === "string" ? pod.metadata.name : null,
+    createdAt: Number.isFinite(created) ? created : null,
     waiting: typeof waiting?.reason === "string" ? { reason: waiting.reason, message: typeof waiting.message === "string" ? waiting.message : "" } : null,
     unschedulable: scheduled ? { reason: typeof scheduled.reason === "string" ? scheduled.reason : "Unschedulable", message: typeof scheduled.message === "string" ? scheduled.message : "" } : null,
     exitCode: typeof terminated === "number" ? terminated : null,
@@ -303,17 +307,24 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     return fetchImpl(`${settings.baseUrl}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   }
 
+  /**
+   * The body as the API server meant it: JSON when it is, an empty object when there is none, and a `message`
+   * carrying the raw text when it is neither — so a 503 from a proxy in front of the cluster still reaches the
+   * operator as a sentence rather than as a JSON parse error.
+   */
+  async function readBody(res: Response): Promise<unknown> {
+    const raw = await res.text();
+    try {
+      return raw === "" ? {} : (JSON.parse(raw) as unknown);
+    } catch {
+      return { message: raw };
+    }
+  }
+
   /** A read whose failure is the cluster's own sentence rather than a stack trace about JSON. */
   async function readJson(ctx: ProviderContext, settings: Settings, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; body: unknown }> {
     const res = await call(ctx, settings, method, path, body);
-    const raw = await res.text();
-    let parsed: unknown = {};
-    try {
-      parsed = raw === "" ? {} : JSON.parse(raw);
-    } catch {
-      parsed = { message: raw };
-    }
-    return { ok: res.ok, status: res.status, body: parsed };
+    return { ok: res.ok, status: res.status, body: await readBody(res) };
   }
 
   const jobPath = (ns: string, name: string): string => `/apis/batch/v1/namespaces/${encodeURIComponent(ns)}/jobs/${encodeURIComponent(name)}`;
@@ -327,14 +338,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   async function deleteOrThrow(ctx: ProviderContext, settings: Settings, path: string): Promise<void> {
     const res = await call(ctx, settings, "DELETE", path);
     if (res.ok || res.status === 404) return;
-    const raw = await res.text();
-    let parsed: unknown = {};
-    try {
-      parsed = raw === "" ? {} : JSON.parse(raw);
-    } catch {
-      parsed = { message: raw };
-    }
-    throw new Error(phrase(readApiMessage(res.status, parsed, ctx.credentials)));
+    throw new Error(phrase(readApiMessage(res.status, await readBody(res), ctx.credentials)));
   }
 
   /** Never throws: a teardown is a best effort and the `ttlSecondsAfterFinished` is the backstop. */
@@ -560,6 +564,23 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   /** One pool, one Secret, per environment: the name is derived so a claim on any replica finds it without a lookup. */
   const poolSecretName = (environmentId: string): string => `hindsight-browser-pool-${environmentId}`;
   const poolSelector = (environmentId: string): string => encodeURIComponent(`${POOL_LABEL}=free,${ENVIRONMENT_LABEL}=${environmentId}`);
+  /**
+   * Pool pods are named by slot, `hos-browser-pool-<12 hex of the environment id>-<i>`, so that the create is
+   * what makes the pool exclusive: every replica runs the `browser-pools` phase against the same list, and
+   * random names would let N replicas each fill the same gap. A slot name that already exists is a 409, which is
+   * another replica's sweep having got there first and not an error. Twelve hex characters keep the name a DNS
+   * label with room for twenty slots; two environments sharing a prefix would collide on names, and the odds of
+   * that are the odds of a 48-bit collision among a handful of environments.
+   */
+  const poolPodPrefix = (environmentId: string): string => `hos-browser-pool-${environmentId.replace(/-/g, "").slice(0, 12)}-`;
+  const poolPodName = (environmentId: string, slot: number): string => `${poolPodPrefix(environmentId)}${slot}`;
+  /** The slot a pool pod's name says it fills, or null for a pod from before slots were named, which the sweep retires. */
+  const poolSlotOf = (environmentId: string, name: string): number | null => {
+    const prefix = poolPodPrefix(environmentId);
+    if (!name.startsWith(prefix)) return null;
+    const slot = Number(name.slice(prefix.length));
+    return Number.isInteger(slot) && slot >= 0 ? slot : null;
+  };
 
   /**
    * The pool Secret's relay token, read through the API when a warm pod is claimed. The Secret is the one place
@@ -597,14 +618,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       const patched = await call(ctx, settings, "PATCH", podPath(settings.namespace, pod.name), { metadata: { labels: { [POOL_LABEL]: "claimed", [SESSION_LABEL]: sessionId } } }, "application/json", "application/merge-patch+json");
       if (patched.ok) return { podName: pod.name, podIP: pod.podIP, relayToken };
       if (patched.status === 409 || patched.status === 404) continue;
-      const raw = await patched.text();
-      let parsed: unknown = {};
-      try {
-        parsed = raw === "" ? {} : JSON.parse(raw);
-      } catch {
-        parsed = { message: raw };
-      }
-      throw new Error(phrase(readApiMessage(patched.status, parsed, ctx.credentials)));
+      throw new Error(phrase(readApiMessage(patched.status, await readBody(patched), ctx.credentials)));
     }
     return null;
   }
@@ -700,47 +714,67 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * every pod, for the same exposure; and a Secret rather than a pod annotation because an annotation is readable
    * by anyone who can read pods, which is a wider audience than one who can read Secrets. The control plane's
    * Service Account needs `get` and `create` on secrets in the namespace and nothing more; to rotate, delete the
-   * Secret and the pool's pods, and the next sweep makes both afresh. A free pod that has died is deleted here
-   * rather than counted, so the pool is a count of pods that can actually be claimed.
+   * Secret and the pool's pods, and the next sweep makes both afresh. One token per pool means one token for
+   * every pod in it: a session's stored endpoint carries the pool token, so anything that reads one session's
+   * endpoint can reach every relay in that pool — which is why the endpoint lives in the vault and nowhere else,
+   * and why a pool is per environment and not per cluster.
+   *
+   * The pool is a set of named slots, `0..size-1` (see `poolPodName`), and this is a reconcile against them: a
+   * missing slot is created, a slot past the size is deleted (lowering the size, to zero included, trims the
+   * pool), a free pod that died is deleted, and a free pod that has not become Ready inside the startup budget —
+   * an image that will not pull, a node that will not schedule it — is deleted rather than counted as warm
+   * forever. A pod still inside the budget is left alone and its slot is not filled twice.
    */
   async function ensureBrowserPool(ctx: ProviderContext): Promise<{ created: number }> {
     const settings = readSettings(ctx.config);
     if (settings.baseUrl === "") throw new Error("No API server URL is configured for this cluster.");
     if (tokenOf(ctx) === null) throw new Error("No Service Account token is available for this cluster.");
-    if (ctx.environmentId === null || settings.browserPoolSize === 0) return { created: 0 };
+    // A pool belongs to an environment; a context without one has no pool to keep and none to trim.
+    if (ctx.environmentId === null) return { created: 0 };
     const environmentId = ctx.environmentId;
+    const size = settings.browserPoolSize;
     const secretName = poolSecretName(environmentId);
 
-    const existing = await readJson(ctx, settings, "GET", secretPath(settings.namespace, secretName));
-    if (!existing.ok && existing.status !== 404) throw new Error(phrase(readApiMessage(existing.status, existing.body, ctx.credentials)));
-    if (existing.status === 404) {
-      const labels: Record<string, string> = { [COMPANY_LABEL]: ctx.companyId, [ENVIRONMENT_LABEL]: environmentId };
-      const made = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/secrets`, {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: secretName, labels },
-        type: "Opaque",
-        data: { [POOL_SECRET_KEY]: Buffer.from(randomBytes(24).toString("hex"), "utf8").toString("base64") },
-      });
-      // Another replica's sweep made it between our read and our write: theirs is the pool's token, and fine.
-      if (!made.ok && made.status !== 409) throw new Error(phrase(readApiMessage(made.status, made.body, ctx.credentials)));
+    // The Secret only for a pool that will have pods: a size of zero is a trim, and a trim needs no token.
+    if (size > 0) {
+      const existing = await readJson(ctx, settings, "GET", secretPath(settings.namespace, secretName));
+      if (!existing.ok && existing.status !== 404) throw new Error(phrase(readApiMessage(existing.status, existing.body, ctx.credentials)));
+      if (existing.status === 404) {
+        const labels: Record<string, string> = { [COMPANY_LABEL]: ctx.companyId, [ENVIRONMENT_LABEL]: environmentId };
+        const made = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/secrets`, {
+          apiVersion: "v1",
+          kind: "Secret",
+          metadata: { name: secretName, labels },
+          type: "Opaque",
+          data: { [POOL_SECRET_KEY]: Buffer.from(randomBytes(24).toString("hex"), "utf8").toString("base64") },
+        });
+        // Another replica's sweep made it between our read and our write: theirs is the pool's token, and fine.
+        if (!made.ok && made.status !== 409) throw new Error(phrase(readApiMessage(made.status, made.body, ctx.credentials)));
+      }
     }
 
     const listed = await readJson(ctx, settings, "GET", `${podsPath(settings.namespace)}?labelSelector=${poolSelector(environmentId)}`);
     if (!listed.ok) throw new Error(phrase(readApiMessage(listed.status, listed.body, ctx.credentials)));
-    let free = 0;
+    const retire = (pod: PodView, why: string) =>
+      pod.name === null ? Promise.resolve() : deleteOrThrow(ctx, settings, podPath(settings.namespace, pod.name)).catch((cause: Error) => ctx.log.warn(`a ${why} kubernetes browser pool pod could not be deleted`, { namespace: settings.namespace, pod: pod.name, message: cause.message }));
+    const budgetMs = settings.startupBudgetSeconds * 1000;
+    const now = Date.now();
+    const filled = new Set<number>();
     for (const pod of readPods(listed.body)) {
-      if (pod.phase === "Failed" || pod.phase === "Succeeded") {
-        if (pod.name !== null) await deleteOrThrow(ctx, settings, podPath(settings.namespace, pod.name)).catch((cause: Error) => ctx.log.warn("a dead kubernetes browser pool pod could not be deleted", { namespace: settings.namespace, pod: pod.name, message: cause.message }));
-        continue;
-      }
-      free += 1;
+      const slot = pod.name === null ? null : poolSlotOf(environmentId, pod.name);
+      if (pod.phase === "Failed" || pod.phase === "Succeeded") await retire(pod, "dead");
+      else if (slot === null || slot >= size) await retire(pod, "surplus");
+      else if (!pod.ready && pod.createdAt !== null && now - pod.createdAt > budgetMs) await retire(pod, "stuck");
+      else filled.add(slot);
     }
 
     let created = 0;
-    for (let i = free; i < settings.browserPoolSize; i += 1) {
-      const name = `hos-browser-${randomBytes(6).toString("hex")}`;
-      const made = await readJson(ctx, settings, "POST", podsPath(settings.namespace), browserManifest(ctx, settings, name, { secretName }, { pool: "free" }));
+    for (let slot = 0; slot < size; slot += 1) {
+      if (filled.has(slot)) continue;
+      const made = await readJson(ctx, settings, "POST", podsPath(settings.namespace), browserManifest(ctx, settings, poolPodName(environmentId, slot), { secretName }, { pool: "free" }));
+      // 409 is the slot's name already taken: another replica's sweep, or a pod retired above still terminating
+      // under that name. Either way the slot is somebody's, and the next sweep sees whose.
+      if (made.status === 409) continue;
       if (!made.ok) throw new Error(phrase(readApiMessage(made.status, made.body, ctx.credentials)));
       created += 1;
     }

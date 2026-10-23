@@ -2210,9 +2210,19 @@
       "heading": "Browsers",
       "maxOpen": "Open browsers at most",
       "maxOpenHint": "How many self-hosted browsers this company may have open at once. The cloud sets this per plan.",
-      "save": "Save limit",
+      "price": "Price per browser minute (cents)",
+      "priceHint": "Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.",
+      "save": "Save limits",
       "saving": "Saving…",
-      "saved": "Browser limit saved"
+      "saved": "Browser settings saved",
+      "egress": "Egress proxy",
+      "egressHint": "Every self-hosted browser leaves through this address, http://, https:// or socks5://, with credentials in front of the host if it needs them. A saved login with a proxy of its own keeps it. The address is kept in the vault and never shown again.",
+      "egressSet": "Set",
+      "egressNotSet": "Not set",
+      "egressSave": "Save proxy",
+      "egressClear": "Clear proxy",
+      "egressSaved": "Egress proxy saved",
+      "egressCleared": "Egress proxy cleared"
     },
     "danger": {
       "heading": "Delete company",

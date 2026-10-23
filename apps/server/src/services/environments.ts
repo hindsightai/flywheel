@@ -923,21 +923,27 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   }
 
   /**
-   * The `browser-pools` phase (D5). Every enabled sandbox environment whose provider runs browsers and keeps a
-   * pool, and whose config asks for one, is topped up; the rest are not touched. A pool that cannot be filled
-   * is a warning carrying the provider's own sentence, never a thrown phase: one cluster that is down must not
-   * stop another's pool from being kept warm.
+   * The `browser-pools` phase (D5). Every sandbox environment whose provider runs browsers and keeps a pool is
+   * reconciled against the size its config asks for: topped up where it is short, trimmed where it is over. A
+   * disabled environment, and one whose config no longer asks for a pool, is reconciled to zero rather than
+   * skipped, because the pods a pool once made are still running and still paid for until something says
+   * otherwise — the provider's own sweep is what says it. A pool that cannot be reconciled is a warning
+   * carrying the provider's own sentence, never a thrown phase: one cluster that is down must not stop
+   * another's pool from being kept warm.
    */
   async function ensureBrowserPools(_now: Date): Promise<{ created: number; failed: number }> {
     const counts = { created: 0, failed: 0 };
-    for (const environment of await repo.listEnabledSandboxEnvironments(db)) {
+    for (const environment of await repo.listSandboxEnvironments(db)) {
       const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
       if (!module?.capabilities.browser || !module.ensureBrowserPool) continue;
-      const size = environment.config.browserPoolSize;
-      if (typeof size !== "number" || !(size > 0)) continue;
+      const asked = environment.config.browserPoolSize;
+      // A place whose config never had the field has never had a pool and has nothing to trim; one whose field
+      // says zero may have had one yesterday, and the one list call a trim costs is paid to find out.
+      if (typeof asked !== "number") continue;
+      const size = environment.status === "active" && asked > 0 ? asked : 0;
       try {
         const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
-        const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: environment.config, credentials });
+        const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: { ...environment.config, browserPoolSize: size }, credentials });
         const { created } = await module.ensureBrowserPool(ctx);
         counts.created += created;
         if (created > 0) log.info("browser pool topped up", { companyId: environment.companyId, environmentId: environment.id, provider: module.key, created, size });

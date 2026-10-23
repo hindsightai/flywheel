@@ -4711,6 +4711,12 @@ export const browserSessions = hos.table(
     portable: boolean("portable").notNull().default(false),
     /** How far the self-hosted session's time has been booked to the ledger (D7); null until the first minute. */
     billedThroughAt: tz("billed_through_at"),
+    /**
+     * Sweeps in a row that could not attach to the session's endpoint. On the row and not in a process's memory,
+     * because any replica sweeps any due row (D4): one replica's two failures and another's third must add up to
+     * the same browser being closed, and a success on any replica must start the count over for all of them.
+     */
+    attachFailures: integer("attach_failures").notNull().default(0),
     status: text("status").notNull().default("starting"),
     /** `cancel` stops the run and keeps the browser; `end` closes it. Null means nobody has asked. */
     stopRequested: text("stop_requested"),

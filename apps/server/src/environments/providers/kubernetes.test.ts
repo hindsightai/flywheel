@@ -449,11 +449,21 @@ describe("the kubernetes provider's browser pool", () => {
     expect(k.calls.some((c) => new URL(c.url).pathname.includes("/secrets/"))).toBe(false);
   });
 
-  it("ensureBrowserPool makes the Secret once, deletes a free pod that died, and makes the missing pods from the Secret, labelled free", async () => {
+  /** Pool pods are named by slot, from twelve hex characters of the environment id, so every replica fills the same gaps by the same names. */
+  const slotName = (i: number) => `hos-browser-pool-222222222222-${i}`;
+  /** A pool pod as the list answers it: Ready unless said otherwise, made `ageMs` ago. */
+  const slotPod = (i: number, { ready = true, ageMs = 0, phase = "Running" }: { ready?: boolean; ageMs?: number; phase?: string } = {}) => ({
+    metadata: { name: slotName(i), creationTimestamp: new Date(Date.now() - ageMs).toISOString(), labels: { "hindsight-os/browser-pool": "free", "hindsight-os/environment": envId } },
+    status: { phase, podIP: `10.1.3.${i}`, conditions: [{ type: "Ready", status: ready ? "True" : "False" }] },
+  });
+  const deleted = (k: ReturnType<typeof recordedKube>) => k.calls.filter((c) => c.method === "DELETE").map((c) => new URL(c.url).pathname.split("/").at(-1));
+  const posted = (k: ReturnType<typeof recordedKube>) => k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods")).map((c) => (c.body as { metadata: { name: string } }).metadata.name);
+
+  it("ensureBrowserPool makes the Secret once, deletes a free pod that died, and makes the missing slots from the Secret, labelled free", async () => {
     const k = recordedKube({
       [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [{ status: 404, body: { message: "not found" } }, secret],
       "POST /api/v1/namespaces/hos/secrets": [{ status: 201, body: {} }],
-      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [warm("hos-browser-warm1", "10.1.2.9"), warm("hos-browser-dead", "10.1.2.8", { phase: "Failed" })] } }, { body: { items: [warm("a", "1"), warm("b", "2"), warm("c", "3")] } }],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [slotPod(0), { ...slotPod(1), metadata: { ...slotPod(1).metadata, name: "hos-browser-dead" }, status: { phase: "Failed" } }] } }, { body: { items: [slotPod(0), slotPod(1), slotPod(2)] } }],
       "DELETE /api/v1/namespaces/hos/pods/hos-browser-dead": [{ body: {} }],
       "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: {} }],
     });
@@ -465,11 +475,11 @@ describe("the kubernetes provider's browser pool", () => {
     // A random token, base64 as the API wants it, and not the cluster token.
     expect(Buffer.from(secretBody.data.token, "base64").toString("utf8")).toMatch(/^[0-9a-f]{48}$/);
     expect(JSON.stringify(secretBody)).not.toContain("sa-token-value");
-    expect(k.calls.filter((c) => c.method === "DELETE").map((c) => new URL(c.url).pathname.split("/").at(-1))).toEqual(["hos-browser-dead"]);
+    expect(deleted(k)).toEqual(["hos-browser-dead"]);
     const pods = k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods")).map((c) => c.body as { metadata: { name: string; labels: Record<string, string> }; spec: { containers: Array<{ env: unknown[] }> } });
-    expect(pods).toHaveLength(2);
+    // Slot 0 is filled; the dead pod carried no slot; slots 1 and 2 are the gaps.
+    expect(pods.map((p) => p.metadata.name)).toEqual([slotName(1), slotName(2)]);
     for (const pod of pods) {
-      expect(pod.metadata.name).toMatch(/^hos-browser-[0-9a-f]{12}$/);
       expect(pod.metadata.labels).toEqual({ "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/environment": envId, "hindsight-os/browser-pool": "free" });
       // From the Secret, not by value: the token must be findable by whichever replica claims the pod.
       expect(pod.spec.containers[0]!.env).toEqual([{ name: "HOS_RELAY_TOKEN", valueFrom: { secretKeyRef: { name: secretName, key: "token" } } }]);
@@ -480,10 +490,54 @@ describe("the kubernetes provider's browser pool", () => {
     expect(k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods"))).toHaveLength(2);
   });
 
-  it("ensureBrowserPool makes nothing for a size of zero or a context with no environment, and does not read the cluster for either", async () => {
+  it("two replicas filling the same slot make one pod: the second's create is a 409, which is not an error", async () => {
+    const k = recordedKube({
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [] } }],
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: {} }, { status: 409, body: { message: `pods "${slotName(0)}" already exists` } }],
+    });
+    const replicaA = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    const replicaB = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    expect(await replicaA.ensureBrowserPool!(ctx({ browserPoolSize: 1 }))).toEqual({ created: 1 });
+    expect(await replicaB.ensureBrowserPool!(ctx({ browserPoolSize: 1 }))).toEqual({ created: 0 });
+    expect(posted(k)).toEqual([slotName(0), slotName(0)]);
+  });
+
+  it("lowering the size trims the slots past it, and a size of zero trims them all without touching the Secret", async () => {
+    const k = recordedKube({
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [slotPod(0), slotPod(1), slotPod(2)] } }],
+      [`DELETE /api/v1/namespaces/hos/pods/${slotName(0)}`]: [{ body: {} }],
+      [`DELETE /api/v1/namespaces/hos/pods/${slotName(1)}`]: [{ body: {} }],
+      [`DELETE /api/v1/namespaces/hos/pods/${slotName(2)}`]: [{ body: {} }],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 1 }))).toEqual({ created: 0 });
+    expect(deleted(k)).toEqual([slotName(1), slotName(2)]);
+    expect(posted(k)).toEqual([]);
+    k.calls.length = 0;
+    expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 0 }))).toEqual({ created: 0 });
+    expect(deleted(k)).toEqual([slotName(0), slotName(1), slotName(2)]);
+    expect(k.calls.some((c) => new URL(c.url).pathname.includes("/secrets"))).toBe(false);
+  });
+
+  it("retires a free pod that has not become Ready inside the startup budget, and leaves one still inside it alone", async () => {
+    const k = recordedKube({
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [slotPod(0, { ready: false, ageMs: 10 * 60_000, phase: "Pending" }), slotPod(1, { ready: false, ageMs: 5_000, phase: "Pending" })] } }],
+      [`DELETE /api/v1/namespaces/hos/pods/${slotName(0)}`]: [{ body: {} }],
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: {} }],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    // The default budget is 120 s: ten minutes Pending is an image that will not pull or a node that will not come; five seconds is a pod on its way.
+    expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 2 }))).toEqual({ created: 1 });
+    expect(deleted(k)).toEqual([slotName(0)]);
+    expect(posted(k)).toEqual([slotName(0)]);
+  });
+
+  it("ensureBrowserPool makes nothing for a context with no environment, and does not read the cluster", async () => {
     const k = recordedKube({});
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
-    expect(await provider.ensureBrowserPool!(ctx())).toEqual({ created: 0 });
     expect(await provider.ensureBrowserPool!({ ...ctx({ browserPoolSize: 2 }), environmentId: null })).toEqual({ created: 0 });
     expect(k.calls).toHaveLength(0);
   });

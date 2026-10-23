@@ -23,8 +23,8 @@ export function SettingsPage() {
       <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.mission])}`} company={company} />
       {/* The company scope: the one limit that covers everything, wherever the spending happens. */}
       <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} />
-      {/* The cap on open self-hosted browsers (P4b D5): keyed like the company form, so a save resets the draft. */}
-      <BrowsersSection key={`browsers-${company.settings.browsers.maxOpen}`} company={company} />
+      {/* The self-hosted browsers' cap, price and egress (P4b D5–D7): keyed like the company form, so a save resets the drafts. */}
+      <BrowsersSection key={`browsers-${JSON.stringify(company.settings.browsers)}`} company={company} />
       <DocumentsPanel ownerKind="company" ownerId={company.id} heading={t("documents.heading")} />
       <DeleteCompanyCard company={company} />
     </PageContainer>

@@ -60,6 +60,15 @@ export async function listEnabledSandboxEnvironments(db: Executor): Promise<Envi
     .orderBy(asc(environments.companyId), asc(environments.name));
 }
 
+/** Every sandbox place, disabled ones included: a pool a disabled place still owns is pods somebody is paying for. */
+export async function listSandboxEnvironments(db: Executor): Promise<EnvironmentRow[]> {
+  return db
+    .select()
+    .from(environments)
+    .where(eq(environments.driver, "sandbox"))
+    .orderBy(asc(environments.companyId), asc(environments.name));
+}
+
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
 export async function findEnvironment(db: Executor, companyId: string, id: string): Promise<EnvironmentRow | null> {
   const [row] = await db

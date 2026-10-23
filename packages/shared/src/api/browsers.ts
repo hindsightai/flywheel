@@ -128,6 +128,20 @@ export const BrowserIdentity = z
   .meta({ id: "BrowserIdentity" });
 export type BrowserIdentity = z.infer<typeof BrowserIdentity>;
 export const BrowserIdentityList = z.object({ items: z.array(BrowserIdentity) }).meta({ id: "BrowserIdentityList" });
+/**
+ * A proxy a browser's traffic leaves through: `http://`, `https://` or `socks5://`, a host, optionally a port and
+ * credentials (`http://user:pass@host:port`). The same rule for a saved login's own proxy and for the company's
+ * egress (D6). The credentials are answered to the proxy's challenge over CDP and never put on a command line,
+ * so a URL with them is fine to hold; a scheme Chromium would not proxy through is refused here rather than at
+ * launch, where the refusal would be a browser that silently has no proxy.
+ */
+export const ProxyUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  // Scheme, optional credentials, a host (a name, an IPv4, or a bracketed IPv6), an optional port, and nothing
+  // after it but a slash: a path or a query on a proxy address is a mistake, not a proxy.
+  .regex(/^(?:https?|socks5):\/\/(?:[^\s@/]+@)?(?:\[[0-9a-fA-F:.]+\]|[^\s/?#:@[\]]+)(?::\d{1,5})?\/?$/i, "A proxy is http://, https:// or socks5://, a host and a port, with credentials in front of the host if it needs them");
 export const BrowserIdentityCreate = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -135,14 +149,21 @@ export const BrowserIdentityCreate = z
     checkUrl: z.string().url().max(2048).optional(),
     device: BrowserDevice.partial().optional(),
     /** An egress proxy for this login (http://user:pass@host:port or socks5://…). Stored in the vault, never read back. */
-    proxyUrl: z.string().url().max(2048).nullable().optional(),
+    proxyUrl: ProxyUrl.nullable().optional(),
   })
   .meta({ id: "BrowserIdentityCreate" });
 export type BrowserIdentityCreate = z.infer<typeof BrowserIdentityCreate>;
 export const BrowserIdentityPatch = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), origins: z.array(Origin).min(1).max(12).optional(), checkUrl: z.string().url().max(2048).optional(), proxyUrl: z.string().url().max(2048).nullable().optional() })
+  .object({ name: z.string().trim().min(1).max(80).optional(), origins: z.array(Origin).min(1).max(12).optional(), checkUrl: z.string().url().max(2048).optional(), proxyUrl: ProxyUrl.nullable().optional() })
   .meta({ id: "BrowserIdentityPatch" });
 export type BrowserIdentityPatch = z.infer<typeof BrowserIdentityPatch>;
+/**
+ * The company's egress proxy (D6), set or cleared: the address goes to the vault under `BROWSER_EGRESS_PROXY`
+ * and `CompanySettings.browsers.egress.kind` says whether one is set. Null clears it. The address is never read
+ * back; the company's settings answer only "Set" or "Not set".
+ */
+export const BrowserEgressPut = z.object({ proxyUrl: ProxyUrl.nullable() }).meta({ id: "BrowserEgressPut" });
+export type BrowserEgressPut = z.infer<typeof BrowserEgressPut>;
 /** Save the login a person just made in a live browser: into an identity that exists, or a new one named here. */
 export const BrowserSaveLogin = z
   .object({ identityId: Id.optional(), name: z.string().trim().min(1).max(80).optional(), origins: z.array(Origin).max(12).optional() })

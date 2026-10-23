@@ -52,6 +52,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "approvals/{id}/tasks", "tasks:write"],
   ["DELETE", "approvals/{id}/tasks/{taskId}", "tasks:write"],
   ["POST", "budget-incidents/{id}/resolve", "budgets:configure"],
+  // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
+  ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],
   ["POST", "chat/endpoints/discord/install", "connections:configure"],
   ["POST", "chat/endpoints/email/install", "connections:configure"],

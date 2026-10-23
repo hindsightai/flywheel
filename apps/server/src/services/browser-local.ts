@@ -191,6 +191,12 @@ export interface OpenOptions {
   width: number;
   height: number;
   identity?: BrowserIdentityInput | undefined;
+  /**
+   * The company's egress proxy (D6), for a browser opened with no saved login or with one that carries no proxy
+   * of its own; a login's own proxy wins, because the site tied that login to that address. The same shape as a
+   * login's: credentials, if any, are answered to the proxy's challenge and never put on a command line.
+   */
+  proxyUrl?: string | undefined;
   /** Where this session's browser starts, or started: the environment's launcher (D2). Always named, never assumed. */
   launcher: BrowserLauncher;
 }
@@ -201,7 +207,10 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
 
   // A saved login's device is the browser's size: the site fingerprints it, and the window must match the login's.
   const sized = (options: OpenOptions) => (options.identity ? { ...options, width: options.identity.device.width, height: options.identity.device.height } : options);
-  const proxyOf = (options: OpenOptions) => (options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null);
+  const proxyOf = (options: OpenOptions) => {
+    const url = options.identity?.proxyUrl ?? options.proxyUrl;
+    return url ? new URL(url) : null;
+  };
 
   async function open(id: string, input: OpenOptions): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
@@ -263,20 +272,23 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Emulation.setUserAgentOverride", { userAgent: d.userAgent, acceptLanguage: d.locale, platform: d.userAgent.includes("Macintosh") ? "MacIntel" : d.userAgent.includes("Windows") ? "Win32" : "Linux x86_64" });
       await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
-      if (proxy && (proxy.username || proxy.password)) {
-        await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
-        cdp.on("Fetch.authRequired", (event) => {
-          if (event.sessionId !== sessionId) return;
-          const p = event.params as { requestId: string; authChallenge: { source: string } };
-          const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: decodeURIComponent(proxy.username), password: decodeURIComponent(proxy.password) } : { response: "Default" };
-          void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
-        });
-        cdp.on("Fetch.requestPaused", (event) => {
-          if (event.sessionId !== sessionId) return;
-          void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
-        });
-      }
       if (options.identity.state && mode === "open") await importState(call, options.identity.state);
+    }
+    // The proxy's credentials, whether the login's or the company's (D6): answered when the proxy asks, over the
+    // session, so they are never an argument. Outside the identity block because a company proxy applies to a
+    // browser with no login at all.
+    if (proxy && (proxy.username || proxy.password)) {
+      await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+      cdp.on("Fetch.authRequired", (event) => {
+        if (event.sessionId !== sessionId) return;
+        const p = event.params as { requestId: string; authChallenge: { source: string } };
+        const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: decodeURIComponent(proxy.username), password: decodeURIComponent(proxy.password) } : { response: "Default" };
+        void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
+      });
+      cdp.on("Fetch.requestPaused", (event) => {
+        if (event.sessionId !== sessionId) return;
+        void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
+      });
     }
     let refs = new Map<string, number>();
     const watchers = new Set<(frame: ScreencastFrame) => void>();
