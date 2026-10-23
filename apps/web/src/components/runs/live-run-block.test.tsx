@@ -55,7 +55,7 @@ describe("LiveRunBlock", () => {
     act(() => listeners.assistant!({ data: JSON.stringify(runEvent({ data: { text: "Reading the brief." } })) }));
     expect(screen.getByText("Reading the brief.")).toBeInTheDocument();
     act(() => listeners.tool_use!({ data: JSON.stringify(runEvent({ id: ids.event2, seq: 2, kind: "tool_use", data: { tool: "add_comment" } })) }));
-    expect(screen.getByText("Used add_comment")).toBeInTheDocument();
+    expect(screen.getByText("Added a comment")).toBeInTheDocument();
   });
 
   it("cancels the run from the block", async () => {

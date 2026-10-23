@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { BlockedReason, Run, RunEvent } from "@hindsight-os/shared";
+import { describeToolCall, type BlockedReason, type Run, type RunEvent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
 import { formatMoney } from "@/lib/format";
@@ -86,11 +86,12 @@ export function RunTranscript({ run, companyId, blockedReason }: { run: Run; com
             ) : b.kind === "tool" ? (
               <li key={b.key}>
                 <details className="rounded-[10px] border border-border/60">
-                  <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground">
-                    {t("event.tool_use", { tool: b.tool })}
+                  {/* The sentence, not the name the model used: "Listed the goals", with the raw name one hover away. */}
+                  <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground" title={b.tool}>
+                    {describeToolCall(b.tool).label}
                     {b.isError ? ` · ${t("toolFailed")}` : ""}
                   </summary>
-                  <pre className="max-h-60 overflow-auto px-3 pb-3 font-mono text-[12px]">{JSON.stringify({ input: b.input, result: b.result }, null, 2)}</pre>
+                  <pre className="max-h-60 overflow-auto px-3 pb-3 font-mono text-[12px]">{JSON.stringify({ tool: b.tool, input: b.input, result: b.result }, null, 2)}</pre>
                 </details>
               </li>
             ) : (

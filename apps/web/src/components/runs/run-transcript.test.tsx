@@ -24,7 +24,7 @@ describe("RunTranscript", () => {
     const section = await screen.findByRole("region", { name: "Transcript" });
     expect(await within(section).findByText("Reading the brief.")).toBeInTheDocument();
     expect(within(section).getByText("Done.")).toBeInTheDocument();
-    expect(within(section).getByText("Used add_comment")).toBeInTheDocument();
+    expect(within(section).getByText("Added a comment")).toBeInTheDocument();
     expect(within(section).getByText("1 system lines")).toBeInTheDocument();
     // The group reads in words; the kind identifier never shows as copy.
     expect(section).toHaveTextContent('Error output: {"text":"warning: slow network"}');

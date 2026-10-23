@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Run, TaskDetail } from "@hindsight-os/shared";
+import { describeToolCall, type Run, type TaskDetail } from "@hindsight-os/shared";
 import { Avatar } from "@hindsight-os/ui";
 import { isLiveStatus } from "@/lib/api/runs";
 import { formatDateTime, formatMoney } from "@/lib/format";
@@ -102,7 +102,7 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
           {said.map((e) => (
             <li key={`${e.seq}-${e.id}`} className="flex gap-2">
               <Bot className="mt-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 truncate">{e.kind === "assistant" ? String(e.data.text ?? "") : t("event.tool_use", { tool: String(e.data.tool ?? "") })}</span>
+              <span className="min-w-0 truncate">{e.kind === "assistant" ? String(e.data.text ?? "") : describeToolCall(String(e.data.tool ?? "")).label}</span>
             </li>
           ))}
         </ul>

@@ -1,0 +1,25 @@
+import { bareToolName, describeToolCall } from "./tool-labels";
+
+describe("tool call labels", () => {
+  it("strips the MCP server and product prefixes the model sees", () => {
+    expect(bareToolName("mcp__hindsight_os__hos_list_goals")).toBe("list_goals");
+    expect(bareToolName("hos_me")).toBe("me");
+    expect(bareToolName("mcp__hindsight-os__hos_notion__search_pages")).toBe("notion__search_pages");
+    expect(bareToolName("ToolSearch")).toBe("ToolSearch");
+  });
+
+  it("reads as a sentence for the company's tools, the browser's and the harness's own", () => {
+    expect(describeToolCall("mcp__hindsight_os__hos_me").label).toBe("Checked who it is");
+    expect(describeToolCall("hos_company_status").label).toBe("Read the company's status");
+    expect(describeToolCall("hos_list_goals").label).toBe("Listed the goals");
+    expect(describeToolCall("hos_hindsight_browser__browser_navigate").label).toBe("Went to a page");
+    expect(describeToolCall("ToolSearch").label).toBe("Looked up a tool");
+    expect(describeToolCall("Bash")).toEqual({ label: "Ran a command", known: true, raw: "Bash" });
+  });
+
+  it("names the connection for a connection's tool and humanises anything else", () => {
+    expect(describeToolCall("hos_notion__search_pages")).toEqual({ label: "Used Notion to search pages", known: false, raw: "hos_notion__search_pages" });
+    expect(describeToolCall("hos_google_drive__list_files").label).toBe("Used Google Drive to list files");
+    expect(describeToolCall("some_new_tool")).toEqual({ label: "Used some new tool", known: false, raw: "some_new_tool" });
+  });
+});
