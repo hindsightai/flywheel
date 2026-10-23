@@ -1919,6 +1919,38 @@
       ],
       "docsUrl": null,
       "featured": false
+    },
+    {
+      "identity": "hindsightbrowser",
+      "slug": "hindsight-browser",
+      "name": "Hindsight Browser",
+      "description": "A browser this instance runs itself. The agent drives it; you watch and take over from the task's Browser tab. No account, no key.",
+      "categories": [
+        "developer"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "open",
+          "label": "Open a browser here",
+          "auth": "none",
+          "transport": "rest_api",
+          "riskTier": "S3",
+          "serverUrl": "hindsight://browser",
+          "fields": [],
+          "whenToUse": "When the site is one you would rather not send to a hosted service, or there is no Browser Use account. Needs Google Chrome or Chromium on the machine that runs this instance."
+        }
+      ],
+      "docsUrl": null,
+      "featured": true
     }
   ]
 }

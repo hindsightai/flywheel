@@ -1,0 +1,344 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Logger } from "../log";
+import type { CdpConnect, CdpConnection } from "./cdp";
+import type { ChromiumLauncher } from "./chromium";
+
+/**
+ * A browser this instance runs itself: one Chromium per session, driven over CDP, with a live view the person
+ * watches as a screencast and takes over with their own mouse and keyboard.
+ *
+ * What the agent gets is a page it can read and act on without a hosted agent in the loop (D5: no LLM here):
+ * a snapshot is the accessibility tree with a short ref on every element that can be acted on, and a click or
+ * a type names that ref. What the person gets is the same browser, live, through the task's Browser tab.
+ *
+ * The debugging socket is loopback only and never leaves this process. Everything here is in memory; the
+ * session row in the database is what survives, and a row whose process is gone is closed by the sweep.
+ */
+export interface LocalBrowserHostDeps {
+  log: Logger;
+  launch: ChromiumLauncher;
+  connect: CdpConnect;
+  /** Where user-data-dirs live: sessions under `sessions/`, kept profiles under `profiles/`. */
+  dataDir: string;
+  /** Tests only: let the agent be sent to a loopback address, so a live check can serve its own page. */
+  allowPrivateUrls?: boolean | undefined;
+}
+
+export interface PageSnapshot {
+  url: string;
+  title: string;
+  /** The accessibility tree, one line per element, refs on what can be acted on. */
+  tree: string;
+}
+export interface ScreencastFrame {
+  /** Base64 JPEG. */
+  data: string;
+  width: number;
+  height: number;
+}
+export type InputEvent =
+  | { type: "mouse"; kind: "down" | "up" | "move"; x: number; y: number; button?: "left" | "right" | "middle" | undefined; clickCount?: number | undefined }
+  | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number }
+  | { type: "key"; kind: "down" | "up"; key: string; code: string; modifiers?: number | undefined }
+  | { type: "text"; text: string };
+
+const VIRTUAL_KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, " ": 32, Shift: 16, Control: 17, Alt: 18, Meta: 91 };
+const KEY_TEXT: Record<string, string> = { Enter: "\r", Tab: "\t", " ": " " };
+const SNAPSHOT_MAX_LINES = 400;
+const PAGE_TEXT_MAX = 20_000;
+const NAVIGATE_TIMEOUT_MS = 15_000;
+
+/** The agent may only be sent to the public web: no loopback, no link-local, no private ranges, no file or chrome scheme. */
+export function assertPublicHttpUrl(value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("That is not a URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https pages can be opened");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "0.0.0.0" || host === "::1" || host === "::") throw new Error("That address is inside this machine, not on the web");
+  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) throw new Error("That address is on a private network, not on the web");
+  }
+  if (host.includes(":") && (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80"))) throw new Error("That address is on a private network, not on the web");
+  return url;
+}
+
+interface AxNode {
+  nodeId: string;
+  ignored?: boolean;
+  role?: { value?: unknown };
+  name?: { value?: unknown };
+  value?: { value?: unknown };
+  childIds?: string[];
+  backendDOMNodeId?: number;
+  properties?: Array<{ name: string; value: { value?: unknown } }>;
+}
+const ACTIONABLE = new Set(["link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "switch", "slider", "spinbutton", "listbox", "textarea"]);
+const SKIP = new Set(["none", "generic", "InlineTextBox", "LineBreak", "presentation"]);
+
+/** The tree as lines: `- role "name" [ref=e3]`, two spaces per depth, refs on what can be acted on. */
+export function renderAxTree(nodes: AxNode[]): { tree: string; refs: Map<string, number> } {
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const refs = new Map<string, number>();
+  const lines: string[] = [];
+  let next = 1;
+  const visit = (node: AxNode, depth: number) => {
+    if (lines.length >= SNAPSHOT_MAX_LINES) return;
+    const role = String(node.role?.value ?? "");
+    const name = typeof node.name?.value === "string" ? node.name.value.trim() : "";
+    const value = typeof node.value?.value === "string" ? node.value.value.trim() : "";
+    const skip = node.ignored || SKIP.has(role) || (!name && !ACTIONABLE.has(role) && role !== "StaticText" && role !== "heading");
+    let childDepth = depth;
+    if (!skip && (name || ACTIONABLE.has(role) || role === "StaticText")) {
+      let line = `${"  ".repeat(depth)}- ${role === "StaticText" ? "text" : role}`;
+      if (name) line += ` "${name.slice(0, 120)}"`;
+      if (value) line += ` value="${value.slice(0, 80)}"`;
+      if (ACTIONABLE.has(role) && node.backendDOMNodeId !== undefined) {
+        const ref = `e${next++}`;
+        refs.set(ref, node.backendDOMNodeId);
+        line += ` [ref=${ref}]`;
+      }
+      const states = (node.properties ?? []).filter((p) => ["checked", "disabled", "expanded", "selected", "focused", "required"].includes(p.name) && p.value.value !== false && p.value.value !== "false").map((p) => (p.value.value === true || p.value.value === "true" ? p.name : `${p.name}=${String(p.value.value)}`));
+      if (states.length) line += ` (${states.join(", ")})`;
+      lines.push(line);
+      childDepth = depth + 1;
+    }
+    for (const id of node.childIds ?? []) {
+      const child = byId.get(id);
+      if (child) visit(child, childDepth);
+    }
+  };
+  const root = nodes.find((n) => !nodes.some((m) => m.childIds?.includes(n.nodeId)));
+  if (root) visit(root, 0);
+  if (lines.length >= SNAPSHOT_MAX_LINES) lines.push("… (more on the page; scroll or read the text)");
+  return { tree: lines.join("\n"), refs };
+}
+
+export interface LocalBrowserSession {
+  id: string;
+  navigate(url: string): Promise<PageSnapshot>;
+  snapshot(): Promise<PageSnapshot>;
+  text(): Promise<string>;
+  click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
+  type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined }): Promise<PageSnapshot>;
+  press(key: string): Promise<PageSnapshot>;
+  scroll(deltaY: number): Promise<PageSnapshot>;
+  screenshot(): Promise<{ data: string; mimeType: "image/jpeg" }>;
+  resize(width: number, height: number, mobile: boolean): Promise<void>;
+  /** Frames for as long as the subscriber stays; the screencast runs while anybody watches. */
+  watch(onFrame: (frame: ScreencastFrame) => void): () => void;
+  input(events: InputEvent[]): Promise<void>;
+  close(): Promise<void>;
+}
+
+export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
+  const sessions = new Map<string, LocalBrowserSession>();
+  const profilesDir = join(deps.dataDir, "browsers", "profiles");
+  const sessionsDir = join(deps.dataDir, "browsers", "sessions");
+
+  async function open(id: string, options: { profileId?: string | undefined; width: number; height: number }): Promise<LocalBrowserSession> {
+    if (sessions.has(id)) return sessions.get(id)!;
+    const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, id);
+    await mkdir(userDataDir, { recursive: true });
+    const launched = await deps.launch({ userDataDir, width: options.width, height: options.height });
+    let cdp: CdpConnection;
+    try {
+      cdp = await deps.connect(launched.wsUrl);
+    } catch (err) {
+      launched.kill();
+      throw err;
+    }
+    const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
+    await call("Page.enable");
+    await call("Runtime.enable");
+    await call("DOM.enable");
+    await call("Accessibility.enable");
+    await call("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false });
+    let refs = new Map<string, number>();
+    const watchers = new Set<(frame: ScreencastFrame) => void>();
+    let casting = false;
+    let closed = false;
+
+    cdp.on("Page.screencastFrame", (event) => {
+      if (event.sessionId !== sessionId) return;
+      const p = event.params as { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } };
+      void call("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => undefined);
+      for (const w of watchers) w({ data: p.data, width: p.metadata.deviceWidth, height: p.metadata.deviceHeight });
+    });
+
+    const settle = (ms = 300) => new Promise<void>((r) => setTimeout(r, ms));
+    const loaded = () =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          off();
+          resolve();
+        }, NAVIGATE_TIMEOUT_MS);
+        const off = cdp.on("Page.loadEventFired", (event) => {
+          if (event.sessionId !== sessionId) return;
+          clearTimeout(timer);
+          off();
+          resolve();
+        });
+      });
+
+    const snapshot = async (): Promise<PageSnapshot> => {
+      const [{ nodes }, info] = await Promise.all([
+        call<{ nodes: AxNode[] }>("Accessibility.getFullAXTree"),
+        call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "JSON.stringify({ url: location.href, title: document.title })", returnByValue: true }),
+      ]);
+      const rendered = renderAxTree(nodes);
+      refs = rendered.refs;
+      const page = (() => {
+        try {
+          return JSON.parse(String(info.result.value ?? "{}")) as { url?: string; title?: string };
+        } catch {
+          return {};
+        }
+      })();
+      return { url: page.url ?? "about:blank", title: page.title ?? "", tree: rendered.tree };
+    };
+    const centerOf = async (ref: string): Promise<{ x: number; y: number }> => {
+      const backendNodeId = refs.get(ref);
+      if (backendNodeId === undefined) throw new Error(`No element on the page has ref ${ref}; take a fresh snapshot with browser_status`);
+      await call("DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => undefined);
+      const { model } = await call<{ model: { content: number[] } }>("DOM.getBoxModel", { backendNodeId });
+      const q = model.content;
+      return { x: (q[0]! + q[2]! + q[4]! + q[6]!) / 4, y: (q[1]! + q[3]! + q[5]! + q[7]!) / 4 };
+    };
+    const clickAt = async (x: number, y: number) => {
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+      await call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    };
+    const keyEvent = async (type: "keyDown" | "keyUp", key: string, code: string, modifiers = 0) => {
+      const text = type === "keyDown" ? (KEY_TEXT[key] ?? (key.length === 1 ? key : undefined)) : undefined;
+      await call("Input.dispatchKeyEvent", { type, key, code, modifiers, ...(VIRTUAL_KEYS[key] !== undefined ? { windowsVirtualKeyCode: VIRTUAL_KEYS[key], nativeVirtualKeyCode: VIRTUAL_KEYS[key] } : {}), ...(text ? { text, unmodifiedText: text } : {}) });
+    };
+
+    const session: LocalBrowserSession = {
+      id,
+      async navigate(url) {
+        const target = deps.allowPrivateUrls ? new URL(url) : assertPublicHttpUrl(url);
+        const done = loaded();
+        await call("Page.navigate", { url: target.href });
+        await done;
+        await settle();
+        return snapshot();
+      },
+      snapshot,
+      async text() {
+        const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true });
+        return String(result.value ?? "").slice(0, PAGE_TEXT_MAX);
+      },
+      async click(target) {
+        const at = "ref" in target ? await centerOf(target.ref) : target;
+        await clickAt(at.x, at.y);
+        await settle(500);
+        return snapshot();
+      },
+      async type(text, options = {}) {
+        if (options.ref) {
+          const at = await centerOf(options.ref);
+          await clickAt(at.x, at.y);
+          await settle(100);
+        }
+        await call("Input.insertText", { text });
+        if (options.submit) {
+          await keyEvent("keyDown", "Enter", "Enter");
+          await keyEvent("keyUp", "Enter", "Enter");
+          await settle(800);
+        } else await settle(200);
+        return snapshot();
+      },
+      async press(key) {
+        await keyEvent("keyDown", key, key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key);
+        await keyEvent("keyUp", key, key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key);
+        await settle(400);
+        return snapshot();
+      },
+      async scroll(deltaY) {
+        await call("Input.dispatchMouseEvent", { type: "mouseWheel", x: options.width / 2, y: options.height / 2, deltaX: 0, deltaY });
+        await settle(300);
+        return snapshot();
+      },
+      async screenshot() {
+        const { data } = await call<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+        return { data, mimeType: "image/jpeg" };
+      },
+      async resize(width, height, mobile) {
+        await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+      },
+      watch(onFrame) {
+        watchers.add(onFrame);
+        if (!casting) {
+          casting = true;
+          void call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1920, maxHeight: 1200, everyNthFrame: 1 }).catch((err: Error) => deps.log.warn("screencast could not start", { sessionId: id, message: err.message }));
+        }
+        return () => {
+          watchers.delete(onFrame);
+          if (watchers.size === 0 && casting) {
+            casting = false;
+            void call("Page.stopScreencast").catch(() => undefined);
+          }
+        };
+      },
+      async input(events) {
+        for (const e of events) {
+          if (e.type === "mouse") await call("Input.dispatchMouseEvent", { type: e.kind === "down" ? "mousePressed" : e.kind === "up" ? "mouseReleased" : "mouseMoved", x: e.x, y: e.y, button: e.kind === "move" ? "none" : (e.button ?? "left"), clickCount: e.clickCount ?? 1 });
+          else if (e.type === "wheel") await call("Input.dispatchMouseEvent", { type: "mouseWheel", x: e.x, y: e.y, deltaX: e.deltaX, deltaY: e.deltaY });
+          else if (e.type === "key") await keyEvent(e.kind === "down" ? "keyDown" : "keyUp", e.key, e.code, e.modifiers ?? 0);
+          else if (e.type === "text") await call("Input.insertText", { text: e.text });
+        }
+      },
+      async close() {
+        if (closed) return;
+        closed = true;
+        sessions.delete(id);
+        try {
+          await Promise.race([cdp.send("Browser.close"), settle(2000)]);
+        } catch {
+          // The process is killed below either way.
+        }
+        cdp.close();
+        launched.kill();
+        if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
+      },
+    };
+    cdp.onClose(() => {
+      if (closed) return;
+      closed = true;
+      sessions.delete(id);
+      launched.kill();
+      deps.log.warn("the browser went away", { sessionId: id });
+    });
+    sessions.set(id, session);
+    return session;
+  }
+
+  return {
+    open,
+    get(id: string): LocalBrowserSession | null {
+      return sessions.get(id) ?? null;
+    },
+    async profiles(): Promise<string[]> {
+      const { readdir } = await import("node:fs/promises");
+      try {
+        return (await readdir(profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+      } catch {
+        return [];
+      }
+    },
+    async closeAll(): Promise<void> {
+      await Promise.all([...sessions.values()].map((s) => s.close().catch(() => undefined)));
+    },
+  };
+}
+export type LocalBrowserHost = ReturnType<typeof createLocalBrowserHost>;

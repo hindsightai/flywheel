@@ -7,6 +7,7 @@ import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset, type TaskBrowser 
 import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { isLiveBrowser, useBrowserControl, useBrowserPresence, useBrowserViewer, useBrowserViewport, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
+import { LocalBrowserView } from "@/components/tasks/local-browser-view";
 
 const PRESENCE_MS = 60_000;
 const STATUS_TONE = { starting: "neutral", running: "success", idle: "warning", stopping: "neutral", closed: "neutral", failed: "destructive" } as const;
@@ -65,6 +66,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
 
   const size = BROWSER_VIEWPORT_PRESETS.find((p) => p.id === preset);
   const frameStyle = size ? { width: `${size.width}px`, height: `${size.height}px`, maxWidth: "100%" } : { width: "100%", aspectRatio: "16 / 10" };
+  const hint = current.provider === "self_hosted" ? t("takeoverHintLocal") : t("takeoverHint");
 
   return (
     <section className="flex flex-col gap-3" data-testid="task-browser-panel">
@@ -94,9 +96,13 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
       {current.error ? <p className="text-[13px] text-danger">{current.error}</p> : null}
       {watchable ? (
         view ? (
-          <div className="overflow-auto rounded-[10px] border border-border/60 bg-muted/30">
-            <iframe title={t("viewTitle")} src={view.url} style={frameStyle} className="block bg-background" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write" />
-          </div>
+          watchable.provider === "self_hosted" ? (
+            <LocalBrowserView companyId={companyId} taskId={taskId} browserId={watchable.id} streamUrl={view.url} style={frameStyle} />
+          ) : (
+            <div className="overflow-auto rounded-[10px] border border-border/60 bg-muted/30">
+              <iframe title={t("viewTitle")} src={view.url} style={frameStyle} className="block bg-background" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write" />
+            </div>
+          )
         ) : (
           <div className="flex flex-col items-start gap-2 rounded-[10px] border border-dashed border-border/60 p-4 text-[13px] text-muted-foreground">
             <span>{viewer.isPending ? t("connecting") : t("viewUnavailable")}</span>
@@ -116,7 +122,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
       ) : null}
       {isLiveBrowser(current) ? (
         <div className="flex flex-wrap items-center gap-2">
-          {current.runStatus === "running" || current.runStatus === "queued" || current.runStatus === "creating" ? (
+          {current.provider === "browser_use_cloud" && (current.runStatus === "running" || current.runStatus === "queued" || current.runStatus === "creating") ? (
             <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ browserId: current.id, action: "cancel" })}>
               {t("cancelRun")}
             </Button>
@@ -129,7 +135,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
           <Button variant="ghost" size="sm" disabled={control.isPending} onClick={() => control.mutate({ browserId: current.id, action: "end" })}>
             {t("closeBrowser")}
           </Button>
-          <span className="text-[12px] text-muted-foreground">{t("takeoverHint")}</span>
+          <span className="text-[12px] text-muted-foreground">{hint}</span>
         </div>
       ) : null}
       {items.length > 1 ? (

@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BrowserControl, BrowserProfileList, BrowserSettings, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { streamSSE } from "hono/streaming";
+import { BrowserControl, BrowserInputBatch, BrowserProfileList, BrowserSettings, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { BrowserService } from "../services/browsers";
 import { errorResponse } from "./responses";
@@ -28,6 +29,8 @@ const r = {
   presence: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence", tags, summary: "Somebody is watching: keep an idle browser open a while longer", request: { params: BrowserParam }, responses: { 200: json("Accepted", z.object({ accepted: z.boolean() })), 404: notFound, 409: gone } }),
   control: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/control", tags, summary: "Cancel the run, close the browser, or keep it open", request: { params: BrowserParam, ...body(BrowserControl) }, responses: { 200: json("Browser", TaskBrowser), 404: notFound, 409: gone } }),
   viewport: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport", tags, summary: "Resize the browser to a preset", request: { params: BrowserParam, ...body(BrowserViewportRequest) }, responses: { 200: json("Viewport", z.object({ preset: BrowserViewportPreset })), 404: notFound, 409: gone, 502: errorResponse("The browser could not be resized") } }),
+  stream: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream", tags, summary: "A self-hosted browser's screen, as server-sent frames", request: { params: BrowserParam }, responses: { 200: { description: "text/event-stream; each `frame` is a JPEG (base64) with its width and height", content: { "text/event-stream": { schema: z.string() } } }, 404: notFound, 409: gone } }),
+  input: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/input", tags, summary: "The person's mouse and keyboard, replayed in a self-hosted browser", request: { params: BrowserParam, ...body(BrowserInputBatch) }, responses: { 204: { description: "Replayed" }, 404: notFound, 409: gone } }),
   settings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Which saved profiles agents may open through this connection, and the most one run may cost", request: { params: ConnectionParam }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   profiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-profiles", tags, summary: "The saved profiles the provider holds for this connection's key", request: { params: ConnectionParam }, responses: { 200: json("Profiles", BrowserProfileList), 404: notFound, 409: errorResponse("The connection has no key"), 502: errorResponse("The provider could not be reached") } }),
@@ -57,6 +60,49 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.viewport, async (c) => {
     const { companyId, id, browserId } = c.req.valid("param");
     return c.json({ preset: await browsers.resize(companyId, id, browserId, c.req.valid("json").preset) }, 200);
+  });
+  app.openapi(r.stream, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    const queue: Array<{ data: string; width: number; height: number }> = [];
+    let notify: (() => void) | null = null;
+    const off = await browsers.watch(companyId, id, browserId, (frame) => {
+      // Only the newest frame matters to a viewer; a slow consumer gets the current screen, not a backlog.
+      queue.length = 0;
+      queue.push(frame);
+      notify?.();
+    });
+    return streamSSE(c, async (stream) => {
+      stream.onAbort(() => {
+        off();
+        notify?.();
+      });
+      try {
+        let lastPing = Date.now();
+        while (!stream.aborted) {
+          const frame = queue.shift();
+          if (frame) {
+            await stream.writeSSE({ event: "frame", data: JSON.stringify(frame) });
+            continue;
+          }
+          if (Date.now() - lastPing > 15_000) {
+            await stream.write(": ping\n\n");
+            lastPing = Date.now();
+          }
+          await new Promise<void>((resolve) => {
+            notify = resolve;
+            setTimeout(resolve, 1000);
+          });
+          notify = null;
+        }
+      } finally {
+        off();
+      }
+    });
+  });
+  app.openapi(r.input, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    await browsers.input(companyId, id, browserId, c.req.valid("json").events);
+    return c.body(null, 204);
   });
   app.openapi(r.settings, async (c) => {
     const { companyId, id } = c.req.valid("param");

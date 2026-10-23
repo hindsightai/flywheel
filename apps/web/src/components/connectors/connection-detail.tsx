@@ -9,7 +9,7 @@ import { useErrorToast } from "@/lib/api/errors";
 import { useConnectionGrants, usePatchToolConnection, useRefreshToolCatalog, useToolCatalog, useToolConnection } from "@/lib/api/tool-access";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
-import { BrowserSettingsSection, isBrowserConnection } from "@/components/connectors/browser-settings-section";
+import { BrowserSettingsSection, browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { CatalogTable } from "@/components/connectors/catalog-table";
 import { ConnectionGrants } from "@/components/connectors/connection-grants";
 import { useCompany } from "@/components/company-context";
@@ -113,7 +113,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
         )}
       </section>
 
-      {isBrowserConnection(data) ? <BrowserSettingsSection companyId={company.id} connectionId={connectionId} /> : null}
+      {browserProviderOf(data) ? <BrowserSettingsSection companyId={company.id} connectionId={connectionId} provider={browserProviderOf(data)!} /> : null}
 
       {grants.isPending ? <TableSkeleton rows={2} /> : grants.error ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : <ConnectionGrants companyId={company.id} connectionId={connectionId} grants={grants.data} agents={agents.data ?? []} />}
 

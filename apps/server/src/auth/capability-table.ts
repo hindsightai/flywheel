@@ -142,6 +142,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tasks/{id}/browsers/{browserId}/presence", "company:read"],
   ["POST", "tasks/{id}/browsers/{browserId}/control", "tasks:write"],
   ["POST", "tasks/{id}/browsers/{browserId}/viewport", "tasks:write"],
+  ["POST", "tasks/{id}/browsers/{browserId}/input", "tasks:write"],
   ["DELETE", "tasks/{id}/attachments/{attachmentId}", "tasks:write"],
   ["POST", "folders", "tasks:write"],
   ["PATCH", "folders/{id}", "tasks:write"],

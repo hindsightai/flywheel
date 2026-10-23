@@ -103,7 +103,13 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
   /** The catalogue read and the profile seeded: the moment a connection becomes something an agent can reach. */
   async function finish(companyId: string, connection: ToolConnection, credentialKeys: string[]): Promise<ToolConnection> {
     await deps.toolConnections.patchConnection(companyId, connection.id, { credentialKeys, enabled: true, status: "active" });
-    await deps.toolConnections.refreshCatalog(companyId, connection.id);
+    try {
+      await deps.toolConnections.refreshCatalog(companyId, connection.id);
+    } catch (err) {
+      // A service that cannot be reached is an answer, not a crash: the health check below records the sentence
+      // and the card says "not connected" with it, which is what the person needs in order to fix it.
+      log.warn("direct connect: the first catalogue read failed", { companyId, connectionId: connection.id, message: err instanceof Error ? err.message : String(err) });
+    }
     await deps.toolProfiles.ensureDefault(companyId);
     return deps.toolConnections.healthCheck(companyId, connection.id);
   }

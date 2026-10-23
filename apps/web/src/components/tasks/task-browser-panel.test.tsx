@@ -84,6 +84,20 @@ describe("the task's Browser tab", () => {
     expect(screen.queryByRole("button", { name: "Close browser" })).not.toBeInTheDocument();
   });
 
+  it("a browser this instance runs is shown through the local view, not a frame from a provider", async () => {
+    mockFetch([
+      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, idleDeadline: "2026-10-22T12:10:00.000Z" })] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    ]);
+    open();
+    expect(await screen.findByTestId("local-browser-view")).toBeInTheDocument();
+    expect(screen.queryByTitle("Live browser")).not.toBeInTheDocument();
+    expect(screen.getByText(/use your own mouse and keyboard/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop this run" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
+  });
+
   it("when the view cannot be opened it offers to reconnect rather than showing a blank frame", async () => {
     mockFetch([
       { path: base, body: { items: [browser()] } },

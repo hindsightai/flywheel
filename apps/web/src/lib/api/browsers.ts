@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserProfileList, BrowserSettings, BrowserViewer, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserProfileList, BrowserSettings, BrowserViewer, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -51,6 +51,11 @@ export function useBrowserViewport(companyId: string, taskId: string) {
     mutationFn: ({ browserId, preset }: { browserId: string; preset: BrowserViewportPreset }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/viewport`, { method: "POST", body: { preset } }),
     onError: (err) => toastError(err),
   });
+}
+
+/** The person's own mouse and keyboard in a self-hosted browser. Quiet on failure: the view says when it is lost. */
+export function useBrowserInput(companyId: string, taskId: string) {
+  return useMutation({ mutationFn: ({ browserId, events }: { browserId: string; events: BrowserInputEvent[] }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/input`, { method: "POST", body: { events } }) });
 }
 
 export function useBrowserSettings(companyId: string, connectionId: string) {

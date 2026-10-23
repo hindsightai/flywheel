@@ -1,0 +1,125 @@
+import { spawn } from "node:child_process";
+import { accessSync, constants, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Where a Chromium is, and how one is started for a browser session.
+ *
+ * Found in this order: `HOS_CHROMIUM_PATH`; the browsers this instance downloaded into its own data dir
+ * (`hindsight browser install`, which uses Chrome for Testing); a Chrome for Testing in the user's puppeteer
+ * cache; the system's Chrome or Chromium; a name on PATH. Each session is its own process with its own
+ * user-data-dir, headless, with remote debugging on an ephemeral loopback port that nothing but this server
+ * reaches. The install stays one command: a machine with Chrome has a browser already.
+ */
+export interface ChromiumLaunch {
+  wsUrl: string;
+  pid: number;
+  kill(): void;
+}
+export type ChromiumLauncher = (options: { userDataDir: string; width: number; height: number }) => Promise<ChromiumLaunch>;
+
+const exists = (path: string) => {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const forTesting = (root: string): string[] => {
+  const found: string[] = [];
+  try {
+    for (const platform of readdirSync(join(root, "chrome"))) {
+      const dir = join(root, "chrome", platform);
+      for (const build of readdirSync(dir)) {
+        found.push(join(dir, build, "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"));
+        found.push(join(dir, build, "chrome"));
+        found.push(join(dir, build, "chrome.exe"));
+      }
+    }
+  } catch {
+    // No cache here.
+  }
+  return found;
+};
+
+export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: string): string | null {
+  const candidates = [
+    env.HOS_CHROMIUM_PATH,
+    ...(dataDir ? forTesting(join(dataDir, "browsers")) : []),
+    ...forTesting(join(homedir(), ".cache", "puppeteer")),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/snap/bin/chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ].filter((c): c is string => Boolean(c));
+  for (const candidate of candidates) if (exists(candidate)) return candidate;
+  for (const name of ["google-chrome", "chromium", "chromium-browser", "chrome"]) {
+    for (const dir of (env.PATH ?? "").split(":")) if (dir && exists(join(dir, name))) return join(dir, name);
+  }
+  return null;
+}
+
+export function createChromiumLauncher(binary: string): ChromiumLauncher {
+  return ({ userDataDir, width, height }) =>
+    new Promise<ChromiumLaunch>((resolve, reject) => {
+      const child = spawn(
+        binary,
+        [
+          "--headless=new",
+          "--remote-debugging-port=0",
+          `--user-data-dir=${userDataDir}`,
+          `--window-size=${width},${height}`,
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--disable-background-networking",
+          "--disable-sync",
+          "--disable-breakpad",
+          "--disable-component-update",
+          "--disable-features=Translate,MediaRouter",
+          "--password-store=basic",
+          "--use-mock-keychain",
+          "--mute-audio",
+          "--hide-crash-restore-bubble",
+          "about:blank",
+        ],
+        { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } },
+      );
+      let stderr = "";
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        child.kill("SIGKILL");
+        reject(new Error("Chromium did not start within twenty seconds"));
+      }, 20_000);
+      child.stderr?.on("data", (chunk: Buffer) => {
+        if (settled) return;
+        stderr += chunk.toString("utf8");
+        const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (match) {
+          settled = true;
+          clearTimeout(timer);
+          resolve({ wsUrl: match[1]!, pid: child.pid ?? 0, kill: () => child.kill("SIGKILL") });
+        }
+      });
+      child.on("exit", (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`Chromium exited with ${code ?? "a signal"} before it was ready`));
+      });
+      child.on("error", (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`Chromium could not be started: ${err.message}`));
+      });
+    });
+}
