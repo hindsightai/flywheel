@@ -2,357 +2,341 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status: planned, 2026-10-22; reviewed twice and corrected (eleven findings in the first pass, seven in the second; each is fixed below and noted where it bit).** P7 is the last parity phase; P8 (Hindsight as the system of record) follows it.
+**Status: planned, 2026-10-22, third draft, reviewed once against the code (sixteen findings, applied).** The first two drafts made the supervisor a set of rules over the blocked-reason codes with no model anywhere. Chris rejected the premise: his Paperclip supervisor is a Claude Code session that reads tasks, threads and transcripts to find where agents have broken down, and the breakdowns that cost time (an agent confidently doing the wrong thing, work marked done that was not done, two agents contradicting each other, a plan that stopped making sense) are not visible in any row. The "no LLM on the server" rule those drafts rested on was never a decision of his; it was an inference carried forward in the plans, and it is withdrawn. This draft makes the supervisor **a company agent on the operator's harness**, with the rules demoted to a cheap first pass that pages it and a set of bounds on what it may do.
 
-**Goal:** Every stall in a company is either resolved by the system or reduced to exactly one question in the inbox, the operator never reads a log to learn why work stopped, and what resolved a stall is remembered so the same stall is resolved the same way next time and the question is not asked twice.
+**Goal:** Every stall in a company is found, explained in the operator's words, and either fixed or reduced to one question in the inbox, by an agent that reads what actually happened rather than a code; the operator never reads a log; what the supervisor found and what fixed it is remembered so the next time starts from the answer.
 
-**Architecture:** The supervisor that shipped in P3 (`apps/server/src/services/supervisor.ts`: four causes, one sweep a minute, one `supervisor_actions` row per act, the task's sentence rewritten to what was done) grows in six workstreams, in this order so that nothing a detector writes is ever a sentence without a remedy: **W1** the detectors as pure predicates and the new codes with their sentences; **W2** the policy table and the one-question mechanism; **W3** the sweep that detects, decides and acts, with the bounded actions and the task monitor; **W4** remember — rules and memory; **W5** the surfaces (`/learnings`, the strip, the supervisor page); **W6** the stall drill, whose skeleton is written in W1 and is the definition of done. **D5 holds throughout: no LLM anywhere in the supervisor.** Every detection is a predicate over rows, every fingerprint is exact, every judgement is a rule the operator can read on a page.
+**Architecture:** The supervisor is hired like any agent, with the new role `supervisor`, and runs on whatever harness the operator picks (Claude Code, Codex, any adapter). Its intelligence is the model on that harness, paid for and audited exactly like every other agent's; the server adds no model call. What P7 adds to the server is **the ability to see the whole company and to act on it through the ordinary door**: wide read tools (every open task with its stall and the tail of its thread, a run's transcript, wake and admission history, the plan tree with what each subtask was asked and produced), act tools gated by two new claims (`supervision:read`, `supervision:act`) and a per-company limit page, a shipped skill that is the supervisor's procedure, triggers (the rule-based sweep and a schedule) that wake it with a brief of what looks stuck, and memory of its findings and fixes. The task monitor sentence and the `/learnings` page show its work; a drill with real stalls on a real harness proves it.
 
-**Tech Stack:** Hono 4 + zod-openapi, Zod 4 contracts in `packages/shared`, Drizzle on Postgres (migrations 0047+), the runtime's phases, the P3 blocker service and `BLOCKED_REASON_CODES` (sentences rendered on the web from `code + params` through `blocked.<code>` in `apps/web/src/messages/en.json`; the server has no renderer and stores no prose), the P3 inbox's computed decision rows, Hindsight retain/recall through `services/memory.ts`, Vitest (server), Jest (web).
+**Tech Stack:** Hono 4 + zod-openapi; Zod 4 contracts in `packages/shared`; Drizzle on Postgres (migrations 0047+); the runtime (wakes, admission, executor, prompt); `packages/agent-mcp` (the tools every agent gets, defined once in `catalog.ts` with claims and side-effect kind); `packages/skills-catalog` (shipped skills); the P3 blocker service; the P3 supervisor sweep; `services/memory.ts`; Vitest, Jest.
 
 ---
 
 ## What exists today (read before touching anything)
 
-- `apps/server/src/services/supervisor.ts` owns four causes (`retry_exhausted`, `orphaned`, `stranded`, `provider_quota`) with bounds (`RETRY_COOLDOWN_MS`, `QUOTA_GRACE_MS`, `MAX_RETRIES_PER_RUN`, `MAX_RELEASES_PER_TASK`), one `supervisor_actions` row per act (`cause`, `action`, `code`, `params`), and `SupervisorActionKind = retried | reconciled | released_and_rewoke | waited_and_rewoke` (`packages/shared/src/api/supervisor.ts`). The runtime phase `supervisor` runs it every 60 s. `GET /companies/{id}/supervisor-actions` lists the rows. Tests: `services/supervisor.test.ts` (9 cases: `scene()`, `blocked()`, `actions()`) — new tests follow their shape.
-- `packages/shared/src/api/blockers.ts`: `BLOCKED_REASON_CODES` (**47** codes), `NEEDS_YOU_CODES`, `isNeedsYou`, `BLOCKED_KINDS` (five kinds the inbox groups by), `TaskBlocker` (one row per set; `resolvedBy: wake_admitted | run_advanced | operator | superseded`). `daily_run_cap` and `daily_cost_cap` already exist, in `NEEDS_YOU_CODES`, kind `budget`. The task carries `blockedReason {code, params, since}`; the inbox shows kind + "stopped 9h"; the task page's `task-action-strip.tsx` shows the sentence and, for causes whose fix is one existing call, a remedy button (`REMEDY_FOR`). P6a built the place a remedy appears; P7 decides which remedy a cause gets and when it is safe unasked.
-- `services/blockers.ts` (`block`, `clear`, `blockAgent`, `history`) is the only writer of a task's sentence. The supervisor never writes a sentence directly; it records an action whose `code + params` the blocker service puts on the task.
-- A run's **outcome** is persisted on `runs.outcome` by the executor (`runtime/executor.ts`, `decideOutcome`; the values are `RunOutcome` in `packages/shared/src/api/runtime.ts`: `advanced | blocked | needs_followup | completed | failed | no_progress`, computed from effects the executor counts with database reads — not a pure function). The executor bounds no-progress continuations (`MAX_CONTINUATIONS = 2`, then a one-shot comment and `stranded`); the scheduler derives `noProgressStreak` from `runs.outcome`. P7 reads `runs.outcome`; it re-implements none of this.
-- The inbox (`packages/shared/src/api/inbox.ts`): `InboxDecision` is a discriminated union of six **computed** kinds (`approval`, `question`, `budget_incident`, `promotion`, `tool_approval`, `secret_proposal`), each assembled in `services/inbox.ts` from its own table with `sentence: InboxSentenceKey, params, since, actions`. Nothing in the inbox is stored prose. P7 adds a seventh computed kind the same way.
-- The decisions service (P6b W9) stores operator-authored `title`/`detail` text and feeds `/decisions`, queues, stats and training export. **The supervisor does not use it** (review finding 9): a supervisor question would be stored prose, would leak into queues and export, and `decide` needs a user id the supervisor does not have. Supervisor questions get their own table, rendered from `cause + params`.
-- The attention feed (`services/attention.ts`, `ATTENTION_KINDS`) already carries `sign_in_needed` rows for a saved login a person has to renew (browsers part 3), linking to the connection page.
-- Chat channel refusals (`chat-channels.ts`, `refuse("at_mention_required")` and the rest) are kept as deliveries in state `filtered` with their reason, visible on the channel's activity. That is the stuck-work table's "chat/channel binding denied" row, covered in P5b; it is not a task stall and gets no code here.
-- Memory (`services/memory.ts`): `recallForRun` (tags scoped to the agent, its teams, the company, the goal) and `retainFeedback` (operator prose, by design). Budgets: `resolveIncident(companyId, id, input)` takes no actor, and `raise_budget_and_resume.amountCents` **replaces** the policy amount (it is the new ceiling, not an increment). There is no extendable run deadline: `executionControlDeadlineAt` is the executor's own 60-second finalize window, set and cleared by it (review finding 7), so "extend a deadline once" is not a thing this product can do and the roadmap's example is dropped.
-- Paperclip's `/learnings` is a feed of case events (reviews, forced moves) grouped by day; its task **monitor** is a per-issue sentence in the properties rail (`Monitor: Cleared — last checked 4d ago · after attempt 1`) with Check now. Both read `missing` in the inventory and both are P7's.
+- **Agents are hired with a role from `AGENT_ROLES`** (`packages/shared/src/domain/roles.ts`: `ceo cto cmo cfo security engineer designer pm qa devops researcher general`) through `POST /companies/{id}/agents` (`AgentHire`: role, name, charter, `reportsToAgentId`, harness; **no `heartbeat` field** — the heartbeat is set by `AgentPatch` or by the role's default at hire); each role has default name, title and charter. A hire gets a key with claims `["*"]` capped by the agent's trust (`effectiveClaims(preset, extras, revoked)`; presets `standard | low_trust_review` in `packages/shared/src/domain/claims.ts`; the `CLAIMS` namespace is 27 strings such as `discovery:tasks:read`, `delegation:tasks:assign`, `governance:approvals:request`, `tools:use`).
+- **A heartbeat is a timer wake** (`runtime/scheduler.ts` enqueues `reason: "timer"` per `HeartbeatPolicy { enabled, intervalSec, wakeOnDemand, maxConcurrentRuns, skipTimerWhenNoActionableWork, maxDailyRuns, maxDailyCostCents }`); admission refuses a timer wake when the agent has no actionable task if `skipTimerWhenNoActionableWork` is true. The run's brief (`runtime/prompt.ts`) carries a wake word per `WakeReason` and the memory recalled for the run (`memory.recallForRun`).
+- **An agent's tools** are `packages/agent-mcp/src/catalog.ts`: `me, inbox, list_agents, get_agent, list_tasks, get_task, get_task_context, list_comments, list_documents, get_document, list_document_revisions, list_projects, get_project, list_goals, get_goal, create_task, update_task, add_comment, checkout_task, release_task, request_review, block_task, set_dependencies, schedule_wake, reassign_task, report_progress, upsert_document, hire_agent, request_approval, ask_user_questions, raise_decision, suggest_tasks, request_credential, get_decisions, get_approval_context, api_request`. Each names its claims and `sideEffect`. `api_request` is a generic call under `/api/v1` with the agent's key; **operator routes refuse an agent with `403 operator_only`** (`auth/agent-surface.ts`, `isAgentAllowed(method, path)`; `AGENT_ALLOWLIST` admits `ALL /api/v1/agents/me/*`). P7 opens no operator route; it adds agent-facing routes under `/agents/me/supervision` gated by the new claims.
+- **The agent API** (`routes/agent-me.ts`, `services/agent-api.ts`): `me, inbox, checkout, release, forceRelease, queueComment, createTask, upsertDocument, requestReview, blockTask, setDependencies, scheduleWake, reassign`. The boundary check (`trust.assertInsideBoundary`, `outside_boundary`) fences **any agent whose `permissions.boundary` is non-null**; `agents.patch` nulls the boundary when the preset becomes `standard`. A `standard` agent's boundary is therefore the company, and P7 must do the same for `supervisor` (Task 1.1).
+- **Operator-only reads the supervisor needs**: `GET /companies/{id}/runs`, `/runs/live`, `/runs/{id}`, `/runs/{id}/events`, `/runs/{id}/log` (byte range), `/runs/{id}/watchdog-decisions`, `/tasks/{id}/blockers` (the stall history), `/supervisor-actions`, `/activity`, `/costs/*`, `/budgets`, `/agents/{id}` with `pauseReason`/`lastError`. Operator-only acts: `/agents/{id}/pause|resume|clear-error`, `/runs/{id}/cancel|retry-now`, `/budget-incidents/{id}/resolve`, `PATCH /tasks/{id}`, `/tasks/{id}/force-release`.
+- **The P3 supervisor** (`services/supervisor.ts`) resolves four causes by rule (`retry_exhausted`, `orphaned`, `stranded`, `provider_quota`) with bounds, records `supervisor_actions`, runs every 60 s. **It stays, as the cheap first pass**, and gains one job: paging the supervisor agent.
+- **Blockers** (`packages/shared/src/api/blockers.ts`): 50 `BLOCKED_REASON_CODES`, `NEEDS_YOU_CODES`, `BLOCKED_KINDS`, `TaskBlocker` history; `agent_blocked` already carries the agent's own sentence in `params`, which is the precedent for a supervisor's finding carrying its words.
+- **Memory** (`services/memory.ts`): `recallForRun` by scope tags; `retainFeedback`. **Skills** (`services/skills.ts`): `forAgent` assembles an agent's enabled skills into its prompt; `putAgents` assigns a skill to agents; shipped skills live in `packages/skills-catalog/skills/<slug>/SKILL.md` with a frontmatter contract and a catalogue test that lists them by name.
+- Paperclip has no supervisor agent. Its `/learnings` is a feed of case events by day; its task **monitor** is a sentence in the properties rail with Check now. Both read `missing` in the inventory and are built here.
 
-## Deliberately out of scope, or already covered
+## Deliberately out of scope
 
-| Row | Where it goes | Why |
+| Not in P7 | Where it goes | Why |
 |---|---|---|
-| Workspace / git conflict stalls, sandbox egress stalls | P4b | No workspace and no egress boundary yet; a sentence about a stall that cannot happen is a lie. |
-| Chat/channel binding denied | covered (P5b) | A `filtered` delivery with its reason on the channel page; it has no task to stall. |
-| Extend an execution deadline | not a thing | See above; `deadline` stays with the runtime's bounded retry. |
-| Any LLM-judged detection | never (D5) | Every predicate is over rows an operator can inspect. |
-| Automatic reassignment, cancellation, closing | never automatic | The supervisor asks, with the candidate pre-filled. Nothing it does loses work. |
-| A supervisor agent that writes prose | P8 at the earliest | P7 is rules. |
+| A server-side model call (classify a transcript on every run finish without a full session) | later, if the supervisor's sessions prove too costly | An optimization over a working supervisor, not a prerequisite; it would also be the first API key the server needs. |
+| The supervisor hiring or firing agents on its own | never automatic | `hire_agent` exists and is itself an approval; firing is the operator's. |
+| Cancelling or closing a task on its own | never automatic | It may propose it with `raise_decision`; nothing it does loses work. |
+| Workspace / git conflict and egress stalls | P4b | No workspace yet. |
 | Paperclip's `issue_tree_holds` | not built | Nothing here freezes a subtree. |
 
 ## Conventions for every task
 
-- Work from `/Users/christopher/repos/hindsight-os` on branch `p7/supervisor`, cut from `develop`. Server tests need the dev Postgres (`HOS_DATABASE_URL` as the gate uses it). **Never run `pnpm db:reset`.** Never touch ports 3100 or 5432–5436; the dev DB is on 5440.
-- A new blocked-reason code is one commit: the code in `BLOCKED_REASON_CODES` (plus `NEEDS_YOU_CODES` where the operator owns it, and its `BLOCKED_KINDS` mapping), the sentence under `blocked.<code>` in `apps/web/src/messages/en.json`, and a test that induces it. The existing catalogue tests (`services/blockers.test.ts`; the web's blocked-sentence test, find it with `grep -rln "BLOCKED_REASON_CODES" apps/web/src`) assert every code has a sentence that renders with its params.
-- A new table: `packages/db/src/schema.ts`, `pnpm generate` in `packages/db`, rename to `0NNN_<name>.sql`, fix `tag` in `migrations/meta/_journal.json`, `node scripts/relink-migration-snapshots.mjs`, `node scripts/check-migrations.mjs`, add to `EXPECTED_TABLES` (`packages/db/src/tables.ts`) and `TABLE_PORTABILITY` (`apps/server/src/services/portability-map.ts`).
-- A new route: the route, a `ROUTE_CAPABILITIES` entry for every mutating company route (`auth/capability-table.ts`), and the OpenAPI equality lists in `routes/openapi.test.ts` refreshed from the live document.
-- Params carry raw values (cents, counts, ISO times); the web formats. No sentence is ever stored as prose on a row.
-- Gate per workstream before merge to `develop`: `npm run typecheck`, `npx eslint .`, `npm run lint:tokens`, package vitests, web `npx jest`, the three server shards run **one at a time**, `pnpm test:scripts`, `npm run build`. Break verification: a scratchpad script that mutates each new predicate, bound or invariant and confirms a test fails.
+- Work from `/Users/christopher/repos/hindsight-os` on branch `p7/supervisor`, cut from `develop`. Server tests need the dev Postgres (`HOS_DATABASE_URL` as the gate uses it). **Never run `pnpm db:reset`.** Never touch ports 3100 or 5432–5436; the dev DB is on 5440. Never kill a process you did not start.
+- A new table: `packages/db/src/schema.ts`, `pnpm generate` in `packages/db`, rename `0NNN_<name>.sql`, fix `tag` in `_journal.json`, `node scripts/relink-migration-snapshots.mjs`, `node scripts/check-migrations.mjs`, `EXPECTED_TABLES` in `packages/db/src/tables.ts`, `TABLE_PORTABILITY` in `services/portability-map.ts`.
+- A new route: the route, a `ROUTE_CAPABILITIES` entry for every mutating company route, the OpenAPI equality lists refreshed from the live document. **Every supervision route lives under `/api/v1/agents/me/supervision/…`, which the agent allowlist (`AGENT_ALLOWLIST`: `ALL /api/v1/agents/me/*`) already admits for every agent key — so `trust.requireClaims("supervision:read" | "supervision:act")` is the sole gate on each, and each route has a test that a key without the claim is refused `403 missing_claim`.** No operator route is opened to agents; the supervision routes are agent-facing views over the same services.
+- A new enum value is a migration of its own (`ALTER TYPE … ADD VALUE` commits before any row uses it; see the comment on `taskActivityKind` in `schema.ts`): P7 adds `wake_reason` `supervision`, `pause_reason` `supervisor`, `blocker_resolution` `supervisor`, and nine `supervisor_action_kind` values, all in migration 0047 (Task 1.0).
+- A new agent tool: one `define({...})` in `agent-mcp/src/catalog.ts` with `claims` and `sideEffect`, a catalogue test, and a line in the skill that uses it.
+- A new blocked-reason code: the code, its `NEEDS_YOU`/kind placement, the sentence under `blocked.<code>` in `apps/web/src/messages/en.json`, a test that induces it. Params carry raw values; the web formats. A sentence an agent wrote (the supervisor's finding, like `agent_blocked`) travels in `params` as the agent's words, and the web shows it as such.
+- Gate per workstream before merge: `npm run typecheck`, `npx eslint .`, `npm run lint:tokens`, package vitests, web `npx jest`, the three server shards one at a time, `pnpm test:scripts`, `npm run build`. Break verification: a scratchpad script that mutates each new claim check, bound or trigger and confirms a test fails.
 - Commits by Chris Latimer `<chris.latimer@vectorize.io>` only. No AI trailers of any kind.
 
 ## File structure
 
 **Created**
-- `apps/server/src/services/supervisor-detect.ts` (+ `.test.ts`) — W1: the eight detectors, pure predicates over rows.
-- `apps/server/src/services/supervisor-policy.ts` (+ `.test.ts`) — W2: the policy table as data, total over `BlockedReasonCode`.
-- `apps/server/src/services/supervisor-questions.ts` (+ `.test.ts`) — W2: ask once per fingerprint, answer, apply, mute.
-- `apps/server/src/services/supervisor-rules.ts` (+ `.test.ts`) — W4: fingerprints widened into rules; retain for recall.
-- `apps/server/src/services/learnings.ts` (+ `.test.ts`) — W5: the feed.
-- `apps/server/src/services/supervisor-drill.test.ts` — W6 (skeleton in W1): one case per inducible cause.
-- `scripts/stall-drill.mjs` (+ `.test.mjs`) — W6: the drill against a running instance.
-- `apps/web/src/components/inbox/supervisor-question-card.tsx`, `apps/web/src/components/tasks/task-monitor.tsx`, `apps/web/src/components/learnings/learnings-page.tsx`, `apps/web/src/components/supervisor/supervisor-page.tsx`, each with a test.
+- `packages/skills-catalog/skills/supervising-the-company/SKILL.md` — the supervisor's procedure (W3).
+- `apps/server/src/services/supervision.ts` (+ `.test.ts`) — the company view, task history, plan tree, findings, limits, triggers (W1, W2, W4).
+- `apps/server/src/routes/supervision.ts` — the agent-facing and operator-facing supervision routes.
+- `apps/server/src/services/supervision-live.test.ts` — W6: the live drill on a real harness, opt-in.
+- `apps/server/src/services/supervisor-drill.test.ts` — W6: induced stalls with a scripted fake harness.
+- `apps/web/src/components/supervisor/supervisor-page.tsx`, `apps/web/src/components/tasks/task-monitor.tsx`, `apps/web/src/components/learnings/learnings-page.tsx`, each with a test.
 
 **Modified**
-- `apps/server/src/services/supervisor.ts` — the sweep becomes detect → policy → act / ask / apply rule → record → remember. The four existing paths and their nine tests stay.
-- `packages/shared/src/api/blockers.ts`, `packages/shared/src/api/supervisor.ts`, `packages/shared/src/api/inbox.ts`, `apps/web/src/messages/en.json`.
-- `packages/db/src/schema.ts` — `supervisor_policies`, `supervisor_questions`, `supervisor_rules`, `task_monitors`; `supervisor_actions` gains `question_id`, `rule_id`.
-- `apps/server/src/services/inbox.ts`, `apps/server/src/routes/supervisor.ts`, `apps/web/src/components/tasks/task-action-strip.tsx`.
+- `packages/shared/src/domain/roles.ts` (role `supervisor` with name/title/charter), `packages/shared/src/domain/claims.ts` (`supervision:read`, `supervision:act`; preset `supervisor`), `packages/shared/src/api/runtime.ts` (`WakeReason` `supervision`), `packages/shared/src/api/blockers.ts` (`supervisor_finding`, `supervisor_paged`), `packages/shared/src/api/supervisor.ts` (findings, limits, monitor, learnings contracts).
+- `packages/agent-mcp/src/catalog.ts` — the new tools.
+- `apps/server/src/services/supervisor.ts` — the sweep pages the supervisor agent; `runtime/prompt.ts` — the `supervision` wake word and the brief's stall list. (`runtime/admission.ts` needs no change: its no-actionable-work skip and `CHILDREN_GATED` are both `timer`-specific; Task 3.2's tests pin that.)
+- `packages/db/src/schema.ts` — `supervisor_findings`, `supervisor_limits`, `task_monitors`; `supervisor_actions` gains `finding_id`.
+- `apps/server/src/adapters/fake.ts` — a scripted mode for the drill (W6).
 
 ---
 
-## W1: Detect — the predicates, the codes, and the drill's skeleton
+## W1: See the company — the read side
 
-**Outcome.** Eight cross-run stalls have a predicate each, every new stall has a code and a sentence, and the drill lists every case it will have to pass. Nothing is wired into the sweep yet (review finding 10: a detector that writes a Needs-you sentence before the question mechanism exists produces exactly the orphaned sentence this phase removes).
+**Outcome.** A supervisor agent can learn everything about the company's work in a handful of calls, through its own key, with no operator route and no log file: what is open, what is stuck and for how long, who did what on each task, what every run was asked and produced, and what the system itself already tried.
 
-### Task 1.1: the drill's skeleton
+### Task 1.0: the enum values and the wake reason
 
-**Files:** Create `apps/server/src/services/supervisor-drill.test.ts` with `databaseSuffix: "drill"`.
+**Files:** `packages/shared/src/api/runtime.ts` (`WakeReason` gains `supervision`), `packages/shared/src/api/supervisor.ts` (`SupervisorActionKind` gains `paged, woke_with_instructions, paused, resumed, cleared_error, cancelled_run, retried_run, force_released, raised_budget, reassigned, finding`), `packages/shared/src/api/agents.ts` (`pauseReason` gains `supervisor`), `packages/shared/src/api/blockers.ts` (`TaskBlocker.resolvedBy` gains `supervisor`), `packages/db/src/schema.ts` (the four `hos.enum`s), migration 0047 `supervisor_enums` (`ALTER TYPE … ADD VALUE` only; no row uses a value in this file).
 
-- [ ] **Step 1:** write one `it.todo` per cause in the W2 policy table whose disposition is not `leave`, plus one per `leave` cause that the runtime clears on its own (so the drill proves the sentence appears and then goes), named `"<cause>: <disposition> — <what the inbox reads>"`. Causes in `NOT_INDUCIBLE = { instance_draining: "an instance setting", hire_pending_approval: "P1's own inbox item; induced in agent-hire.test.ts" }` are listed, not todo'd.
-- [ ] **Step 2:** write the `toReadExactly(inbox)` matcher now (it fails if one task appears in both `items` and `decisions`, if two open supervisor questions share a fingerprint, or if a `NEEDS_YOU` sentence has neither a strip remedy in `REMEDY_FOR` nor a decision), and the `induce` helpers' signatures with `throw new Error("not yet")` bodies.
-- [ ] **Step 3:** run it; every case is todo; commit `test(supervisor): the stall drill, as a list of what P7 must prove`.
+- [ ] **Step 1:** the shared tests that enumerate each enum (`runtime.test.ts`, `agents.test.ts`, `blockers.test.ts`) fail on the new values; the db `check-migrations` script passes only when no value is used in the migration that adds it.
+- [ ] **Step 2:** add the values; `pnpm generate`; rename; relink; check. **Step 3:** commit `feat(db): the enum values P7 writes`.
 
-### Task 1.2: the cross-run detectors, as pure predicates
+### Task 1.1: the role, the claims, the preset
 
-**Files:** Create `apps/server/src/services/supervisor-detect.ts`, `supervisor-detect.test.ts`.
+**Files:** `packages/shared/src/domain/roles.ts`, `packages/shared/src/domain/claims.ts`, their tests (`roles.test.ts`, `claims.test.ts`), `apps/server/src/services/agents.test.ts` (a hire with role `supervisor`).
 
-Each detector is a pure function of rows the sweep loads, tested without a database; each threshold is a named constant with the reason for the number.
+- Role `supervisor`: name "Supervisor", title "Supervisor", charter: "You keep the company's work moving. You read what the agents did, find where work has stopped or gone wrong, fix what you are allowed to fix, and ask the operator exactly one question when you need one. You never guess from a status when you can read the thread."
+- Claims `supervision:read` and `supervision:act`, appended to `CLAIMS`. Preset `supervisor` = `standard` ∪ both. The preset is the default trust of a `supervisor` hire and may be given to any agent by the operator, so a CEO agent can be a supervisor too.
+- [ ] **Step 1: failing tests:** `AGENT_ROLES` includes `supervisor` with defaults; `effectiveClaims({preset: "supervisor", …})` includes both claims; a hire with `role: "supervisor"` gets the preset and a heartbeat of `intervalSec: 900, skipTimerWhenNoActionableWork: false` (its work is to look, so an empty inbox is not a reason to skip); `agents.patch` to preset `supervisor` nulls `permissions.boundary` (as it does for `standard`), so a stale low-trust boundary never fences a supervisor — `trust.assertInsideBoundary` fences any agent whose boundary is non-null.
+- [ ] **Step 2:** implement: `AGENT_ROLE_HEARTBEATS` in `roles.ts` (the supervisor's row; every other role `null` = the current default) applied in `hireWithin` (`services/agents.ts`); the preset in `patch`'s boundary-clearing branch; the agent page's role picker and the hire dialog list the new role (web test).
+- [ ] **Step 3:** commit `feat(agents): the supervisor role and its two claims`.
+
+### Task 1.2: the company view
+
+**Files:** `apps/server/src/services/supervision.ts`, `supervision.test.ts`; `routes/supervision.ts`: `GET /api/v1/agents/me/supervision/company` (`supervision:read`); `CompanySupervisionView` in `packages/shared/src/api/supervisor.ts`.
+
+One call, one screen's worth of truth, sized for a model to read (hard caps, oldest-stall first):
 
 ```ts
-export const UNPRODUCTIVE_RUNS = 3;             // the executor's two continuations, then one more: three completed runs with outcome no_progress
-export const BOUNCE_WINDOW_MS = 24 * 3600_000;
-export const BOUNCE_REASSIGNMENTS = 3;          // A→B→A→B inside a day is a disagreement, not a handoff
-export const QUESTION_AGING_MS = 24 * 3600_000; // a question nobody answered for a day is being missed, not considered
-export const CHILD_SILENCE_MS = 48 * 3600_000;  // a parent waiting on children none of which has had activity in two days
-export const WAKE_REFUSAL_STREAK = 5;           // five heartbeat wakes refused for one reason: the heartbeat is a fiction
-
-export interface DetectInput {
-  task: TaskRow;
-  runs: RunRow[];                       // newest first, at most 10; the predicate reads `status` and `outcome`
-  activity: ActivityRow[];              // the task's last 24 h
-  interactions: InteractionRow[];       // pending ones
-  children: TaskRow[];
-  childActivityAt: Map<string, Date>;   // last activity per child
-  wakes: WakeRow[];                     // newest first, at most 10
-  /** The connections the task's agent is bound to (through its profile's grants), with `health` and `healthMessage` from `tool_connections`. */
-  connections: Array<{ id: string; name: string; health: ToolConnectionHealth; healthMessage: string | null }>;
-  /** Saved logins the agent was refused on this task since the last sweep: the `browser_profile_not_allowed` / needs_sign_in refusals recorded in `tool_invocations` for the task, joined to `browser_identities` with `status = 'needs_sign_in'`. */
-  refusedLogins: Array<{ identityId: string; name: string; connectionId: string }>;
-  now: Date;
-}
-export type Detection = { cause: BlockedReasonCode; params: BlockedReasonParams } | null;
-
-export function detectUnproductiveStreak(i: DetectInput): Detection   // runs[0..2] all status completed, outcome "no_progress" → "unproductive_streak" {agent, count: 3}
-export function detectBouncing(i: DetectInput): Detection             // ≥3 "assigned" activity rows in the window alternating two agent ids → "bouncing" {agent, other, count}
-export function detectQuestionAging(i: DetectInput): Detection        // a pending interaction older than QUESTION_AGING_MS → "question_unanswered" {agent, hours}
-export function detectSilentChildren(i: DetectInput): Detection       // task has open children and max(childActivityAt) older than CHILD_SILENCE_MS → "children_silent" {count, days}
-export function detectHeartbeatRefused(i: DetectInput): Detection     // wakes[0..4] all status refused with one `reason` → "heartbeat_refused" {agent, count: 5, reason}
-export function detectStuckDependency(i: DetectInput & { blockerOf: (taskId: string) => BlockedReason | null }): Detection // a dependency whose own blocker is in NEEDS_YOU_CODES → "dependency_stuck" {blocker, cause}
-export function detectConnectionUnhealthy(i: DetectInput): Detection  // a bound connection with health "failed" or "missing_secret" and a tool call on this task that failed on it in the window → "connection_unhealthy" {agent, connection}
-export function detectSignInNeeded(i: DetectInput): Detection         // refusedLogins non-empty → "sign_in_needed" {agent, login}
+export const CompanySupervisionView = z.object({
+  asOf: z.iso.datetime(),
+  agents: z.array(z.object({ id: Id, name: z.string(), role: AgentRole, status: AgentStatus, pauseReason: z.string().nullable(), lastError: z.string().nullable(), openTasks: z.number().int(), lastRunAt: z.iso.datetime().nullable(), lastRunOutcome: RunOutcome.nullable(), runsToday: z.number().int(), costTodayCents: z.number().int() })),
+  tasks: z.array(z.object({
+    id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, assignee: Actor.nullable(), projectKey: z.string().nullable(), parentId: Id.nullable(),
+    blockedReason: BlockedReason.nullable(), stoppedForMinutes: z.number().int().nullable(),
+    lastActivityAt: z.iso.datetime().nullable(), lastActivityKind: z.string().nullable(),
+    lastRun: z.object({ id: Id, finishedAt: z.iso.datetime().nullable(), status: RunStatus, outcome: RunOutcome.nullable(), summary: z.string().nullable() }).nullable(),
+    openQuestion: z.boolean(), openApproval: z.boolean(), childrenOpen: z.number().int(),
+    /** The last three comments, trimmed to 300 characters each: enough to see the conversation's shape without the thread. */
+    threadTail: z.array(z.object({ at: z.iso.datetime(), author: z.string(), text: z.string() })).max(3),
+  })).max(200),
+  liveRuns: z.array(z.object({ id: Id, agentId: Id, taskId: Id.nullable(), startedAt: z.iso.datetime(), silentForSeconds: z.number().int() })),
+  systemActions: z.array(SupervisorAction).max(20),   // what the rules already tried, newest first
+  openDecisions: z.number().int(), openSupervisorQuestions: z.number().int(),
+}).meta({ id: "CompanySupervisionView" });
 ```
 
-- [ ] **Step 1:** write the failing tests, one `it` per predicate (eight), a positive and a negative case each from a hand-built `DetectInput` (three `no_progress` runs → fires; two → null; four alternating assignments in 20 h → fires; in 30 h → null; a `failed` connection with a failed call → fires, a `failed` connection nobody called → null; one refused login → fires; and so on).
-- [ ] **Step 2:** `npx vitest run src/services/supervisor-detect.test.ts` — FAIL, module not found.
-- [ ] **Step 3:** implement the eight predicates. `detectUnproductiveStreak` counts `runs` with `status === "completed" && outcome === "no_progress"` (review finding 5: the executor's effect counting needs the database and is not reused).
-- [ ] **Step 4:** PASS. **Step 5:** commit `feat(supervisor): eight cross-run stall detectors, as predicates over rows`.
+- [ ] **Step 1: failing tests:** a company with two agents and five tasks (one blocked `approval_pending` for 3 h, one with three `no_progress` runs, one done) → the view lists the open ones oldest-stall first with `stoppedForMinutes ≥ 180`, the thread tails trimmed, the agents' last outcomes; a key without `supervision:read` → `403 missing_claim`; a `low_trust_review` key → the same.
+- [ ] **Step 2:** implement as a small number of batched queries (not one per task); the thread tail comes from `task_comments` and `task_activity` joined once.
+- [ ] **Step 3:** commit `feat(supervision): the company in one call`.
 
-### Task 1.3: the new codes and their sentences
+### Task 1.3: task history, run transcript, plan tree, the log
 
-**Files:** Modify `packages/shared/src/api/blockers.ts`, `apps/web/src/messages/en.json`, the two catalogue tests.
+**Files:** `supervision.ts`, `routes/supervision.ts`: `GET /api/v1/agents/me/supervision/tasks/{id}/history`, `GET /api/v1/agents/me/supervision/runs/{id}/transcript?from=&limit=`, `GET /api/v1/agents/me/supervision/plan/{taskId}`, `GET /api/v1/agents/me/supervision/log` (system actions newest first; findings join it in Task 2.3) — all `supervision:read`; contracts `TaskHistory`, `RunTranscript`, `PlanTree`, `SupervisionLog`. **Every run lookup goes through `repos/runs.findRun(db, companyId, id)`, never `findRunById(db, id)`, which is not company-scoped.**
 
-| code | owner | kind | sentence (params in braces; the web formats hours, days, cents, dates) |
+- **Task history**: the task, its full thread (comments and activity, oldest first), its runs with `status/outcome/summary/finishedAt/costCents`, its blocker history (`task_blockers`), its wakes with admission results (`wakes` with `status` and refusal code), the interactions on it, the supervisor actions on it. Capped at the last 50 runs and 500 thread rows with `truncated: true` when cut.
+- **Run transcript**: the run's events (`run_events` after `from`, at most `limit ≤ 500`) **filtered to the allowlist `status, assistant, tool_use, tool_result, usage`** — `log` and `stderr` kinds are excluded by name, because `run_event_kind` includes them and selecting "events" would hand over the whole log — each trimmed to 2 000 characters, plus `logBytes` and a `logTail` of the last 8 KB of raw output. That tail is the one place raw output reaches an agent; the whole log stays the operator's, and a direct `GET /companies/{id}/runs/{id}/log` from an agent key stays `403 operator_only`.
+- **Plan tree**: from a task or goal down: each node's title, status, assignee, what it was asked (description first 500 chars), what it produced (last run summary, documents' titles, `done` or not), blocked reason. Depth ≤ 6, nodes ≤ 300.
+- [ ] **Step 1: failing tests** for each, including the caps and the claim refusal; a transcript of a run that has `log` and `stderr` events contains neither; a transcript request for a run that belongs to **a second company** → 404; the log route lists the P3 actions newest first.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): a task's history, a run's transcript, a plan's tree`.
+
+### Task 1.4: the tools
+
+**Files:** `packages/agent-mcp/src/catalog.ts`, `catalog.test.ts`.
+
+- `company_status` → the company view. `task_history {taskId}`. `run_transcript {runId, from?, limit?}`. `plan_tree {taskId | goalId}`. `supervisor_log` → `GET /agents/me/supervision/log` (Task 1.3; findings join it in 2.3). All `claims: ["supervision:read"]`, `sideEffect: "read"`.
+- [ ] **Step 1: failing tests:** each tool calls its route with the agent's key and returns the body; the catalogue test's list of tool names includes the five.
+- [ ] **Step 2:** implement; `api_request` is unchanged (the new routes are under `/agents/me/supervision`, so it reaches them too).
+- [ ] **Step 3:** commit `feat(agent-mcp): the supervisor's five read tools`.
+
+---
+
+## W2: Act — the authority and its bounds
+
+**Outcome.** A supervisor can fix what it finds, through the same policy and audit as every agent, within limits the operator sets on one page, and never twice against the operator's visible choice.
+
+### Task 2.1: the limits
+
+**Files:** `supervisor_limits` table (one row per company; migration 0047), `SupervisorLimits` in shared, routes `GET/PUT /companies/{id}/supervisor-limits` (`company:configure`), `apps/web/src/components/supervisor/supervisor-page.tsx` (the form section; the page grows in W5).
+
+```ts
+export const SupervisorLimits = z.object({
+  mayReassign: z.boolean().default(true),
+  mayWakeWithInstructions: z.boolean().default(true),
+  mayPauseAgents: z.boolean().default(true),
+  mayCancelRuns: z.boolean().default(true),
+  mayForceRelease: z.boolean().default(true),
+  /** 0 = may not raise a budget; else may raise a policy's ceiling by at most this percent per window. */
+  maxBudgetRaisePercent: z.number().int().min(0).max(50).default(0),
+  /** At most this many supervisor runs per hour per company; the sweep's paging respects it too. */
+  maxRunsPerHour: z.number().int().min(1).max(60).default(4),
+  /** Page the supervisor when a Needs-you stall is this old and the operator has not acted. */
+  pageAfterMinutes: z.number().int().min(5).max(1440).default(30),
+}).meta({ id: "SupervisorLimits" });
+```
+
+- [ ] **Step 1: failing tests:** GET defaults; PUT round-trips; a non-admin is refused.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): the limits the operator sets`.
+
+### Task 2.2: the act routes and tools
+
+**Files:** `routes/supervision.ts` (agent-facing acts under `/api/v1/agents/me/supervision/…`, all `supervision:act`, each checking the matching limit and refusing with `403 supervisor_limit` and a sentence naming the limit), `services/supervision.ts`, `packages/agent-mcp/src/catalog.ts`, tests for each.
+
+| tool | route | what it does | bound |
 |---|---|---|---|
-| `unproductive_streak` | needs you | agent_stopped | "{agent} has run {count} times on this task without moving it. Say what is wanted, or hand it to someone else." |
-| `bouncing` | needs you | needs_decision | "This task has gone back and forth between {agent} and {other} {count} times today. Decide who owns it." |
-| `question_unanswered` | needs you | needs_decision | "{agent} asked a question {hours} hours ago and is waiting on the answer." |
-| `children_silent` | needs you | waiting | "Waiting on {count} subtasks, none of which has moved in {days} days." |
-| `heartbeat_refused` | needs you | setup | "{agent}'s heartbeat has been refused {count} times: {reason}. Nothing will run until that changes." |
-| `dependency_stuck` | needs you | waiting | "Waiting on {blocker}, which is itself stopped." (the dependency's own sentence is linked, not repeated) |
-| `connection_unhealthy` | needs you | setup | "{agent} needs {connection}, which is not working." |
-| `sign_in_needed` | needs you | setup | "{agent} needs the saved login {login}, which a person has to sign in to again." |
-| `supervisor_asked` | the supervisor's | needs_decision | "Asked you a question." (the question card carries the words) |
-| `supervisor_raised_budget` | the supervisor's | waiting | "Raised {agent}'s budget to {amountCents} within your limit and resumed it." |
-| `supervisor_rewoke` | the supervisor's | waiting | "Woke {agent} again." |
-| `supervisor_reminded` | the supervisor's | waiting | "Reminded {agent}'s channel about its question." |
-| `supervisor_applied_rule` | the supervisor's | waiting | "Resolved the same way as last time; you decided this on {date}." |
+| `wake_agent {agentId, taskId?, instructions}` | `POST …/wake` | `wakes.enqueue` with `reason: "supervision"` and the instructions in the payload; the brief shows them under "The supervisor asks" | `mayWakeWithInstructions`; one per agent+task per hour |
+| `pause_agent {agentId, reason}` / `resume_agent {agentId}` / `clear_agent_error {agentId}` | `POST …/agents/{id}/pause|resume|clear-error` | `agents.pause(companyId, id, "supervisor")` — a new `pause_reason` value (Task 1.0), so a supervisor's pause is never written as `manual`; `resume(…, { onlyPauseReason: "supervisor" })`, so the operator's own pause is **structurally** out of reach, not checked; `clearError` as it is | `mayPauseAgents` |
+| `cancel_run {runId, reason}` / `retry_run {runId}` | `POST …/runs/{id}/cancel|retry-now` | `runs.requestCancel` gains an `actor` and writes `result.cancelledBy: "supervisor"` (today it takes none and hardcodes `operator`); `runs.retryNow(companyId, runId, actor)` with the supervisor as actor — a non-null actor is treated as the operator's retry and `MAX_ATTEMPTS` applies, which is the intended bound | `mayCancelRuns`; retry once per run |
+| `force_release {taskId}` | `POST …/tasks/{id}/force-release` | `agentApi.forceRelease` | `mayForceRelease` |
+| `raise_budget {incidentId, percent}` | `POST …/budget-incidents/{id}/raise` | `budgets.resolveIncident(…, { action: "raise_budget_and_resume", amountCents: ceil(policy.amountCents × (1 + p/100)) })` | `p ≤ maxBudgetRaisePercent`; once per window |
+| `reassign_task` (exists) | the existing route | `agentApi.reassign` already works on any company task; it refuses only the bound task (`p.taskId`, null on a company-scope supervision run) and done, cancelled or in-review tasks. P7 adds the `mayReassign` check and the operator-choice check to the existing path when the caller holds `supervision:act` | `mayReassign` |
+| `record_finding {taskId?, agentId?, summary, cause?, resolvedBy?}` | `POST …/findings` | Task 2.3 | — |
 
-No `daily_cap` (review finding 3: `daily_run_cap` and `daily_cost_cap` already exist and keep their shipped grouping). No `supervisor_extended_deadline` (finding 7).
+Everything the operator chose is final, each checked where that choice actually lives (there is no one table for it):
 
-- [ ] **Step 1:** add the codes; the two catalogue tests fail on missing sentences. **Step 2:** add the sentences and kinds; PASS. **Step 3:** commit `feat(blockers): eight stall codes and five supervisor codes, each with its sentence`.
+- **Pause:** `pause_reason = 'manual'` on the agent means the operator paused it; `resume_agent` cannot touch it because it resumes only `supervisor` pauses. No window: a manual pause holds until the operator lifts it.
+- **Reassign:** a `task_activity` row of kind `assigned` with `actor_kind = 'user'` on the task within the last 7 days → `reassign_task` is refused `409 operator_decided`.
+- **Cancel:** `runs.result.cancelledBy = 'operator'` on the run → `retry_run` is refused `409 operator_decided`; a run the supervisor cancelled (`cancelledBy: 'supervisor'`) may be retried once.
 
----
+Each has its own test. **`wakes.enqueue` refuses an agent that is paused or carries `lastError`**, so the skill (W3, step 4) orders `clear_agent_error` / `resume_agent` before `wake_agent`, and the drill asserts the refusal when the order is wrong.
 
-## W2: Resolve — the policy table and the one question
+- [ ] **Step 1: failing tests:** each route with the claim and the limit on → the effect and an audit row with the supervisor as actor; with the limit off → `403 supervisor_limit` and a sentence; without the claim → `403 missing_claim`; the three operator-choice refusals; `raise_budget` above the percent → refused; a second `wake_agent` within the hour → `409`.
+- [ ] **Step 2:** implement; every act writes a `supervisor_actions` row with the Task 1.0 action kinds and `agentId` = the supervisor, so the existing `/supervisor-actions` list and the learnings feed show them beside the rules' own. **A new recorder, not `supervisor.record()`**: that one always re-blocks the task with its `code + params` and would overwrite a finding's sentence. `supervision.recordAction({…, cause: "supervisor_judgement", code: <the action kind>})` writes the row and touches no blocker; `cause` and `code` are `text NOT NULL` on the table and those are their values for a judged act.
+- [ ] **Step 3:** commit `feat(supervision): the supervisor acts through the ordinary door, within limits`.
 
-**Outcome.** A disposition for every code, total at the type level; the operator's limits on a page; a question asked exactly once per fingerprint, answered in the inbox, applied by the supervisor. Still nothing new in the sweep.
+### Task 2.3: findings
 
-### Task 2.1: the policy table and the operator's limits
+**Files:** `supervisor_findings` table (migration 0048: `id, company_id, supervisor_agent_id, run_id, task_id (nullable), subject_agent_id (nullable), summary text, cause (BlockedReasonCode nullable), severity info|stuck|wrong, resolution text nullable, resolved_by_action_id nullable, created_at`), `SupervisorFinding` in shared, `supervisor_actions.finding_id`, codes `supervisor_finding` (needs you, kind `needs_decision`: "{agent} looked at this: {summary}") and `supervisor_paged` (waiting: "The supervisor is looking at this."), route `POST /agents/me/supervision/findings`, `GET /agents/me/supervision/log`, `GET /companies/{id}/supervisor-findings` (read).
 
-**Files:** Create `apps/server/src/services/supervisor-policy.ts`, `supervisor-policy.test.ts`; `supervisor_policies` table (one row per company; migration 0047); `SupervisorPolicy` in shared; routes `GET/PUT /companies/{id}/supervisor-policy` (`company:configure`).
+A finding is the supervisor's one sentence about one thing: what is wrong and, when it fixed it, what it did. `record_finding` with a `taskId` sets the task's blocker to `supervisor_finding {agent, summary}` when `severity` is `stuck` or `wrong` and nothing is `resolvedBy`; when `resolvedBy` names an action the finding clears the task's open blocker with `resolvedBy: "operator"`'s sibling value `supervisor` (added to `TaskBlocker.resolvedBy`) and the sentence becomes the action's own code. A finding on an agent without a task is the agent card's line. The finding's `summary` is the supervisor's words, stored as such, like `agent_blocked`'s; it is never a code.
 
-```ts
-export const SupervisorPolicy = z.object({
-  /** 0 = never raise a budget unasked. Else the new ceiling is amount × (1 + percent/100), once per window. */
-  autoRaiseBudgetPercent: z.number().int().min(0).max(50).default(0),
-  /** Retry an exhausted run once more after the cool-down (the P3 behaviour); false = ask instead. */
-  autoRetryExhausted: z.boolean().default(true),
-  /** Resume an agent paused for budget once the window rolls over. */
-  autoResumeAfterWindow: z.boolean().default(true),
-  /** Remind the asker's channel when a question ages past this many hours; 0 = never. */
-  remindQuestionAfterHours: z.number().int().min(0).max(168).default(24),
-  /** Apply a remembered rule without asking (W4). false = ask, with the rule pre-selected. */
-  applyRememberedRules: z.boolean().default(true),
-}).meta({ id: "SupervisorPolicy" });
-
-export type Disposition = "automatic" | "bounded" | "ask" | "leave";
-export interface CauseRule { disposition: Disposition; scope: "task" | "agent" | "run" | "connection" | "company"; question?: QuestionSpec; existingInboxItem?: boolean }
-/** A row, or a function of the reason for the two codes whose disposition depends on a param (`agent_paused` by `pauseReason`, `inactivity` by `level`) — the same split `isNeedsYou(reason)` already makes. */
-export const POLICY: Record<BlockedReasonCode, CauseRule | ((reason: BlockedReason) => CauseRule)> = { /* the table below, exactly */ };
-export function dispositionFor(reason: BlockedReason, policy: SupervisorPolicy): CauseRule;
-```
-
-`Record<BlockedReasonCode, …>` is what makes the table total: a code without a row fails typecheck (review finding 2). `dispositionFor` takes the whole `BlockedReason`, not the code, so the param-split rows can read `params.pauseReason` and `params.level`. The table, which the test compares against `POLICY`:
-
-| cause | disposition | scope | what happens | bound |
-|---|---|---|---|---|
-| `retry_exhausted` | automatic (`ask` when `autoRetryExhausted` is false) | run | retry once after cool-down (P3) | `MAX_RETRIES_PER_RUN` |
-| `orphaned` | automatic | run | reconcile (P3) | once |
-| `stranded` | automatic | task | release and re-wake (P3) | `MAX_RELEASES_PER_TASK` |
-| `provider_quota` | automatic | run | retry after grace (P3) | — |
-| `awaiting_reply`, `completed_without_progress` | automatic | task | one continuation re-wake → `supervisor_rewoke`; recurrence is `unproductive_streak`'s | once per task |
-| `admission_lock` | automatic | run | re-wake once | once per run |
-| `adapter_failed`, `upstream_error`, `environment_unavailable`, `deadline`, `inactivity` below critical | leave | — | the runtime's bounded retry; `retry_exhausted` takes over | — |
-| `unproductive_streak` | ask | task | options: `reassign:{candidate}`, `instruct` (opens the thread), `leave` | one per task |
-| `bouncing` | ask | task | options: `assign:{agent}`, `assign:{other}` | one per task |
-| `question_unanswered` | bounded → ask | task | remind the asker's channel at `remindQuestionAfterHours`; at twice that, ask: `answer` (opens the thread), `withdraw` (an operator path the interactions service does not have today; Task 3.2 adds `withdrawByOperator`, which marks the interaction `withdrawn`, delivers nothing, and re-wakes the asker with the reason) | one reminder, one question |
-| `children_silent` | ask | task | options: `chase` (re-wake each child's agent once), `finish` (opens the task) | one per task |
-| `heartbeat_refused`, `heartbeat_disabled`, `no_harness`, `setup_invalid`, `setup_invalid_default`, `agent_error`, `auth_required`, `stopped_inactive`, `run_incomplete` | ask | agent (`run_incomplete`: run) | one option each, **new to the question card** (the strip's `REMEDY_FOR` today has only `resume_agent` and `clear_error`): `enable` → `agents.patch({heartbeat…})`, `set_harness` → navigation to the agent page, `clear_error` → `agents.clearError`, `sign_in` → navigation to the harness sign-in, `resume` → `agents.resume`, `retry` → `runs.retryNow` | one per agent per cause |
-| `agent_paused` with `pauseReason: manual` | leave | — | the operator did it; the strip's Resume | — |
-| `agent_paused` with `pauseReason: budget` | bounded | agent | resume when the window rolls over if `autoResumeAfterWindow` | once per window |
-| `dependency_stuck` | leave | — | the dependency's own stall is the one to act on | — |
-| `connection_unhealthy` | ask | connection | option `fix` (opens the connection page); clears when the health check passes | one per connection |
-| `sign_in_needed` | leave (existing inbox item) | — | the attention feed's `sign_in_needed` row is the item; the sentence links to it | — |
-| `daily_run_cap`, `daily_cost_cap` | leave | — | the window rolls over; never raised unasked | — |
-| `budget_hard_stop`, `budget_would_exceed` | bounded, else leave (existing inbox item) | agent | with `autoRaiseBudgetPercent > 0` and no raise this window: `resolveIncident(…, { action: "raise_budget_and_resume", amountCents: ceil(policy.amountCents × (1 + p/100)) })` → `supervisor_raised_budget`; else the budget incident is the question | once per window |
-| `budget_unpriced` | ask | company | option `price` (opens pricing) | one per model |
-| `inactivity` at `level: critical` | leave (existing inbox item) | — | the watchdog decision is the question | — |
-| `agent_blocked` | ask | task | the agent's own words; options `accept`, `override` (clears the block and re-wakes) | one per block |
-| `approval_pending`, `question_pending`, `confirmation_pending`, `tool_approval_pending`, `secret_proposal_pending`, `hire_pending_approval` | leave (existing inbox item) | — | each is already exactly one inbox row; aging becomes `question_unanswered` | — |
-| `dependency`, `waiting_on_children`, `task_locked`, `slot_full`, `coalesced`, `deferred`, `throttled`, `nothing_actionable`, `instance_draining` | leave | — | runtime waits that clear themselves | — |
-| `supervisor_retried`, `supervisor_retried_failed`, `supervisor_reconciled`, `supervisor_released`, `supervisor_quota_cleared`, and the five new `supervisor_*` | leave | — | the supervisor's own last word; `supervisor_retried_failed` is in `NEEDS_YOU_CODES` and the strip's Retry is its remedy | — |
-
-"Existing inbox item" is a named predicate, not a feeling (review finding 8): `existingInboxItem` is true for exactly the causes whose row `services/inbox.ts` already computes (the six `InboxDecision` kinds), for `inactivity` at critical (a watchdog decision), and for `sign_in_needed` (an attention row). The question mechanism refuses to ask for those.
-
-- [ ] **Step 1: failing tests:** `dispositionFor({code, params, since}, policy)` matches the table for every code (the test iterates `BLOCKED_REASON_CODES` with empty params, then `agent_paused` with each `pauseReason` and `inactivity` with each `level`); `retry_exhausted` with `autoRetryExhausted: false` → `ask`; `budget_hard_stop` with percent 0 → `leave`.
-- [ ] **Step 2:** implement `POLICY` as data and `dispositionFor` as the one function that reads the operator's limits into it.
-- [ ] **Step 3:** the table, the routes, and the policy's GET/PUT test (defaults are P3's behaviour; PUT round-trips).
-- [ ] **Step 4:** commit `feat(supervisor): a disposition per cause, total, and the limits the operator sets`.
-
-### Task 2.2: asking exactly one question
-
-**Files:** Create `apps/server/src/services/supervisor-questions.ts`, `supervisor-questions.test.ts`; `supervisor_questions` table (migration 0048); `SupervisorQuestion` in shared; `InboxDecision` gains `kind: "supervisor_question"`; `services/inbox.ts` computes it; routes `POST /companies/{id}/supervisor-questions/{questionId}/answer` (`tasks:write`) and `GET /companies/{id}/supervisor-questions` (read); `apps/web/src/components/inbox/supervisor-question-card.tsx` (+ test).
-
-The table: `id, company_id, task_id (nullable), agent_id (nullable), connection_id (nullable), cause, scope_kind, scope_id, fingerprint, params jsonb, option_ids jsonb, status open|answered|withdrawn, asked_at, answered_at, answered_by_user_id, answer_option_id, remember_scope (nullable), muted_until (nullable)`; **unique partial index `(company_id, fingerprint) where status = 'open'`** — the invariant lives in the database, not in a check.
-
-The **fingerprint** is `${cause}:${scopeKind}:${scopeId}` with `scopeKind` from the policy row's `scope` and `scopeId` the task, agent, run, connection or (for `company`) the literal `company`; never null, never an empty string (a stall with no subject of the right kind is not asked about — it is logged and left). A question's words are rendered on the web from `supervisorQuestion.<cause>.title`, `.detail` and `.options.<optionId>` with `params` (review finding 9: nothing stored is prose; option ids are stable keys such as `reassign`, `assign`, `leave`, with the candidate's name in `params`).
-
-Answering: `answer(companyId, questionId, { optionId, remember?: "task" | "agent" | "company" }, user)` validates the option against `option_ids`, applies it through existing calls with the operator as actor (`tasks.patch` for `assign`/`reassign`, `wakes.enqueue` for `chase`/`override`, `interactions.withdrawByOperator` for `withdraw` (new in Task 3.2; the agent-only `withdraw` refuses anyone but the asker), `agents.resume`/`clearError` and the rest for the agent remedies; `instruct`, `answer`, `fix`, `price`, `finish` are navigation only and clear nothing), writes `answered`, clears the blocker with `resolvedBy: "operator"` where the answer resolves it, records a `supervisor_actions` row with `question_id`, and, for `leave`, sets `muted_until = now + MUTE_MS (7 d)` on the question so the sweep asks nothing for that fingerprint until then. `remember` hands the answer to W4.
-
-- [ ] **Step 1: failing tests:** `ask(companyId, {cause: "bouncing", scope: task, params, optionIds})` twice → one row; the inbox lists one `supervisor_question` with `since`; `answer` with `assign` → the task reassigned, the row `answered`, the action row carries the id; `answer` with `leave` → muted, and `ask` within 7 days returns the muted row and creates nothing; `ask` for a cause with `existingInboxItem` → throws `ConflictError("already an inbox item")`; the unique index refuses a second open row directly through the repo.
-- [ ] **Step 2:** implement the service, the inbox kind, the card (the sentence, the options as buttons, "do this every time" with its scope, "stopped 9h").
-- [ ] **Step 3:** commit `feat(supervisor): one question per stall, rendered from its cause, answered in the inbox`.
+- [ ] **Step 1: failing tests:** a finding with `severity: stuck` on a task → the task's `blockedReason` is `supervisor_finding` with the summary in params and it is in the inbox's Needs you; a finding with `resolvedBy` → the blocker cleared `supervisor` and the action linked; the log lists findings and system actions interleaved newest first; a finding longer than 500 characters is refused with a sentence.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): findings — one sentence per thing, as the task's own`.
 
 ---
 
-## W3: The sweep — detect, decide, act or ask; the bounded actions; the monitor
+## W3: The skill — what a supervisor does
 
-**Outcome.** The sweep runs the detectors, consults the policy, and for every open stall either acts, asks (once), or leaves it with a reason the monitor shows. From here on, the drill's cases turn green one by one.
+**Outcome.** A supervisor woken with a brief knows how to work: what to read first, what counts as stuck or wrong, what it may fix on its own, when to ask, and how to leave the company better informed than it found it. The skill is the product's judgement, written down, and the operator can read and fork it like any shipped skill.
 
-### Task 3.1: the sweep
+### Task 3.1: `supervising-the-company`
 
-**Files:** Modify `apps/server/src/services/supervisor.ts`, `supervisor.test.ts`; `repos/supervisor.ts` gains `listTasksForDetection(db, companyId, limit)` (one batched load of `DetectInput` per task: the last 10 runs, 24 h of activity, pending interactions, children with their last activity, the last 10 wakes, the agent's bound connections with their health, and the login refusals recorded on the task).
+**Files:** `packages/skills-catalog/skills/supervising-the-company/SKILL.md`, `packages/skills-catalog/src/catalog.test.ts` (the shipped list), `apps/server/src/services/agents.ts` (after a `supervisor` hire **commits**, `skills.install(companyId, "supervising-the-company", null, [...alreadyAssigned, newAgentId], actor)` — not `putAgents`, which deletes every assignment for the skill before inserting the ids it is given and opens its own transaction, so it can neither run inside `hireWithin` nor be passed one id; test in `agents.test.ts` that two supervisors both keep the skill).
 
-- [ ] **Step 1: failing tests**, in the suite's shape, one per detector: three `no_progress` runs → after `sweep()`, `blocked()` reads `unproductive_streak` **and** the inbox holds one `supervisor_question` for that task; four alternating assignments → `bouncing` and one question; a dependency on a task blocked `approval_pending` → `dependency_stuck`, no question (leave); a `sign_in_needed` refusal on a browser tool → the sentence and no question.
-- [ ] **Step 2:** the sweep, per company, loads detection input for open tasks with an assignee and no open `NEEDS_YOU` blocker, runs the detectors in a fixed order (`heartbeat_refused`, `connection_unhealthy`, `sign_in_needed`, `question_unanswered`, `bouncing`, `unproductive_streak`, `dependency_stuck`, `children_silent`; the first that fires wins), writes the blocker through `blockers.block()`, then for every open blocker (new or old) reads `dispositionFor(cause, policy)`: `automatic` → the existing act paths; `bounded` → Task 3.2; `ask` → `questions.ask()` (idempotent per fingerprint; muted returns at once); `leave` → nothing. A blocker whose detector no longer fires is cleared `superseded` on the next sweep, and its open question is `withdrawn`.
-- [ ] **Step 3:** PASS; break check: each threshold to `Infinity`, each `ask` to `leave` in a scratch copy, and watch the test fail.
-- [ ] **Step 4:** commit `feat(supervisor): the sweep detects, decides, and acts or asks`.
+The procedure, in the skill's own words (this is the spec; the file says it better):
 
-### Task 3.2: the bounded actions
+1. **Triage from the brief, then the company.** The wake brief lists what paged you (tasks and causes) or says it is the schedule. Call `company_status` once. Order by `stoppedForMinutes`, then by `lastRunOutcome` of `no_progress`, then by agents with `lastError` or a pause.
+2. **Read before judging.** For each candidate: `task_history`. If a run looks wrong, `run_transcript` for that run only. If the task is part of a plan, `plan_tree` to see whether the plan still makes sense. Never decide from a status alone; the thread and the transcript are where the breakdown shows.
+3. **Name what is wrong in one sentence.** Stuck (nothing will happen without a change), wrong (something happened that should not have: the wrong task done, done claimed and not done, two agents contradicting), or fine (leave it, and say so only if you were paged about it).
+4. **Fix what is yours to fix.** In this order of preference: if the agent is paused by you or in error, `resume_agent` / `clear_agent_error` first — a wake is refused while either holds; then comment with specific instructions and `wake_agent`; `reassign_task` to the agent whose charter fits, with a reason in the comment; `retry_run` or `cancel_run` for a run that is plainly dead or plainly looping; `force_release` a task an agent abandoned; `resume_agent` or `clear_agent_error` when the cause is gone; `raise_budget` within your limit when the work is worth it and say why. Each of these is refused if the operator set a limit or already chose; take the refusal as the answer.
+5. **Ask exactly one question when the decision is a person's.** `raise_decision` with the options you would choose between, or `ask_user_questions` when you need a fact. One per thing. Check `get_decisions` first; it may already be answered.
+6. **Record the finding.** `record_finding` for everything you judged stuck or wrong, with what you did or asked. A finding is the sentence the operator reads on the task; write it for them.
+7. **Leave nothing silent.** A task you were paged about ends your run with a finding, an action, a question, or an explicit "fine, because…".
+8. **Never:** hire or fire, cancel a task, undo what the operator did by hand, read a log when the transcript answers, act twice on the same thing in one run, or spend past your budget.
 
-**Files:** `supervisor.ts`, `supervisor.test.ts`; `services/budgets.ts` gains nothing new (`resolveIncident` is called as it is, with the id of the **open incident covering the agent**, found through the same covering predicate `budgets.provider` uses — `listOpenIncidents`; with no open incident nothing is raised and the stall is left to the runtime); `services/interactions.ts` gains two operator paths: `remind(companyId, interactionId)`, which re-sends the question through the asking agent's channel if it has one (P5b `channels`) and otherwise posts a short system comment on the task, counting either way; and `withdrawByOperator(companyId, interactionId, user)`, which marks the interaction `withdrawn`, clears its `question_pending` blocker `operator`, and re-wakes the asker with `reason: "question_answered"` and a payload saying it was withdrawn — the agent-only `withdraw` keeps refusing anyone but the asker.
+- [ ] **Step 1:** the catalogue test lists the new skill; the hire test shows a supervisor has it.
+- [ ] **Step 2:** write the skill; no product name in it (the catalogue's borrowed-names test).
+- [ ] **Step 3:** commit `feat(skills): supervising-the-company — what a supervisor does`.
 
-- [ ] **Step 1: failing tests:** `budget_hard_stop` on a $100 monthly policy with `autoRaiseBudgetPercent: 10` and an open incident → `resolveIncident(companyId, incident.id, …)` is called with `amountCents: 11000` (finding 6); the same stall with no open incident → nothing is called and the sentence is unchanged; the agent resumes, the blocker reads `supervisor_raised_budget {amountCents: 11000}`, and a second hard stop in the same window raises nothing (the incident is the inbox item). With percent 0 → nothing, and the incident stays the one item. `agent_paused` for budget, window rolled over, `autoResumeAfterWindow` → resumed once. `question_unanswered` at 25 h → `remind` called once, `supervisor_reminded`; at 49 h → one question with `answer`/`withdraw`; answering `withdraw` → the interaction `withdrawn`, the blocker cleared `operator`, the asker woken.
-- [ ] **Step 2:** implement; the "once per window" bound is a `supervisor_actions` lookup by `cause + agent_id + created_at > window start`.
-- [ ] **Step 3:** commit `feat(supervisor): raise within a limit, resume after the window, remind once`.
+### Task 3.2: the brief
 
-### Task 3.3: the task monitor
+**Files:** `runtime/prompt.ts` (the wake word: "You were woken to supervise. What looks stuck is listed below; the company is one call away."; the brief renders the wake payload's `stalls: [{taskIdentifier, cause, stoppedForMinutes}]` and, for `wake_agent`, the instructions block "The supervisor asks" for the woken agent), tests in `prompt.test.ts` and `admission.test.ts`. The `supervision` `WakeReason` itself lands in Task 1.0. `admission.ts` is unchanged: the no-actionable-work skip and `CHILDREN_GATED` are `timer`-only, so a `supervision` wake is already admitted; the test pins it so a later change cannot silently gate the supervisor.
 
-**Files:** `task_monitors` table (migration 0049: `task_id` pk, `company_id`, `last_checked_at`, `next_check_at`, `attempt`, `verdict`); `TaskMonitor` in shared; routes `GET /companies/{id}/tasks/{taskId}/monitor` (read), `POST …/monitor/check` (`tasks:write`); `apps/web/src/components/tasks/task-monitor.tsx` in the properties pane (+ test); `apps/web/src/messages/en.json` `monitor.*`.
-
-Definitions: `verdict` is `clear` (no open blocker), `watching` (an open blocker the policy leaves or acts on), `asked` (an open supervisor question or an existing inbox item for the cause), `resolved` (the task's latest word is a `supervisor_*` code). `attempt` = count of `supervisor_actions` for the task. `last_checked_at` = when the sweep (or Check now) last evaluated this task; `next_check_at` = `last_checked_at + 60 s` (the phase interval; shown as "next check in a moment", a countdown is not built). **Check now** runs, for that one task and in this order: the detectors, the policy (acting or asking exactly as the sweep would), the monitor update; it answers the fresh row. The sweep writes the monitor for every task it evaluated; a task with no assignee has no row and the rail shows nothing.
-
-- [ ] **Step 1: failing tests:** clear task → `clear`, `attempt 0`; after an induced `bouncing` and a sweep → `asked`, `attempt 0`; after the question is answered → `clear`; after a `retry_exhausted` the supervisor retried → `resolved`, `attempt 1`; Check now on a task whose blocker's detector no longer fires → `clear` and `last_checked_at` now. Web: the rail renders `Monitor: Asked you — last checked 4m ago · after attempt 1` from the row; Check now posts and re-renders.
-- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervisor): the task monitor sentence and Check now`.
+- [ ] **Step 1: failing tests:** the brief for a `supervision` wake with two stalls renders both lines; a `supervision` wake with `actionableTasks: 0` is admitted (pinned); an ordinary agent's brief after `wake_agent` shows the instructions under its own heading.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(runtime): the supervision wake and the supervisor's brief`.
 
 ---
 
-## W4: Remember — rules and memory
+## W4: Triggers and memory
 
-**Outcome.** What unblocked a situation and what the operator answered is kept so the same stall is resolved the same way next time and the question is not asked twice. Visible only as a sentence: "Resolved the same way as last time; you decided this on 22 Oct."
+**Outcome.** The supervisor is woken when it is needed, not constantly: by the rule-based sweep for stalls the rules cannot resolve or that have aged past the operator's threshold, and on its own schedule otherwise. What it found and fixed is remembered, for it and for the agents it supervised.
 
-### Task 4.1: rules
+### Task 4.1: the sweep pages the supervisor
 
-**Files:** Create `apps/server/src/services/supervisor-rules.ts`, `supervisor-rules.test.ts`; `supervisor_rules` table (migration 0050: `id, company_id, cause, scope_kind task|agent|company, scope_id, option_id, args jsonb, source_question_id, created_by_user_id, created_at, last_applied_at, apply_count, revoked_at`; unique `(company_id, cause, scope_kind, scope_id) where revoked_at is null`); `SupervisorRule` in shared; routes `GET /companies/{id}/supervisor-rules` (read), `DELETE …/{ruleId}` (`company:configure`).
+**Files:** `services/supervisor.ts`, `supervisor.test.ts`.
 
-A rule is made only when the operator answers a question with `remember` set (never by default). Its scope is the answer's: this task, this agent, or the company — never wider than the question's own subject allows (`bouncing` on a task may be remembered for the task or the company; `agent_error` for the agent or the company). On a later stall, before asking, the sweep calls `rules.find(companyId, cause, candidates)` with the stall's task, agent and `company` ids; the narrowest match wins. With `applyRememberedRules: true` the supervisor applies the rule's option exactly as `answer()` would (same code path, actor `null`, `rule_id` on the action row), records `supervisor_applied_rule {date: rule.created_at}`, and asks nothing. With it false, the question is asked with `params.rememberedOptionId` set and the card pre-selects it. **A rule applied to a fingerprint that stalls again within `RULE_BACKOFF_MS = 24 h` is not applied again; the question is asked with `params.ruleDidNotHold = 1`** — a rule that stops working must not loop. Revoking a rule is a soft delete and is itself a learnings event.
+After its own four causes, the sweep looks for: any open `NEEDS_YOU` blocker older than `pageAfterMinutes` with no operator activity on the task since it was set; any task whose last three runs ended `no_progress`; any agent with `lastError` for longer than `pageAfterMinutes`; any live run silent longer than the watchdog's `suspicious` threshold. For each company with at least one hit and a `supervisor`-preset agent that is active, it enqueues one `supervision` wake carrying up to 20 stalls, sets `supervisor_paged` on each paged task that has no `NEEDS_YOU` blocker (it never overwrites one), and records `paged`. Bounds: one page per company per `60 / maxRunsPerHour` minutes; a task paged in the last hour is not listed again unless its cause changed. A company with no supervisor agent is left exactly as P3 left it.
 
-- [ ] **Step 1: failing tests:** answer a `bouncing` question with `remember: "task"` → a rule row; induce the same bounce → no question, the task assigned per the rule, `supervisor_applied_rule` on the task, `apply_count 1`; induce it again within 24 h → a question with `ruleDidNotHold`; revoke → a plain question; a rule scoped to the agent applies on another of that agent's tasks; one scoped to the task does not; `applyRememberedRules: false` → a question with `rememberedOptionId`.
-- [ ] **Step 2:** implement. **Step 3:** break check: remove the backoff and watch the loop test fail. **Step 4:** commit `feat(supervisor): rules — the operator's answer, remembered and applied`.
+- [ ] **Step 1: failing tests:** a company with a supervisor and an `approval_pending` blocker 31 min old → one `supervision` wake for the supervisor with that task in the payload; the same company 5 min later with a new stall → no second wake (bound); a company without a supervisor → none; the operator commented on the task → not paged.
+- [ ] **Step 2:** implement. **Step 3:** break check: the bound removed → a second wake appears and the test fails. **Step 4:** commit `feat(supervisor): the rules page the supervisor agent`.
 
-### Task 4.2: memory, invisible
+### Task 4.2: memory
 
-**Files:** `services/memory.ts` gains `retainSupervisor(input: { company, agent, task, record: SupervisorMemoryRecord })`; `supervisor.ts` calls it after every action, every applied rule and every answered question; `memory.test.ts` and `supervisor.test.ts`.
+**Files:** `services/memory.ts` (`retainFinding(company, supervisor, finding)` with a **nullable task** — `retainFeedback` requires one, so this is its own function — tagged with the subject agent's scope tags, `task:<identifier>` when there is one, and `kind:supervisor`; `recallForSupervision(company, supervisor, stalls)` with an **explicit query string** built from the paged tasks' identifiers and causes, over `kind:supervisor`, `maxTokens: 1500` — `recallForRun` builds its query from the task and goal titles and returns `[]` when both are empty, which a company-scope supervision run always is), `supervision.ts` (retain after every finding), `runtime/prompt.ts` (the supervision brief calls the new recall), tests.
 
-What is retained is not prose and not a code: a **structured line an agent can read and a test can assert**, language-neutral, with the entity names that mean something to the agent: `supervisor | cause=bouncing | task=ACME-12 | agent=writer | resolution=assign:writer | by=operator | remember=task | at=2026-10-22T14:03:00Z`. Tags: the agent's scope tags (as `retainFeedback`), `task:<identifier>`, `kind:supervisor`. `recallForRun` already recalls by scope, so an agent's next run on a task like that one sees what the operator decided — the agent changes before the supervisor has to act. The user never sees the word memory; the task's sentence is the only surface.
+Retained content is the finding's own sentence plus a structured trailer: `… | task=ACME-12 | agent=writer | cause=unproductive_streak | action=reassigned:editor | at=2026-10-22T14:03:00Z`. The subject agent recalls it on its next run (so an agent that was corrected knows it); the supervisor recalls it on its next supervision run (so it starts from the answer).
 
-- [ ] **Step 1: failing tests:** after an answered question the fake Hindsight bank holds one item tagged `kind:supervisor` with the agent's scope and the structured line; `recallForRun` for that agent on a new task returns it. After a `retried` action, likewise. A retain failure is logged and the sweep continues.
-- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervisor): resolutions and answers retained as memory the agent recalls`.
+- [ ] **Step 1: failing tests:** after a finding, the fake Hindsight bank holds one item with both scope tag sets; the subject agent's `recallForRun` returns it; the supervisor's `supervision` brief includes it under "What you found before". A retain failure is logged and the finding still lands.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): findings remembered, for the supervisor and the supervised`.
 
 ---
 
 ## W5: Surfaces
 
-### Task 5.1: `/learnings`
+### Task 5.1: the task monitor
 
-**Files:** Create `apps/server/src/services/learnings.ts` (+ test), `LearningEvent`/`LearningEventList` in shared, route `GET /companies/{id}/learnings?before=&limit=` (read), `apps/web/src/components/learnings/learnings-page.tsx` (+ test) at `/c/{slug}/learnings`, a nav item beside cases and pipelines, `en.json` `learnings.*`.
+**Files:** `task_monitors` table (migration 0049: `task_id` pk, `company_id`, `last_checked_at`, `last_checked_by` `rules|supervisor`, `attempt`, `verdict`), `TaskMonitor` in shared, routes `GET /companies/{id}/tasks/{id}/monitor`, `POST …/monitor/check` (`tasks:write`), `apps/web/src/components/tasks/task-monitor.tsx` (+ test) in the properties pane.
 
-`LearningEvent { id, at, kind, params, taskId?, agentId?, href }` with `kind` one of `supervisor_action` (params: `cause`, `action`, the action's `code`/`params`), `question_answered` (params: `cause`, `optionId`, `remembered`), `rule_applied`, `rule_revoked`, `feedback_retained` (P3 `retainFeedback`: params `agent`, `task`; the text is not repeated here), `case_review`, `case_forced_move` (P6b W11 case events). The web renders `learnings.<kind>` with params; the page groups by day; filters by kind and agent; pagination by `before`.
+`verdict`: `clear` (no open blocker), `watching` (a waiting-kind blocker), `needs_you` (a Needs-you blocker with no finding), `supervisor` (the latest word is a finding or a supervisor action; the finding's summary is the detail), `paged` (a supervision wake is queued or running for it). `attempt` counts supervisor actions and findings on the task. `last_checked_at` is the later of the sweep's evaluation and the supervisor's last finding. **Check now** does two things in order: runs the rule sweep for that task, then, if a supervisor agent exists, enqueues a `supervision` wake with just that task (counted against `maxRunsPerHour`; refused with a sentence when the hour is spent) and sets `paged`. The rail reads `Monitor: Supervisor — "Writer is editing the wrong document" · checked 4m ago · after attempt 2`.
 
-- [ ] **Step 1: failing tests:** a company with one event of each source → seven rows newest first; `before` pages; an empty company → the empty-state sentence; the web groups by day and renders each sentence.
-- [ ] **Step 2:** implement the feed as a `UNION ALL` over the source tables (no new table; the sources are the record). **Step 3:** commit `feat(learnings): what the company learned, by day`.
+- [ ] **Step 1: failing tests:** the five verdicts from induced states; Check now pages once and refuses the second within the bound; the web renders the sentence and posts Check now.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): the task monitor sentence and Check now`.
 
-### Task 5.2: the strip and the agent card know what the supervisor did
+### Task 5.2: `/learnings`
 
-**Files:** `apps/web/src/components/tasks/task-action-strip.tsx` (+ test), the agent card's stall line (find it: `grep -rln "blockedReason" apps/web/src/components/agents`).
+**Files:** `services/learnings.ts` (+ test), `LearningEvent`/`LearningEventList` in shared, route `GET /companies/{id}/learnings?before=&limit=`, `apps/web/src/components/learnings/learnings-page.tsx` (+ test) at `/c/{slug}/learnings`, nav item beside cases and pipelines.
 
-- For `supervisor_asked`: the question card inline (the same component as the inbox), so the operator answers where they are.
-- For `supervisor_raised_budget`: an **Undo** that calls `resolveIncident`'s path with the previous `amountCents` (carried in the action's `params.previousAmountCents`) and marks the fingerprint muted for `MUTE_MS`; for `supervisor_applied_rule`: **Not this time** (reverses the applied option the same way `answer` applied it, mutes) and **Stop doing this** (revokes the rule).
-- [ ] **Step 1: failing tests:** the strip posts the answer for an inline question; Undo posts the previous amount; Stop doing this deletes the rule. **Step 2:** implement. **Step 3:** commit `feat(tasks): the strip answers the supervisor and undoes it`.
+`LearningEvent { id, at, kind, params, text?, taskId?, agentId?, href }` with `kind` one of `finding` (text = the summary), `supervisor_action`, `system_action` (the rules'), `decision_answered` (a supervisor-raised decision the operator answered), `feedback_retained`, `case_review`, `case_forced_move`. Grouped by day; filters by kind and agent; a `UNION ALL` over the source tables, no new table.
 
-### Task 5.3: the supervisor's page
+- [ ] **Step 1: failing tests:** one event per source → seven rows newest first; paging; empty state; the web groups by day.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(learnings): what the company learned, by day`.
 
-**Files:** `apps/web/src/components/supervisor/supervisor-page.tsx` (+ test) at `settings/supervisor`: the policy form (2.1), the rules list with revoke (4.1), open questions, the last 50 actions (existing route). No routes beyond those above.
+### Task 5.3: the supervisor page
 
-- [ ] **Step 1: failing tests:** the form round-trips the policy; revoke posts the delete; actions render their sentences; an open question's card answers. **Step 2:** implement. **Step 3:** commit `feat(supervisor): the settings page — limits, rules, questions, what it did`.
+**Files:** `apps/web/src/components/supervisor/supervisor-page.tsx` (+ test) at `settings/supervisor`.
+
+Sections: who the supervisor is (the agent, with Hire one if none, linking to the hire dialog with the role preset), the limits form (2.1), findings (newest first, with the task link), system actions, and a "Page the supervisor now" button (a company-wide `supervision` wake with the current stalls, bounded like Check now).
+
+- [ ] **Step 1: failing tests:** no supervisor → the hire prompt; the form round-trips; findings render; the page-now button posts and shows the bound's sentence when refused.
+- [ ] **Step 2:** implement. **Step 3:** commit `feat(supervision): the supervisor page`.
+
+### Task 5.4: the strip and the inbox
+
+**Files:** `apps/web/src/components/tasks/task-action-strip.tsx` (+ test), `apps/web/src/components/inbox/*` (the Needs-you row for `supervisor_finding`).
+
+- `supervisor_finding`: the summary as the sentence, "Ask the supervisor to look again" (Check now) as the remedy, and the decision card inline when the supervisor raised one for this task (existing `decision` inbox kind, matched by `taskId`).
+- `supervisor_paged`: the sentence and nothing to press.
+- [ ] **Step 1: failing tests:** both renderings; the remedy posts Check now. **Step 2:** implement. **Step 3:** commit `feat(tasks): the strip shows the supervisor's finding and asks it to look again`.
 
 ---
 
-## W6: Review — the stall drill
+## W6: Review — the drill, scripted and live
 
-### Task 6.1: the drill, filled in
+### Task 6.1: a scripted supervisor
 
-**Files:** `apps/server/src/services/supervisor-drill.test.ts` (from Task 1.1).
+**Files:** `apps/server/src/adapters/fake.ts` (a `script` mode: the fake harness, given a list of tool calls in the run's config, performs them through the real agent MCP client against the real API with the run's key, in order, and finishes), `supervisor-drill.test.ts`.
 
-- [ ] **Step 1:** replace each `it.todo` with the case, in the policy table's order. Each case: `scene()`, `induce.<cause>(s)` (the fake adapter, fake MCP, fake provider, fake browser and fake Hindsight the suites already have), the runtime ticked and drained, `supervisor.sweep(at)` with the clock advanced past the cause's bound, then `expect(await inbox(s)).toReadExactly(...)` and `expect(logReads).toBe(0)` (the drill's `ctx.request` wrapper counts any call to a run-log or run-events route and the matcher fails on one).
-- [ ] **Step 2:** the suite's last test asserts coverage: every code in `BLOCKED_REASON_CODES` is induced by some case or named in `NOT_INDUCIBLE` with its reason.
-- [ ] **Step 3:** the suite prints one summary line computed from the policy table and the outcomes: `N stalls: a resolved, b asked, c left to the runtime, 0 silent, 0 double`. `silent` (a Needs-you sentence with no remedy and no question) and `double` (two items for one stall) are failures.
-- [ ] **Step 4:** commit `test(supervisor): the stall drill — every cause induced, the inbox read, nothing else`.
+The scripted fake is not a model; it is the way to prove the plumbing end to end: that a supervisor run can see the company, read a history and a transcript, act within limits, record a finding, and that everything lands where the operator looks. One case per act tool and per trigger, each: induce the stall with the fakes, let the sweep page the supervisor (or Check now), run the scripted supervisor (`company_status`, `task_history`, the act, `record_finding`), then assert: the task's sentence, the inbox (one row, never two), the `supervisor_actions` and `supervisor_findings` rows, the audit row with the supervisor as actor, the memory item, and that no operator route was called by the agent key (`403 operator_only` count is zero because the agent routes exist; a direct `GET /companies/{id}/runs/{id}/log` from the agent key is still refused).
 
-### Task 6.2: the drill against a running instance
+- [ ] **Step 1:** the `it.todo` list, one per row of the W2 table plus one per trigger in 4.1 plus the operator-choice refusals and the limits.
+- [ ] **Step 2:** the scripted fake and the first case green; then the rest.
+- [ ] **Step 3:** commit `test(supervision): the drill — a scripted supervisor through the real door`.
 
-**Files:** `scripts/stall-drill.mjs`, `scripts/stall-drill.test.mjs`.
+### Task 6.2: the live drill
 
-- [ ] **Step 1: failing test** (`scripts/stall-drill.test.mjs`, the scripts suite): given a recorded transcript of inbox answers (a fixture JSON with one `silent` case and one `double` case), `summarize(transcript)` returns the summary line and `exitCode(summary)` is non-zero; a clean transcript exits zero.
-- [ ] **Step 2:** `node scripts/stall-drill.mjs` — the same scenes over HTTP against `HOS_API_URL` with a board key, for a release check on a real machine with a real harness. Prints the inbox after each scene and the summary line; exits non-zero on any `silent` or `double`. The pure parts (`summarize`, `exitCode`) are exported for the test.
-- [ ] **Step 3:** commit `chore(scripts): the stall drill for a running instance`.
+**Files:** `apps/server/src/services/supervision-live.test.ts`, opt-in with `HOS_LIVE_SUPERVISOR=1` and a `claude` or `codex` binary on PATH (as `claude-live.test.ts` does).
+
+Hire a real supervisor on the real harness. Induce three stalls a model can only find by reading: a task whose thread shows the agent answered a different question than it was asked; a task marked done whose document is empty; two agents whose last comments contradict each other. Page the supervisor. Assert, within a budget cap: three findings exist, each names the right task, at least one action or decision per finding, no operator-only route was called, and the run's cost is on the ledger. The assertions are on rows, not on the model's prose.
+
+- [ ] **Step 1:** the scaffold, as `routes/claude-live.test.ts` does it: `const enabled = process.env.HOS_LIVE_SUPERVISOR === "1" && binary !== null; describe.skipIf(!enabled)(…)` with three `it.todo` stalls named for what the model must notice.
+- [ ] **Step 2:** the fixtures: three companies' worth of thread, document and comment rows written through the API (not the db), a `maxDailyCostCents` on the supervisor's heartbeat as the budget cap.
+- [ ] **Step 3:** the assertions on `supervisor_findings`, `supervisor_actions`, decisions, the audit log and the cost ledger; run it on this machine before closing P7 and record the run (cost, duration, what it found) in this plan under "Live drill, recorded".
+- [ ] **Step 4:** commit `test(supervision): the live drill on a real harness`.
 
 ### Task 6.3: close
 
-- [ ] Re-walk the inventory: the `/learnings` and task-monitor rows read `done`; the roadmap's P7 section lists what landed per workstream and what was left out; the status line says P7 shipped.
+- [ ] Re-walk the inventory: `/learnings` and the task monitor read `done`; the roadmap's P7 section says what landed and what was left out; the status line says P7 shipped.
 - [ ] Full gate; merge `p7/supervisor` to `develop`.
 
 ---
 
 ## Decisions
 
-1. **Rules, not models.** A detection is a predicate an operator can read in `supervisor-detect.ts` with its threshold and the reason for the number; a disposition is a row in `POLICY`; a resolution is a row on the settings page. No LLM decides anything (D5), and nothing here is a manager agent. The memory in W4 changes the *agent's* behaviour through recall; it never changes the supervisor's.
-2. **Exactly one question.** Per fingerprint `${cause}:${scopeKind}:${scopeId}`, enforced by the partial unique index `(company_id, fingerprint) where status = 'open'` and refused outright for causes with an existing inbox item. Two items for one stall is the failure this phase exists to prevent; the drill's matcher is its test.
-3. **Not the decisions service.** A supervisor question is rendered from `cause + params`, lives in its own table, and never reaches `/decisions`, queues, stats or training export. Nothing the supervisor writes is prose.
-4. **Bounded means once.** Every automatic or bounded action happens once per bound (per run, per task, per window) and the next occurrence is a question.
-5. **The operator's answer outranks the rule.** `leave` and every Undo mute the fingerprint for seven days; a rule that recurs within a day is not re-applied. Nothing the supervisor does is repeated against an operator's visible choice.
-6. **Nothing loses work.** Retry, re-wake, release, reconcile, raise within a limit, resume after a window, remind, apply a remembered answer, ask. Never cancel, close, delete, or reassign unasked.
-7. **Defaults are P3's behaviour.** An operator who never opens the supervisor page gets what shipped in P3 plus the new detections and questions; nothing raises a budget unasked until they set a percent.
-8. **Order prevents orphaned sentences.** The question mechanism (W2) lands before any new detector is wired into the sweep (W3), so no Needs-you sentence ever appears without its remedy.
+1. **The supervisor is an agent.** Its model is the operator's harness, its cost is on the ledger, its tools go through the same policy and audit, its trust is a preset the operator can fence. The server's intelligence is the view it offers and the bounds it enforces, not a judgement of its own.
+2. **Rules page; they do not decide.** The P3 sweep keeps its four safe, certain fixes and otherwise exists to notice and to bound. It wakes the supervisor rather than guessing.
+3. **The operator's choice is final for seven days.** A manual pause is not undone, a hand reassignment is not redone, a cancelled run is not retried. Checked in the service, refused with a sentence.
+4. **One finding per thing, in the supervisor's words.** Stored as its words, like `agent_blocked`, because an operator asked for a sentence written for them, not a code. Everything else on a row stays `code + params`.
+5. **Bounded means once and within a limit.** Per agent and task per hour for a wake, per run for a retry, per window for a budget, and a company-wide runs-per-hour cap that the sweep and Check now both respect.
+6. **Nothing it does loses work.** No hire, no fire, no task cancelled, no document deleted. It proposes those with a decision.
+7. **The skill is the judgement.** What counts as stuck or wrong, the order of remedies, and when to ask are written in a skill the operator can read and fork, not in code.
+8. **No server-side model call in P7.** Deliberately deferred, not forbidden: the first supervisor should prove whether full sessions are enough before a cheaper classifier is added.
 
 ## Open points, named rather than decided
 
-- Which channel a `question_unanswered` reminder uses when the asking agent has several (P5b): the first bound one, until someone asks for a choice.
-- A countdown for `next_check_at` as Paperclip shows: not built; "last checked" is the sentence.
+- Whether a company may have more than one supervisor (today: the sweep pages the first active `supervisor`-preset agent; a second is ignored with a log line).
+- The default `intervalSec` for a supervisor hire (15 min here; the drill's cost numbers will say whether that is right).
+- Whether `company_status` should carry the whole thread tail for tasks with an open finding, since the supervisor will read those first anyway.
