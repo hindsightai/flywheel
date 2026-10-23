@@ -262,7 +262,7 @@ Order: the answer-to-wake handoff first — it is the smallest and it closes the
 
 ## P7: the supervisor
 
-The enhancement, grown across P2–P6b and completed here.
+The enhancement, grown across P2–P6b and completed here. **Plan: `docs/superpowers/plans/2026-10-22-p7-supervisor.md` (written 2026-10-22; five workstreams: detect, resolve, remember, surfaces, the stall drill).**
 
 - **Detect:** every stall cause in the comparison table, plus the ones only visible across runs (an agent that keeps producing empty turns, a task bouncing between two agents, a question nobody answered).
 - **Explain:** one sentence per stall, in the user's words, on the task, the board, the agent, and the inbox. Never a code, never a transcript.
