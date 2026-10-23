@@ -81,6 +81,15 @@ describe("the relay in the browser image", () => {
     expect(launched.endpoint).toEqual({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1", token: "per-session-token", relayUrl: "http://browser.internal:9000", relaySessionId: "s-1", portable: true });
   });
 
+  it("marks the endpoint as a desktop when the relay says it runs in full mode, and not otherwise", async () => {
+    const full = recordedRelay({ "POST /sessions": { status: 201, body: { ...started.body, mode: "full" } } });
+    const launched = await createRelayLauncher({ url: "http://browser.internal:9000", token: TOKEN, fetchImpl: full.fetchImpl }).launch({ sessionId: "sess-1", width: 800, height: 600 });
+    expect(launched.endpoint.desktop).toBe(true);
+    const page = recordedRelay({ "POST /sessions": { status: 201, body: { ...started.body, mode: "page" } } });
+    const headless = await createRelayLauncher({ url: "http://browser.internal:9000", token: TOKEN, fetchImpl: page.fetchImpl }).launch({ sessionId: "sess-1", width: 800, height: 600 });
+    expect("desktop" in headless.endpoint).toBe(false);
+  });
+
   it("leaves the optional fields out of the request when there is nothing to say", async () => {
     const relay = recordedRelay({ "POST /sessions": started });
     await createRelayLauncher({ url: "http://browser.internal:9000", token: TOKEN, fetchImpl: relay.fetchImpl }).launch({ sessionId: "sess-1", width: 800, height: 600 });

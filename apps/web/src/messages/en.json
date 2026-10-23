@@ -3206,8 +3206,13 @@
       "profilesNoneLocal": "No saved profiles yet. Add a name below; the first browser opened with it creates it.",
       "newProfile": "New profile",
       "newProfilePlaceholder": "work",
-      "addProfile": "Add"
+      "addProfile": "Add",
+      "view": "View",
+      "viewPage": "Page",
+      "viewFull": "Full browser",
+      "viewHint": "Full browser shows the whole window, including other tabs and dialogs; it needs the full browser image."
     },
+    "fullView": "Full browser",
     "viewLost": "The live view was lost. Reconnecting…",
     "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The agent sees the page as you left it.",
     "saveLoginButton": "Save login",

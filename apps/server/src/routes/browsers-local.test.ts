@@ -37,6 +37,8 @@ function fakeChromium() {
     loginWall: false,
     /** When set, a launch waits on it before answering: a browser that takes its time to start. */
     holdLaunch: null as Promise<void> | null,
+    /** When set, every navigation fails the way a proxy that is down or a name that does not resolve does. */
+    navigateFails: false,
   };
   const launcher: BrowserLauncher = {
     kind: "local",
@@ -72,6 +74,7 @@ function fakeChromium() {
           case "DOMStorage.getDOMStorageItems": return answer({ entries: String((params.storageId as { securityOrigin: string }).securityOrigin).includes("youtube") ? [["yt-remote-device-id", "dev-1"]] : [] });
           case "Browser.getVersion": return answer({ userAgent: "Mozilla/5.0 (Macintosh) HeadlessChrome/155.0 Safari/537.36" });
           case "Page.navigate": {
+            if (state.navigateFails) throw new Error("net::ERR_PROXY_CONNECTION_FAILED");
             state.url = state.loginWall ? `${new URL(String(params.url)).origin}/login` : String(params.url);
             state.title = state.loginWall ? "Sign in" : "Example Domain";
             setTimeout(() => state.emit({ method: "Page.loadEventFired", params: {}, sessionId }), 5);
@@ -126,6 +129,7 @@ beforeEach(async () => {
   chromium.state.cookies = [];
   chromium.state.loginWall = false;
   chromium.state.holdLaunch = null;
+  chromium.state.navigateFails = false;
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -301,23 +305,31 @@ describe("the company's cap on open browsers", () => {
     expect((await call("browser_start")).status).toBe("ok");
   });
 
-  it("a cap of zero means no self-hosted browsers at all, for the person's sign-in as much as the agent, while a check browser is not counted", async () => {
+  it("a cap of zero means no self-hosted browsers at all: not the agent's, not the person's sign-in, not a check browser, and not the hourly check either", async () => {
+    // Made while the cap allows it; the creation's device probe is the one launch.
+    const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
+    expect(chromium.state.launches).toHaveLength(1);
     await setCap(0);
+    const sentence = "Acme does not allow self-hosted browsers; raise the limit in Settings.";
     const refused = await call("browser_start");
     expect(refused.status).toBe("failed");
-    expect(refused.message).toContain("Acme does not allow self-hosted browsers; raise the limit in Settings.");
-    const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
+    expect(refused.message).toContain(sentence);
     const signIn = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/sign-in`);
     expect(signIn.status).toBe(409);
-    expect((await signIn.json()).error.message).toBe("Acme does not allow self-hosted browsers; raise the limit in Settings.");
-    // The one launch so far is the device probe the identity's creation opened: a throwaway, with no row, which
-    // the cap neither counts nor refuses. The check opens another and closes it again.
-    expect(chromium.state.launches).toHaveLength(1);
+    expect((await signIn.json()).error.message).toBe(sentence);
+    // A check browser has no row and is not counted against a cap, but a cap of zero is no browsers at all: the
+    // same sentence, by hand and on the hour, and nothing is launched.
     const checked = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/check`);
-    expect(checked.status, await checked.clone().text()).toBe(200);
-    expect(chromium.state.launches).toHaveLength(2);
-    expect(chromium.state.killed).toBe(2);
+    expect(checked.status).toBe(409);
+    expect((await checked.json()).error.message).toBe(sentence);
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [created.id], maxCostUsd: null });
+    await ctx.db.update(browserIdentities).set({ lastCheckedAt: new Date(Date.now() - 48 * 3600_000) }).where(eq(browserIdentities.id, created.id));
+    expect(await ctx.services.browsers.checkDueIdentities()).toBe(0);
+    expect(chromium.state.launches).toHaveLength(1);
     expect(await list()).toHaveLength(0);
+    // A device probe is a browser too: a new login cannot be made until the cap allows one.
+    const refusedCreate = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Another", origins: ["https://example.org"] });
+    expect(refusedCreate.status).toBe(409);
   });
 });
 
@@ -408,12 +420,30 @@ describe("saved logins", () => {
     // Every check browser is closed again.
     expect(chromium.state.killed).toBeGreaterThanOrEqual(3);
 
+    // A check whose page will not load says nothing about the login: a 409 the person reads, and the status,
+    // its detail and the stamp as they were. The hourly check gets the same answer as a warning, and tries again.
+    chromium.state.loginWall = false;
+    chromium.state.url = "about:blank";
+    const before = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`)).json()).items.find((i: { id: string }) => i.id === identity.id);
+    await ctx.db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The page shows an account", lastCheckedAt: new Date(Date.now() - 2 * 3600_000) }).where(eq(browserIdentities.id, identity.id));
+    chromium.state.navigateFails = true;
+    const killedBefore = chromium.state.killed;
+    const unloadable = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`);
+    expect(unloadable.status).toBe(409);
+    expect((await unloadable.json()).error.message).toContain("The check could not load the page: net::ERR_PROXY_CONNECTION_FAILED");
+    const [kept] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, identity.id));
+    expect(kept).toMatchObject({ status: "signed_in", statusDetail: "The page shows an account" });
+    expect(Date.now() - kept!.lastCheckedAt!.getTime()).toBeGreaterThan(3600_000);
+    expect(chromium.state.killed).toBe(killedBefore + 1);
+    expect(before.status).toBe("needs_sign_in");
+    chromium.state.navigateFails = false;
+
     const gone = await ctx.request("DELETE", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}`);
     expect(gone.status).toBe(204);
     expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "STATE"))).toBeNull();
     expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "PROXY"))).toBeNull();
     expect(await identities()).toEqual([]);
-    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`)).json()).toEqual({ allowedProfileIds: [], maxCostUsd: null });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`)).json()).toEqual({ allowedProfileIds: [], maxCostUsd: null, view: "page" });
   });
 });
 
@@ -473,14 +503,19 @@ describe("the meter", () => {
 
   it("books whole minutes at the company's price, once, nothing at price zero, and the last partial minute as a whole one at close", async () => {
     const { sessionId } = (await call("browser_start", { url: "https://example.com/" })).result as { sessionId: string };
-    // Open three minutes and twenty seconds ago: the row's clock is set back, because it is the only clock the
-    // meter reads, and a sweep on the real clock then sees a browser that has been open that long.
-    await ctx.db.update(browserSessions).set({ createdAt: new Date(Date.now() - 200_000) }).where(eq(browserSessions.id, sessionId));
+    // The clock starts when the row went running, which was just now.
+    const flipped = await row(sessionId);
+    expect(flipped.billedThroughAt).not.toBeNull();
+    expect(Math.abs(flipped.billedThroughAt!.getTime() - Date.now())).toBeLessThan(5_000);
+    // Open and running three minutes and twenty seconds ago: both clocks set back, because the row's are the
+    // only clocks the meter reads, and a sweep on the real clock then sees a browser that has been open that long.
+    const opened = new Date(Date.now() - 200_000);
+    await ctx.db.update(browserSessions).set({ createdAt: opened, billedThroughAt: opened }).where(eq(browserSessions.id, sessionId));
     await due(sessionId);
     // The open-source default: price zero books nothing, and the clock does not move.
     await ctx.services.browsers.sweep();
     expect(await events()).toEqual([]);
-    expect((await row(sessionId)).billedThroughAt).toBeNull();
+    expect((await row(sessionId)).billedThroughAt!.getTime()).toBe(opened.getTime());
 
     await setPrice(5);
     await due(sessionId);
@@ -517,6 +552,48 @@ describe("the meter", () => {
     await ctx.services.browsers.sweep();
     expect(await events()).toHaveLength(2);
     expect(JSON.stringify(await (await ctx.request("GET", `/api/v1/companies/${companyId}/costs/breakdown?by=provider`)).json())).toContain("self_hosted_browser");
+  });
+
+  it("counts from the moment the row went running, not from its insert, and a row that never got there books nothing", async () => {
+    await setPrice(5);
+    const { sessionId } = (await call("browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    // Inserted ten minutes ago (a pod that took its time), running for three: three minutes are the browser's.
+    await ctx.db.update(browserSessions).set({ createdAt: new Date(Date.now() - 600_000), billedThroughAt: new Date(Date.now() - 180_000) }).where(eq(browserSessions.id, sessionId));
+    await due(sessionId);
+    await ctx.services.browsers.sweep();
+    const booked = await events();
+    expect(booked).toHaveLength(1);
+    expect(booked[0]).toMatchObject({ costCents: 15 });
+    await call("browser_end", { sessionId });
+
+    // A launch the sweep gave up on: the row sat `starting` past the grace and is closed as gone, and nothing
+    // of that time is booked, closing or not.
+    let release!: () => void;
+    chromium.state.holdLaunch = new Promise<void>((resolve) => (release = resolve));
+    const starting = call("browser_start", { url: "https://example.com/" });
+    while (chromium.state.launches.length < 2) await new Promise((r) => setTimeout(r, 5));
+    const stuck = (await ctx.db.select().from(browserSessions).where(eq(browserSessions.status, "starting")))[0]!;
+    expect(stuck.billedThroughAt).toBeNull();
+    await ctx.db.update(browserSessions).set({ createdAt: new Date(Date.now() - 20 * 60_000) }).where(eq(browserSessions.id, stuck.id));
+    await ctx.services.browsers.sweep(new Date(Date.now() + 11 * 60_000));
+    expect((await row(stuck.id)).status).toBe("closed");
+    expect((await events()).filter((e) => String(e.idempotencyKey).startsWith(`browser:${stuck.id}:`))).toEqual([]);
+    release();
+    await starting;
+  });
+
+  it("books a person's own sign-in browser to nobody: no agent, no responsible user, never the company's id in a user's column", async () => {
+    await setPrice(5);
+    const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
+    const go = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/sign-in`)).json();
+    const [session] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.taskId, go.taskId));
+    expect(session!.agentId).toBeNull();
+    await ctx.db.update(browserSessions).set({ billedThroughAt: new Date(Date.now() - 120_000) }).where(eq(browserSessions.id, session!.id));
+    await due(session!.id);
+    await ctx.services.browsers.sweep();
+    const [event] = await ctx.db.select().from(costEvents).where(eq(costEvents.companyId, companyId));
+    expect(event).toMatchObject({ agentId: null, responsibleUserId: null });
+    expect(Number(event!.costCents)).toBe(10);
   });
 });
 

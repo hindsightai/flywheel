@@ -19,6 +19,13 @@ const STDERR_TAIL = 2000;
 const START_TIMEOUT_MS = 20_000;
 /** A session is asked to stop before it is killed, so a profile's state on disk is written out. */
 const TERM_GRACE_MS = 5_000;
+/** The part boundary of a desktop frame stream; a JPEG never contains it, because it is not bytes a JPEG has. */
+const FRAME_BOUNDARY = "hindsight-frame";
+/** The most input events one POST may carry; the same cap the control plane's own route has. */
+const INPUT_BATCH_MAX = 200;
+/** One notch of a wheel, in the pixels browsers report per notch; a bigger delta is more notches, up to a few. */
+const WHEEL_NOTCH_PX = 100;
+const WHEEL_NOTCHES_MAX = 10;
 
 const json = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
@@ -31,10 +38,14 @@ const sameSecret = (given, expected) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
-/** The flags the control plane uses for a local Chromium (services/chromium.ts), plus the two a container needs. */
-export function chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs = [] }) {
+/**
+ * The flags the control plane uses for a local Chromium (services/chromium.ts), plus the two a container needs.
+ * In full mode (D8) there is no `--headless`: Chromium draws a real window on the virtual display it inherits
+ * through DISPLAY, at the top left so the display's origin is the window's.
+ */
+export function chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs = [], headless = true }) {
   return [
-    "--headless=new",
+    ...(headless ? ["--headless=new"] : ["--window-position=0,0"]),
     // The proxy's address only; its credentials are answered over CDP when the proxy challenges.
     ...(proxyServer ? [`--proxy-server=${proxyServer}`] : []),
     "--remote-debugging-port=0",
@@ -77,6 +88,172 @@ const readBody = (req, limit = 64 * 1024) =>
   });
 
 /**
+ * The X keysyms for the key names the control plane's input events carry (the web's `KeyboardEvent.key`), for
+ * `xdotool keydown`/`keyup`. A single letter or digit is its own keysym; punctuation has names; anything not
+ * here (a dead key, an IME key) is not replayed rather than guessed at. Nothing in this table starts with a dash,
+ * and nothing outside it reaches xdotool, which is what keeps a key name from being read as an option.
+ */
+const KEYSYMS = {
+  Enter: "Return",
+  Backspace: "BackSpace",
+  Tab: "Tab",
+  Escape: "Escape",
+  Delete: "Delete",
+  Insert: "Insert",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  Home: "Home",
+  End: "End",
+  PageUp: "Prior",
+  PageDown: "Next",
+  Shift: "Shift_L",
+  Control: "Control_L",
+  Alt: "Alt_L",
+  Meta: "Super_L",
+  CapsLock: "Caps_Lock",
+  ContextMenu: "Menu",
+  " ": "space",
+  "-": "minus",
+  "=": "equal",
+  ",": "comma",
+  ".": "period",
+  "/": "slash",
+  ";": "semicolon",
+  "'": "apostrophe",
+  "[": "bracketleft",
+  "]": "bracketright",
+  "\\": "backslash",
+  "`": "grave",
+};
+const keysymOf = (key) => KEYSYMS[key] ?? (/^(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2]))$/.test(key) ? key : null);
+const MOUSE_BUTTONS = { left: 1, middle: 2, right: 3 };
+/** The modifier bits the control plane's events carry (CDP's): alt 1, ctrl 2, meta 4, shift 8. Shift is in the key itself. */
+const HOLDS_SHORTCUT = 1 | 2 | 4;
+/** A whole, non-negative pixel coordinate: xdotool reads a negative number as an option. */
+const px = (n) => String(Math.max(0, Math.round(Number.isFinite(n) ? n : 0)));
+
+/**
+ * The xdotool invocations that replay a batch of the control plane's input events on the display, each an argv
+ * (without the binary). Mouse and key commands chain into one invocation, which xdotool allows and which keeps a
+ * click from being two process starts; `type` has to stand alone because it consumes every argument after it,
+ * and its text always follows `--` so text beginning with a dash is typed rather than read as an option. A
+ * printable key with no shortcut modifier is typed rather than pressed by keysym, so the character is what
+ * arrives whatever the layout; its release is still sent, which is harmless for a key xdotool never held.
+ */
+export function xdotoolCommands(events) {
+  const commands = [];
+  let chain = [];
+  const flush = () => {
+    if (chain.length) commands.push(chain);
+    chain = [];
+  };
+  for (const e of events) {
+    if (e.type === "mouse") {
+      chain.push("mousemove", px(e.x), px(e.y));
+      if (e.kind !== "move") chain.push(e.kind === "down" ? "mousedown" : "mouseup", String(MOUSE_BUTTONS[e.button] ?? 1));
+    } else if (e.type === "wheel") {
+      chain.push("mousemove", px(e.x), px(e.y));
+      for (const [delta, up, down] of [
+        [e.deltaY, 4, 5],
+        [e.deltaX, 6, 7],
+      ]) {
+        if (!delta) continue;
+        const notches = Math.max(1, Math.min(WHEEL_NOTCHES_MAX, Math.round(Math.abs(delta) / WHEEL_NOTCH_PX)));
+        chain.push("click", "--repeat", String(notches), "--delay", "0", String(delta > 0 ? down : up));
+      }
+    } else if (e.type === "key") {
+      const shortcut = ((e.modifiers ?? 0) & HOLDS_SHORTCUT) !== 0;
+      if (e.kind === "down" && e.key.length === 1 && !shortcut) {
+        flush();
+        commands.push(["type", "--delay", "0", "--", e.key]);
+        continue;
+      }
+      const keysym = keysymOf(e.key);
+      if (keysym) chain.push(e.kind === "down" ? "keydown" : "keyup", keysym);
+    } else if (e.type === "text") {
+      flush();
+      commands.push(["type", "--delay", "0", "--", e.text]);
+    }
+  }
+  flush();
+  return commands;
+}
+
+/**
+ * Splits a byte stream of back-to-back JPEGs (what `ffmpeg -f image2pipe -vcodec mjpeg` writes) into whole
+ * images, by walking the marker segments rather than searching for an end-of-image: an EOI's bytes can occur
+ * inside an embedded thumbnail, never inside scan data, so the walk is what tells a frame's end from a look-alike.
+ * Bytes before a start-of-image are dropped, so a stream joined mid-frame recovers at the next frame.
+ */
+export function createJpegSplitter(onFrame) {
+  let buf = Buffer.alloc(0);
+  // Index just past the first whole JPEG at the start of `buf`, or -1 while it is still arriving.
+  const endOfFirst = () => {
+    let pos = 2;
+    for (;;) {
+      if (pos + 2 > buf.length) return -1;
+      if (buf[pos] !== 0xff) throw new Error("not a JPEG marker");
+      const marker = buf[pos + 1];
+      if (marker === 0xd9) return pos + 2;
+      // Standalone markers carry no length: restart markers, TEM, and a fill byte before a marker.
+      if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01 || marker === 0xff) {
+        pos += marker === 0xff ? 1 : 2;
+        continue;
+      }
+      if (pos + 4 > buf.length) return -1;
+      pos += 2 + buf.readUInt16BE(pos + 2);
+      if (marker !== 0xda) continue;
+      // Start of scan: entropy-coded data follows until a marker that is neither a stuffed 0xFF00 nor a restart.
+      for (;;) {
+        const ff = buf.indexOf(0xff, pos);
+        if (ff === -1 || ff + 1 >= buf.length) return -1;
+        const next = buf[ff + 1];
+        if (next !== 0x00 && !(next >= 0xd0 && next <= 0xd7)) {
+          pos = ff;
+          break;
+        }
+        pos = ff + 2;
+      }
+    }
+  };
+  return (chunk) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    for (;;) {
+      const soi = buf.indexOf(Buffer.from([0xff, 0xd8]));
+      if (soi === -1) {
+        // Keep a trailing 0xFF: the 0xD8 may be the next chunk's first byte.
+        buf = buf.length && buf[buf.length - 1] === 0xff ? buf.subarray(buf.length - 1) : Buffer.alloc(0);
+        return;
+      }
+      if (soi > 0) buf = buf.subarray(soi);
+      let end;
+      try {
+        end = endOfFirst();
+      } catch {
+        // Not the structure of a JPEG past its start: skip this start and look for the next.
+        buf = buf.subarray(2);
+        continue;
+      }
+      if (end === -1) return;
+      onFrame(buf.subarray(0, end));
+      buf = buf.subarray(end);
+    }
+  };
+}
+
+/** Runs a command to completion; rejects with its stderr tail when it exits non-zero or cannot start. */
+const run = (spawn, binary, args, env) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"], env });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => (stderr += chunk.toString("utf8")));
+    child.on("error", (err) => reject(new Error(`${binary} could not be started: ${err.message}`)));
+    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${binary} exited with ${code ?? "a signal"}: ${stderr.slice(-STDERR_TAIL).trim()}`))));
+  });
+
+/**
  * Start Chromium and wait for its DevTools address on stderr. Resolves with the child and the loopback URL;
  * rejects with the stderr tail when Chromium exits or stays silent past the budget.
  */
@@ -114,8 +291,13 @@ const launch = ({ spawn, binary, args, env, startTimeoutMs }) =>
   });
 
 /**
- * The relay. `spawn` is injectable so the test runs it against a fake Chromium; `log` takes one line.
- * `listen()` answers the bound port (0 asks the OS), `close()` ends every session and the server.
+ * The relay. `spawn` is injectable so the test runs it against a fake Chromium (and, in full mode, a fake ffmpeg
+ * and xdotool); `log` takes one line. `listen()` answers the bound port (0 asks the OS), `close()` ends every
+ * session and the server.
+ *
+ * `mode` is `page` (headless Chromium, the page view over CDP) or `full` (D8: a windowed Chromium on the
+ * virtual display at `display`, whose whole screen the desktop routes stream and drive). `displaySize` is the
+ * Xvfb screen the entrypoint started, which is what ffmpeg grabs.
  */
 export function createRelay({
   port = 9222,
@@ -129,8 +311,16 @@ export function createRelay({
   extraArgs = [],
   env = process.env,
   log = (line) => console.error(line),
+  mode = "page",
+  display = ":99",
+  displaySize = "1600x1000",
+  ffmpegPath = "ffmpeg",
+  xdotoolPath = "xdotool",
 }) {
   if (!token) throw new Error("the relay needs a token");
+  if (mode !== "page" && mode !== "full") throw new Error(`the relay's mode is page or full, not ${mode}`);
+  const [displayWidth, displayHeight] = displaySize.split("x").map(Number);
+  if (mode === "full" && !(Number.isInteger(displayWidth) && Number.isInteger(displayHeight) && displayWidth > 0 && displayHeight > 0)) throw new Error(`the display size is WxH in pixels, not ${displaySize}`);
   const sessions = new Map();
 
   const authorized = (req) => {
@@ -170,6 +360,7 @@ export function createRelay({
     if (!sessions.delete(session.id)) return;
     clearTimeout(session.idleTimer);
     for (const socket of session.sockets) socket.destroy();
+    for (const stream of session.streams) stream.destroy();
     log(`session ${session.id} closed: ${why}`);
     await stop(session);
     // A profile is the point of a profile; a throwaway session's directory is not.
@@ -178,7 +369,8 @@ export function createRelay({
 
   const renewIdle = (session) => {
     clearTimeout(session.idleTimer);
-    if (session.sockets.size > 0) return;
+    // A DevTools socket or a desktop frame stream: either is somebody there.
+    if (session.sockets.size > 0 || session.streams.size > 0) return;
     session.idleTimer = setTimeout(() => void remove(session, `idle for ${idleMs} ms`), idleMs);
     session.idleTimer.unref?.();
   };
@@ -213,6 +405,12 @@ export function createRelay({
       json(res, 409, { error: `session ${id} already exists` });
       return;
     }
+    // One display, one window on it: a second full-mode session would draw over the first and both would be
+    // streamed as one picture. A pod is one browser anyway; a compose relay in full mode is told.
+    if (mode === "full" && sessions.size > 0) {
+      json(res, 409, { error: "the full browser image runs one session at a time: its display is one window" });
+      return;
+    }
     const isProfile = profileId !== undefined;
     const userDataDir = isProfile ? join(dataDir, "profiles", profileId) : join(dataDir, "sessions", id);
     // The row is in the map before Chromium starts so a second POST with the same id is a 409, not a second Chromium.
@@ -224,6 +422,7 @@ export function createRelay({
       isProfile,
       userDataDir,
       sockets: new Set(),
+      streams: new Set(),
       child: null,
       devtoolsUrl: null,
       exited: false,
@@ -237,7 +436,7 @@ export function createRelay({
         const { child, devtoolsUrl } = await launch({
           spawn,
           binary: chromiumPath,
-          args: chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs }),
+          args: chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs, headless: mode !== "full" }),
           env: { ...env, HOME: env.HOME ?? "/" },
           startTimeoutMs,
         });
@@ -267,7 +466,71 @@ export function createRelay({
     const scheme = req.headers["x-forwarded-proto"] === "https" ? "wss" : "ws";
     const hostHeader = req.headers.host ?? `127.0.0.1:${server.address()?.port ?? port}`;
     log(`session ${id} started${isProfile ? ` on profile ${profileId}` : ""}`);
-    json(res, 201, { id, wsUrl: `${scheme}://${hostHeader}/sessions/${id}/devtools`, token: session.token });
+    // `mode` tells the control plane whether the desktop routes exist here, which is what its endpoint's
+    // `desktop` flag is.
+    json(res, 201, { id, wsUrl: `${scheme}://${hostHeader}/sessions/${id}/devtools`, token: session.token, mode });
+  };
+
+  /**
+   * The whole display as a stream of JPEG parts (D8): one ffmpeg per watcher, grabbing the X display at a few
+   * frames a second, its output split into images and written as `multipart/x-mixed-replace`. Ended with the
+   * response: a watcher who leaves takes their ffmpeg with them.
+   */
+  const streamDesktop = (session, res) => {
+    const child = spawn(ffmpegPath, ["-loglevel", "error", "-f", "x11grab", "-framerate", "5", "-video_size", `${displayWidth}x${displayHeight}`, "-i", display, "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "-"], { stdio: ["ignore", "pipe", "pipe"], env });
+    let stderr = "";
+    let ended = false;
+    res.writeHead(200, { "content-type": `multipart/x-mixed-replace; boundary=${FRAME_BOUNDARY}`, "cache-control": "no-store" });
+    // Out now, not with the first frame: the watcher's request resolves on the headers, and a display that has
+    // nothing to show yet is still a stream that opened.
+    res.flushHeaders();
+    const split = createJpegSplitter((frame) => {
+      if (ended) return;
+      res.write(`--${FRAME_BOUNDARY}\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`);
+      res.write(frame);
+      res.write("\r\n");
+    });
+    child.stdout?.on("data", split);
+    child.stderr?.on("data", (chunk) => (stderr += chunk.toString("utf8")));
+    const finish = (why) => {
+      if (ended) return;
+      ended = true;
+      session.streams.delete(res);
+      renewIdle(session);
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Already gone.
+      }
+      if (why) log(`session ${session.id} desktop stream ended: ${why}`);
+      res.end();
+    };
+    child.on("exit", (code) => finish(code === 0 || code === null ? "" : `ffmpeg exited with ${code}: ${stderr.slice(-STDERR_TAIL).trim()}`));
+    child.on("error", (err) => finish(`ffmpeg could not be started: ${err.message}`));
+    res.on("close", () => finish(""));
+    session.streams.add(res);
+    clearTimeout(session.idleTimer);
+    session.lastSeenAt = new Date().toISOString();
+  };
+
+  /** The person's mouse and keyboard on the display (D8), replayed with xdotool in the order they came. */
+  const replayDesktopInput = async (session, req, res) => {
+    let body;
+    try {
+      body = JSON.parse((await readBody(req)) || "{}");
+    } catch (err) {
+      json(res, 400, { error: `the body is not JSON: ${err.message}` });
+      return;
+    }
+    const events = Array.isArray(body) ? body : body?.events;
+    if (!Array.isArray(events) || events.length === 0 || events.length > INPUT_BATCH_MAX || !events.every((e) => e && typeof e === "object" && ["mouse", "wheel", "key", "text"].includes(e.type))) {
+      json(res, 400, { error: `events is an array of 1 to ${INPUT_BATCH_MAX} mouse, wheel, key or text events` });
+      return;
+    }
+    for (const argv of xdotoolCommands(events)) await run(spawn, xdotoolPath, argv, env);
+    session.lastSeenAt = new Date().toISOString();
+    res.writeHead(204);
+    res.end();
   };
 
   const server = createServer((req, res) => {
@@ -281,7 +544,7 @@ export function createRelay({
   const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://relay");
     if (req.method === "GET" && url.pathname === "/healthz") {
-      json(res, 200, { ok: true, sessions: sessions.size });
+      json(res, 200, { ok: true, sessions: sessions.size, mode });
       return;
     }
     if (!authorized(req)) {
@@ -297,6 +560,21 @@ export function createRelay({
       // A relay that has kept none yet has no directory, and that is an empty list.
       const entries = await readdir(join(dataDir, "profiles"), { withFileTypes: true }).catch(() => []);
       json(res, 200, { profiles: entries.filter((e) => e.isDirectory()).map((e) => e.name).sort() });
+      return;
+    }
+    const desktop = url.pathname.match(/^\/sessions\/([^/]+)\/desktop\/(frames|input)$/);
+    if (desktop && ((desktop[2] === "frames" && req.method === "GET") || (desktop[2] === "input" && req.method === "POST"))) {
+      if (mode !== "full") {
+        json(res, 409, { error: "This relay runs the page view only; the full browser view needs the full browser image (HOS_BROWSER_MODE=full)" });
+        return;
+      }
+      const session = sessions.get(desktop[1]);
+      if (!session || !session.devtoolsUrl) {
+        json(res, 404, { error: `no session ${desktop[1]}` });
+        return;
+      }
+      if (desktop[2] === "frames") streamDesktop(session, res);
+      else await replayDesktopInput(session, req, res);
       return;
     }
     const match = url.pathname.match(/^\/sessions\/([^/]+)$/);
@@ -411,9 +689,13 @@ async function main() {
     extraArgs: env.HOS_CHROMIUM_NO_SANDBOX === "1" ? ["--no-sandbox"] : [],
     // Chromium reads its token-free environment; the relay token stays with this process.
     env: Object.fromEntries(Object.entries(env).filter(([key]) => key !== "HOS_RELAY_TOKEN")),
+    // The entrypoint started the display at this size and exported DISPLAY before this process began (D8).
+    mode: env.HOS_BROWSER_MODE === "full" ? "full" : "page",
+    display: env.DISPLAY ?? ":99",
+    displaySize: env.HOS_DISPLAY_SIZE ?? "1600x1000",
   });
   const { port } = await relay.listen();
-  console.error(`hindsight-browser relay listening on ${port}`);
+  console.error(`hindsight-browser relay listening on ${port} (${env.HOS_BROWSER_MODE === "full" ? "full" : "page"} mode)`);
   // Node as PID 1 gets no default signal dispositions, so a stop from Docker or Kubernetes reaches the sessions here.
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, () => {

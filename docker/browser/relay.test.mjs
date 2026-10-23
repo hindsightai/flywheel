@@ -10,9 +10,26 @@ import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { createRelay, chromiumArgs } from "./relay.mjs";
+import { createRelay, chromiumArgs, createJpegSplitter, xdotoolCommands } from "./relay.mjs";
 
 const RELAY_TOKEN = "relay-secret";
+
+/**
+ * A baseline JPEG the size of a postage stamp, by hand: SOI, an APP0 whose payload carries the bytes of an EOI
+ * (as an embedded thumbnail would), a SOF0 with the given size, a SOS whose scan data has a stuffed 0xFF00 and
+ * a restart marker, then the real EOI. What ffmpeg writes is the same shape with a picture in it.
+ */
+function jpeg(width, height) {
+  const u16 = (n) => [n >> 8, n & 0xff];
+  return Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xe0, ...u16(8), 0xff, 0xd9, 0xff, 0xd8, 0x00, 0x00,
+    0xff, 0xc0, ...u16(17), 0x08, ...u16(height), ...u16(width), 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xff, 0xda, ...u16(12), 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00,
+    0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a,
+    0xff, 0xd9,
+  ]);
+}
 
 /** Answers the WebSocket handshake with a 101 and then echoes bytes; records each request head it saw. */
 async function fakeDevTools() {
@@ -45,6 +62,7 @@ function fakeChild() {
   const child = new EventEmitter();
   child.pid = 4242;
   child.stderr = new PassThrough();
+  child.stdout = new PassThrough();
   child.killed = false;
   child.signals = [];
   child.kill = (signal) => {
@@ -60,8 +78,16 @@ async function setup(options = {}) {
   const devtools = await fakeDevTools();
   const dataDir = mkdtempSync(join(tmpdir(), "hos-relay-"));
   const spawned = [];
+  /** What the fake xdotool and ffmpeg were asked, by binary; the fake Chromium is `spawned`. */
+  const tools = [];
   const spawn = (binary, args, spawnOptions) => {
     const child = fakeChild();
+    if (binary === "xdotool" || binary === "ffmpeg") {
+      tools.push({ binary, args, child });
+      // xdotool is over at once; ffmpeg runs until it is killed, writing what the test feeds its stdout.
+      if (binary === "xdotool") setImmediate(() => child.emit("exit", options.xdotoolFails ? 1 : 0, null));
+      return child;
+    }
     spawned.push({ binary, args, spawnOptions, child });
     setImmediate(() => {
       if (options.failToStart) {
@@ -73,7 +99,7 @@ async function setup(options = {}) {
     });
     return child;
   };
-  const relay = createRelay({ port: 0, host: "127.0.0.1", token: RELAY_TOKEN, chromiumPath: "/fake/chromium", dataDir, spawn, idleMs: options.idleMs ?? 60_000, startTimeoutMs: 2_000, log: () => {} });
+  const relay = createRelay({ port: 0, host: "127.0.0.1", token: RELAY_TOKEN, chromiumPath: "/fake/chromium", dataDir, spawn, idleMs: options.idleMs ?? 60_000, startTimeoutMs: 2_000, log: () => {}, mode: options.mode ?? "page", displaySize: "1600x1000", display: ":99" });
   const { port } = await relay.listen();
   const base = `http://127.0.0.1:${port}`;
   const call = (method, path, body, headers = {}) =>
@@ -86,7 +112,7 @@ async function setup(options = {}) {
     await relay.close();
     await devtools.close();
   };
-  return { relay, devtools, dataDir, spawned, port, base, call, teardown };
+  return { relay, devtools, dataDir, spawned, tools, port, base, call, teardown };
 }
 
 /** Opens the upgrade on the relay as raw TCP and resolves once the 101 has arrived. */
@@ -123,8 +149,8 @@ test("every route but healthz wants the relay bearer", async () => {
   try {
     const health = await fetch(`${t.base}/healthz`);
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { ok: true, sessions: 0 });
-    for (const [method, path] of [["POST", "/sessions"], ["DELETE", "/sessions/a"], ["GET", "/profiles"]]) {
+    assert.deepEqual(await health.json(), { ok: true, sessions: 0, mode: "page" });
+    for (const [method, path] of [["POST", "/sessions"], ["DELETE", "/sessions/a"], ["GET", "/profiles"], ["GET", "/sessions/a/desktop/frames"], ["POST", "/sessions/a/desktop/input"]]) {
       const res = await fetch(`${t.base}${path}`, { method });
       assert.equal(res.status, 401, `${method} ${path}`);
       assert.ok((await res.json()).error);
@@ -146,7 +172,8 @@ test("POST /sessions starts Chromium with the control plane's flags and answers 
     assert.match(body.id, /^[0-9a-f-]{36}$/);
     assert.equal(body.wsUrl, `ws://127.0.0.1:${t.port}/sessions/${body.id}/devtools`);
     assert.match(body.token, /^[A-Za-z0-9_-]{32}$/);
-    assert.deepEqual(Object.keys(body).sort(), ["id", "token", "wsUrl"]);
+    assert.equal(body.mode, "page");
+    assert.deepEqual(Object.keys(body).sort(), ["id", "mode", "token", "wsUrl"]);
 
     const { binary, args, spawnOptions } = t.spawned[0];
     assert.equal(binary, "/fake/chromium");
@@ -335,6 +362,208 @@ test("a session nobody is connected to is killed after idleMs; an open socket ke
   } finally {
     await t.teardown();
   }
+});
+
+test("in page mode the desktop routes are a 409 with a sentence, not a 404", async () => {
+  const t = await setup();
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "p", width: 1, height: 1 })).json();
+    const frames = await t.call("GET", `/sessions/${id}/desktop/frames`);
+    assert.equal(frames.status, 409);
+    assert.match((await frames.json()).error, /full browser image/);
+    const input = await t.call("POST", `/sessions/${id}/desktop/input`, { events: [{ type: "text", text: "x" }] });
+    assert.equal(input.status, 409);
+    assert.equal(t.tools.length, 0);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: Chromium gets a window on the display rather than --headless, the session says so, and a second session is refused", async () => {
+  const t = await setup({ mode: "full" });
+  try {
+    assert.deepEqual(await (await fetch(`${t.base}/healthz`)).json(), { ok: true, sessions: 0, mode: "full" });
+    const res = await t.call("POST", "/sessions", { id: "f", width: 1280, height: 800 });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.mode, "full");
+    const { args } = t.spawned[0];
+    assert.ok(!args.some((a) => a.startsWith("--headless")), "no headless flag");
+    assert.equal(args[0], "--window-position=0,0");
+    assert.ok(args.includes("--window-size=1280,800"));
+    assert.ok(args.includes("--remote-debugging-port=0"), "the DevTools pipe is unchanged");
+    const second = await t.call("POST", "/sessions", { id: "g", width: 1, height: 1 });
+    assert.equal(second.status, 409);
+    assert.match((await second.json()).error, /one session at a time/);
+    assert.equal(t.spawned.length, 1);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: the frames route grabs the display with ffmpeg, answers its JPEGs as multipart parts, and kills ffmpeg when the watcher leaves", async () => {
+  const t = await setup({ mode: "full" });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    assert.equal((await t.call("GET", "/sessions/nope/desktop/frames")).status, 404);
+    const controller = new AbortController();
+    const res = await fetch(`${t.base}/sessions/${id}/desktop/frames`, { headers: { authorization: `Bearer ${RELAY_TOKEN}` }, signal: controller.signal });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "multipart/x-mixed-replace; boundary=hindsight-frame");
+    const ffmpeg = t.tools.find((tool) => tool.binary === "ffmpeg");
+    assert.ok(ffmpeg, "one ffmpeg per watcher");
+    assert.deepEqual(ffmpeg.args, ["-loglevel", "error", "-f", "x11grab", "-framerate", "5", "-video_size", "1600x1000", "-i", ":99", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "-"]);
+    // Two frames, the second arriving in two pieces, as a pipe delivers them.
+    const first = jpeg(1600, 1000);
+    const second = jpeg(800, 500);
+    ffmpeg.child.stdout.write(Buffer.concat([first, second.subarray(0, 20)]));
+    setImmediate(() => ffmpeg.child.stdout.write(second.subarray(20)));
+    const reader = res.body.getReader();
+    let got = Buffer.alloc(0);
+    const partsIn = (buf) => buf.toString("latin1").split("--hindsight-frame\r\n").length - 1;
+    while (partsIn(got) < 2 || !got.subarray(got.length - 4).equals(Buffer.from([0xff, 0xd9, 0x0d, 0x0a]))) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      got = Buffer.concat([got, Buffer.from(value)]);
+    }
+    const expected = Buffer.concat([Buffer.from(`--hindsight-frame\r\ncontent-type: image/jpeg\r\ncontent-length: ${first.length}\r\n\r\n`), first, Buffer.from("\r\n"), Buffer.from(`--hindsight-frame\r\ncontent-type: image/jpeg\r\ncontent-length: ${second.length}\r\n\r\n`), second, Buffer.from("\r\n")]);
+    assert.ok(got.equals(expected), "the parts are the JPEGs, whole, with their lengths");
+    assert.deepEqual(ffmpeg.child.signals, []);
+    // The watcher goes: their ffmpeg is ended with them, and the session is idle again.
+    controller.abort();
+    await sleep(50);
+    assert.deepEqual(ffmpeg.child.signals, ["SIGTERM"]);
+    assert.equal(t.relay.sessions().length, 1);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: a frame stream holds the session open the way a DevTools socket does", async () => {
+  const t = await setup({ mode: "full", idleMs: 80 });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    const controller = new AbortController();
+    await fetch(`${t.base}/sessions/${id}/desktop/frames`, { headers: { authorization: `Bearer ${RELAY_TOKEN}` }, signal: controller.signal });
+    await sleep(160);
+    assert.equal(t.relay.sessions().length, 1, "a watcher holds the session");
+    controller.abort();
+    await sleep(160);
+    assert.equal(t.relay.sessions().length, 0, "the timer restarts when the watcher leaves");
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: the input route replays the batch with xdotool in order and answers 204; a bad batch is a 400 that runs nothing", async () => {
+  const t = await setup({ mode: "full" });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    const events = [
+      { type: "mouse", kind: "move", x: 10.4, y: 20.6 },
+      { type: "mouse", kind: "down", x: 10, y: 20, button: "left" },
+      { type: "mouse", kind: "up", x: 10, y: 20, button: "left" },
+      { type: "text", text: "-rf hello" },
+      { type: "key", kind: "down", key: "Enter", code: "Enter", modifiers: 0 },
+      { type: "key", kind: "up", key: "Enter", code: "Enter", modifiers: 0 },
+    ];
+    const res = await t.call("POST", `/sessions/${id}/desktop/input`, { events });
+    assert.equal(res.status, 204);
+    const ran = t.tools.filter((tool) => tool.binary === "xdotool").map((tool) => tool.args);
+    assert.deepEqual(ran, [
+      ["mousemove", "10", "21", "mousemove", "10", "20", "mousedown", "1", "mousemove", "10", "20", "mouseup", "1"],
+      ["type", "--delay", "0", "--", "-rf hello"],
+      ["keydown", "Return", "keyup", "Return"],
+    ]);
+    // A bare array is the same batch.
+    assert.equal((await t.call("POST", `/sessions/${id}/desktop/input`, [{ type: "text", text: "a" }])).status, 204);
+    assert.equal(t.tools.filter((tool) => tool.binary === "xdotool").length, 4);
+    for (const bad of [{ events: [] }, { events: "x" }, { events: [{ type: "dance" }] }, { events: Array.from({ length: 201 }, () => ({ type: "text", text: "a" })) }]) {
+      assert.equal((await t.call("POST", `/sessions/${id}/desktop/input`, bad)).status, 400);
+    }
+    assert.equal(t.tools.filter((tool) => tool.binary === "xdotool").length, 4, "nothing ran for a refused batch");
+    assert.equal((await t.call("POST", "/sessions/nope/desktop/input", { events })).status, 404);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: an xdotool that fails is a 500 with a sentence, and the relay stays up", async () => {
+  const t = await setup({ mode: "full", xdotoolFails: true });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    const res = await t.call("POST", `/sessions/${id}/desktop/input`, { events: [{ type: "text", text: "a" }] });
+    assert.equal(res.status, 500);
+    assert.equal((await fetch(`${t.base}/healthz`)).status, 200);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("xdotoolCommands maps the control plane's events to xdotool: the key names, the buttons, the wheel, the dash guard, and what it refuses to guess", () => {
+  // Named keys to keysyms; a printable key with no shortcut modifier is typed; with ctrl it is a keysym press.
+  assert.deepEqual(
+    xdotoolCommands([
+      { type: "key", kind: "down", key: "ArrowLeft", code: "ArrowLeft" },
+      { type: "key", kind: "up", key: "ArrowLeft", code: "ArrowLeft" },
+      { type: "key", kind: "down", key: "Backspace", code: "Backspace" },
+      { type: "key", kind: "down", key: "Tab", code: "Tab" },
+      { type: "key", kind: "down", key: "Escape", code: "Escape" },
+      { type: "key", kind: "down", key: "PageDown", code: "PageDown" },
+      { type: "key", kind: "down", key: " ", code: "Space", modifiers: 2 },
+      { type: "key", kind: "down", key: "Control", code: "ControlLeft" },
+      { type: "key", kind: "down", key: "a", code: "KeyA", modifiers: 2 },
+      { type: "key", kind: "up", key: "a", code: "KeyA", modifiers: 2 },
+      { type: "key", kind: "up", key: "Control", code: "ControlLeft" },
+    ]),
+    [["keydown", "Left", "keyup", "Left", "keydown", "BackSpace", "keydown", "Tab", "keydown", "Escape", "keydown", "Next", "keydown", "space", "keydown", "Control_L", "keydown", "a", "keyup", "a", "keyup", "Control_L"]],
+  );
+  // Typed characters each stand alone behind `--`, including a dash and a space; their release presses nothing new.
+  assert.deepEqual(
+    xdotoolCommands([
+      { type: "key", kind: "down", key: "-", code: "Minus" },
+      { type: "key", kind: "up", key: "-", code: "Minus" },
+      { type: "key", kind: "down", key: "A", code: "KeyA", modifiers: 8 },
+      { type: "key", kind: "up", key: "A", code: "KeyA", modifiers: 8 },
+      { type: "text", text: "--help" },
+    ]),
+    [["type", "--delay", "0", "--", "-"], ["keyup", "minus"], ["type", "--delay", "0", "--", "A"], ["keyup", "A"], ["type", "--delay", "0", "--", "--help"]],
+  );
+  // The wheel is notches of buttons 4/5 (and 6/7 sideways); a negative coordinate is clamped, never an option.
+  assert.deepEqual(
+    xdotoolCommands([
+      { type: "wheel", x: -5, y: 7, deltaX: 0, deltaY: 240 },
+      { type: "wheel", x: 1, y: 1, deltaX: -50, deltaY: -3000 },
+      { type: "mouse", kind: "down", x: 3, y: 4, button: "right" },
+      { type: "mouse", kind: "up", x: 3, y: 4, button: "middle" },
+    ]),
+    [["mousemove", "0", "7", "click", "--repeat", "2", "--delay", "0", "5", "mousemove", "1", "1", "click", "--repeat", "10", "--delay", "0", "4", "click", "--repeat", "1", "--delay", "0", "6", "mousemove", "3", "4", "mousedown", "3", "mousemove", "3", "4", "mouseup", "2"]],
+  );
+  // A key with no keysym here (a dead key, something made up) is dropped rather than passed through to xdotool.
+  assert.deepEqual(xdotoolCommands([{ type: "key", kind: "down", key: "Dead", code: "Quote" }, { type: "key", kind: "down", key: "--version", code: "" }]), []);
+  assert.deepEqual(xdotoolCommands([]), []);
+});
+
+test("createJpegSplitter cuts a stream of JPEGs on their real ends, not on an EOI inside a segment, and recovers from bytes before a start", () => {
+  const frames = [];
+  const push = createJpegSplitter((frame) => frames.push(Buffer.from(frame)));
+  const a = jpeg(1600, 1000);
+  const b = jpeg(640, 480);
+  // Garbage, then a whole frame and the first byte of the next, then the rest one byte at a time.
+  push(Buffer.concat([Buffer.from([0x00, 0xff]), a, b.subarray(0, 1)]));
+  assert.equal(frames.length, 1);
+  assert.ok(frames[0].equals(a));
+  for (let i = 1; i < b.length; i++) push(b.subarray(i, i + 1));
+  assert.equal(frames.length, 2);
+  assert.ok(frames[1].equals(b));
+  // Two frames in one chunk.
+  push(Buffer.concat([a, b]));
+  assert.equal(frames.length, 4);
+  assert.ok(frames[2].equals(a) && frames[3].equals(b));
+  // A start of image followed by something that is not a JPEG is skipped, and the next real frame still comes out.
+  push(Buffer.concat([Buffer.from([0xff, 0xd8, 0x12, 0x34, 0x56, 0x78]), a]));
+  assert.equal(frames.length, 5);
+  assert.ok(frames[4].equals(a));
 });
 
 test("close() ends every session", async () => {

@@ -569,10 +569,11 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * what makes the pool exclusive: every replica runs the `browser-pools` phase against the same list, and
    * random names would let N replicas each fill the same gap. A slot name that already exists is a 409, which is
    * another replica's sweep having got there first and not an error. Twelve hex characters keep the name a DNS
-   * label with room for twenty slots; two environments sharing a prefix would collide on names, and the odds of
-   * that are the odds of a 48-bit collision among a handful of environments.
+   * label with room for twenty slots; they are the id's last twelve, because an environment id is a UUIDv7
+   * whose first twelve are its millisecond of creation, which two environments made in one request share. The
+   * last twelve are random, and two environments sharing them is a 48-bit collision among a handful of rows.
    */
-  const poolPodPrefix = (environmentId: string): string => `hos-browser-pool-${environmentId.replace(/-/g, "").slice(0, 12)}-`;
+  const poolPodPrefix = (environmentId: string): string => `hos-browser-pool-${environmentId.replace(/-/g, "").slice(-12)}-`;
   const poolPodName = (environmentId: string, slot: number): string => `${poolPodPrefix(environmentId)}${slot}`;
   /** The slot a pool pod's name says it fills, or null for a pod from before slots were named, which the sweep retires. */
   const poolSlotOf = (environmentId: string, name: string): number | null => {

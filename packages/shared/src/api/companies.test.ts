@@ -51,6 +51,12 @@ describe("ProxyUrl and BrowserEgressPut", () => {
   it("takes http, https and socks5 with or without credentials and a port, and nothing else", () => {
     for (const ok of ["http://gateway.example.net:3128", "https://gateway.example.net", "socks5://user:pass@10.0.0.5:1080", "http://proxy-user:proxy-pass@egress.example.net:8080", "http://gateway.example.net:3128/"]) expect(ProxyUrl.safeParse(ok).success, ok).toBe(true);
     for (const bad of ["gateway.example.net:3128", "ftp://gateway.example.net", "socks4://gateway.example.net", "http://", "http://gateway.example.net/path", "http://gateway.example.net?x=1", "", "not a url"]) expect(ProxyUrl.safeParse(bad).success, bad).toBe(false);
+  });
+
+  it("refuses what the shape allows but the URL parser does not, so a launch never meets an address it cannot read", () => {
+    for (const bad of ["http://host:99999", "http://user:p#x@host", "http://host%20x", "http://user:p@ss@host"]) expect(ProxyUrl.safeParse(bad).success, bad).toBe(false);
+    // Percent-encoded credentials are how a password with an @ in it is written, and they parse.
+    expect(ProxyUrl.parse("http://user:pa%40ss@gateway.example.net:3128")).toBe("http://user:pa%40ss@gateway.example.net:3128");
     expect(BrowserEgressPut.parse({ proxyUrl: null })).toEqual({ proxyUrl: null });
     expect(BrowserEgressPut.parse({ proxyUrl: " http://gateway.example.net:3128 " })).toEqual({ proxyUrl: "http://gateway.example.net:3128" });
     expect(BrowserEgressPut.safeParse({}).success).toBe(false);

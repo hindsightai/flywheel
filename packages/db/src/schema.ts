@@ -4709,7 +4709,16 @@ export const browserSessions = hos.table(
     endpointRef: text("endpoint_ref"),
     /** True when another replica could attach to the endpoint: a relay, a pod. A loopback Chromium is not. */
     portable: boolean("portable").notNull().default(false),
-    /** How far the self-hosted session's time has been booked to the ledger (D7); null until the first minute. */
+    /**
+     * True when the browser runs in the full image (P4b D8): its relay can stream the whole virtual display and
+     * replay input on it, so a connection set to the full view can be served it. Copied from the endpoint at
+     * launch, like `launcher` and `portable`, so the list and the stream read it without opening the vault.
+     */
+    desktop: boolean("desktop").notNull().default(false),
+    /**
+     * How far the self-hosted session's time has been booked to the ledger (D7). Set to the moment the row went
+     * `running`, so a row's time `starting` — a pod being made, a launch that died — is never charged.
+     */
     billedThroughAt: tz("billed_through_at"),
     /**
      * Sweeps in a row that could not attach to the session's endpoint. On the row and not in a process's memory,
@@ -4791,6 +4800,8 @@ export const browserSettings = hos.table("browser_settings", {
   companyId: companyId(),
   allowedProfileIds: jsonb("allowed_profile_ids").$type<string[]>().notNull().default([]),
   maxCostUsd: text("max_cost_usd"),
+  /** `page` or `full` (D8): which live view the tab shows for this connection's self-hosted browsers, where the image allows it. */
+  view: text("view").notNull().default("page"),
   updatedAt: updatedAt(),
 });
 

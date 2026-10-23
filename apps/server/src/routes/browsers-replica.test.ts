@@ -87,23 +87,47 @@ function fakeChromium(name: string) {
   return { state, connect };
 }
 
-/** The relay as the first instance's launcher sees it: a portable endpoint with the pod's own relay token. */
-const launches = { count: 0, killed: 0 };
+/** The relay as the first instance's launcher sees it: a portable endpoint with the pod's own relay token; a desktop one when the relay runs the full image. */
+const launches = { count: 0, killed: 0, desktop: false };
 const relayLauncher: BrowserLauncher = {
   kind: "relay",
   async launch() {
     launches.count += 1;
     return {
-      endpoint: { launcher: "relay", wsUrl: `ws://browser.internal:9000/sessions/s-1/devtools`, token: SESSION_TOKEN, relayUrl: RELAY_URL, relaySessionId: "s-1", relayToken: RELAY_TOKEN, portable: true },
+      endpoint: { launcher: "relay", wsUrl: `ws://browser.internal:9000/sessions/s-1/devtools`, token: SESSION_TOKEN, relayUrl: RELAY_URL, relaySessionId: "s-1", relayToken: RELAY_TOKEN, ...(launches.desktop ? { desktop: true } : {}), portable: true },
       kill: async () => void (launches.killed += 1),
     };
   },
 };
-/** The relay as the second instance reaches it, with no launcher of its own: every call recorded. */
-const relayCalls: Array<{ method: string; url: string; authorization: string | undefined }> = [];
+/** A baseline JPEG by hand, the size given in its frame header: what the full image's relay streams, minus the picture. */
+function jpeg(width: number, height: number): Buffer {
+  const u16 = (n: number) => [n >> 8, n & 0xff];
+  return Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...u16(8), 0xff, 0xd9, 0xff, 0xd8, 0x00, 0x00, 0xff, 0xc0, ...u16(17), 0x08, ...u16(height), ...u16(width), 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xda, ...u16(12), 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a, 0xff, 0xd9]);
+}
+const DESKTOP_FRAMES = [jpeg(1600, 1000), jpeg(1600, 1000)];
+const multipart = (frames: Buffer[]) => Buffer.concat(frames.flatMap((frame) => [Buffer.from(`--hindsight-frame\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`), frame, Buffer.from("\r\n")]));
+/** The relay as the second instance reaches it, with no launcher of its own: every call recorded; the desktop routes answered the way the full image's relay does. */
+const relayCalls: Array<{ method: string; url: string; authorization: string | undefined; body?: unknown }> = [];
 const relayFetch: RelayFetch = async (url, init = {}) => {
   const headers = (init.headers ?? {}) as Record<string, string>;
-  relayCalls.push({ method: (init.method ?? "GET").toUpperCase(), url, authorization: headers.authorization });
+  const method = (init.method ?? "GET").toUpperCase();
+  relayCalls.push({ method, url, authorization: headers.authorization, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
+  if (url.endsWith("/desktop/frames")) {
+    // Two frames a little apart — the SSE route forwards only the newest it holds, so two in one chunk would
+    // reach the tab as one — the second split as a pipe would split it, then a stream that stays open until
+    // the watcher goes.
+    const bytes = multipart(DESKTOP_FRAMES);
+    const firstPart = multipart(DESKTOP_FRAMES.slice(0, 1)).length;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, firstPart));
+        setTimeout(() => controller.enqueue(bytes.subarray(firstPart, firstPart + 70)), 150);
+        setTimeout(() => controller.enqueue(bytes.subarray(firstPart + 70)), 160);
+        init.signal?.addEventListener("abort", () => controller.close());
+      },
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "multipart/x-mixed-replace; boundary=hindsight-frame" } });
+  }
   return new Response(null, { status: 204 });
 };
 /** Every line either host logs, so the test can read them for a token. */
@@ -144,6 +168,7 @@ beforeEach(async () => {
   second.state.refuse = false;
   launches.count = 0;
   launches.killed = 0;
+  launches.desktop = false;
   companyId = (await createCompany(one)).id;
   const res = await one.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -286,6 +311,78 @@ describe("a browser the sweep cannot reach", () => {
     const [lease] = await one.db.select().from(environmentLeases).where(eq(environmentLeases.id, closed.environmentLeaseId!));
     expect(lease!.status).toBe("released");
     expect(logLines.join("\n")).not.toContain(RELAY_TOKEN);
+  });
+});
+
+/** D8: the full browser is the relay's stream of the whole display and its input route, relayed by whichever replica serves the tab. */
+describe("the full browser view", () => {
+  const settings = (view: "page" | "full") => one.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [], maxCostUsd: null, view });
+  const readFrames = async (ctx: TestContext, browserId: string, count: number) => {
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browserId}/stream`);
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    let text = "";
+    while (text.split("event: frame").length - 1 < count) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    await reader.cancel();
+    return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as { data: string; width: number; height: number });
+  };
+
+  it("streams the display's frames and relays the person's input to the relay, from a replica that holds no handle, when the connection asks for it and the browser runs in the full image", async () => {
+    launches.desktop = true;
+    expect((await settings("full")).status).toBe(200);
+    const started = await callThrough(one, "browser_start", { url: "https://example.com/" });
+    expect(started.status, started.message).toBe("ok");
+    const sessionId = started.result!.sessionId as string;
+    expect(await sessionRow(sessionId)).toMatchObject({ desktop: true });
+    expect(JSON.parse((await one.services.secrets.readValue(companyId, endpointKey(sessionId)))!)).toMatchObject({ desktop: true });
+    // The list says which view the stream serves, on either replica.
+    const browser = (await listThrough(two))[0]!;
+    expect(browser.view).toBe("full");
+    expect((await listThrough(one))[0]!.view).toBe("full");
+
+    // The frames are the relay's JPEGs, whole, with the size their headers say, over the relay's own token.
+    const frames = await readFrames(two, browser.id, 2);
+    expect(frames).toHaveLength(2);
+    expect(frames[0]).toEqual({ data: DESKTOP_FRAMES[0]!.toString("base64"), width: 1600, height: 1000 });
+    expect(frames[1]!.data).toBe(DESKTOP_FRAMES[1]!.toString("base64"));
+    expect(relayCalls).toEqual([{ method: "GET", url: `${RELAY_URL}/sessions/s-1/desktop/frames`, authorization: `Bearer ${RELAY_TOKEN}` }]);
+    // The CDP handle was still attached (it is what says the browser is there), but no screencast was started.
+    expect(second.state.connectedTo).toHaveLength(1);
+    expect(second.state.commands.map((c) => c.method)).not.toContain("Page.startScreencast");
+
+    // The input goes to the relay's display, not to the page over CDP.
+    const events = [{ type: "mouse", kind: "down", x: 10, y: 20 }, { type: "key", kind: "down", key: "Enter", code: "Enter" }];
+    const input = await two.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/input`, { events });
+    expect(input.status).toBe(204);
+    expect(relayCalls.at(-1)).toEqual({ method: "POST", url: `${RELAY_URL}/sessions/s-1/desktop/input`, authorization: `Bearer ${RELAY_TOKEN}`, body: { events } });
+    expect(second.state.commands.map((c) => c.method)).not.toContain("Input.dispatchMouseEvent");
+    expect(logLines.join("\n")).not.toContain(RELAY_TOKEN);
+
+    // Back to the page view: the same browser, the screencast again, and the list says so.
+    await settings("page");
+    expect((await listThrough(two))[0]!.view).toBe("page");
+    const pageFrames = await readFrames(two, browser.id, 1);
+    expect(pageFrames[0]!.data).toBe("/9j/second");
+    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
+  });
+
+  it("falls back to the page view, and says so, when the connection asks for the full browser but the browser does not run in the full image", async () => {
+    await settings("full");
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    expect(await sessionRow(sessionId)).toMatchObject({ desktop: false });
+    const browser = (await listThrough(two))[0]!;
+    expect(browser.view).toBe("page");
+    const frames = await readFrames(two, browser.id, 1);
+    expect(frames[0]!.data).toBe("/9j/second");
+    expect(relayCalls).toEqual([]);
+    const input = await two.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/input`, { events: [{ type: "text", text: "a" }] });
+    expect(input.status).toBe(204);
+    expect(second.state.commands.filter((c) => c.method === "Input.insertText")).toHaveLength(1);
+    expect(relayCalls).toEqual([]);
   });
 });
 

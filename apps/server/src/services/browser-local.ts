@@ -282,7 +282,17 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       cdp.on("Fetch.authRequired", (event) => {
         if (event.sessionId !== sessionId) return;
         const p = event.params as { requestId: string; authChallenge: { source: string } };
-        const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: decodeURIComponent(proxy.username), password: decodeURIComponent(proxy.password) } : { response: "Default" };
+        // A URL's userinfo is percent-encoded by the parser, so it is decoded back for the proxy; a stray `%`
+        // in a hand-written address would make that decode throw, inside an event handler nothing catches,
+        // and it is sent as written instead.
+        const plain = (part: string) => {
+          try {
+            return decodeURIComponent(part);
+          } catch {
+            return part;
+          }
+        };
+        const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: plain(proxy.username), password: plain(proxy.password) } : { response: "Default" };
         void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
       });
       cdp.on("Fetch.requestPaused", (event) => {

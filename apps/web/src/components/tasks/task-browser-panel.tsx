@@ -74,6 +74,8 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
     <section className="flex flex-col gap-3" data-testid="task-browser-panel">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <Badge variant={STATUS_TONE[current.status]}>{t(`status.${current.status}`)}</Badge>
+        {/* Said only when it is the whole window (D8): the page view is the default and needs no label. */}
+        {watchable?.view === "full" ? <Badge variant="outline" data-testid="browser-view-full">{t("fullView")}</Badge> : null}
         {current.runStatus ? <span className="text-muted-foreground">{t(`run.${current.runStatus}`)}</span> : null}
         <span className="text-muted-foreground">{t("cost", { amount: cents(current.costCents) })}</span>
         {current.keepOpen ? <Badge variant="outline">{t("keptOpen")}</Badge> : current.idleDeadline && current.status === "idle" ? <span className="text-muted-foreground">{t("closesAt", { when: new Date(current.idleDeadline).toLocaleTimeString() })}</span> : null}

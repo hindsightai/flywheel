@@ -28,7 +28,7 @@ function recordedKube(answers: Record<string, Array<{ status?: number; body?: un
 
 const ctx = (over: Record<string, unknown> = {}) => ({
   companyId: "11111111-1111-7111-8111-111111111111",
-  environmentId: "22222222-2222-7222-8222-222222222222",
+  environmentId: "22222222-2222-7222-8222-333333333333",
   name: "Cluster",
   config: { apiServerUrl: "https://k8s.test", namespace: "hos", image: "node:24", token: { secretKey: "K8S_API_TOKEN" }, ...over },
   credentials: { K8S_API_TOKEN: "sa-token-value" },
@@ -177,7 +177,7 @@ describe("the kubernetes provider", () => {
     await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
     expect((k.calls[0]!.body as { metadata: { labels: Record<string, string> } }).metadata.labels).toMatchObject({
       "hindsight-os/company": "11111111-1111-7111-8111-111111111111",
-      "hindsight-os/environment": "22222222-2222-7222-8222-222222222222",
+      "hindsight-os/environment": "22222222-2222-7222-8222-333333333333",
     });
   });
 
@@ -259,7 +259,7 @@ describe("the kubernetes provider's browser pod", () => {
     expect(manifest.metadata.name).toMatch(/^hos-browser-[0-9a-f]{12}$/);
     expect(manifest.metadata.labels).toEqual({
       "hindsight-os/company": "11111111-1111-7111-8111-111111111111",
-      "hindsight-os/environment": "22222222-2222-7222-8222-222222222222",
+      "hindsight-os/environment": "22222222-2222-7222-8222-333333333333",
       "hindsight-os/browser-session": "sess-1",
       // Made for a session, never offered to one: a pod a browser has run in is not clean.
       "hindsight-os/browser-pool": "claimed",
@@ -373,7 +373,8 @@ describe("the kubernetes provider's browser pod", () => {
  * and the relay, as above.
  */
 describe("the kubernetes provider's browser pool", () => {
-  const envId = "22222222-2222-7222-8222-222222222222";
+  // The context's environment: a UUIDv7 whose first twelve hex characters are the millisecond it was made in, and whose last twelve are its own.
+  const envId = "22222222-2222-7222-8222-333333333333";
   const secretName = `hindsight-browser-pool-${envId}`;
   const POOL_TOKEN = "pool-relay-token-secret";
   const launch = { sessionId: "sess-1", width: 1280, height: 800 };
@@ -449,8 +450,8 @@ describe("the kubernetes provider's browser pool", () => {
     expect(k.calls.some((c) => new URL(c.url).pathname.includes("/secrets/"))).toBe(false);
   });
 
-  /** Pool pods are named by slot, from twelve hex characters of the environment id, so every replica fills the same gaps by the same names. */
-  const slotName = (i: number) => `hos-browser-pool-222222222222-${i}`;
+  /** Pool pods are named by slot, from the last twelve hex characters of the environment id (the random ones, not the timestamp), so every replica fills the same gaps by the same names. */
+  const slotName = (i: number) => `hos-browser-pool-333333333333-${i}`;
   /** A pool pod as the list answers it: Ready unless said otherwise, made `ageMs` ago. */
   const slotPod = (i: number, { ready = true, ageMs = 0, phase = "Running" }: { ready?: boolean; ageMs?: number; phase?: string } = {}) => ({
     metadata: { name: slotName(i), creationTimestamp: new Date(Date.now() - ageMs).toISOString(), labels: { "hindsight-os/browser-pool": "free", "hindsight-os/environment": envId } },

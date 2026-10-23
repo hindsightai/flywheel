@@ -27,6 +27,7 @@ const browser = (over: Partial<TaskBrowser> = {}): TaskBrowser => ({
   idleDeadline: null,
   keepOpen: false,
   expiresAt: "2026-10-22T13:00:00.000Z",
+  view: "page",
   error: null,
   createdAt: "2026-10-22T12:00:00.000Z",
   updatedAt: "2026-10-22T12:00:00.000Z",
@@ -97,6 +98,27 @@ describe("the task's Browser tab", () => {
     expect(screen.getByText(/use your own mouse and keyboard/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop this run" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
+  });
+
+  it("says when the live view is the whole window, and nothing when it is the page", async () => {
+    mockFetch([
+      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, view: "full" })] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    ]);
+    const { unmount } = open();
+    expect(await screen.findByTestId("local-browser-view")).toBeInTheDocument();
+    expect(screen.getByTestId("browser-view-full")).toHaveTextContent("Full browser");
+    unmount();
+
+    mockFetch([
+      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, view: "page" })] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    ]);
+    open();
+    expect(await screen.findByTestId("local-browser-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("browser-view-full")).not.toBeInTheDocument();
   });
 
   it("when the view cannot be opened it offers to reconnect rather than showing a blank frame", async () => {

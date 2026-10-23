@@ -196,7 +196,7 @@ describe("the agent", () => {
   it("may only open a profile the connection allows, and the smaller of the two caps travels to the provider", async () => {
     const settings = await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: ["profile-work"], maxCostUsd: 2 });
     expect(settings.status).toBe(200);
-    expect(await settings.json()).toEqual({ allowedProfileIds: ["profile-work"], maxCostUsd: 2 });
+    expect(await settings.json()).toEqual({ allowedProfileIds: ["profile-work"], maxCostUsd: 2, view: "page" });
     expect((await call("browser_profiles")).result).toEqual({ profiles: [{ id: "profile-work", name: "Work" }] });
     const refused = await call("browser_start", { task: "x", profileId: "profile-personal" });
     expect(refused.status).toBe("failed");

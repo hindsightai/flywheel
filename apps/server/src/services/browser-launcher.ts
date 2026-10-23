@@ -42,6 +42,12 @@ export interface BrowserEndpoint {
    * that attached to "the first page" could land on the wrong one; the id names the page everybody is looking at.
    */
   targetId?: string | undefined;
+  /**
+   * True when the browser runs in the full image (D8): the relay answered `mode: "full"`, so it can stream the
+   * whole display at `GET /sessions/:id/desktop/frames` and replay input at `POST …/desktop/input`. Absent for
+   * a headless relay, a loopback Chromium, an SSH host: the page view is all there is.
+   */
+  desktop?: boolean | undefined;
   /** true when another API replica could attach to wsUrl */
   portable: boolean;
 }
@@ -132,8 +138,8 @@ export function createRelayLauncher({ url, token, fetchImpl }: { url: string; to
         body: JSON.stringify({ id: options.sessionId, width: options.width, height: options.height, ...(options.proxyServer ? { proxyServer: options.proxyServer } : {}), ...(options.profileId ? { profileId: options.profileId } : {}) }),
       });
       if (!res.ok) throw await failure("starting a browser", res);
-      const session = (await res.json()) as { id: string; wsUrl: string; token: string };
-      return handle({ launcher: "relay", wsUrl: session.wsUrl, token: session.token, relayUrl: base, relaySessionId: session.id, portable: true }, session.id);
+      const session = (await res.json()) as { id: string; wsUrl: string; token: string; mode?: string | undefined };
+      return handle({ launcher: "relay", wsUrl: session.wsUrl, token: session.token, relayUrl: base, relaySessionId: session.id, ...(session.mode === "full" ? { desktop: true } : {}), portable: true }, session.id);
     },
     reattach(endpoint) {
       if (!endpoint.relaySessionId) throw new Error("That browser endpoint names no relay session to attach to");

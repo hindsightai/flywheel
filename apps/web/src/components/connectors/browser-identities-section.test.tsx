@@ -48,7 +48,7 @@ describe("saved logins on a browser this instance runs", () => {
     expect(screen.queryByLabelText("Most one run may cost (USD)")).not.toBeInTheDocument();
     await userEvent.click(within(row).getByRole("checkbox", { name: "YouTube channel" }));
     await userEvent.click(screen.getByRole("button", { name: "Save browser settings" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: [identityId], maxCostUsd: null }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: [identityId], maxCostUsd: null, view: "page" }));
   });
 
   it("names a new login with its site and proxy, and sends the person to sign in on the sign-in task's Browser tab", async () => {
