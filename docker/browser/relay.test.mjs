@@ -275,11 +275,11 @@ test("the DevTools upgrade checks the session token, rewrites the path and Host 
   try {
     const { id, token } = await (await t.call("POST", "/sessions", { id: "u", width: 1, height: 1 })).json();
     await assert.rejects(upgrade(t.port, `/sessions/${id}/devtools`), /401/);
-    await assert.rejects(upgrade(t.port, `/sessions/${id}/devtools?token=wrong`), /401/);
-    await assert.rejects(upgrade(t.port, `/sessions/nope/devtools?token=${token}`), /404/);
+    await assert.rejects(upgrade(t.port, `/sessions/${id}/devtools/wrong`), /401/);
+    await assert.rejects(upgrade(t.port, `/sessions/nope/devtools/${token}`), /404/);
     assert.equal(t.devtools.heads.length, 0, "nothing reached Chromium without the token");
 
-    const { socket } = await upgrade(t.port, `/sessions/${id}/devtools?token=${token}`);
+    const { socket } = await upgrade(t.port, `/sessions/${id}/devtools/${token}`);
     const head = t.devtools.heads[0];
     assert.match(head, /^GET \/devtools\/browser\/x HTTP\/1\.1\r\n/);
     assert.match(head, new RegExp(`\r\nHost: 127\\.0\\.0\\.1:${t.devtools.port}\r\n`));
@@ -305,7 +305,7 @@ test("a session nobody is connected to is killed after idleMs; an open socket ke
     assert.ok(t.spawned[0].child.killed);
 
     const { id, token } = await (await t.call("POST", "/sessions", { id: "busy", width: 1, height: 1 })).json();
-    const { socket } = await upgrade(t.port, `/sessions/${id}/devtools?token=${token}`);
+    const { socket } = await upgrade(t.port, `/sessions/${id}/devtools/${token}`);
     await sleep(160);
     assert.equal(t.relay.sessions().length, 1, "an open socket holds the session");
     assert.ok(!t.spawned[1].child.killed);

@@ -122,8 +122,8 @@ describe("the relay in the browser image", () => {
   });
 
   it("puts the session's token on the socket address, which a local endpoint has no need of", () => {
-    expect(relayWsUrl({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1", token: "per-session-token", portable: true })).toBe("ws://browser.internal:9000/sessions/s-1?token=per-session-token");
-    expect(relayWsUrl({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1?v=2", token: "a b", portable: true })).toBe("ws://browser.internal:9000/sessions/s-1?v=2&token=a+b");
+    expect(relayWsUrl({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1", token: "per-session-token", portable: true })).toBe("ws://browser.internal:9000/sessions/s-1/per-session-token");
+    expect(relayWsUrl({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1?v=2", token: "a b", portable: true })).toBe("ws://browser.internal:9000/sessions/s-1/a%20b?v=2");
     expect(relayWsUrl({ launcher: "local", wsUrl: "ws://127.0.0.1:9222/devtools/browser/abc", portable: false })).toBe("ws://127.0.0.1:9222/devtools/browser/abc");
   });
 });

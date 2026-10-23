@@ -138,13 +138,13 @@ export function createRelay({
     return header.startsWith("Bearer ") && sameSecret(header.slice("Bearer ".length), token);
   };
 
-  const stop = (session) =>
-    new Promise((resolve) => {
-      const { child } = session;
-      if (session.exited) {
-        resolve();
-        return;
-      }
+  const stop = async (session) => {
+    // A DELETE or a shutdown can land while Chromium is still starting; the launch is waited for so the process
+    // it is about to hand back is the one that gets killed, rather than a null that throws and a Chromium that lives on.
+    if (session.launching) await session.launching.catch(() => {});
+    const { child } = session;
+    if (session.exited || !child) return;
+    await new Promise((resolve) => {
       const hard = setTimeout(() => {
         try {
           child.kill("SIGKILL");
@@ -164,6 +164,7 @@ export function createRelay({
         resolve();
       }
     });
+  };
 
   const remove = async (session, why) => {
     if (!sessions.delete(session.id)) return;
@@ -227,24 +228,35 @@ export function createRelay({
       devtoolsUrl: null,
       exited: false,
       idleTimer: undefined,
+      launching: null,
     };
     sessions.set(id, session);
     try {
-      await mkdir(userDataDir, { recursive: true });
-      const { child, devtoolsUrl } = await launch({
-        spawn,
-        binary: chromiumPath,
-        args: chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs }),
-        env: { ...env, HOME: env.HOME ?? "/" },
-        startTimeoutMs,
-      });
-      session.child = child;
-      session.devtoolsUrl = devtoolsUrl;
-      child.on("exit", () => {
-        session.exited = true;
-        void remove(session, "Chromium exited");
-      });
+      session.launching = (async () => {
+        await mkdir(userDataDir, { recursive: true });
+        const { child, devtoolsUrl } = await launch({
+          spawn,
+          binary: chromiumPath,
+          args: chromiumArgs({ userDataDir, width, height, proxyServer, extraArgs }),
+          env: { ...env, HOME: env.HOME ?? "/" },
+          startTimeoutMs,
+        });
+        session.child = child;
+        session.devtoolsUrl = devtoolsUrl;
+        child.on("exit", () => {
+          session.exited = true;
+          void remove(session, "Chromium exited");
+        });
+      })();
+      await session.launching;
+      session.launching = null;
+      // Removed while it was starting: the process is already being stopped by whoever removed it.
+      if (!sessions.has(id)) {
+        json(res, 409, { error: "the session was ended while it was starting" });
+        return;
+      }
     } catch (err) {
+      session.launching = null;
       sessions.delete(id);
       if (!isProfile) await rm(userDataDir, { recursive: true, force: true }).catch(() => {});
       log(`session ${id} did not start: ${err.message.split("\n")[0]}`);
@@ -258,7 +270,15 @@ export function createRelay({
     json(res, 201, { id, wsUrl: `${scheme}://${hostHeader}/sessions/${id}/devtools`, token: session.token });
   };
 
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => {
+    // A throw anywhere below is a 500 with a sentence, never an unhandled rejection that takes the relay down.
+    handle(req, res).catch((err) => {
+      log(`request failed: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
+      if (!res.headersSent) json(res, 500, { error: "the relay could not handle that request" });
+      else res.end();
+    });
+  });
+  const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://relay");
     if (req.method === "GET" && url.pathname === "/healthz") {
       json(res, 200, { ok: true, sessions: sessions.size });
@@ -285,7 +305,7 @@ export function createRelay({
       return;
     }
     json(res, 404, { error: "no such route" });
-  });
+  };
 
   // The DevTools socket. Chromium's own WebSocket server does the handshake; the relay rewrites the request line
   // and Host so Chromium sees the path it printed, then moves bytes. No WebSocket framing is parsed here.
@@ -295,13 +315,15 @@ export function createRelay({
       socket.destroy();
     };
     const url = new URL(req.url ?? "/", "http://relay");
-    const match = url.pathname.match(/^\/sessions\/([^/]+)\/devtools$/);
+    // The token is a path segment, not a query string: proxies and ingresses log query strings by default.
+    const match = url.pathname.match(/^\/sessions\/([^/]+)\/devtools(?:\/([^/]+))?$/);
     const session = match ? sessions.get(match[1]) : undefined;
-    if (!session) {
+    if (!session || !session.devtoolsUrl) {
       refuse(404, "Not Found", { error: "no such session" });
       return;
     }
-    if (!sameSecret(url.searchParams.get("token"), session.token)) {
+    // A missing token is a wrong token, not a missing route.
+    if (!sameSecret(match[2] ?? "", session.token)) {
       refuse(401, "Unauthorized", { error: "the session token is missing or wrong" });
       return;
     }

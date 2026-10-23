@@ -120,10 +120,13 @@ export function createRelayLauncher({ url, token, fetchImpl }: { url: string; to
   };
 }
 
-/** The address to open the socket at: the relay checks the session's token on upgrade, so it rides the URL. */
+/**
+ * The address to open the socket at. The relay checks the session's token on upgrade and it rides the path, not
+ * the query string: a query string is what proxies and ingresses write to their access logs by default.
+ */
 export function relayWsUrl(endpoint: BrowserEndpoint): string {
   if (!endpoint.token) return endpoint.wsUrl;
   const target = new URL(endpoint.wsUrl);
-  target.searchParams.set("token", endpoint.token);
+  target.pathname = `${target.pathname.replace(/\/+$/, "")}/${encodeURIComponent(endpoint.token)}`;
   return target.toString();
 }

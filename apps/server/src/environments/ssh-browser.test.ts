@@ -134,7 +134,8 @@ describe("a browser on an ssh host", () => {
     const script = remoteBrowserScript({ candidates: ["google-chrome", "chromium"], remotePort: 41234, width: 1280, height: 800 });
     expect(script).toContain(`for c in 'google-chrome' 'chromium'; do if command -v "$c"`);
     expect(script).toContain("D=$(mktemp -d)");
-    expect(script).toContain("pkill -f -- --remote-debugging-port=41234 2>/dev/null");
+    // Anchored to the binary: the shell running the script carries the same port in its own argv.
+    expect(script).toContain('pkill -f "^$B .*--remote-debugging-port=41234" 2>/dev/null');
     expect(script).toContain('rm -rf "$D"');
     expect(script).toContain('( cat >/dev/null; kill "$P" 2>/dev/null ) &');
     expect(script).toContain('--user-data-dir="$D"');

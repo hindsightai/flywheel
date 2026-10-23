@@ -91,7 +91,9 @@ export function remoteBrowserScript(input: { candidates: string[]; remotePort: n
     `[ -n "$B" ] || { echo ${shellQuote("No Chromium was found on the remote host; set HOS_CHROMIUM_PATH in the environment's variables")} >&2; exit 127; }`,
     dataDir,
     // The port is an integer this process chose, so it needs no quoting — and the trap body is itself single-quoted.
-    `trap 'kill "$P" 2>/dev/null; pkill -f -- --remote-debugging-port=${input.remotePort} 2>/dev/null;${cleanDir} exit' EXIT HUP INT TERM`,
+    // The backstop pattern is anchored to the binary so it never matches the shell running this script, whose own
+    // argv carries the same port.
+    `trap 'kill "$P" 2>/dev/null; pkill -f "^$B .*--remote-debugging-port=${input.remotePort}" 2>/dev/null;${cleanDir} exit' EXIT HUP INT TERM`,
     `"$B" ${args} &`,
     "P=$!",
     '( cat >/dev/null; kill "$P" 2>/dev/null ) &',
@@ -156,7 +158,11 @@ export function createSshBrowserLauncher(input: SshBrowserLauncherInput): Browse
         const match = stderr.match(DEVTOOLS_LISTENING);
         if (match) settle(() => resolve(match[1]!));
       });
-      child.on("error", (err) => settle(() => reject(new Error(`ssh could not be started: ${err.message}`))));
+      child.on("error", (err) => {
+        // ENOENT and EACCES fire `error` without `exit`, and the key must not outlive the attempt.
+        void staged?.remove().catch(() => undefined);
+        settle(() => reject(new Error(`ssh could not be started: ${err.message}`)));
+      });
       void exit.then(({ code, signal }) => settle(() => reject(new Error(`The browser on ${host} exited with ${code ?? signal ?? "a signal"} before it was ready${stderr.trim() ? `: ${stderr.trim().slice(-300)}` : ""}`))));
     });
 

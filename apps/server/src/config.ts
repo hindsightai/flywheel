@@ -42,6 +42,9 @@ const EnvSchema = z.object({
   HOS_BROWSER_RELAY_URL: z.url().optional(),
   /** The relay's bearer token. Never logged. */
   HOS_BROWSER_RELAY_TOKEN: z.string().min(1).optional(),
+}).refine((e) => e.HOS_BROWSER_RELAY_URL === undefined || e.HOS_BROWSER_RELAY_TOKEN !== undefined, {
+  message: "HOS_BROWSER_RELAY_URL needs HOS_BROWSER_RELAY_TOKEN: the relay refuses every request without it",
+  path: ["HOS_BROWSER_RELAY_TOKEN"],
 });
 
 export interface Config {

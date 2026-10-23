@@ -502,6 +502,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
             // accepted, and the alternative — a Secret per pod — is a second object to reap for the same exposure.
             env: [{ name: "HOS_RELAY_TOKEN", value: relayToken }],
             ports: [{ name: "relay", containerPort: KUBERNETES_BROWSER_PORT }],
+            // Nothing here reads Ready: the launch polls the relay itself. The probe is for the operator's
+            // `kubectl get pods` and for the pool, which hands out only pods the kubelet says are ready.
             readinessProbe: { httpGet: { path: "/healthz", port: KUBERNETES_BROWSER_PORT }, initialDelaySeconds: 1, periodSeconds: 2 },
             resources: { requests: { cpu: settings.cpu, memory: settings.memory }, limits: { cpu: settings.cpu, memory: settings.memory } },
           },
@@ -534,8 +536,15 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     try {
       let podIP: string;
       for (;;) {
-        const got = await readJson(ctx, settings, "GET", podPath(settings.namespace, podName));
-        if (!got.ok) throw new Error(phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+        // One failed read is not a failed pod: the API server can answer 5xx or drop a connection while the pod
+        // is fine, so a read error is retried inside the budget and only the budget running out ends the wait.
+        const got = await readJson(ctx, settings, "GET", podPath(settings.namespace, podName)).catch(() => null);
+        if (got === null || !got.ok) {
+          if (got !== null && got.status === 404) throw new Error(phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+          if (Date.now() >= until) throw new Error(got === null ? `The browser pod could not be read inside ${settings.startupBudgetSeconds} seconds.` : phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+          await sleep(pollMs);
+          continue;
+        }
         const pod = readPodObject(got.body);
         // Read before waiting, for the reason the Job loop does: a pod whose image will not pull stays Pending
         // for the whole budget, and the cluster's real reason is only ever here.
