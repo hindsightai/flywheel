@@ -18,7 +18,7 @@ import { formatDateTime } from "@/lib/format";
 const KIND_TONE = { finding: "warning", supervisor_action: "success", system_action: "neutral", decision_answered: "outline", case_transition: "neutral", case_resolved: "success" } as const;
 
 /** What the company learned, by day: findings, the supervisor's acts, the rules' acts, answered decisions, case moves by a person. */
-export function LearningsPage() {
+export function LearningsPage({ embedded = false }: { embedded?: boolean | undefined }) {
   const company = useCompany();
   const t = useTranslations("learnings");
   const [before, setBefore] = useState<string | null>(null);
@@ -31,9 +31,10 @@ export function LearningsPage() {
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day)!.push(item);
   }
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
   return (
-    <PageContainer>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+    <Frame>
+      {embedded ? null : <PageHeader title={t("title")} />}
       {page.isPending && items.length === 0 ? (
         <CardSkeleton />
       ) : page.error ? (
@@ -71,6 +72,10 @@ export function LearningsPage() {
           ) : null}
         </div>
       )}
-    </PageContainer>
+    </Frame>
   );
+}
+
+function EmbeddedFrame({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
 }

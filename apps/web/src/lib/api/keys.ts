@@ -47,6 +47,7 @@ export const queryKeys = {
   agentTrust: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "trust"] as const,
   promotions: (companyId: string) => ["company", companyId, "promotions"] as const,
   overview: (companyId: string) => ["company", companyId, "overview"] as const,
+  overviewSeries: (companyId: string, days: number) => ["company", companyId, "overview", "series", days] as const,
   // P5a: the vault and the tool-access model. All company-scoped, so one invalidation of ["company", id] refreshes them with the rest.
   toolConnections: (companyId: string) => ["company", companyId, "tool-connections"] as const,
   toolConnection: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId] as const,

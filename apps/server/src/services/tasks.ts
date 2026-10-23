@@ -20,6 +20,7 @@ import type {
   TaskThread,
   ThreadItem,
 } from "@hindsight-os/shared";
+import type { CommentReaction } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
@@ -592,6 +593,22 @@ export function createTaskService(deps: TaskServiceDeps) {
       const row = await comments.updateCommentBody(db, companyId, commentId, input.body);
       if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
       return comments.toTaskComment(row);
+    },
+
+    /**
+     * P9 W4: a thumbs up or down on an agent's comment. Nothing is stored on the comment; what happens is the same
+     * thing that happens to an operator's comment — the verdict, with the words it was about, goes to memory in the
+     * agent's scope, so the next run starts knowing what the operator thought of the last one. A verdict on a
+     * person's comment is accepted and retains nothing, as an agent's own comment retains nothing.
+     */
+    async reactToComment(companyId: string, commentId: string, reaction: CommentReaction, actor: RequestActor): Promise<void> {
+      await requireCompany(companyId);
+      const row = await comments.findComment(db, companyId, commentId);
+      if (!row) throw new NotFoundError("Comment not found", { companyId, commentId });
+      if (row.authorKind !== "agent") return;
+      const excerpt = row.body.length > 400 ? `${row.body.slice(0, 400)}…` : row.body;
+      const line = reaction.verdict === "up" ? "The operator marked this as helpful:" : "The operator marked this as not helpful:";
+      await retainOperatorFeedback(companyId, row.taskId, actor, `${line}\n\n${excerpt}`, (identifier) => `operator reaction on ${identifier}`);
     },
 
     /** The comment goes; its `commented` activity row stays (append-only, spec §5). */

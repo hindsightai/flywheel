@@ -23,9 +23,9 @@ describe("ProjectPage", () => {
     expect(await screen.findByRole("heading", { name: "Operations" })).toBeInTheDocument();
     expect(screen.getAllByText("OPS").length).toBeGreaterThan(0);
     expect(await screen.findByRole("link", { name: "Launch video 1" })).toHaveAttribute("href", "/c/acme/goals/video-1");
-    const row = (await screen.findByRole("link", { name: "OPS-1" })).closest("tr") as HTMLTableRowElement;
+    const row = await screen.findByRole("link", { name: /OPS-1/ });
     expect(within(row).getByText("Book the studio")).toBeInTheDocument();
-    expect(within(row).getByText("Done")).toBeInTheDocument();
+    expect(within(row).getByRole("img", { name: "Done" })).toHaveAttribute("data-status", "done");
     expect(screen.getByTestId("markdown")).toHaveTextContent("Studio, gear, and bookings.");
   });
 

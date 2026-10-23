@@ -199,6 +199,10 @@ export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });
 export type TaskCommentPatch = z.infer<typeof TaskCommentPatch>;
 
+/** P9 W4: the operator's one-click verdict on an agent's comment, remembered the way an operator comment is. */
+export const CommentReaction = z.object({ verdict: z.enum(["up", "down"]) }).strict().meta({ id: "CommentReaction" });
+export type CommentReaction = z.infer<typeof CommentReaction>;
+
 export const TaskActivityKind = z.enum([
   "created",
   "status_changed",

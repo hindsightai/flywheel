@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 // Standard panel chrome — must match the raw-div pattern used across the
 // rest of the app (see think-view / dashboard / settings / api-keys, etc.):
 //
-//   bg-card border border-border border-solid rounded-[16px]
+//   bg-card border border-border border-solid rounded-lg
 //
 // Earlier the Card primitive used literal rgba borders and a heavy dark-mode
 // shadow ring (`shadow-[0_0_0_1px_rgba(100,160,255,0.07),...]`). The redesign
@@ -19,7 +19,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
     <div
       ref={ref}
       className={cn(
-        "bg-card text-card-foreground border border-border border-solid rounded-[16px]",
+        "bg-card text-card-foreground border border-border border-solid rounded-lg",
         className
       )}
       {...props}

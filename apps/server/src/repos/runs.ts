@@ -148,6 +148,28 @@ export async function listLiveRuns(db: Executor, companyId: string, limit: numbe
     .limit(limit);
 }
 
+/** The latest runs whatever their state, live ones first, with who ran them and on what (the dashboard strip). */
+export async function listRecentRunsWithContext(db: Executor, companyId: string, limit: number): Promise<{ run: RunRow; agent: AgentRow; task: TaskRow | null }[]> {
+  return db
+    .select({ run: runs, agent: agents, task: tasks })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(tasks, eq(tasks.id, runs.taskId))
+    .where(eq(runs.companyId, companyId))
+    .orderBy(sql`case when ${runs.status} in ('queued', 'running') then 0 else 1 end`, desc(runs.createdAt))
+    .limit(limit);
+}
+
+/** Finished runs per UTC day in [start, end), by status. A run is dated by when it finished. */
+export async function countRunsByDay(db: Executor, companyId: string, start: Date, end: Date): Promise<{ day: string; status: RunStatus; n: number }[]> {
+  const day = sql<string>`to_char(${runs.finishedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+  return db
+    .select({ day, status: runs.status, n: count() })
+    .from(runs)
+    .where(and(eq(runs.companyId, companyId), gte(runs.finishedAt, start), lt(runs.finishedAt, end), inArray(runs.status, ["completed", "failed", "cancelled"])))
+    .groupBy(day, runs.status);
+}
+
 export async function listRunsByStatus(db: Executor, statuses: readonly RunStatus[], limit = 500): Promise<RunRow[]> {
   return db.select().from(runs).where(inArray(runs.status, [...statuses])).orderBy(asc(runs.createdAt)).limit(limit);
 }

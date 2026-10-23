@@ -43,8 +43,8 @@ describe("ArtifactsPage", () => {
     mockFetch(gallery([artifact()]));
     renderWithProviders(<ArtifactsPage />, { company: company() });
     expect(await screen.findByText("The summary")).toBeInTheDocument();
-    expect(screen.getByText("Quarterly report")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(screen.getAllByText("Quarterly report").length).toBeGreaterThan(0);
+    for (const link of screen.getAllByRole("link", { name: "ACME-1" })) expect(link).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
   });
 
   /** The reason the gallery exists: the output, one click from the run that made it. */
@@ -72,7 +72,8 @@ describe("ArtifactsPage", () => {
     expect(await screen.findByText("Revenue was up.")).toBeInTheDocument();
     const download = screen.getByRole("link", { name: "shot.png" });
     expect(download).toHaveAttribute("download");
-    expect(screen.queryByRole("img")).toBeNull();
+    // Bytes are never rendered inline: no <img> on the page, whatever the kind.
+    expect(document.querySelector("img")).toBeNull();
   });
 
   it("asks the server for the kinds that are chosen, taking either of two", async () => {
@@ -89,8 +90,9 @@ describe("ArtifactsPage", () => {
     renderWithProviders(<ArtifactsPage />, { company: company() });
     await screen.findByText("The summary");
     const before = (global.fetch as jest.Mock).mock.calls.length;
+    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(2); // the group's heading and the card
     await userEvent.click(screen.getByRole("button", { name: "Show as one list" }));
-    expect(screen.queryByRole("link", { name: "ACME-1" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(1); // the card alone
     expect((global.fetch as jest.Mock).mock.calls.length).toBe(before);
   });
 

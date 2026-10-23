@@ -12,16 +12,17 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 
-/** Spec §8 /approvals: everything the operator has been asked to decide, one card each, oldest first. */
-export function ApprovalsPage() {
+/** Spec §8 /approvals: everything the operator has been asked to decide, one card each, oldest first. `embedded`: as the inbox's tab, without its own frame. */
+export function ApprovalsPage({ embedded = false }: { embedded?: boolean | undefined }) {
   const company = useCompany();
   const t = useTranslations("approvals");
   const [status, setStatus] = useState<ApprovalStatusFilter>("pending");
   const approvals = useApprovals(company.id, status);
 
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
   return (
-    <PageContainer>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+    <Frame>
+      {embedded ? null : <PageHeader title={t("title")} />}
       <Tabs value={status} onValueChange={(next) => setStatus(next === "all" ? "all" : "pending")}>
         <TabsList>
           <TabsTrigger value="pending">{t("tabPending")}</TabsTrigger>
@@ -39,6 +40,10 @@ export function ApprovalsPage() {
           )}
         </TabsContent>
       </Tabs>
-    </PageContainer>
+    </Frame>
   );
+}
+
+function EmbeddedFrame({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
 }

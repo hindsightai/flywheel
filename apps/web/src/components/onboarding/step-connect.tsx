@@ -108,7 +108,7 @@ export function StepConnect({
             ))}
           </div>
           {current && current.status !== "ready" ? (
-            <div className="flex flex-col gap-4 rounded-[16px] border border-border bg-card p-[21px]">
+            <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
               {current.status === "needs_login" && !keyMode ? (
                 current.kind === "claude_local" ? (
                   <ClaudeSignIn companyId={companyId} onSignedIn={() => void harnesses.refetch()} />

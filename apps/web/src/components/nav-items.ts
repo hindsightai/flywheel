@@ -1,56 +1,138 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, Repeat, Workflow, GitBranch,
-  GraduationCap, BookOpen, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Bot,
+  Coins,
+  FolderKanban,
+  Gavel,
+  Inbox,
+  KeyRound,
+  LayoutDashboard,
+  ListChecks,
+  Network,
+  Plug,
+  Server,
+  Settings,
+  ShieldCheck,
+  Target,
+  Users,
+  Images,
+  MessagesSquare,
+  Gauge,
+  Vote,
+  Repeat,
+  Workflow,
+  GitBranch,
+  GraduationCap,
+  BookOpen,
+  Download,
+  Upload,
+  Puzzle,
+  Eye,
+  Building2,
+  type LucideIcon,
+} from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "skills" | "connectors" | "org" | "tasks" | "routines" | "cases" | "pipelines" | "learnings" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
-export type NavGroup = "work" | "company" | "system";
+export type NavId =
+  | "overview"
+  | "inbox"
+  | "tasks"
+  | "projects"
+  | "routines"
+  | "artifacts"
+  | "agents"
+  | "skills"
+  | "connectors"
+  | "audit"
+  | "approvals"
+  | "decisions"
+  | "org"
+  | "cases"
+  | "pipelines"
+  | "learnings"
+  | "goals"
+  | "chats"
+  | "status"
+  | "activity"
+  | "costs"
+  | "settings"
+  | "people"
+  | "secrets"
+  | "environments"
+  | "tools"
+  | "export"
+  | "import"
+  | "plugins"
+  | "supervisor"
+  | "instanceSettings"
+  | "instancePlugins";
+
+/** `top` and the two labelled groups are the sidebar; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
+export type NavGroup = "top" | "work" | "company" | "folded" | "settings";
+
+export type SettingsGroup = "company" | "data" | "extend" | "instance";
 
 export interface NavItem {
   /** Also the `nav.<id>` message key. */
   id: NavId;
   icon: LucideIcon;
   group: NavGroup;
-  /** URL segment under /c/[slug]/. */
+  /** URL segment under /c/[slug]/, or an absolute path when it starts with "/". */
   segment: string;
+  /** Settings items only: which block of the settings nav they sit in. */
+  settingsGroup?: SettingsGroup;
 }
 
-/** Spec §8 sidebar order: Inbox, Overview, then the COMPANY section, then Settings at the bottom. One list for the sidebar and the palette. */
+/**
+ * P9 W1: ten things in the sidebar, in three groups. The first group has no label and holds the two destinations
+ * an operator returns to all day; the second is the work; the third is the company that does it. Everything that
+ * used to be a top-level entry still has its page — it is reached from the palette, from a tab inside one of these
+ * ten, or from the settings area — so nothing became unreachable, it just stopped shouting.
+ */
 export const NAV_ITEMS: readonly NavItem[] = [
-  { id: "inbox", icon: Inbox, group: "work", segment: "inbox" },
-  { id: "approvals", icon: Gavel, group: "work", segment: "approvals" },
-  // P6b W9: the durable decisions, beside the approvals that are the computed kind.
-  { id: "decisions", icon: Vote, group: "work", segment: "decisions" },
-  { id: "overview", icon: LayoutDashboard, group: "work", segment: "overview" },
+  { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
+  { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
+  { id: "tasks", icon: ListChecks, group: "work", segment: "tasks" },
+  { id: "projects", icon: FolderKanban, group: "work", segment: "projects" },
+  { id: "routines", icon: Repeat, group: "work", segment: "routines" },
+  { id: "artifacts", icon: Images, group: "work", segment: "artifacts" },
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
-  // P6b W12: the company's doctrine, beside the agents that read it.
   { id: "skills", icon: BookOpen, group: "company", segment: "skills" },
-  // P6b W7: a conversation with one agent, beside the roster it starts from.
-  { id: "chats", icon: MessagesSquare, group: "company", segment: "chats" },
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
-  { id: "org", icon: Network, group: "company", segment: "org" },
-  { id: "tasks", icon: ListChecks, group: "company", segment: "tasks" },
-  // P6b W10: in a company that is actually in use this is how most work starts, so it sits beside the tasks
-  // it produces rather than below the things that configure the place.
-  { id: "routines", icon: Repeat, group: "company", segment: "routines" },
-  // P6b W11: a case is one request and a pipeline is the path it takes, so they sit beside the work.
-  { id: "cases", icon: Workflow, group: "company", segment: "cases" },
-  { id: "pipelines", icon: GitBranch, group: "company", segment: "pipelines" },
-  // P7: what the company learned — findings, the supervisor's acts, answered decisions, case moves — by day.
-  { id: "learnings", icon: GraduationCap, group: "company", segment: "learnings" },
-  { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
-  { id: "goals", icon: Target, group: "company", segment: "goals" },
-  // P6b W6: the visible output of the whole system, beside the work that produced it.
-  { id: "artifacts", icon: Images, group: "company", segment: "artifacts" },
-  // P6b W8: a watched slice of the work, beside the work itself.
-  { id: "status", icon: Gauge, group: "company", segment: "status" },
-  { id: "activity", icon: Activity, group: "company", segment: "activity" },
-  { id: "costs", icon: Coins, group: "company", segment: "costs" },
-  { id: "tools", icon: ShieldCheck, group: "system", segment: "tools" },
-  // Beside the other two system entries for the same reason: how the company's work is wired, not the work.
-  { id: "environments", icon: Server, group: "system", segment: "environments" },
-  { id: "secrets", icon: KeyRound, group: "system", segment: "secrets" },
-  // P6b W1: who is in the company and what each may do. Beside the other system entries, above Settings.
-  { id: "people", icon: Users, group: "system", segment: "settings/access" },
-  { id: "settings", icon: Settings, group: "system", segment: "settings" },
+  { id: "audit", icon: Activity, group: "company", segment: "audit" },
 ];
 
-export const companyHref = (slug: string, segment: string): string => `/c/${slug}/${segment}`;
+/** Pages with a route and a palette entry but no sidebar slot. Each names where it is reached from in the sidebar. */
+export const FOLDED_ITEMS: readonly NavItem[] = [
+  { id: "approvals", icon: Gavel, group: "folded", segment: "approvals" },
+  { id: "decisions", icon: Vote, group: "folded", segment: "decisions" },
+  { id: "org", icon: Network, group: "folded", segment: "org" },
+  { id: "cases", icon: Workflow, group: "folded", segment: "cases" },
+  { id: "pipelines", icon: GitBranch, group: "folded", segment: "pipelines" },
+  { id: "learnings", icon: GraduationCap, group: "folded", segment: "audit?tab=learnings" },
+  { id: "goals", icon: Target, group: "folded", segment: "goals" },
+  { id: "chats", icon: MessagesSquare, group: "folded", segment: "chats" },
+  { id: "status", icon: Gauge, group: "folded", segment: "audit?tab=watch" },
+  { id: "costs", icon: Coins, group: "folded", segment: "audit?tab=costs" },
+];
+
+/** The settings area's left nav. Three former sidebar entries (tools, environments, secrets) live here now. */
+export const SETTINGS_ITEMS: readonly NavItem[] = [
+  { id: "settings", icon: Settings, group: "settings", segment: "settings", settingsGroup: "company" },
+  { id: "people", icon: Users, group: "settings", segment: "settings/access", settingsGroup: "company" },
+  { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
+  { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },
+  { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "company" },
+  { id: "export", icon: Download, group: "settings", segment: "settings/export", settingsGroup: "data" },
+  { id: "import", icon: Upload, group: "settings", segment: "settings/import", settingsGroup: "data" },
+  { id: "plugins", icon: Puzzle, group: "settings", segment: "settings/plugins", settingsGroup: "extend" },
+  { id: "supervisor", icon: Eye, group: "settings", segment: "settings/supervisor", settingsGroup: "extend" },
+  { id: "instanceSettings", icon: Building2, group: "settings", segment: "/instance/settings", settingsGroup: "instance" },
+  { id: "instancePlugins", icon: Puzzle, group: "settings", segment: "/instance/plugins", settingsGroup: "instance" },
+];
+
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend", "instance"];
+
+/** Every page the palette can jump to, sidebar first. */
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...NAV_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS];
+
+export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : `/c/${slug}/${segment}`);

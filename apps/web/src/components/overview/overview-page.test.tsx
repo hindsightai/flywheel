@@ -1,14 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, cmo, company, ids, liveRunItem, me, overview, writer } from "@/test/fixtures";
+import { api, cmo, company, ids, me, overview, overviewSeries, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { OverviewPage } from "./overview-page";
 
 const base = api(`/companies/${ids.company}`);
-const routes = (data = overview(), live = [liveRunItem()]): MockRoute[] => [
+const routes = (data = overview()): MockRoute[] => [
   { path: `${base}/overview`, body: data },
-  { path: `${base}/runs/live`, body: { items: live } },
+  { path: `${base}/overview/series?days=14`, body: overviewSeries() },
+  { path: /\/api\/v1\/companies\/[^/]+\/tasks(\?.*)?$/, body: { items: [task()], nextCursor: null } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: `${base}/projects`, body: { items: [] } },
   { path: api("/me"), body: me() },
@@ -18,34 +19,75 @@ describe("OverviewPage", () => {
   it("shows tile skeletons while loading", () => {
     pendingFetch();
     renderWithProviders(<OverviewPage />, { company: company() });
-    expect(screen.getAllByTestId("card-skeleton").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByTestId("card-skeleton").length).toBeGreaterThanOrEqual(4);
   });
 
-  it("renders live counts and the activity feed with before and after values", async () => {
+  /** P9 W3: the first thing on the dashboard is the company moving. */
+  it("opens with the latest runs: who, on what, and when, live first, with how many more there were", async () => {
     mockFetch(routes());
     renderWithProviders(<OverviewPage />, { company: company() });
-    expect(await screen.findByText("Active agents")).toBeInTheDocument();
-    expect(screen.getByTitle("2")).toHaveTextContent("2"); // active agents
-    expect(screen.getByTitle("5")).toHaveTextContent("5"); // open tasks: triage 1 + todo 2 + in_progress 1 + in_review 1
-    expect(screen.getByTitle("4")).toHaveTextContent("4"); // awaiting you
+    const strip = await screen.findByRole("list", { name: "Agents" });
+    const tiles = within(strip).getAllByRole("link");
+    expect(tiles).toHaveLength(2);
+    expect(tiles[0]).toHaveAccessibleName("Wren Ito ran ACME-1");
+    expect(tiles[0]).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+    expect(tiles[0]).toHaveTextContent(/Working for 4\ds/);
+    expect(within(tiles[0] as HTMLElement).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
+    expect(tiles[1]).toHaveTextContent(/Finished/);
+    expect(screen.getByRole("link", { name: "7 more runs this week" })).toHaveAttribute("href", "/c/acme/audit?tab=runs");
+  });
 
-    const feed = screen.getByRole("list", { name: "Recent activity" });
+  it("renders four tiles with the line under each that says what the number is made of", async () => {
+    mockFetch(routes());
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("Agents enabled")).toBeInTheDocument();
+    expect(screen.getByTitle("2")).toHaveTextContent("2"); // active 2 + paused 0
+    expect(screen.getByText("1 running, 0 paused, 0 in error")).toBeInTheDocument();
+    expect(screen.getByText("Tasks in progress")).toBeInTheDocument();
+    expect(screen.getByText("5 open, 0 blocked")).toBeInTheDocument();
+    expect(screen.getByText("Month spend")).toBeInTheDocument();
+    expect(screen.getByText("$12.34")).toBeInTheDocument();
+    expect(screen.getByText("No monthly budget set")).toBeInTheDocument();
+    expect(screen.getByText("Pending approvals")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for your decision")).toBeInTheDocument();
+  });
+
+  it("names the budget when the company has one", async () => {
+    mockFetch(routes(overview({ budgetMonthCents: 50_000 })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("of $500.00 budget")).toBeInTheDocument();
+  });
+
+  it("draws three fourteen-day charts from the series", async () => {
+    mockFetch(routes());
+    renderWithProviders(<OverviewPage />, { company: company() });
+    const charts = await screen.findByTestId("overview-charts");
+    expect(within(charts).getByRole("img", { name: "Run activity" })).toBeInTheDocument();
+    expect(within(charts).getByRole("img", { name: "Tasks by status" })).toBeInTheDocument();
+    expect(within(charts).getByRole("img", { name: "Success rate" })).toBeInTheDocument();
+    expect(within(charts).getAllByText("10/21").length).toBeGreaterThan(0);
+  });
+
+  it("puts the activity feed beside the tasks that moved last, each row with its mark and a relative time", async () => {
+    mockFetch(routes());
+    renderWithProviders(<OverviewPage />, { company: company() });
+    const feed = await screen.findByRole("list", { name: "Recent activity" });
     const rows = within(feed).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(within(rows[0] as HTMLElement).getByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
     expect(await within(rows[0] as HTMLElement).findByText("Local Operator")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByText("commented")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("changed the status")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("Triage")).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("Todo")).toBeInTheDocument();
+    expect((rows[0] as HTMLElement).querySelector("time")).not.toBeNull();
+    const tasks = await screen.findByRole("list", { name: "Tasks" });
+    expect(within(tasks).getByRole("link", { name: /ACME-1/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
   });
 
   it("offers Hire agent and Create task from the empty feed and opens each dialog in place", async () => {
     const user = userEvent.setup();
-    mockFetch([...routes(overview({ recentActivity: [] })), { path: `${base}/goals`, body: { items: [] } }]);
+    mockFetch([...routes(overview({ recentActivity: [], recentRuns: [], moreRuns: 0 })), { path: `${base}/goals`, body: { items: [] } }]);
     renderWithProviders(<OverviewPage />, { company: company() });
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
-    expect(screen.getByText("Hire an agent, then create a task and assign it. The feed starts with the first change.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     expect(await screen.findByRole("dialog", { name: "Hire agent" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -54,31 +96,11 @@ describe("OverviewPage", () => {
     expect(await screen.findByRole("dialog", { name: "Create task" })).toBeInTheDocument();
   });
 
-  it("shows the live runs as cards that open the run page, with a link to every run", async () => {
-    mockFetch(routes());
+  it("says the charts could not be loaded without taking the rest of the page down", async () => {
+    mockFetch(routes().filter((route) => route.path !== `${base}/overview/series?days=14`));
     renderWithProviders(<OverviewPage />, { company: company() });
-    const list = await screen.findByRole("list", { name: "Live runs" });
-    const card = within(list).getByRole("link", { name: /Wren Ito is working on ACME-1/ });
-    expect(card).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
-    expect(card).toHaveTextContent("Write the script");
-    expect(card).toHaveTextContent(/4\ds/); // started 42 s ago
-    expect(within(card).getByText("Running")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View all runs" })).toHaveAttribute("href", "/c/acme/activity");
-  });
-
-  it("says when no agent is running", async () => {
-    mockFetch(routes(overview(), []));
-    renderWithProviders(<OverviewPage />, { company: company() });
-    expect(await screen.findByText("No agent is running right now")).toBeInTheDocument();
-    expect(screen.getByText("Assign a task to an agent and its run appears here.")).toBeInTheDocument();
-  });
-
-  it("says the live runs could not be loaded instead of claiming nothing is running", async () => {
-    mockFetch(routes().filter((route) => route.path !== `${base}/runs/live`));
-    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("Agents enabled")).toBeInTheDocument();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Something went wrong");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.queryByText("No agent is running right now")).toBeNull();
   });
 });

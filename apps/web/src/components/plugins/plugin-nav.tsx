@@ -2,6 +2,7 @@
 
 import { Puzzle } from "lucide-react";
 import { cn } from "@hindsight-os/ui";
+import { navRowClass } from "@/components/shell/nav-row";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useCompanyMaybe } from "@/components/company-context";
 import { useCompanyPlugins } from "@/lib/api/plugins";
@@ -33,13 +34,9 @@ export function PluginNav({ slug, collapsed, labelClassName }: { slug: string; c
               href={href}
               aria-current={active ? "page" : undefined}
               title={page.displayName}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-lg py-3 text-sm font-medium transition-all",
-                active ? "bg-primary-gradient text-white shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                collapsed ? "justify-center px-0" : "justify-center px-0 md:justify-start md:px-4",
-              )}
+              className={navRowClass(active, collapsed)}
             >
-              <Puzzle className="size-5 shrink-0" />
+              <Puzzle className="size-4 shrink-0" />
               {collapsed ? null : <span className={cn("hidden min-w-0 flex-1 truncate md:block", labelClassName)}>{page.displayName}</span>}
             </Link>
           </li>

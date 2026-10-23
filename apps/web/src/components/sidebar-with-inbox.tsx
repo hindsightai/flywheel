@@ -3,7 +3,7 @@
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { useSidebarBadges } from "@/lib/api/inbox";
 import { useLiveRuns } from "@/lib/api/runs";
-import { AppSidebar } from "@/components/app-sidebar";
+import { Sidebar } from "@/components/shell/sidebar";
 import { LiveToasts } from "@/components/live-toasts";
 
 /** Spec §8 "Inbox (with count)", P0: the count is the unread items plus (P3) the decisions waiting for an answer, and it refreshes with every task mutation and every read mark. */
@@ -27,7 +27,7 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
   const live = useLiveRuns(companyId, { enabled: companyId !== "" });
   return (
     <>
-      <AppSidebar slug={slug} inboxCount={count} runningCount={live.data?.items.length ?? 0} />
+      <Sidebar slug={slug} inboxCount={count} runningCount={live.data?.items.length ?? 0} />
       {/*
         Mounted beside the sidebar because this is the one component that is on every page of a company and
         nowhere else — the same reason the inbox count lives here. It renders nothing; it listens.

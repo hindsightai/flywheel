@@ -9,12 +9,20 @@ test("flags raw hex, font-bold, border-gray, palette colors, and emoji in tsx", 
     'const c = "border-gray-200";',
     'const d = "text-zinc-400 bg-red-500";',
     'const e = "🚀 Launch";',
-    'const ok = "bg-primary-gradient text-muted-foreground border-border font-semibold";',
+    'const ok = "bg-primary text-muted-foreground border-border font-semibold";',
   ].join("\n");
   const v = findViolations("x.tsx", src);
   const rules = v.map((x) => x.rule).sort();
   assert.deepEqual(rules, ["emoji", "font-bold", "gray-border", "palette-color", "palette-color", "raw-hex"].sort());
   assert.equal(v.find((x) => x.rule === "raw-hex").line, 1);
+});
+
+test("keeps the brand gradient to identity and the primary button (P9 W2)", () => {
+  const src = 'const x = "bg-primary-gradient";';
+  assert.deepEqual(findViolations("apps/web/src/components/nav-row.tsx", src).map((x) => x.rule), ["brand-gradient"]);
+  assert.equal(findViolations("packages/ui/src/components/button.tsx", src).length, 0);
+  assert.equal(findViolations("packages/ui/src/components/icon-button.tsx", src).length, 0);
+  assert.equal(findViolations("apps/web/src/test/fixtures.tsx", src).length, 0);
 });
 
 test("allows the chart palette hexes and tokens.css", () => {

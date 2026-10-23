@@ -12,7 +12,7 @@ type Verdict = "approve" | "reject" | "defer";
 /** The card's frame: the question once, at the top, and whatever answers it underneath. */
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <article aria-label={title} className="flex flex-col gap-3 rounded-[16px] border border-border bg-card p-[21px]">
+    <article aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <h3 className="text-[13px] font-semibold leading-[19px] text-foreground">{title}</h3>
       {children}
     </article>

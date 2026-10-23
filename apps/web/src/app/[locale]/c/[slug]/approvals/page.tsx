@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { ApprovalsPage } from "@/components/approvals/approvals-page";
-import { pageTitle } from "@/lib/page-title";
+import { redirect } from "@/i18n/navigation";
 
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "nav", "approvals");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
+/** P9 W8: approvals are a tab of the inbox; the old address keeps working. */
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+  const { locale, slug } = await params;
   setRequestLocale(locale);
-  return <ApprovalsPage />;
+  redirect({ href: `/c/${slug}/inbox?view=approvals`, locale });
 }

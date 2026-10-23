@@ -1,0 +1,149 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { Play } from "lucide-react";
+import type { Agent } from "@hindsight-os/shared";
+import { RelativeTime, RunStatusGlyph, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useAgentRuns, usePatchAgent } from "@/lib/api/agents";
+import { useEnvironments } from "@/lib/api/environments";
+import { useHarnesses } from "@/lib/api/harnesses";
+import { AgentRoleBadge } from "@/components/agent-role-badge";
+import { AgentStatusBadge } from "@/components/agent-status-badge";
+import { ApiKeysRow } from "@/components/agents/api-key-reveal";
+import { ContextPaneSection, PropertyRow } from "@/components/context-pane";
+import { ManagerSelect } from "@/components/manager-select";
+import { Markdown } from "@/components/markdown";
+import { CardSkeleton } from "@/components/page-skeleton";
+
+/** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). */
+const CHECK_IN_MINUTES = [0, 15, 30, 60, 240, 1440] as const;
+
+/** The API accepts any interval; an interval the picker does not offer snaps to the nearest one it does, so the trigger always reads. */
+export function nearestCheckInMinutes(intervalSec: number): number {
+  const minutes = Math.max(0, Math.round(intervalSec / 60));
+  return CHECK_IN_MINUTES.reduce<number>((best, option) => (Math.abs(option - minutes) < Math.abs(best - minutes) ? option : best), CHECK_IN_MINUTES[0]);
+}
+
+const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border hover:bg-accent/60";
+
+/** The agent's latest run: its outcome, what it was on, when, and what it said it did. */
+function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
+  const t = useTranslations("agents.overview");
+  const tr = useTranslations("runs.status");
+  const runs = useAgentRuns(agent.companyId, agent.id);
+  if (runs.isPending) return <CardSkeleton className="h-24" />;
+  const latest = runs.data?.pages[0]?.items[0];
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby="agent-latest-run">
+      <SectionLabel id="agent-latest-run" action={<Link href={`/c/${slug}/agents/${agent.id}/runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allRuns")}</Link>}>
+        {t("latestRun")}
+      </SectionLabel>
+      {!latest ? (
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-5 text-[13px] text-muted-foreground">
+          <Play className="size-4" />
+          {t("noRuns", { name: agent.name })}
+        </div>
+      ) : (
+        <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent/60">
+          <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
+            <span className="font-medium text-foreground">{tr(latest.status)}</span>
+            <span className="font-mono text-[11px]">{latest.id.slice(0, 8)}</span>
+            <RelativeTime at={latest.finishedAt ?? latest.createdAt} ago className="ml-auto" />
+          </span>
+          {latest.summary ? (
+            <div className="text-[13px]">
+              <Markdown>{latest.summary}</Markdown>
+            </div>
+          ) : (
+            <span className="text-[13px] text-muted-foreground">{t("noSummary")}</span>
+          )}
+        </Link>
+      )}
+    </section>
+  );
+}
+
+/**
+ * P9 W5: what an operator wants to know first — the latest run, who this is and who it reports to, and what runs it.
+ * The manager and the check-in interval are set here as chips, as the old rail did.
+ */
+export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: Agent[]; slug: string }) {
+  const t = useTranslations("agents.page");
+  const to = useTranslations("agents.overview");
+  const patch = usePatchAgent(agent.companyId, agent.id);
+  const harnesses = useHarnesses(agent.companyId);
+  const environments = useEnvironments(agent.companyId);
+  const manager = agents.find((candidate) => candidate.id === agent.reportsToAgentId) ?? null;
+  const reports = agents.filter((candidate) => candidate.reportsToAgentId === agent.id && candidate.status !== "retired");
+  const harnessLabel = agent.harness ? (harnesses.data?.items.find((h) => h.kind === agent.harness?.kind)?.label ?? agent.harness.kind) : null;
+  const model = typeof agent.harness?.config["model"] === "string" ? String(agent.harness.config["model"]) : null;
+  const environment = agent.environmentId ? (environments.data?.find((e) => e.id === agent.environmentId)?.name ?? null) : (environments.data?.find((e) => e.isDefault)?.name ?? null);
+  const locked = agent.status === "retired" || patch.isPending;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <LatestRun agent={agent} slug={slug} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border border-border bg-card">
+          <ContextPaneSection title={to("identity")}>
+            <PropertyRow label={t("role")}>
+              <AgentRoleBadge role={agent.role} />
+            </PropertyRow>
+            <PropertyRow label={t("title")}>{agent.title}</PropertyRow>
+            <PropertyRow label={t("status")}>
+              <AgentStatusBadge status={agent.status} />
+            </PropertyRow>
+            <PropertyRow label={t("manager")}>
+              <ManagerSelect value={agent.reportsToAgentId} candidates={agents} excludeId={agent.id} disabled={locked} onChange={(managerId) => patch.mutate({ reportsToAgentId: managerId }, { onSuccess: () => toast.success(t("managerUpdated")) })} className={CHIP} />
+            </PropertyRow>
+            <PropertyRow label={t("reports")} stacked={reports.length > 0}>
+              {reports.length === 0 ? (
+                <span className="text-muted-foreground">{t("noReports")}</span>
+              ) : (
+                <ul className="flex flex-col gap-1">
+                  {reports.map((report) => (
+                    <li key={report.id}>
+                      <Link href={`/c/${slug}/agents/${report.id}`} className="font-medium text-primary hover:underline">
+                        {report.name}
+                      </Link>
+                      <span className="text-muted-foreground"> · {report.title}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </PropertyRow>
+            {manager ? null : null}
+          </ContextPaneSection>
+        </div>
+        <div className="rounded-lg border border-border bg-card">
+          <ContextPaneSection title={to("runtime")}>
+            <PropertyRow label={to("harness")}>{harnessLabel ? <span>{harnessLabel}</span> : <span className="text-muted-foreground">{to("noHarness")}</span>}</PropertyRow>
+            <PropertyRow label={to("model")}>{model ? <span className="font-mono text-[12px]">{model}</span> : <span className="text-muted-foreground">—</span>}</PropertyRow>
+            <PropertyRow label={to("environment")}>{environment ?? <span className="text-muted-foreground">—</span>}</PropertyRow>
+            <PropertyRow label={to("lastRun")}>{agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} ago /> : <span className="text-muted-foreground">{to("never")}</span>}</PropertyRow>
+            <PropertyRow label={t("checkIns")}>
+              <Select value={String(nearestCheckInMinutes(agent.heartbeat.intervalSec))} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>
+                <SelectTrigger aria-label={t("checkIns")} className={CHIP}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CHECK_IN_MINUTES.map((minutes) => (
+                    <SelectItem key={minutes} value={String(minutes)}>
+                      {t(`checkInterval.${minutes}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </PropertyRow>
+            <PropertyRow label={t("apiKeys")}>
+              <ApiKeysRow agent={agent} />
+            </PropertyRow>
+          </ContextPaneSection>
+        </div>
+      </div>
+    </div>
+  );
+}

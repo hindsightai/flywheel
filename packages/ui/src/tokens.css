@@ -42,7 +42,8 @@
   --sidebar-accent-foreground: #0D1117;
   --sidebar-border: rgba(0, 0, 0, 0.05);
   --sidebar-ring: #0074D9;
-  --radius: 0.5rem;
+  /* P9: cards and panels are 12px; the Kit's 8px stays as --radius-md for inputs and buttons. */
+  --radius: 0.75rem;
   --shadow-x: 0px;
   --shadow-y: 1px;
   --shadow-blur: 3px;
@@ -126,6 +127,37 @@
      a hole punched in this one. */
   --logo-plate: #F3F5F9;
   --logo-plate-inverse: #172036;
+
+  /* P9 status vocabulary. One hue per task or run state, used identically by the glyph in a list, the badge
+     on a detail page and a bar in a chart, so an operator learns the colour once. Review gets its own hue:
+     it is the one state that is neither "moving" (info) nor "finished" (success) nor "stuck" (danger). */
+  --status-triage: #6C7586;
+  --status-backlog: #8A94A6;
+  --status-todo: #525866;
+  --status-in-progress: #0074D9;
+  --status-in-review: #7C5CE6;
+  --status-blocked: #D4183D;
+  --status-done: #00BC7D;
+  --status-cancelled: #8A94A6;
+  --status-run-queued: #8A94A6;
+  --status-run-running: #0074D9;
+  --status-run-retry: #F59E0B;
+  --status-run-completed: #00BC7D;
+  --status-run-failed: #D4183D;
+  --status-run-cancelled: #8A94A6;
+
+  /* P9 identity palettes: ten gradient pairs an agent is assigned by a stable hash of its id. Chosen for
+     contrast against both themes with white marks on top; the brand pair is one of the ten, not the only one. */
+  --identity-1a: #FF7A59; --identity-1b: #FF3D81;
+  --identity-2a: #7C5CE6; --identity-2b: #4F8CFF;
+  --identity-3a: #00B894; --identity-3b: #00CEC9;
+  --identity-4a: #F5A623; --identity-4b: #FF6B6B;
+  --identity-5a: #2D9CDB; --identity-5b: #56CCF2;
+  --identity-6a: #9B51E0; --identity-6b: #EB5757;
+  --identity-7a: #27AE60; --identity-7b: #B8C93A;
+  --identity-8a: #FF8A00; --identity-8b: #E52E71;
+  --identity-9a: #0074D9; --identity-9b: #009296;
+  --identity-10a: #6C5CE7; --identity-10b: #00CEC9;
 }
 
 .dark {
@@ -198,6 +230,22 @@
   --chip-meta-border: #232d3a;
   --chip-fg: #94a8bc;
   --chip-accent: var(--primary);
+
+  /* P9 status vocabulary, lifted for the dark surface. */
+  --status-triage: #6E8AAF;
+  --status-backlog: #7F93B4;
+  --status-todo: #94A8C9;
+  --status-in-progress: #5BB0FF;
+  --status-in-review: #A78BFA;
+  --status-blocked: #FF5C7A;
+  --status-done: #00D492;
+  --status-cancelled: #7F93B4;
+  --status-run-queued: #7F93B4;
+  --status-run-running: #5BB0FF;
+  --status-run-retry: #FBB040;
+  --status-run-completed: #00D492;
+  --status-run-failed: #FF5C7A;
+  --status-run-cancelled: #7F93B4;
 }
 
 @theme inline {
@@ -299,6 +347,22 @@
   --color-chart-temporal: var(--hs-chart-temporal);
   --color-chart-semantic: var(--hs-chart-semantic);
   --color-chart-entity: var(--hs-chart-entity);
+
+  /* P9: status and identity colours as utilities (bg-status-done, text-status-run-failed, from-identity-3a …). */
+  --color-status-triage: var(--status-triage);
+  --color-status-backlog: var(--status-backlog);
+  --color-status-todo: var(--status-todo);
+  --color-status-in-progress: var(--status-in-progress);
+  --color-status-in-review: var(--status-in-review);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-done: var(--status-done);
+  --color-status-cancelled: var(--status-cancelled);
+  --color-status-run-queued: var(--status-run-queued);
+  --color-status-run-running: var(--status-run-running);
+  --color-status-run-retry: var(--status-run-retry);
+  --color-status-run-completed: var(--status-run-completed);
+  --color-status-run-failed: var(--status-run-failed);
+  --color-status-run-cancelled: var(--status-run-cancelled);
 }
 
 /* Force the Inter chain on body AND every descendant so no element falls
@@ -324,6 +388,19 @@ body {
 code, pre {
   font-family: var(--font-mono);
 }
+
+
+/* P9 identity marks: the gradient per palette, keyed by the data attribute the component sets. */
+.identity-mark[data-identity-palette="1"] { background: linear-gradient(135deg, var(--identity-1a) 0%, var(--identity-1b) 100%); }
+.identity-mark[data-identity-palette="2"] { background: linear-gradient(135deg, var(--identity-2a) 0%, var(--identity-2b) 100%); }
+.identity-mark[data-identity-palette="3"] { background: linear-gradient(135deg, var(--identity-3a) 0%, var(--identity-3b) 100%); }
+.identity-mark[data-identity-palette="4"] { background: linear-gradient(135deg, var(--identity-4a) 0%, var(--identity-4b) 100%); }
+.identity-mark[data-identity-palette="5"] { background: linear-gradient(135deg, var(--identity-5a) 0%, var(--identity-5b) 100%); }
+.identity-mark[data-identity-palette="6"] { background: linear-gradient(135deg, var(--identity-6a) 0%, var(--identity-6b) 100%); }
+.identity-mark[data-identity-palette="7"] { background: linear-gradient(135deg, var(--identity-7a) 0%, var(--identity-7b) 100%); }
+.identity-mark[data-identity-palette="8"] { background: linear-gradient(135deg, var(--identity-8a) 0%, var(--identity-8b) 100%); }
+.identity-mark[data-identity-palette="9"] { background: linear-gradient(135deg, var(--identity-9a) 0%, var(--identity-9b) 100%); }
+.identity-mark[data-identity-palette="10"] { background: linear-gradient(135deg, var(--identity-10a) 0%, var(--identity-10b) 100%); }
 
 /* Gradient utilities */
 .bg-primary-gradient {

@@ -22,7 +22,7 @@ const EMPTY_QUERY = { statuses: [] as TaskStatus[], assigneeId: null, projectId:
  * A card works with no model: the query, the count and the list of changes are all plain reads. Only the
  * written summary needs one, and its absence is a card without prose rather than a card that does not work.
  */
-export function StatusPage() {
+export function StatusPage({ embedded = false }: { embedded?: boolean | undefined }) {
   const company = useCompany();
   const t = useTranslations("status");
   const cards = useStatusCards(company.id);
@@ -33,9 +33,10 @@ export function StatusPage() {
 
   const toggleStatus = (status: TaskStatus) => setStatuses((current) => (current.includes(status) ? current.filter((s) => s !== status) : [...current, status]));
 
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
   return (
-    <PageContainer>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+    <Frame>
+      {embedded ? null : <PageHeader title={t("title")} />}
       <Card>
         <CardContent className="p-[21px]">
           <form
@@ -89,7 +90,7 @@ export function StatusPage() {
           ))}
         </div>
       )}
-    </PageContainer>
+    </Frame>
   );
 }
 
@@ -144,4 +145,8 @@ function CardRow({ card }: { card: StatusCard }) {
       </CardContent>
     </Card>
   );
+}
+
+function EmbeddedFrame({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
 }

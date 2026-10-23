@@ -103,7 +103,7 @@ describe("one routine", () => {
   it("says a schedule in words rather than making anybody read cron", async () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
-    expect(await screen.findByText("Every day")).toBeInTheDocument();
+    expect((await screen.findAllByText("Every day")).length).toBeGreaterThan(0);
   });
 
   /**
@@ -139,7 +139,7 @@ describe("one routine", () => {
   it("offers no rotate on a schedule trigger", async () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
-    await screen.findByText("Every day");
+    await screen.findAllByText("Every day");
     expect(screen.queryByRole("button", { name: "New secret" })).toBeNull();
   });
 

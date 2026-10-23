@@ -6,9 +6,9 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { SkillSource } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Label } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
 import { useCreateSkillSource, useDeleteSkillSource, useRefreshSkillSource, useSkillSources } from "@/lib/api/skills";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { SkillsLayout } from "@/components/skills/skills-layout";
 import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
@@ -25,6 +25,7 @@ import { formatDateTime } from "@/lib/format";
 export function SkillSourcesPage() {
   const company = useCompany();
   const t = useTranslations("skills.sourcePage");
+  const ts = useTranslations("skills");
   const sources = useSkillSources(company.id);
   const create = useCreateSkillSource(company.id);
   const [name, setName] = useState("");
@@ -36,15 +37,9 @@ export function SkillSourcesPage() {
 
   return (
     <PageContainer>
-      <PageHeader
-        title={t("title")}
-        description={t("subtitle")}
-        actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link href={`/c/${company.slug}/skills`}>{t("title")}</Link>
-          </Button>
-        }
-      />
+      <PageHeader title={ts("title")} titleHref={`/c/${company.slug}/skills`} crumbs={[{ label: t("title") }]} />
+      <SkillsLayout section="sources">
+        <div className="flex flex-col gap-6">
       <Card>
         <CardContent className="p-[21px]">
           <Disclosure label={t("add")}>
@@ -110,6 +105,8 @@ export function SkillSourcesPage() {
           <SourceRow key={source.id} source={source} />
         ))}
       </ul>
+        </div>
+      </SkillsLayout>
     </PageContainer>
   );
 }

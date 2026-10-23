@@ -48,8 +48,17 @@ describe("Overview", () => {
       tasksByStatus: { triage: 1, backlog: 0, todo: 0, in_progress: 0, in_review: 1, blocked: 0, done: 0, cancelled: 0 },
       awaitingYou: 1,
       recentActivity: [],
+      // P9 W3: the dashboard's tiles and strip.
+      running: 0,
+      errored: 0,
+      pendingApprovals: 1,
+      spendMonthCents: 250,
+      budgetMonthCents: null,
+      recentRuns: [],
+      moreRuns: 0,
     };
     expect(Overview.parse(full).awaitingYou).toBe(1);
+    expect(Overview.safeParse({ ...full, recentRuns: undefined }).success).toBe(false);
     expect(Overview.safeParse({ ...full, tasksByStatus: { triage: 1 } }).success).toBe(false);
     expect(Overview.safeParse({ ...full, agentsByStatus: { active: 2, paused: 0, retired: 1 } }).success).toBe(false);
   });

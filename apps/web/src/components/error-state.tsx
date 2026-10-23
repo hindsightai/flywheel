@@ -10,7 +10,7 @@ export function ErrorState({ error, onRetry, action, title }: { error: unknown; 
   const t = useTranslations("errors");
   const message = useApiErrorMessage();
   return (
-    <div role="alert" className="flex flex-col items-center gap-3 rounded-[16px] border border-border bg-card px-6 py-12 text-center">
+    <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-border bg-card px-6 py-12 text-center">
       <span className="flex size-10 items-center justify-center rounded-[12px] bg-danger/10 text-danger">
         <TriangleAlert className="size-[18px]" />
       </span>

@@ -1,33 +1,55 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ListChecks } from "lucide-react";
+import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { TaskDetail } from "@hindsight-os/shared";
-import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  buttonVariants,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  IconButton,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@hindsight-os/ui";
+import { Link, useRouter } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useMarkTaskRead } from "@/lib/api/inbox";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
-import { usePatchTask, useTaskByIdentifier } from "@/lib/api/tasks";
-import { PageContainer } from "@/components/app-shell";
+import { useDeleteTask, useTaskByIdentifier } from "@/lib/api/tasks";
+import { rememberRecentTask } from "@/lib/recent-tasks";
+import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { MarkdownField } from "@/components/markdown-field";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
-import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
-import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
-import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
-import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
-import { TaskThread } from "@/components/tasks/task-thread";
+import { TaskConversation } from "@/components/tasks/task-conversation";
+import { TaskRail } from "@/components/tasks/task-rail";
 import { TaskTitle } from "@/components/tasks/task-title";
+
+type Panel = "documents" | "files" | "browser";
+const PANELS: readonly Panel[] = ["documents", "files", "browser"];
 
 /** Spec §8 /tasks/[identifier]: resolved through GET .../tasks/by-identifier so the URL carries the task's own name. */
 export function TaskPage({ identifier }: { identifier: string }) {
@@ -62,13 +84,22 @@ export function TaskPage({ identifier }: { identifier: string }) {
   return <TaskPageContent task={task.data} companyId={company.id} slug={company.slug} />;
 }
 
+/**
+ * P9 W4: a breadcrumb header with the side panels and the overflow menu; the title with its badges; the conversation
+ * as the main column with the composer pinned; the rail on the right, hideable. Documents, files and the browser
+ * open as sheets so the conversation keeps its width.
+ */
 function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
   // `?tab=browser` lands a person on the live view (the sign-in flow sends them here); null while statically rendered.
   const search = useSearchParams();
   const requestedTab = search?.get("tab") ?? null;
-  const initialTab = requestedTab && ["thread", "documents", "files", "browser"].includes(requestedTab) ? requestedTab : "thread";
   const t = useTranslations("task");
-  const patch = usePatchTask(companyId, task.id);
+  const tn = useTranslations("nav");
+  const router = useRouter();
+  const [panel, setPanel] = useState<Panel | null>(PANELS.includes(requestedTab as Panel) ? (requestedTab as Panel) : null);
+  const [railOpen, setRailOpen] = useState(true);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const remove = useDeleteTask(companyId, task.id, task.identifier);
   const { mutate: markRead } = useMarkTaskRead(companyId);
   // P2: while a run is live the task refreshes every 5 s, so the status, the sentence, and the thread keep up without the operator touching anything.
   const runs = useTaskRuns(companyId, task.id);
@@ -78,77 +109,125 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   useEffect(() => {
     markRead(task.id);
   }, [markRead, task.id]);
+  // P9 W1: opening the task also puts it at the top of the sidebar's recent list.
+  useEffect(() => {
+    rememberRecentTask(companyId, { identifier: task.identifier, title: task.title });
+  }, [companyId, task.identifier, task.title]);
+
+  const copy = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
+    } catch {
+      toast.error(t("copyFailed"));
+    }
+  };
+  const panelIcon = { documents: FileText, files: Paperclip, browser: Globe } as const;
+  const panelLabel = { documents: t("tabDocuments"), files: t("tabFiles"), browser: t("tabBrowser") } as const;
 
   return (
     <PageContainer>
-      <div className="flex flex-col gap-3">
-        <div data-testid="task-header" className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
-          <Link href={`/c/${slug}/tasks`} className="hover:underline">
-            {t("backToTasks")}
-          </Link>
-          <span aria-hidden>/</span>
-          <span className="font-mono text-foreground">{task.identifier}</span>
+      <PageHeader
+        title={tn("tasks")}
+        titleHref={`/c/${slug}/tasks`}
+        crumbs={[{ label: task.title }, { label: task.identifier, mono: true }]}
+        actions={
+          <>
+            {PANELS.map((name) => {
+              const Icon = panelIcon[name];
+              return (
+                <IconButton key={name} aria-label={panelLabel[name]} title={panelLabel[name]} onClick={() => setPanel(name)}>
+                  <Icon />
+                </IconButton>
+              );
+            })}
+            <IconButton aria-label={railOpen ? t("hideRail") : t("showRail")} aria-pressed={railOpen} active={railOpen} onClick={() => setRailOpen((v) => !v)} className="hidden lg:inline-flex">
+              <PanelRight />
+            </IconButton>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton aria-label={t("moreActions")}>
+                  <MoreHorizontal />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void copy(`${window.location.origin}/c/${slug}/tasks/${task.identifier}`, t("linkCopied"))}>
+                  <Link2 className="size-4" />
+                  {t("copyLink")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void copy(task.identifier, t("identifierCopied"))}>
+                  <span className="w-4 text-center font-mono text-[11px]">#</span>
+                  {t("copyIdentifier")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setConfirmDelete(true)} className="text-danger focus:text-danger">
+                  <Trash2 className="size-4" />
+                  {t("delete")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteHeading", { identifier: task.identifier })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(undefined, {
+                  onSuccess: () => {
+                    toast.success(t("deleted", { identifier: task.identifier }));
+                    router.push(`/c/${slug}/tasks`);
+                  },
+                })
+              }
+            >
+              {t("confirmDelete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <div data-testid="task-header" className="flex flex-col gap-2">
+        <TaskTitle task={task} companyId={companyId} />
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
           <TaskStatusBadge status={task.status} />
           <PriorityBadge priority={task.priority} />
-          <div className="flex-1" />
-          <DeleteTaskButton task={task} companyId={companyId} slug={slug} />
         </div>
-        <TaskTitle task={task} companyId={companyId} />
-        {/* Under the title, where Paperclip puts them: a label is how the work is filed, not a property of it. */}
-        <TaskLabelsRow companyId={companyId} taskId={task.id} />
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <MarkdownField
-            id="task-description"
-            label={t("description")}
-            value={task.description}
-            emptyLabel={t("descriptionEmpty")}
-            isPending={patch.isPending}
-            onSave={(next, done) =>
-              patch.mutate(
-                { description: next },
-                {
-                  onSuccess: () => {
-                    toast.success(t("descriptionSaved"));
-                    done();
-                  },
-                },
-              )
-            }
-          />
-          <Tabs defaultValue={initialTab}>
-            <TabsList>
-              <TabsTrigger value="thread">{t("tabThread")}</TabsTrigger>
-              <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>
-              {/* A file is not a document: one is bytes somebody uploaded, the other is text with revisions. */}
-              <TabsTrigger value="files">{t("tabFiles")}</TabsTrigger>
-              {/* The browser an agent is driving for this task, live, with the person able to take over. */}
-              <TabsTrigger value="browser">{t("tabBrowser")}</TabsTrigger>
-            </TabsList>
-            <TabsContent value="thread">
-              <TaskThread companyId={companyId} task={task} />
-            </TabsContent>
-            <TabsContent value="documents">
-              <DocumentsPanel ownerKind="task" ownerId={task.id} />
-            </TabsContent>
-            <TabsContent value="files">
-              <TaskAttachments companyId={companyId} taskId={task.id} />
-            </TabsContent>
-            <TabsContent value="browser">
-              <TaskBrowserPanel companyId={companyId} taskId={task.id} />
-            </TabsContent>
-          </Tabs>
-          {/*
-            Last in the column and sticky to its bottom, so whatever stops this task stays on screen however
-            long the thread gets. It was in the header and above the description before, where both the sentence
-            and the decision scrolled away and left the operator to go and find the remedy themselves.
-          */}
-          <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
+          <TaskConversation companyId={companyId} task={task} slug={slug} />
         </div>
-        <TaskPropertiesPane task={task} companyId={companyId} slug={slug} />
+        <div className={cn(!railOpen && "lg:hidden")}>
+          <TaskRail task={task} companyId={companyId} slug={slug} />
+        </div>
       </div>
+
+      <Sheet open={panel !== null} onOpenChange={(open) => (open ? null : setPanel(null))}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+          {panel ? (
+            <>
+              <SheetHeader>
+                <SheetTitle>{panelLabel[panel]}</SheetTitle>
+              </SheetHeader>
+              <div className="mt-4">
+                {panel === "documents" ? <DocumentsPanel ownerKind="task" ownerId={task.id} /> : null}
+                {panel === "files" ? <TaskAttachments companyId={companyId} taskId={task.id} /> : null}
+                {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} /> : null}
+              </div>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </PageContainer>
   );
 }

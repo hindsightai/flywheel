@@ -80,6 +80,23 @@ describe("memory underneath", () => {
     expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Lead with the offer.");
   });
 
+  it("a thumbs down on an agent's comment is remembered as a verdict on its words; one on a person's comment is not", async () => {
+    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
+    const theirs = await (await comment(t.id, "Here is a hook with three buzzwords.", { authorization: `Bearer ${agentKey}` })).json();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/comments/${theirs.id}/reaction`, { verdict: "down" });
+    expect(res.status).toBe(204);
+    const items = await retained(1);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ content: "The operator marked this as not helpful:\n\nHere is a hook with three buzzwords.", tags: expect.arrayContaining(["agent:writer", `task:${t.identifier}`, "kind:feedback"]), context: `operator reaction on ${t.identifier}` });
+
+    const mine = await (await comment(t.id, "Noted.")).json();
+    await retained(2); // the operator's comment itself is retained
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/comments/${mine.id}/reaction`, { verdict: "up" })).status).toBe(204);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ctx.hindsight.retained(bankId)).toHaveLength(2);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/comments/${theirs.id}/reaction`, { verdict: "sideways" })).status).toBe(400);
+  });
+
   it("an agent's own comment on its task retains nothing", async () => {
     const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
     expect((await comment(t.id, "On it.", { authorization: `Bearer ${agentKey}` })).status).toBe(201);

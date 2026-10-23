@@ -16,6 +16,10 @@ const RULES = [
   { rule: "gray-border", re: /\bborder-gray-\d{2,3}\b/g },
   { rule: "palette-color", re: new RegExp(`\\b(?:bg|text|border|ring|fill|stroke|from|via|to)-${PALETTE_NAMES}-\\d{2,3}\\b`, "g") },
   { rule: "emoji", re: /\p{Extended_Pictographic}/gu },
+  // P9 rule 6: cards are rounded-lg (12px) from the token, never an arbitrary 16px.
+  { rule: "card-radius", re: /\brounded-\[16px\]/g },
+  // P9 rule 7: the brand gradient belongs to identity and the one primary; the files that may paint it are listed.
+  { rule: "brand-gradient", re: /\bbg-primary-gradient\b/g, allowFile: (file) => /(?:^|\/)(avatar|button|icon-button|announcement-banner)\.tsx$/.test(file) || /\/test\//.test(file) },
 ];
 
 export function findViolations(file, source) {
@@ -25,6 +29,7 @@ export function findViolations(file, source) {
   lines.forEach((line, i) => {
     if (line.includes("token-lint-ignore")) return;
     for (const r of RULES) {
+      if (r.allowFile?.(file)) continue;
       for (const m of line.matchAll(r.re)) {
         if (r.allow?.(m[0])) continue;
         // "border-gray" is also matched by palette-color; report it once under its specific rule.

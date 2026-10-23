@@ -50,7 +50,7 @@ export function RunPage({ agentId, runId }: { agentId: string; runId: string }) 
         <RunControls run={current} companyId={company.id} />
       </div>
       {silent ? (
-        <div role="group" aria-label={t("silentHeading")} className="flex flex-wrap items-center gap-2 rounded-[16px] border border-border bg-card p-[21px] text-[13px]">
+        <div role="group" aria-label={t("silentHeading")} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-[21px] text-[13px]">
           <span className="flex-1">{t("silentPrompt", { agent: agent.data?.name ?? t("agent") })}</span>
           <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ decision: "snooze", snoozeMinutes: 30 }, { onSuccess: () => toast.success(t("snoozed")) })}>
             {t("keepWaiting")}

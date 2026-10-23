@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Plug } from "lucide-react";
+import { Bot, Compass, MessagesSquare, Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@hindsight-os/ui";
+import { useSearchParams } from "next/navigation";
+import { Button, SubNav } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -18,55 +20,78 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 
+const SECTIONS = ["connections", "browse", "channels", "assistants"] as const;
+type Section = (typeof SECTIONS)[number];
+const ICONS = { connections: Plug, browse: Compass, channels: MessagesSquare, assistants: Bot } as const;
+
 /**
- * What your agents can reach, and whether it is working. One primary action — Connect a tool — in the header,
- * so the empty state can say what a connection is for without offering a second copy of the same button.
+ * What your agents can reach, and whether it is working. P9 W6: four sections on a left nav — the accounts and
+ * connections that are live, the catalogue to browse, the channels agents can be reached on, the assistants
+ * connected to the company — instead of one long page. One primary action, Connect a tool, in the header.
  */
 export function ConnectorsPage() {
   const company = useCompany();
   const t = useTranslations("connectors");
+  const search = useSearchParams();
+  const requested = search?.get("section") ?? null;
+  const section: Section = SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
   const connections = useToolConnections(company.id);
   // While an operator is away signing in, this page is the only thing that will notice they came back.
   const [signingIn, setSigningIn] = useState(false);
   const aggregators = useAggregators(company.id, { poll: signingIn });
   const [dialogOpen, setDialogOpen] = useState(false);
+  const base = `/c/${company.slug}/connectors`;
+  const groups = [
+    {
+      key: "connectors",
+      items: SECTIONS.map((name) => {
+        const Icon = ICONS[name];
+        return { key: name, href: name === "connections" ? base : `${base}?section=${name}`, label: t(`sections.${name}`), icon: <Icon />, active: name === section };
+      }),
+    },
+  ];
 
   return (
     <PageContainer>
       <PageHeader
         title={t("title")}
-        description={t("subtitle")}
         actions={
           <Button variant="gradient" size="sm" onClick={() => setDialogOpen(true)}>
             {t("connect")}
           </Button>
         }
       />
-      {/*
-        The aggregator accounts come first and never wait on the connection list: nothing below them can be
-        connected until one of them is, so a slow or failed connections query must not hide them.
-      */}
-      {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
-      {/*
-        Channels answer the other half of this page's question. The accounts above say what the agents can reach;
-        this says where they can be reached, and which one of them answers when somebody knocks.
-      */}
-      <ChatChannels companyId={company.id} />
-      <AssistantConnections companyId={company.id} />
-      <ConnectorBrowse companyId={company.id} />
-      {connections.isPending ? (
-        <TableSkeleton rows={3} />
-      ) : connections.error ? (
-        <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />
-      ) : connections.data.length === 0 ? (
-        <EmptyState icon={Plug} title={t("empty")} description={t("emptyHint")} />
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {connections.data.map((connection) => (
-            <ConnectionCard key={connection.id} connection={connection} slug={company.slug} />
-          ))}
-        </ul>
-      )}
+      <div className="flex flex-col gap-6 md:flex-row md:items-start">
+        <SubNav data-testid="connectors-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" aria-label={t("title")} />
+        <div className="flex min-w-0 flex-1 flex-col gap-6" data-section={section}>
+          {section === "connections" ? (
+            <>
+              {/*
+                The aggregator accounts come first and never wait on the connection list: nothing below them can be
+                connected until one of them is, so a slow or failed connections query must not hide them.
+              */}
+              {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
+              {connections.isPending ? (
+                <TableSkeleton rows={3} />
+              ) : connections.error ? (
+                <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />
+              ) : connections.data.length === 0 ? (
+                <EmptyState icon={Plug} title={t("empty")} description={t("emptyHint")} />
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {connections.data.map((connection) => (
+                    <ConnectionCard key={connection.id} connection={connection} slug={company.slug} />
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : null}
+          {section === "browse" ? <ConnectorBrowse companyId={company.id} /> : null}
+          {/* Channels answer the other half of this page's question: where the agents can be reached. */}
+          {section === "channels" ? <ChatChannels companyId={company.id} /> : null}
+          {section === "assistants" ? <AssistantConnections companyId={company.id} /> : null}
+        </div>
+      </div>
       {/* Mounted only while open: the form reads the vault's key list, and a closed dialog should ask nothing. */}
       {dialogOpen ? <NewConnectionDialog companyId={company.id} open onOpenChange={setDialogOpen} /> : null}
     </PageContainer>

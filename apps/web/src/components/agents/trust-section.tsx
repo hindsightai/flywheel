@@ -67,7 +67,7 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
   };
 
   return (
-    <section className="flex flex-col gap-6 rounded-[16px] border border-border bg-card p-[21px]">
+    <section className="flex flex-col gap-6 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex flex-col gap-3">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("legend")}</h2>
         <RadioGroup value={preset} onValueChange={(value) => setPreset(value === "low_trust_review" ? "low_trust_review" : "standard")} aria-label={t("legend")}>

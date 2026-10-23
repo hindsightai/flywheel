@@ -57,7 +57,7 @@ export function EnvironmentDetail({ companyId, environment, capabilities }: { co
   };
 
   return (
-    <section className="flex min-w-0 flex-col gap-5 rounded-[16px] border border-border bg-card p-4">
+    <section className="flex min-w-0 flex-col gap-5 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-2">
         <h2 className="text-[15px] font-semibold tracking-tight">{environment.name}</h2>
         {environment.description ? <p className="text-[13px] leading-[19px] text-muted-foreground">{environment.description}</p> : null}

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -160,6 +160,16 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
 
 export async function countTasksByStatus(db: Executor, companyId: string): Promise<{ status: TaskStatus; n: number }[]> {
   return db.select({ status: tasks.status, n: count() }).from(tasks).where(eq(tasks.companyId, companyId)).groupBy(tasks.status);
+}
+
+/** Tasks created per UTC day in [start, end), by the status they hold now (the dashboard's tasks chart). */
+export async function countTasksByCreatedDay(db: Executor, companyId: string, start: Date, end: Date): Promise<{ day: string; status: TaskStatus; n: number }[]> {
+  const day = sql<string>`to_char(${tasks.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+  return db
+    .select({ day, status: tasks.status, n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), gte(tasks.createdAt, start), lt(tasks.createdAt, end)))
+    .groupBy(day, tasks.status);
 }
 
 /** Comments, activity, and relations cascade; children keep their rows with `parent_task_id` set to null (FK rules). */

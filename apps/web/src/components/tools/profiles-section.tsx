@@ -29,7 +29,7 @@ export function ProfilesSection({ companyId }: { companyId: string }) {
           {t("profiles.empty")} {t("profiles.emptyHint")}
         </p>
       ) : (
-        <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+        <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
           {profiles.data.map((profile) => (
             <ProfileRow key={profile.id} profile={profile} />
           ))}

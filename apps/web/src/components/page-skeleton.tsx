@@ -10,7 +10,7 @@ export function PageSkeleton() {
           <Skeleton className="h-[22px] w-48" />
           <Skeleton className="h-4 w-80" />
         </div>
-        <Skeleton className="h-64 w-full rounded-[16px]" />
+        <Skeleton className="h-64 w-full rounded-lg" />
       </div>
     </PageContainer>
   );
@@ -28,5 +28,5 @@ export function TableSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 export function CardSkeleton({ className }: { className?: string | undefined }) {
-  return <Skeleton data-testid="card-skeleton" aria-busy="true" className={["h-40 w-full rounded-[16px]", className].filter(Boolean).join(" ")} />;
+  return <Skeleton data-testid="card-skeleton" aria-busy="true" className={["h-40 w-full rounded-lg", className].filter(Boolean).join(" ")} />;
 }

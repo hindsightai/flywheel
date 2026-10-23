@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { OrgPage } from "@/components/org/org-page";
-import { pageTitle } from "@/lib/page-title";
+import { redirect } from "@/i18n/navigation";
 
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "nav", "org");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
+/** P9 W5: the org chart is a view of the agents page; the old address keeps working. */
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+  const { locale, slug } = await params;
   setRequestLocale(locale);
-  return <OrgPage />;
+  redirect({ href: `/c/${slug}/agents?view=chart`, locale });
 }

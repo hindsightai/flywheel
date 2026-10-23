@@ -20,6 +20,9 @@ import { TaskPicker } from "@/components/tasks/task-picker";
 const NONE = "none";
 
 export interface NewTaskDefaults {
+  /** The quick composer hands its words over when the operator asks for more options. */
+  title?: string | undefined;
+  description?: string | undefined;
   projectId?: string | null | undefined;
   goalId?: string | null | undefined;
   assignee?: Actor | null | undefined;
@@ -37,8 +40,8 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
   const projects = useProjects(companyId);
   const goals = useGoals(companyId);
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [title, setTitle] = useState(defaults.title ?? "");
+  const [description, setDescription] = useState(defaults.description ?? "");
   const [projectId, setProjectId] = useState<string | null>(defaults.projectId ?? null);
   const [goalId, setGoalId] = useState<string | null>(defaults.goalId ?? null);
   const [priority, setPriority] = useState(0);

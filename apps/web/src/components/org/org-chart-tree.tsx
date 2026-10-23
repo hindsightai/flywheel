@@ -1,7 +1,7 @@
 "use client";
 
 import type { OrgChartNode } from "@hindsight-os/shared";
-import { Avatar } from "@hindsight-os/ui";
+import { Identity } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 
@@ -20,8 +20,8 @@ function OrgNode({ node, slug }: { node: OrgChartNode; slug: string }) {
   const hasReports = node.reports.length > 0;
   return (
     <li role="treeitem" aria-expanded={hasReports ? true : undefined} className="flex flex-col gap-2">
-      <Link href={`/c/${slug}/agents/${node.id}`} className="inline-flex w-full max-w-[420px] items-center gap-3 rounded-[12px] border border-border bg-card px-4 py-3 transition-colors hover:bg-accent">
-        <Avatar name={node.name} size="sm" />
+      <Link href={`/c/${slug}/agents/${node.id}`} className="inline-flex w-full max-w-[420px] items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:bg-accent/60">
+        <Identity id={node.id} name={node.name} size="md" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] font-medium text-foreground">{node.name}</span>
           <span className="truncate text-[12px] text-muted-foreground">{node.title}</span>

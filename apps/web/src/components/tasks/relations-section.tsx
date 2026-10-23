@@ -8,11 +8,12 @@ import { TaskRelationKind, type TaskDetail, type TaskRelation } from "@hindsight
 import { Badge, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCreateRelation, useDeleteRelation, useTasksByIds } from "@/lib/api/tasks";
-import { ContextPaneSection } from "@/components/context-pane";
+import { ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
 /** Spec §5 relations: `blocks` is directional (read from this task's side), `relates_to` and `duplicates` are symmetric. The other task is resolved by id for its identifier. */
-export function RelationsSection({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
+/** `bare`: inside another section (the rail's Relationships group) rather than as its own card. */
+export function RelationsSection({ task, companyId, slug, bare = false }: { task: TaskDetail; companyId: string; slug: string; bare?: boolean | undefined }) {
   const t = useTranslations("task");
   const tr = useTranslations("tasks.relation");
   const tpick = useTranslations("tasks.picker");
@@ -27,8 +28,7 @@ export function RelationsSection({ task, companyId, slug }: { task: TaskDetail; 
     return tr(relation.kind);
   };
 
-  return (
-    <ContextPaneSection title={t("relations")}>
+  const body = (
       <div className="flex flex-col gap-3">
         {task.relations.length === 0 ? (
           <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span>
@@ -86,6 +86,13 @@ export function RelationsSection({ task, companyId, slug }: { task: TaskDetail; 
           />
         </div>
       </div>
-    </ContextPaneSection>
   );
+  if (bare) {
+    return (
+      <PropertyRow label={t("relations")} stacked>
+        {body}
+      </PropertyRow>
+    );
+  }
+  return <ContextPaneSection title={t("relations")}>{body}</ContextPaneSection>;
 }

@@ -4,7 +4,6 @@ import { Vote } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Badge, Button } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
 import { useDecisionQueueItems, useDecisionQueues, useReseedDecisionQueue } from "@/lib/api/decisions";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -29,24 +28,25 @@ export function DecisionQueuePage({ queueKey }: { queueKey: string }) {
 
   return (
     <PageContainer>
+      {/* P9 W1: the section links back, the queue's name and key are the crumbs; the description is data, so it stays in the body. */}
       <PageHeader
-        title={queue?.name ?? queueKey}
-        description={queue?.description || undefined}
+        title={t("page.title")}
+        titleHref={`/c/${company.slug}/decisions`}
+        crumbs={[{ label: queue?.name ?? queueKey }, { label: queueKey, mono: true }]}
         actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/decisions`}>{t("queues.backToDecisions")}</Link>
-            </Button>
-            <Button variant="outline" size="sm" disabled={reseed.isPending} onClick={() => reseed.mutate(queueKey, { onSuccess: () => toast.success(t("queues.reseeded")) })}>
-              {t("queues.reseed")}
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" disabled={reseed.isPending} onClick={() => reseed.mutate(queueKey, { onSuccess: () => toast.success(t("queues.reseeded")) })}>
+            {t("queues.reseed")}
+          </Button>
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-[11px] text-muted-foreground">{queueKey}</span>
-        {queue ? <Badge variant="neutral">{t("queues.openCount", { count: queue.openCount })}</Badge> : null}
-        {queue && queue.seedRule === null ? <span className="text-[12px] text-muted-foreground">{t("queues.ruleByHand")}</span> : null}
+      <div className="flex flex-col gap-2">
+        <h2 className="text-[18px] font-semibold tracking-tight">{queue?.name ?? queueKey}</h2>
+        {queue?.description ? <p className="text-[13px] leading-[19px] text-muted-foreground">{queue.description}</p> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-[11px] text-muted-foreground">{queueKey}</span>
+          {queue ? <Badge variant="neutral">{t("queues.openCount", { count: queue.openCount })}</Badge> : null}
+          {queue && queue.seedRule === null ? <span className="text-[12px] text-muted-foreground">{t("queues.ruleByHand")}</span> : null}
+        </div>
       </div>
 
       {items.isError ? <ErrorState error={items.error} onRetry={() => void items.refetch()} /> : null}

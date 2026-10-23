@@ -26,12 +26,20 @@ describe("AgentPage", () => {
     expect(screen.getByTestId("page-skeleton")).toBeInTheDocument();
   });
 
-  it("renders the profile and the properties pane, with no memory internals", async () => {
+  it("renders the hero, the sub-nav and the overview, with no memory internals", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Wren Ito" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("agent-hero")).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
     expect(screen.getAllByText("Staff writer").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Engineer").length).toBeGreaterThan(0); // role badge in the header and the pane
+    expect(screen.getAllByText("Engineer").length).toBeGreaterThan(0); // role badge in the hero and the identity card
+    const nav = screen.getByTestId("agent-nav");
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Charter", "Harness", "Tools", "Trust", "API keys", "Tasks", "Runs", "Documents", "Budget"]);
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs`);
+    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Latest run")).toBeInTheDocument();
+    expect(screen.getByText("Wren Ito has not run yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Assign task" })).toBeInTheDocument();
     expect(screen.queryByText(/once runs arrive/)).toBeNull();
     expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
     expect(await screen.findByRole("combobox", { name: "Manager" })).toHaveTextContent("Casey Morgan");
@@ -45,7 +53,7 @@ describe("AgentPage", () => {
   it("saves the charter", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(), { method: "PATCH", path: `${base}/agents/${ids.writer}`, body: (body: unknown) => writer({ charter: (body as { charter: string }).charter }) }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
     const editor = await screen.findByRole("textbox", { name: "Charter" });
     expect(screen.getByRole("button", { name: "Save charter" })).toBeDisabled();
     await user.type(editor, "Write clearly.");
@@ -73,22 +81,22 @@ describe("AgentPage", () => {
     expect(await screen.findAllByText("Retired")).not.toHaveLength(0);
   });
 
-  it("keeps an unsaved charter draft when the manager changes", async () => {
+  it("keeps an unsaved charter draft when the agent changes under it", async () => {
     const user = userEvent.setup();
-    // Stateful: the PATCH moves the agent to a newer updatedAt, as the server would, and the GETs serve it from then on.
+    // Stateful: the pause moves the agent to a newer updatedAt, as the server would, and the GETs serve it from then on.
     let current = writer();
     mockFetch([
       { path: `${base}/agents/${ids.writer}`, body: () => current },
       { path: `${base}/agents`, body: () => ({ items: [cmo(), current] }) },
-      { method: "PATCH", path: `${base}/agents/${ids.writer}`, body: (body: unknown) => (current = writer({ ...(body as Partial<ReturnType<typeof writer>>), updatedAt: "2026-10-18T13:00:00.000Z" })) },
+      ...routes().filter((r) => r.path !== agentPath && r.path !== `${base}/agents`),
+      { method: "POST", path: `${agentPath}/pause`, status: 200, body: () => (current = writer({ status: "paused", updatedAt: "2026-10-18T13:00:00.000Z" })) },
     ]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
     const editor = await screen.findByRole("textbox", { name: "Charter" });
     await user.type(editor, "Keep me.");
-    await user.click(await screen.findByRole("combobox", { name: "Manager" }));
-    await user.click(await screen.findByRole("option", { name: "No manager" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Manager updated"));
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Manager" })).toHaveTextContent("No manager"));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wren Ito paused"));
+    await waitFor(() => expect(screen.getAllByText("Paused").length).toBeGreaterThan(0));
     expect(screen.getByRole("textbox", { name: "Charter" })).toHaveValue("Keep me.");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
@@ -102,28 +110,22 @@ describe("AgentPage", () => {
     expect(await screen.findByRole("button", { name: "Retire agent" })).toBeDisabled();
   });
 
-  it("lists the tasks assigned to the agent on the Tasks tab", async () => {
-    const user = userEvent.setup();
+  it("lists the tasks assigned to the agent on the Tasks section", async () => {
     mockFetch([...routes(), { path: `${base}/tasks?assignee=agent%3A${ids.writer}`, body: { items: [task()], nextCursor: null } }, { path: api("/me"), body: me() }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    await user.click(await screen.findByRole("tab", { name: "Tasks" }));
-    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    renderWithProviders(<AgentPage agentId={ids.writer} section="tasks" />, { company: company() });
+    expect(await screen.findByRole("link", { name: /ACME-1/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
     expect(screen.getByText("Write the script")).toBeInTheDocument();
   });
 
-  it("shows the agent's documents on the Documents tab", async () => {
-    const user = userEvent.setup();
+  it("shows the agent's documents on the Documents section", async () => {
     mockFetch([...routes(), { path: `${base}/documents?ownerKind=agent&ownerId=${ids.writer}`, body: { items: [] } }, { path: api("/me"), body: me() }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    await user.click(await screen.findByRole("tab", { name: "Documents" }));
+    renderWithProviders(<AgentPage agentId={ids.writer} section="documents" />, { company: company() });
     expect(await screen.findByText("No documents yet")).toBeInTheDocument();
   });
 
-  it("lists the agent's runs on the Runs tab: status, trigger, started, duration, comments, cost, each opening the run page", async () => {
-    const user = userEvent.setup();
+  it("lists the agent's runs on the Runs section: status, trigger, started, duration, comments, cost, each opening the run page", async () => {
     mockFetch([...routes().filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ invocationSource: "timer" })], nextCursor: null } }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    await user.click(await screen.findByRole("tab", { name: "Runs" }));
+    renderWithProviders(<AgentPage agentId={ids.writer} section="runs" />, { company: company() });
     const row = (await screen.findByText("Check-in")).closest("tr") as HTMLTableRowElement;
     expect(within(row).getByText("Completed")).toBeInTheDocument();
     expect(within(row).getByRole("link")).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
@@ -133,11 +135,9 @@ describe("AgentPage", () => {
     expect(within(row).getByText("$0.01")).toBeInTheDocument();
   });
 
-  it("says there are no runs yet on the Runs tab", async () => {
-    const user = userEvent.setup();
+  it("says there are no runs yet on the Runs section", async () => {
     mockFetch(routes());
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    await user.click(await screen.findByRole("tab", { name: "Runs" }));
+    renderWithProviders(<AgentPage agentId={ids.writer} section="runs" />, { company: company() });
     expect(await screen.findByText("No runs yet")).toBeInTheDocument();
     expect(screen.getByText("Assign a task to Wren Ito and its first run appears here.")).toBeInTheDocument();
   });
@@ -150,7 +150,7 @@ describe("AgentPage", () => {
       { path: agentPath, body: () => current },
       { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ ...(body as Partial<ReturnType<typeof writer>>) })) },
     ]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Harness" })).toBeInTheDocument();
     expect(await screen.findByRole("combobox", { name: "Harness" })).toHaveTextContent("Command");
     for (const label of ["Command", "Arguments", "Working directory", "Time limit (seconds)"]) expect(screen.getByLabelText(label)).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe("AgentPage", () => {
   it("offers only the harnesses an agent can actually be run on", async () => {
     const user = userEvent.setup();
     mockFetch(routes(writer({ harness: { kind: "process", config: {} } })));
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
     await user.click(await screen.findByRole("combobox", { name: "Harness" }));
     expect(await screen.findByRole("option", { name: /Claude Code/ })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Command/ })).toBeInTheDocument();
@@ -179,7 +179,7 @@ describe("AgentPage", () => {
       ...routes(writer({ harness: { kind: "claude_local", config: {} } })).filter((r) => !(r.path instanceof RegExp)),
       { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList([harness({ status: "unknown", account: null, detail, detailCode: "probe_timeout" })], "claude_local") },
     ]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
     expect(await screen.findByText(detail)).toBeInTheDocument();
     expect(screen.getByText("Test setup to find out.")).toBeInTheDocument();
   });
@@ -187,7 +187,7 @@ describe("AgentPage", () => {
   it("tests the setup and lists each check as a sentence", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(writer({ harness: { kind: "claude_local", config: {} } })), { method: "POST", path: `${agentPath}/test-environment`, status: 200, body: environmentTest() }]);
-    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
     await user.click(await screen.findByRole("button", { name: "Test setup" }));
     const checks = await screen.findByRole("list", { name: "Setup checks" });
     expect(calls.some((c) => c.method === "POST" && c.url === `${agentPath}/test-environment`)).toBe(true);

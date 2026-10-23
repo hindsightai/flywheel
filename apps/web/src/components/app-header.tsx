@@ -4,22 +4,14 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 
 import { Link } from "@/i18n/navigation";
-import { AccountMenu } from "@/components/auth/account-menu";
-import { CommandPalette } from "@/components/command-palette";
-import { CompanySwitcher } from "@/components/company-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
- * Header chrome matching the shipped Hindsight Cloud header (bank-selector.tsx is its source of
- * truth; see "Decisions" for why 56px rather than the Kit's 44px): card surface, wordmark,
- * hairline separator, the company pill, then the palette, theme, and account controls.
- *
- * Narrow screens: the row never scrolls sideways, and nothing leaves it. What gives way, in order — the lockup (the
- * square mark stands in for the 171px wordmark below `sm`), the search button's label and its ⌘K hint (in
- * command-palette.tsx, where the button keeps an `aria-label`), the side padding and the gaps, and last the company
- * name, which truncates. Everything but the company pill is `shrink-0`, so the pill is the only thing flexbox squeezes.
+ * The bare header, for pages outside a company: onboarding, the instance pages, creating a company. The wordmark on
+ * the left (the square mark below `sm`), the theme toggle on the right. Inside a company the sidebar is the chrome and
+ * there is no header at all (P9 W1).
  */
-export function AppHeader({ slug, bare = false }: { slug?: string | undefined; bare?: boolean }) {
+export function AppHeader({ bare: _bare = true }: { slug?: string | undefined; bare?: boolean }) {
   const t = useTranslations("shell");
   return (
     <header className="h-14 shrink-0 border-b border-border bg-card px-4 text-card-foreground sm:px-6">
@@ -31,18 +23,8 @@ export function AppHeader({ slug, bare = false }: { slug?: string | undefined; b
           <span className="sr-only">Hindsight</span>
         </Link>
         <span className="shrink-0 text-[13px] font-semibold leading-[19px] tracking-[-0.01em] text-muted-foreground">OS</span>
-        {bare ? null : (
-          <>
-            <div className="mx-1 h-4 w-px shrink-0 bg-border" />
-            <CompanySwitcher slug={slug} />
-          </>
-        )}
         <div className="min-w-0 flex-1" />
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          {bare ? null : <CommandPalette slug={slug} />}
-          <ThemeToggle />
-          {bare ? null : <AccountMenu />}
-        </div>
+        <ThemeToggle />
       </div>
     </header>
   );

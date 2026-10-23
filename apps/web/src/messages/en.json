@@ -3,7 +3,11 @@
     "name": "Hindsight OS"
   },
   "theme": {
-    "toggle": "Toggle theme"
+    "toggle": "Toggle theme",
+    "heading": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "Match the system"
   },
   "design": {
     "title": "Design showcase",
@@ -16,7 +20,10 @@
     "chooseCompany": "Choose a company",
     "switchCompany": "Switch company",
     "companies": "Companies",
-    "createCompany": "Create company"
+    "createCompany": "Create company",
+    "invitePeople": "Invite people to {company}",
+    "settings": "Settings",
+    "invite": "Invite people"
   },
   "nav": {
     "sidebar": "Navigation",
@@ -24,7 +31,7 @@
     "inbox": "Inbox",
     "approvals": "Approvals",
     "decisions": "Decisions",
-    "overview": "Overview",
+    "overview": "Dashboard",
     "agents": "Agents",
     "skills": "Skills",
     "chats": "Chats",
@@ -45,6 +52,25 @@
     "secrets": "Secrets",
     "people": "People",
     "settings": "Settings",
+    "audit": "Audit",
+    "export": "Export",
+    "import": "Import",
+    "plugins": "Plugins",
+    "supervisor": "Supervisor",
+    "instanceSettings": "Instance settings",
+    "instancePlugins": "Instance plugins",
+    "newTask": "New task",
+    "search": "Search",
+    "workSection": "Work",
+    "recentSection": "Recent tasks",
+    "breadcrumb": "Breadcrumb",
+    "settingsGroups": {
+      "company": "Company",
+      "data": "Data",
+      "extend": "Extend",
+      "instance": "Instance"
+    },
+    "backToCompany": "Back to {company}",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
@@ -62,6 +88,9 @@
     "companies": "Companies",
     "createCompany": "Create company",
     "tasks": "Tasks",
+    "recent": "Recent",
+    "jump": "Jump to",
+    "openIdentifier": "Open {identifier}",
     "searchHint": "Type two or more characters to search tasks"
   },
   "health": {
@@ -168,6 +197,37 @@
     "openTasks": "Open tasks",
     "awaitingYou": "Awaiting you",
     "activity": "Recent activity",
+    "allActivity": "View all",
+    "recentTasks": "Recent tasks",
+    "allTasks": "View all",
+    "noTasks": "No tasks yet.",
+    "agentsEnabled": "Agents enabled",
+    "agentsSub": "{running} running, {paused} paused, {errors} in error",
+    "tasksInProgress": "Tasks in progress",
+    "tasksSub": "{open} open, {blocked} blocked",
+    "monthSpend": "Month spend",
+    "unlimited": "No monthly budget set",
+    "ofBudget": "of {budget} budget",
+    "pendingApprovals": "Pending approvals",
+    "approvalsSub": "Waiting for your decision",
+    "strip": {
+      "heading": "Agents",
+      "ran": "{agent} ran {task}",
+      "checkedIn": "{agent} checked in",
+      "noTask": "Checked in",
+      "workingFor": "Working for {elapsed}",
+      "finished": "Finished",
+      "more": "{count, plural, one {1 more run this week} other {# more runs this week}}"
+    },
+    "charts": {
+      "runs": "Run activity",
+      "tasks": "Tasks by status",
+      "tasksHint": "Created in the last 14 days, by where they are now",
+      "successRate": "Success rate",
+      "lastDays": "Last {count} days",
+      "noRuns": "No runs in this period",
+      "noTasks": "No tasks created in this period"
+    },
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",
     "hireAgent": "Hire agent",
@@ -213,8 +273,13 @@
       "mine": "Mine",
       "recent": "Recent",
       "unread": "Unread",
-      "blocked": "Blocked"
+      "blocked": "Blocked",
+      "approvals": "Approvals",
+      "decisions": "Decisions"
     },
+    "search": "Search the inbox",
+    "searchPlaceholder": "Search by title or identifier",
+    "noMatch": "Nothing in this view matches \"{query}\".",
     "archive": "Archive",
     "archived": "Archived: {identifier}"
   },
@@ -498,6 +563,7 @@
     "checkingIn": "{agent} is checking in",
     "columns": {
       "status": "Status",
+      "agent": "Agent",
       "trigger": "Trigger",
       "started": "Started",
       "duration": "Duration",
@@ -562,6 +628,7 @@
     "failedToday": "Failed today",
     "spentToday": "Spent today",
     "runs": "Recent runs",
+    "allRuns": "View all",
     "noRuns": "No runs yet",
     "noRunsHint": "Assign a task to an agent and its run appears here.",
     "feed": "Recent activity",
@@ -590,6 +657,41 @@
     "loadingMore": "Loading…",
     "viewList": "List view",
     "viewBoard": "Board view",
+    "viewTree": "Tree view",
+    "view": "View",
+    "toolbar": "Task tools",
+    "filters": "Filters",
+    "views": {
+      "label": "Quick views",
+      "all": "All",
+      "active": "Active",
+      "backlog": "Backlog",
+      "done": "Done",
+      "recent": "Recent"
+    },
+    "sort": {
+      "label": "Sort",
+      "updated": "Last updated",
+      "created": "Newest",
+      "priority": "Priority",
+      "due": "Due date"
+    },
+    "group": {
+      "label": "Group",
+      "none": "No grouping",
+      "day": "By day",
+      "status": "By status",
+      "assignee": "By assignee",
+      "project": "By project"
+    },
+    "groups": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "tree": {
+      "show": "{count, plural, one {Show 1 subtask} other {Show # subtasks}}",
+      "hide": "{count, plural, one {Hide 1 subtask} other {Hide # subtasks}}"
+    },
     "search": "Search tasks",
     "searchPlaceholder": "Search by title or identifier",
     "filterStatus": "Status",
@@ -686,6 +788,14 @@
         "failed": "the browser failed"
       }
     },
+    "quick": {
+      "title": "New task",
+      "description": "Say what you want done. The first line is the title.",
+      "field": "What needs doing",
+      "placeholder": "What needs doing? The first line is the title…",
+      "more": "More options",
+      "send": "Create task"
+    },
     "newDialog": {
       "heading": "Create task",
       "description": "Give the task a title. It starts in Todo; everything else can change later.",
@@ -745,6 +855,36 @@
     "tabDocuments": "Documents",
     "tabFiles": "Files",
     "tabBrowser": "Browser",
+    "showMore": "Show more",
+    "showLess": "Show less",
+    "composerFor": "Message {name} — say what you want done",
+    "copyComment": "Copy comment",
+    "copied": "Copied",
+    "copyFailed": "Could not copy",
+    "helpful": "Helpful",
+    "notHelpful": "Not helpful",
+    "feedbackSaved": "Remembered. The agent will know next time.",
+    "moreActions": "More actions",
+    "copyLink": "Copy link",
+    "copyIdentifier": "Copy identifier",
+    "linkCopied": "Link copied",
+    "identifierCopied": "Identifier copied",
+    "hideRail": "Hide properties",
+    "showRail": "Show properties",
+    "run": {
+      "worked": "Worked"
+    },
+    "rail": {
+      "work": "Work",
+      "relationships": "Relationships",
+      "monitor": "Monitor",
+      "about": "About",
+      "labels": "Labels",
+      "createdBy": "Created by",
+      "created": "Created",
+      "updated": "Updated",
+      "completed": "Completed"
+    },
     "threadEmpty": "No comments yet",
     "threadEmptyHint": "Start the conversation. Activity on the task appears here too.",
     "composerLabel": "Comment",
@@ -1381,6 +1521,12 @@
       "loadingMore": "Loading…"
     },
     "connect": "Connect a tool",
+    "sections": {
+      "connections": "Connections",
+      "browse": "Browse",
+      "channels": "Channels",
+      "assistants": "Assistants"
+    },
     "setup": {
       "connect": "Connect",
       "connecting": "Connecting…",
@@ -1804,6 +1950,57 @@
     "title": "Agents",
     "subtitle": "Everyone hired into this company.",
     "hire": "Hire agent",
+    "count": "{count, plural, one {1 agent} other {# agents}}",
+    "view": "View",
+    "viewList": "List",
+    "viewChart": "Org chart",
+    "filters": {
+      "label": "Agents by state",
+      "all": "All",
+      "active": "Active",
+      "paused": "Paused",
+      "error": "Error",
+      "none": "Nobody here",
+      "noneHint": "No agent is in this state right now."
+    },
+    "rows": {
+      "reportsTo": "reports to {name}",
+      "noHarness": "no harness"
+    },
+    "hero": {
+      "assignTask": "Assign task"
+    },
+    "sections": {
+      "groups": {
+        "agent": "Agent",
+        "runtime": "Runtime",
+        "history": "History"
+      },
+      "overview": "Overview",
+      "charter": "Charter",
+      "harness": "Harness",
+      "tools": "Tools",
+      "trust": "Trust",
+      "keys": "API keys",
+      "tasks": "Tasks",
+      "runs": "Runs",
+      "documents": "Documents",
+      "budget": "Budget"
+    },
+    "overview": {
+      "latestRun": "Latest run",
+      "allRuns": "All runs",
+      "noRuns": "{name} has not run yet.",
+      "noSummary": "The run left no summary.",
+      "identity": "Identity",
+      "runtime": "Runtime",
+      "harness": "Harness",
+      "noHarness": "None chosen",
+      "model": "Model",
+      "environment": "Runs in",
+      "lastRun": "Last run",
+      "never": "Never"
+    },
     "empty": "No agents yet",
     "emptyHint": "Hire your first agent. Pick a role; the rest is filled in.",
     "columns": {
@@ -2269,6 +2466,26 @@
     "loading": "Loading…"
   },
   "audit": {
+    "hub": {
+      "title": "Audit",
+      "tabs": "Audit views",
+      "tab": {
+        "activity": "Activity",
+        "runs": "Runs",
+        "costs": "Costs",
+        "budgets": "Budgets",
+        "timeline": "Timeline",
+        "actions": "Agent actions",
+        "learnings": "Learnings",
+        "watch": "Watch"
+      },
+      "filterAgent": "Agent",
+      "anyAgent": "Any agent",
+      "filterStatus": "Status",
+      "anyStatus": "Any status",
+      "noRuns": "No runs match",
+      "noRunsHint": "Change the filters, or assign a task to an agent and its run appears here."
+    },
     "filter": {
       "all": "Everything",
       "allowed": "Allowed",
@@ -2293,6 +2510,7 @@
     },
     "search": "Search artifacts",
     "searchPlaceholder": "Search",
+    "arrange": "Arrange",
     "group": "Group by task",
     "ungroup": "Show as one list",
     "noTask": "Not from a task",
@@ -2383,6 +2601,15 @@
     "saved": "Saved.",
     "back": "All routines",
     "viewAllRuns": "All runs",
+    "cancel": "Cancel",
+    "tiles": {
+      "state": "State",
+      "skipsWhenOpen": "Skips while the last task is open",
+      "runsRegardless": "Runs even while the last task is open",
+      "triggers": "Triggers",
+      "nextRun": "Next run",
+      "scheduled": "Scheduled"
+    },
     "outcome": {
       "materialised": "Made a task",
       "skipped": "Did nothing",
@@ -2395,6 +2622,10 @@
       "test": "Test"
     },
     "sections": {
+      "groups": {
+        "routine": "Routine",
+        "operate": "Operate"
+      },
       "overview": "Overview",
       "triggers": "Triggers",
       "runs": "Runs",
@@ -2616,6 +2847,7 @@
     "unstar": "Unstar",
     "stars": "{count, plural, one {1 star} other {# stars}}",
     "studio": "Open in the studio",
+    "sortLabel": "Sort",
     "sortAgents": "Most agents",
     "sortStars": "Most starred",
     "sortName": "Name",

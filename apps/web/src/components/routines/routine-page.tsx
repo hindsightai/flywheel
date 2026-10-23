@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { RoutineTrigger } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Input, Label, Switch, Textarea } from "@hindsight-os/ui";
+import { Badge, Button, Card, CardContent, Input, Label, StatTile, SubNav, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import {
   useAddRoutineTrigger,
@@ -25,8 +25,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
 
-const SECTIONS = ["overview", "triggers", "runs", "history"] as const;
-export type RoutineSection = (typeof SECTIONS)[number];
+export type RoutineSection = "overview" | "triggers" | "runs" | "history";
 
 /** One routine, in the four sections its URL names. */
 export function RoutinePage({ routineId, section }: { routineId: string; section: RoutineSection }) {
@@ -34,45 +33,60 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
   const t = useTranslations("routines");
   const routine = useRoutine(company.id, routineId);
   const runNow = useRunRoutineNow(company.id);
+  const patchHeader = usePatchRoutine(company.id);
 
   if (routine.isError) return <ErrorState error={routine.error} onRetry={() => void routine.refetch()} />;
   if (routine.isPending || !routine.data) return <CardSkeleton />;
   const current = routine.data;
 
+  const lastRun = current.lastRun;
+  const nextTrigger = current.triggers.find((trigger) => trigger.enabled);
+  const groups = [
+    { key: "routine", label: t("sections.groups.routine"), items: (["overview", "triggers"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
+    { key: "operate", label: t("sections.groups.operate"), items: (["runs", "history"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
+  ];
+
   return (
     <PageContainer>
       <PageHeader
-        title={current.name}
-        description={current.description || undefined}
+        title={t("title")}
+        titleHref={`/c/${company.slug}/routines`}
+        crumbs={[{ label: current.name }]}
         actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/routines`}>{t("back")}</Link>
-            </Button>
+          <>
+            <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              <Switch checked={current.enabled} aria-label={current.enabled ? t("disabled") : t("enabled")} onCheckedChange={(checked) => patchHeader.mutate({ routineId, patch: { enabled: checked } })} />
+              {current.enabled ? t("enabled") : t("disabled")}
+            </label>
             <Button
-              variant="default"
               size="sm"
               disabled={runNow.isPending}
               onClick={() => runNow.mutate(current.id, { onSuccess: (result) => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) })}
             >
               {t("runNow")}
             </Button>
-          </div>
+          </>
         }
       />
-
-      <nav className="flex flex-wrap items-center gap-2" aria-label={t("title")}>
-        {SECTIONS.map((name) => (
-          <Button key={name} variant={name === section ? "default" : "outline"} size="sm" asChild>
-            <Link href={`/c/${company.slug}/routines/${routineId}/${name}`}>{t(`sections.${name}`)}</Link>
-          </Button>
-        ))}
-      </nav>
-
+      <div className="flex flex-col gap-1">
+        <h1 className="text-[22px] font-semibold leading-[26px] tracking-[-0.02em]">{current.name}</h1>
+        {current.description ? <p className="text-[13px] text-muted-foreground">{current.description}</p> : null}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile label={t("tiles.state")} value={current.enabled ? t("enabled") : t("disabled")} sub={current.skipWhenOpen ? t("tiles.skipsWhenOpen") : t("tiles.runsRegardless")} />
+        <StatTile label={t("tiles.triggers")} value={current.triggers.length} sub={nextTrigger?.describes ?? t("notScheduled")} />
+        <StatTile label={t("tiles.nextRun")} value={current.nextDueAt ? formatDateTime(current.nextDueAt) : "—"} sub={current.nextDueAt ? t("tiles.scheduled") : t("notScheduled")} />
+        <StatTile label={t("lastRun")} value={lastRun ? t(`outcome.${lastRun.outcome}`) : t("neverRan")} sub={lastRun ? formatDateTime(lastRun.createdAt) : undefined} />
+      </div>
+      <div className="flex flex-col gap-6 md:flex-row md:items-start">
+        <SubNav linkComponent={Link} groups={groups} className="w-full md:w-[200px]" aria-label={t("title")} />
+        <div className="min-w-0 flex-1" data-section={section}>
       {section === "overview" ? <Overview routineId={routineId} /> : null}
       {section === "triggers" ? <Triggers routineId={routineId} triggers={current.triggers} /> : null}
       {section === "runs" ? <Runs routineId={routineId} /> : null}
       {section === "history" ? <History routineId={routineId} /> : null}
+        </div>
+      </div>
     </PageContainer>
   );
 }

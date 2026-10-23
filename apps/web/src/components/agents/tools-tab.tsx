@@ -49,7 +49,7 @@ export function ToolsTab({ companyId, agentId }: { companyId: string; agentId: s
       {[...groups].map(([connectionId, entries]) => (
         <section key={connectionId} className="flex flex-col gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{names.get(connectionId) ?? entries[0]?.name.split("__")[0] ?? connectionId}</h3>
-          <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+          <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
             {entries.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">

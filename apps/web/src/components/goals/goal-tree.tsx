@@ -9,7 +9,7 @@ import { GoalStatusBadge } from "@/components/goal-status-badge";
 /** Spec §8: the goal tree as nested lists; each row links to the goal page. */
 export function GoalTree({ roots, slug }: { roots: GoalTreeNode[]; slug: string }) {
   return (
-    <div className="rounded-[16px] border border-border bg-card p-[21px]">
+    <div className="rounded-lg border border-border bg-card p-[21px]">
       <GoalBranch nodes={roots} slug={slug} depth={0} />
     </div>
   );

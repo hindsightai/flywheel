@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  CommentReaction,
   QueuedComment,
   QueuedCommentCreate,
   QueuedCommentList,
@@ -187,6 +188,15 @@ const editCommentRoute = createRoute({
   },
 });
 
+const reactToCommentRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/comments/{id}/reaction",
+  tags,
+  summary: "Operator: thumbs up or down on an agent's comment; remembered in the agent's scope like an operator comment",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: CommentReaction } } } },
+  responses: { 204: { description: "Remembered" }, 400: errorResponse("Validation failed"), 404: errorResponse("Not found") },
+});
+
 const removeCommentRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/comments/{id}",
@@ -321,6 +331,12 @@ export function taskRoutes(deps: TaskRouteDeps) {
   app.openapi(editCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.tasks.editComment(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(reactToCommentRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    await deps.tasks.reactToComment(companyId, id, c.req.valid("json"), actor);
+    return c.body(null, 204);
   });
   app.openapi(removeCommentRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

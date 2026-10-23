@@ -25,7 +25,7 @@ import { DecisionSettingsPanels } from "./decision-settings-panels";
  * and the server refuses the set unless every one of them offers that answer. Paperclip builds a bundle
  * first and answers it second; this is the same outcome with one step instead of two.
  */
-export function DecisionsPage() {
+export function DecisionsPage({ embedded = false }: { embedded?: boolean | undefined }) {
   const company = useCompany();
   const t = useTranslations("decisions");
   const [archived, setArchived] = useState(false);
@@ -51,9 +51,10 @@ export function DecisionsPage() {
 
   const toggle = (id: string, selected: boolean) => setPicked((current) => (selected ? [...current, id] : current.filter((candidate) => candidate !== id)));
 
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
   return (
-    <PageContainer>
-      <PageHeader title={t("page.title")} description={t("page.subtitle")} />
+    <Frame>
+      {embedded ? null : <PageHeader title={t("page.title")} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant="neutral">{t("page.open", { count: stats.data?.open ?? 0 })}</Badge>
@@ -169,6 +170,10 @@ export function DecisionsPage() {
 
       <DecisionQueuesPanel companyId={company.id} slug={company.slug} />
       <DecisionSettingsPanels companyId={company.id} />
-    </PageContainer>
+    </Frame>
   );
+}
+
+function EmbeddedFrame({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
 }

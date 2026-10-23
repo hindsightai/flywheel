@@ -31,7 +31,7 @@ export function TrustRulesSection({ companyId }: { companyId: string }) {
       ) : rules.data.length === 0 ? (
         <p className="text-[13px] leading-[19px] text-muted-foreground">{t("trustRules.empty")}</p>
       ) : (
-        <ul className="flex flex-col overflow-hidden rounded-[16px] border border-border bg-card">
+        <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
           {rules.data.map((rule) => (
             <li key={rule.id} className="flex flex-wrap items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">

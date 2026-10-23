@@ -5,7 +5,7 @@ import { BookOpen, Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Skill } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Switch } from "@hindsight-os/ui";
+import { Badge, Button, Identity, Switch, Toolbar } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCatalogPreview, useCreateSkill, useInstallCatalog, useInstallSkill, useInstallUpdate, usePatchSkill, useSkillCatalog, useSkills, useStarSkill } from "@/lib/api/skills";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -13,6 +13,7 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { SkillsLayout } from "@/components/skills/skills-layout";
 
 type Tab = "installed" | "discover";
 type Sort = "agents" | "stars" | "name";
@@ -36,47 +37,35 @@ export function SkillsPage({ tab = "installed" }: { tab?: Tab }) {
     <PageContainer>
       <PageHeader
         title={t("title")}
-        description={t("subtitle")}
         actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/skills/sources`}>{t("sources")}</Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={create.isPending}
-              onClick={() =>
-                create.mutate(
-                  { files: [{ path: "SKILL.md", body: `---\nname: new-skill-${Date.now().toString(36).slice(-4)}\ndescription: Say what this skill is for.\n---\n\n# New skill\n\nWrite the instructions here.\n` }] },
-                  { onSuccess: (made) => toast.success(t("created"), { action: { label: t("studio"), onClick: () => (window.location.href = `/c/${company.slug}/skills/studio/${made.id}`) } }) },
-                )
-              }
-            >
-              {t("newSkill")}
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            disabled={create.isPending}
+            onClick={() =>
+              create.mutate(
+                { files: [{ path: "SKILL.md", body: `---\nname: new-skill-${Date.now().toString(36).slice(-4)}\ndescription: Say what this skill is for.\n---\n\n# New skill\n\nWrite the instructions here.\n` }] },
+                { onSuccess: (made) => toast.success(t("created"), { action: { label: t("studio"), onClick: () => (window.location.href = `/c/${company.slug}/skills/studio/${made.id}`) } }) },
+              )
+            }
+          >
+            {t("newSkill")}
+          </Button>
         }
       />
-      <nav className="flex flex-wrap items-center gap-2" aria-label={t("title")}>
-        <Button variant={tab === "installed" ? "default" : "outline"} size="sm" asChild>
-          <Link href={`/c/${company.slug}/skills`}>{t("installed")}</Link>
-        </Button>
-        <Button variant={tab === "discover" ? "default" : "outline"} size="sm" asChild>
-          <Link href={`/c/${company.slug}/skills/discover`}>{t("discover")}</Link>
-        </Button>
-        <div className="flex-1" />
-        {tab === "installed" ? (
-          <>
+      <SkillsLayout section={tab}>
+        <div className="flex flex-col gap-4">
+      {tab === "installed" ? (
+        <Toolbar>
+          <span className="text-[12px] text-muted-foreground">{t("sortLabel")}</span>
+          <Toolbar.Segment aria-label={t("sortLabel")}>
             {(["agents", "stars", "name"] as Sort[]).map((option) => (
-              <Button key={option} variant={sort === option ? "default" : "outline"} size="sm" onClick={() => setSort(option)}>
+              <Button key={option} variant="ghost" size="sm" className="h-full rounded-none px-3 text-[12px] data-[active=true]:bg-accent data-[active=true]:text-foreground" data-active={sort === option} aria-pressed={sort === option} onClick={() => setSort(option)}>
                 {t(option === "agents" ? "sortAgents" : option === "stars" ? "sortStars" : "sortName")}
               </Button>
             ))}
-          </>
-        ) : null}
-      </nav>
-
+          </Toolbar.Segment>
+        </Toolbar>
+      ) : null}
       {tab === "discover" ? (
         <Discover />
       ) : (
@@ -102,6 +91,8 @@ export function SkillsPage({ tab = "installed" }: { tab?: Tab }) {
           </ul>
         </>
       )}
+        </div>
+      </SkillsLayout>
     </PageContainer>
   );
 }
@@ -113,39 +104,39 @@ function SkillCard({ skill }: { skill: Skill }) {
   const star = useStarSkill(company.id);
   const update = useInstallUpdate(company.id);
   return (
-    <li data-testid={`skill-${skill.id}`}>
-      <Card>
-        <CardContent className="flex flex-col gap-2 p-[21px]">
+    <li data-testid={`skill-${skill.id}`} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+      <div className="flex items-start gap-3">
+        <Identity id={skill.id} name={skill.slug} plain size="md" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/c/${company.slug}/skills/studio/${skill.id}`} className="font-mono text-[13px] font-medium text-foreground hover:underline">
               {skill.slug}
             </Link>
             <Badge variant="neutral">{t(`origin.${skill.origin}`)}</Badge>
             {skill.updateAvailable ? <Badge variant="warning">{t("updateAvailable")}</Badge> : null}
-            <div className="flex-1" />
-            <Switch checked={skill.enabled} aria-label={skill.enabled ? t("off") : t("on")} onCheckedChange={(enabled) => patch.mutate({ skillId: skill.id, enabled })} />
           </div>
           <p className="text-[13px] text-muted-foreground">{skill.description}</p>
-          <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
-            <span data-testid="skill-agents">{t("enabledFor", { count: skill.agentCount })}</span>
-            <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={skill.starred ? t("unstar") : t("star")} onClick={() => star.mutate({ skillId: skill.id, on: !skill.starred })}>
-              <Star className={skill.starred ? "size-3.5 fill-current" : "size-3.5"} aria-hidden />
-              {t("stars", { count: skill.starCount })}
-            </button>
-            {skill.tags.map((tag) => (
-              <Badge key={tag} variant="neutral">
-                {tag}
-              </Badge>
-            ))}
-            <div className="flex-1" />
-            {skill.updateAvailable ? (
-              <Button variant="outline" size="sm" disabled={update.isPending} onClick={() => update.mutate(skill.id, { onSuccess: () => toast.success(t("updated")) })}>
-                {t("update")}
-              </Button>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+        <Switch checked={skill.enabled} aria-label={skill.enabled ? t("off") : t("on")} onCheckedChange={(enabled) => patch.mutate({ skillId: skill.id, enabled })} />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 pl-11 text-[12px] text-muted-foreground">
+        <span data-testid="skill-agents">{t("enabledFor", { count: skill.agentCount })}</span>
+        <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={skill.starred ? t("unstar") : t("star")} onClick={() => star.mutate({ skillId: skill.id, on: !skill.starred })}>
+          <Star className={skill.starred ? "size-3.5 fill-current" : "size-3.5"} aria-hidden />
+          {t("stars", { count: skill.starCount })}
+        </button>
+        {skill.tags.map((tag) => (
+          <Badge key={tag} variant="neutral">
+            {tag}
+          </Badge>
+        ))}
+        <div className="flex-1" />
+        {skill.updateAvailable ? (
+          <Button variant="outline" size="sm" disabled={update.isPending} onClick={() => update.mutate(skill.id, { onSuccess: () => toast.success(t("updated")) })}>
+            {t("update")}
+          </Button>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -165,9 +156,9 @@ function Discover() {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {items.map((entry) => (
           <li key={`${entry.sourceId ?? "shipped"}-${entry.slug}`} data-testid={`catalog-${entry.slug}`}>
-            <Card>
-              <CardContent className="flex flex-col gap-2 p-[21px]">
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2">
+                  <Identity id={`${entry.sourceId ?? "shipped"}:${entry.slug}`} name={entry.slug} plain size="sm" />
                   <span className="font-mono text-[13px] font-medium text-foreground">{entry.slug}</span>
                   <Badge variant="neutral">{entry.sourceName ?? t("origin.catalog")}</Badge>
                   {entry.installed ? <Badge variant="success">{t("installedPill")}</Badge> : null}
@@ -189,8 +180,7 @@ function Discover() {
                     {preview.data.files.find((file) => file.path === "SKILL.md")?.body}
                   </pre>
                 ) : null}
-              </CardContent>
-            </Card>
+            </div>
           </li>
         ))}
       </ul>

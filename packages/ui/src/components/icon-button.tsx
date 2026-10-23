@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 
@@ -21,12 +22,15 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   /** Required: icon-only buttons need an accessible name. */
   "aria-label": string;
   active?: boolean;
+  /** Render the child (a Link) as the button. */
+  asChild?: boolean;
 }
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ className, variant, active = false, type = "button", ...props }, ref) => (
-    <button ref={ref} type={type} data-active={active} className={cn(iconButtonVariants({ variant }), className)} {...props} />
-  ),
+  ({ className, variant, active = false, type = "button", asChild = false, ...props }, ref) => {
+    const Comp = asChild ? Slot : "button";
+    return <Comp ref={ref} {...(asChild ? {} : { type })} data-active={active} className={cn(iconButtonVariants({ variant }), className)} {...props} />;
+  },
 );
 IconButton.displayName = "IconButton";
 

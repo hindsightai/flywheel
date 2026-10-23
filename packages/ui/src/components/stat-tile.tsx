@@ -8,6 +8,8 @@ export interface StatTileProps extends React.HTMLAttributes<HTMLDivElement> {
   value: number | string;
   trend?: string;
   trendDirection?: "up" | "down" | "neutral";
+  /** P9: the line under the value — "0 running, 6 paused, 0 errors" — in 11px muted. */
+  sub?: string | undefined;
   icon?: React.ReactNode;
   /** Tailwind background class for the 40px icon badge, e.g. "bg-info/10". */
   iconBadgeClassName?: string;
@@ -17,10 +19,10 @@ const trendColor = { up: "text-success", down: "text-danger", neutral: "text-mut
 const TrendIcon = { up: TrendingUp, down: TrendingDown, neutral: Minus } as const;
 
 /** Kit StatTile: 22px semibold tabular value, 11px label, trend always paired with an icon. */
-export function StatTile({ label, value, trend, trendDirection = "neutral", icon, iconBadgeClassName, className, ...props }: StatTileProps) {
+export function StatTile({ label, value, trend, trendDirection = "neutral", sub, icon, iconBadgeClassName, className, ...props }: StatTileProps) {
   const Icon = TrendIcon[trendDirection];
   return (
-    <div className={cn("flex items-center gap-3 rounded-[16px] border border-border bg-card p-[21px]", className)} {...props}>
+    <div className={cn("flex items-center gap-3 rounded-lg border border-border bg-card p-[21px]", className)} {...props}>
       {icon ? (
         <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-[12px] [&_svg]:size-[18px]", iconBadgeClassName ?? "bg-primary/10 text-primary")}>
           {icon}
@@ -39,6 +41,7 @@ export function StatTile({ label, value, trend, trendDirection = "neutral", icon
             </span>
           ) : null}
         </div>
+        {sub ? <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{sub}</div> : null}
       </div>
     </div>
   );

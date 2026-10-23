@@ -16,7 +16,7 @@ export function TaskBoard({ tasks, slug, companyId }: { tasks: Task[]; slug: str
         const column = tasks.filter((task) => task.status === status);
         const headingId = `board-${status}`;
         return (
-          <section key={status} aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2 rounded-[16px] border border-border bg-muted/30 p-3">
+          <section key={status} aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
             <div className="flex items-center justify-between px-1">
               <h3 id={headingId} className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
                 {ts(status)}

@@ -16,8 +16,10 @@ const routes = (items = [task(), secondTask(), thirdTask()]): MockRoute[] => [
   { path: api("/me"), body: me() },
 ];
 
+const rowOf = (identifier: string) => screen.getByRole("link", { name: new RegExp(identifier) });
+
 describe("TasksPage", () => {
-  it("shows a table skeleton while loading", () => {
+  it("shows a skeleton while loading, with the one primary button already there", () => {
     pendingFetch();
     renderWithProviders(<TasksPage />, { company: company() });
     expect(screen.getByTestId("table-skeleton")).toBeInTheDocument();
@@ -30,28 +32,31 @@ describe("TasksPage", () => {
     expect(await screen.findByText("No tasks yet")).toBeInTheDocument();
   });
 
-  it("lists identifier, title, status, priority, assignee, and due date", async () => {
+  /** P9 rule 1: a row is a glyph, the title, a pill when stopped, the assignee's mark, the identifier and when it moved. */
+  it("lists each task as one row: glyph, title, assignee, identifier, relative time", async () => {
     mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
-    const row = (await screen.findByRole("link", { name: "ACME-1" })).closest("tr") as HTMLTableRowElement;
-    const cells = within(row);
-    expect(cells.getByRole("link", { name: "Write the script" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
-    expect(cells.getByText("Todo")).toBeInTheDocument();
-    expect(cells.getByText("High")).toBeInTheDocument();
-    expect(await cells.findByText("Wren Ito")).toBeInTheDocument();
-    expect(cells.getByText("Nov 1, 2026")).toBeInTheDocument();
-    const unassigned = within(screen.getByRole("link", { name: "OPS-1" }).closest("tr") as HTMLTableRowElement);
-    expect(unassigned.getByText("Unassigned")).toBeInTheDocument();
-    expect(unassigned.getAllByText("—")).toHaveLength(2); // no priority, no due date
+    const row = await screen.findByRole("link", { name: /ACME-1/ });
+    expect(row).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(within(row).getByRole("img", { name: "Todo" })).toHaveAttribute("data-status", "todo");
+    expect(within(row).getByText("Write the script")).toBeInTheDocument();
+    expect(await within(row).findByRole("img", { name: "Wren Ito" })).toBeInTheDocument();
+    expect(within(row).getByText("ACME-1").className).toContain("font-mono");
+    expect(row.querySelector("time")).not.toBeNull();
+    // No status or priority pills in a list, and no empty due-date column.
+    expect(within(row).queryByText("Todo", { selector: "span" })).toBeNull();
+    expect(within(row).queryByText("High", { selector: "span" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    // Rows sit under day dividers.
+    expect(screen.getAllByRole("separator").length).toBeGreaterThan(0);
   });
 
   it("switches to the board, remembers it, and groups tasks by status", async () => {
     const user = userEvent.setup();
     mockFetch(routes());
     const first = renderWithProviders(<TasksPage />, { company: company() });
-    await screen.findByRole("link", { name: "ACME-1" });
+    await screen.findByRole("link", { name: /ACME-1/ });
     await user.click(screen.getByRole("button", { name: "Board view" }));
-    expect(screen.queryByRole("table")).toBeNull();
     const todo = screen.getByRole("region", { name: "Todo" });
     expect(within(todo).getByRole("link", { name: /ACME-1/ })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Done" })).getByRole("link", { name: /OPS-1/ })).toBeInTheDocument();
@@ -61,53 +66,66 @@ describe("TasksPage", () => {
     mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
     expect(await screen.findByRole("region", { name: "In review" })).toBeInTheDocument();
-    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("nests subtasks under their parent in the tree view", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes([task(), { ...secondTask(), parentTaskId: ids.task1 }, thirdTask()]));
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("link", { name: /ACME-1/ });
+    await user.click(screen.getByRole("button", { name: "Tree view" }));
+    const tree = screen.getByRole("tree");
+    const items = within(tree).getAllByRole("treeitem");
+    expect(items[0]).toHaveAttribute("aria-expanded", "true");
+    expect(within(items[0] as HTMLElement).getByRole("link", { name: /ACME-2/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hide 1 subtask" }));
+    expect(screen.queryByRole("link", { name: /ACME-2/ })).toBeNull();
   });
 
   it("sends the filters as the server's query string", async () => {
     const user = userEvent.setup();
     const calls = mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
-    await screen.findByRole("link", { name: "ACME-1" });
-    expect(calls.some((c) => c.url === tasksPath)).toBe(true); // agents, me, projects, goals are requested first
+    await screen.findByRole("link", { name: /ACME-1/ });
+    expect(calls.some((c) => c.url === tasksPath)).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Status" }));
-    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Todo" }));
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Todo" }));
     await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo`)).toBe(true));
-
-    await user.type(screen.getByRole("textbox", { name: "Search tasks" }), "script{Enter}");
-    await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo&q=script`)).toBe(true));
+    expect(screen.getByRole("button", { name: /Filters/ })).toHaveTextContent("1");
 
     await user.click(screen.getByRole("combobox", { name: "Assignee" }));
     await user.click(await screen.findByRole("option", { name: /Wren Ito/ }));
-    await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo&assignee=agent%3A${ids.writer}&q=script`)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo&assignee=agent%3A${ids.writer}`)).toBe(true));
 
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() => expect(calls.filter((c) => c.url === tasksPath).length).toBeGreaterThanOrEqual(1));
+    await user.keyboard("{Escape}");
+    await user.type(screen.getByRole("searchbox", { name: "Search tasks" }), "script{Enter}");
+    await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo&assignee=agent%3A${ids.writer}&q=script`)).toBe(true));
+  });
+
+  /** The quick view is the address, so a colleague can be sent to "the blocked ones". */
+  it("fixes the statuses from the quick view in the URL", async () => {
+    globalThis.__hosTestSearch = "view=active";
+    const calls = mockFetch(routes());
+    renderWithProviders(<TasksPage />, { company: company() });
+    await waitFor(() => expect(calls.some((c) => c.url === `${tasksPath}?status=todo&status=in_progress&status=in_review&status=blocked`)).toBe(true));
+    expect(screen.getByRole("link", { name: "Active" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Done" })).toHaveAttribute("href", "/?view=done");
   });
 
   it("creates a task from the dialog with the defaults the server expects", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(), { method: "POST", path: tasksPath, body: task({ id: ids.task3, identifier: "ACME-3", title: "Edit the cut" }) }]);
     renderWithProviders(<TasksPage />, { company: company() });
-    await screen.findByRole("link", { name: "ACME-1" });
+    await screen.findByRole("link", { name: /ACME-1/ });
     await user.click(screen.getByRole("button", { name: "Create task" }));
     const dialog = await screen.findByRole("dialog", { name: "Create task" });
-    expect(within(dialog).getAllByRole("textbox")).toHaveLength(2); // Title and Description; the rest is behind More
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(2);
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     await user.type(within(dialog).getByLabelText("Title"), "Edit the cut");
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ACME-3 created"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
-      title: "Edit the cut",
-      description: "",
-      priority: 0,
-      assignee: null,
-      projectId: null,
-      goalId: null,
-      parentTaskId: null,
-      dueDate: null,
-    });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Edit the cut", description: "", priority: 0, assignee: null, projectId: null, goalId: null, parentTaskId: null, dueDate: null });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -115,36 +133,28 @@ describe("TasksPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes(), { method: "POST", path: tasksPath, body: thirdTask() }]);
     renderWithProviders(<TasksPage />, { company: company() });
-    await screen.findByRole("link", { name: "ACME-1" });
+    await screen.findByRole("link", { name: /ACME-1/ });
     await user.click(screen.getByRole("button", { name: "Create task" }));
     const dialog = await screen.findByRole("dialog", { name: "Create task" });
     await user.type(within(dialog).getByLabelText("Title"), "Book the studio");
     await user.click(within(dialog).getByRole("button", { name: "More" }));
     for (const name of ["Project", "Goal", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
-    expect(within(dialog).getByText("Parent task")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Due date")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("combobox", { name: "Project" }));
     await user.click(await screen.findByRole("option", { name: /^OPS/ }));
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("OPS-1 created"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
-      title: "Book the studio",
-      description: "",
-      priority: 0,
-      assignee: null,
-      projectId: ids.project,
-      goalId: null,
-      parentTaskId: null,
-      dueDate: null,
-    });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Book the studio", description: "", priority: 0, assignee: null, projectId: ids.project, goalId: null, parentTaskId: null, dueDate: null });
   });
 
-  it("puts the reason sentence under the title in the list", async () => {
+  /** P9 rule 4: a stop is a pill and a duration in a list; the sentence is the row's title and lives on the task. */
+  it("marks a stopped task with the kind of stop, and keeps the sentence for the task page", async () => {
     mockFetch(routes([task({ blockedReason: blocked("dependency", { blocker: "ACME-9" }) }), secondTask()]));
     renderWithProviders(<TasksPage />, { company: company() });
-    const row = (await screen.findByRole("link", { name: "ACME-1" })).closest("tr") as HTMLTableRowElement;
-    expect(within(row).getByRole("status")).toHaveTextContent("Blocked by ACME-9 until it is done.");
-    expect(within(screen.getByRole("link", { name: "ACME-2" }).closest("tr") as HTMLTableRowElement).queryByRole("status")).toBeNull();
+    const row = await screen.findByRole("link", { name: /ACME-1/ });
+    expect(within(row).getByText("Waiting")).toBeInTheDocument();
+    expect(row).toHaveAttribute("title", "Blocked by ACME-9 until it is done.");
+    expect(within(row).queryByRole("status")).toBeNull();
+    expect(within(rowOf("ACME-2")).queryByText("Waiting")).toBeNull();
   });
 
   it("puts the reason sentence on the board card", async () => {
@@ -153,6 +163,6 @@ describe("TasksPage", () => {
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
     expect(within(todo).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
-    expect(screen.getByRole("region", { name: "Blocked" })).toBeInTheDocument(); // the column exists even when empty
+    expect(screen.getByRole("region", { name: "Blocked" })).toBeInTheDocument();
   });
 });

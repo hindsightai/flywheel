@@ -18,7 +18,7 @@ export function ConnectionCard({ connection, slug }: { connection: ToolConnectio
   const missingKey = connection.health === "missing_secret" ? connection.credentialKeys[0] : undefined;
 
   return (
-    <li className="flex flex-col gap-2 rounded-[16px] border border-border bg-card p-4">
+    <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
           <Link href={companyHref(slug, `apps/${connection.id}`)} className="truncate text-[14px] font-semibold tracking-tight text-foreground hover:underline">
