@@ -5,7 +5,7 @@ A fresh session reads this file plus the named plan and continues without recons
 
 ## Now
 
-- **Phase:** **P9, the operator UI, is merged to `develop`** (plan `docs/superpowers/plans/2026-10-23-p9-the-operator-ui.md`, status complete). P0–P3, P5a, P4a, P6a, P7 and P9 are shipped. **P4b is next**, or P5b if the operator's Composio and Arcade credentials arrive first; P7's live drill (`HOS_LIVE_SUPERVISOR=1`) has still not been run. The seeded demo company for judging pages with data is `node scripts/seed-demo-company.mjs` (Demo Studio, `demo-studio`).
+- **Phase:** **P4b's browser slice is merged to `develop`** (plan `docs/superpowers/plans/2026-10-22-p4b-browsers-in-production.md`, status built): launchers per environment, the `hindsight-browser` image and relay, sessions as leases, the endpoint in the vault for any replica, caps and a Kubernetes pool, egress and minutes on the ledger, the full browser view. P0–P3, P5a, P4a, P6a, P7, P9 (with P9b/P9c) and the P4b browser slice are shipped. **The rest of P4b is next** (the remaining harness adapters, the Docker agent-runtime image family, the other six sandbox providers, workspaces); P7's live drill (`HOS_LIVE_SUPERVISOR=1`) and the live Kubernetes browser test (`HOS_LIVE_KUBERNETES=1`) have not been run. The seeded demo company for judging pages with data is `node scripts/seed-demo-company.mjs` (Demo Studio, `demo-studio`).
 - **Earlier phase state, kept for its migration and database notes:** P4a merged to `main` at `376d135`, a no-fast-forward merge of fifteen commits with no conflicts.
 - **Plan:** `docs/superpowers/plans/2026-10-20-p4a-environments-and-sandboxes.md` (Status: Complete; all thirteen tasks done).
 - **Branch / worktree:** `p4a-environments` in `.worktrees/p4a` is merged and can be removed. Create a fresh worktree for the next phase.
@@ -180,7 +180,8 @@ These were learned while building P4a and still bear on the next phase. The prov
 6. Run the live Modal check with the operator's own account (the command is above). Until it runs, the `modal` provider is verified only against a faked transport.
 7. **P6a, live feedback** — newly split out of P6 and small. The operator cannot tell from any page but the Overview that work is moving, and answering a question gives no sign the answer landed. Found by walking the product; the handoff after an answer is the piece to do first.
 8. ~~P9, the operator UI — the shell, the vocabulary, the dashboard, tasks, agents, inbox, the audit hub and the long tail, measured against Paperclip page by page.~~ Done on `develop`; what stayed open is in the plan's gap tables (the search page, the audit filter row and CSV export, the pannable org chart).
-9. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6b and P8.
+9. ~~P4b, the browser slice: a browser runs where the agent's environment runs.~~ Done on `develop`.
+10. The rest of P4b (adapters, runtime images, the six providers, workspaces), then P8.
 
 ## Shipped
 
