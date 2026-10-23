@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { DecisionsPage } from "@/components/decisions/decisions-page";
-import { pageTitle } from "@/lib/page-title";
+import { redirect } from "@/i18n/navigation";
 
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "decisions", "page.title");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
+/** P9 W8: decisions are a tab of the inbox; the old address keeps working. */
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+  const { locale, slug } = await params;
   setRequestLocale(locale);
-  return <DecisionsPage />;
+  redirect({ href: `/c/${slug}/inbox?view=decisions`, locale });
 }

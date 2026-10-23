@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
+import { api, approval, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -35,19 +35,21 @@ describe("InboxPage", () => {
     expect(headings.map((h) => h.textContent)).toEqual(["Awaiting review", "Assigned to you"]);
 
     const review = screen.getByRole("region", { name: "Awaiting review" });
-    expect(within(review).getByRole("link", { name: "ACME-2 Record voiceover" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
-    expect(within(review).getAllByRole("link")).toHaveLength(1); // identifier and title are one link
+    const reviewLink = within(review).getByRole("link", { name: /Record voiceover/ });
+    expect(reviewLink).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+    expect(within(review).getAllByRole("link")).toHaveLength(1); // the whole row is one link
     expect(within(review).getByText("Record voiceover")).toBeInTheDocument();
-    expect(within(review).getByText("In review")).toBeInTheDocument();
-    expect(within(review).getByText("Urgent")).toBeInTheDocument();
+    // P9 rule 1: the status is a glyph in a list, and there is no priority pill at all.
+    expect(within(reviewLink).getByRole("img", { name: "In review" })).toHaveAttribute("data-status", "in_review");
+    expect(within(review).queryByText("Urgent")).toBeNull();
     expect(within(review).getAllByText("Awaiting review")).toHaveLength(2); // heading + chip
     const reviewRow = within(review).getByRole("listitem");
     expect(within(reviewRow).getByText("Unread")).toBeInTheDocument();
     expect(within(reviewRow).getByRole("button", { name: "Dismiss ACME-2" })).toBeInTheDocument();
 
     const mine = screen.getByRole("region", { name: "Assigned to you" });
-    expect(within(mine).getByRole("link", { name: "ACME-1 Write the script" })).toBeInTheDocument();
-    expect(await within(mine).findByText("Local Operator")).toBeInTheDocument();
+    expect(within(mine).getByRole("link", { name: /Write the script/ })).toBeInTheDocument();
+    expect(await within(mine).findByRole("img", { name: "Local Operator" })).toBeInTheDocument();
     const mineRow = within(mine).getByRole("listitem");
     expect(within(mineRow).queryByText("Unread")).toBeNull();
     expect(within(mineRow).getByRole("button", { name: "Dismiss ACME-1" })).toBeInTheDocument();
@@ -74,7 +76,7 @@ describe("InboxPage", () => {
     await user.click(await screen.findByRole("button", { name: "Dismiss ACME-2" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ACME-2 dismissed"));
     expect(calls.some((c) => c.method === "POST" && c.url === `${base}/tasks/${ids.task2}/dismiss`)).toBe(true);
-    await waitFor(() => expect(screen.queryByRole("link", { name: "ACME-2 Record voiceover" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Record voiceover/ })).toBeNull());
     expect(screen.queryByRole("region", { name: "Awaiting review" })).toBeNull();
     expect(screen.getByRole("region", { name: "Assigned to you" })).toBeInTheDocument();
   });
@@ -139,8 +141,9 @@ describe("InboxPage views", () => {
   it("offers all five, and marks the one being shown", async () => {
     mockFetch(routes());
     renderWithProviders(<InboxPage />, { company: company() });
-    for (const label of ["All", "Mine", "Recent", "Unread", "Blocked"]) expect(await screen.findByRole("button", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+    for (const label of ["All", "Mine", "Recent", "Unread", "Blocked", "Approvals", "Decisions"]) expect(await screen.findByRole("link", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^Blocked/ })).toHaveAttribute("href", "/?view=blocked");
   });
 
   it("reads the view out of the URL, and asks the server for that one", async () => {
@@ -148,7 +151,7 @@ describe("InboxPage views", () => {
     mockFetch([{ path: `${base}/inbox?view=blocked`, body: { items: [], unreadCount: 0, decisions: [] } }, ...routes()]);
     renderWithProviders(<InboxPage />, { company: company() });
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox?view=blocked"), expect.anything()));
-    expect(screen.getByRole("button", { name: /^Blocked/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^Blocked/ })).toHaveAttribute("aria-current", "page");
   });
 
   /** `?view=all` is noise in every log line, and the request it names is the one everybody makes. */
@@ -165,7 +168,7 @@ describe("InboxPage views", () => {
     renderWithProviders(<InboxPage />, { company: company() });
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/inbox"), expect.anything()));
     expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("view=whatever"), expect.anything());
-    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^All/ })).toHaveAttribute("aria-current", "page");
   });
 
   /** A count that appears as 0 and then becomes 4 is worse than one that appears once. */
@@ -176,8 +179,29 @@ describe("InboxPage views", () => {
     ]);
     renderWithProviders(<InboxPage />, { company: company() });
     // Awaited on the count itself: the tabs render before the badges arrive, so finding the button proves nothing.
-    await waitFor(() => expect(within(screen.getByRole("button", { name: /^Blocked/ })).getByText("2")).toBeInTheDocument());
-    expect(within(screen.getByRole("button", { name: /^Unread/ })).getByText("4")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent(/^All$/);
+    await waitFor(() => expect(within(screen.getByRole("link", { name: /^Blocked/ })).getByText("2")).toBeInTheDocument());
+    expect(within(screen.getByRole("link", { name: /^Unread/ })).getByText("4")).toBeInTheDocument();
+    expect(within(screen.getByRole("link", { name: /^Decisions/ })).getByText("1")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^All/ })).toHaveTextContent(/^All$/);
+  });
+
+  /** P9 W8: approvals and decisions are tabs here, so the one place that says what needs you has all of it. */
+  it("shows the approvals as a tab, without asking for the inbox", async () => {
+    globalThis.__hosTestSearch = "view=approvals";
+    mockFetch([...routes(), { path: `${base}/approvals?status=pending`, body: { items: [approval({ title: "Publish the launch post" })] } }]);
+    renderWithProviders(<InboxPage />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Publish the launch post" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Approvals/ })).toHaveAttribute("aria-current", "page");
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("/inbox"), expect.anything());
+  });
+
+  it("filters the rows by what is typed, without a request", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes());
+    renderWithProviders(<InboxPage />, { company: company() });
+    await screen.findByRole("link", { name: /Record voiceover/ });
+    await user.type(screen.getByRole("searchbox", { name: "Search the inbox" }), "voice");
+    expect(screen.getByRole("link", { name: /Record voiceover/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Write the script/ })).toBeNull();
   });
 });

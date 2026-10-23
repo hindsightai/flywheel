@@ -12,10 +12,13 @@ export interface SectionLabelProps extends React.HTMLAttributes<HTMLHeadingEleme
 export function SectionLabel({ count, action, as: Tag = "h2", className, children, ...props }: SectionLabelProps) {
   return (
     <div className={cn("flex items-center justify-between gap-3", className)}>
-      <Tag className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" {...props}>
-        <span>{children}</span>
+      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <Tag className="text-[11px] font-semibold uppercase tracking-wider" {...props}>
+          {children}
+        </Tag>
+        {/* Beside the heading, not inside it: a region named by the heading should be "Needs you", not "Needs you 3". */}
         {count !== undefined ? <span className="font-medium tabular-nums opacity-70">{count}</span> : null}
-      </Tag>
+      </div>
       {action ? <div className="flex shrink-0 items-center gap-2 text-[12px]">{action}</div> : null}
     </div>
   );

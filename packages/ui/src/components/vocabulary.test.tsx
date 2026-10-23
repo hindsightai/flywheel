@@ -12,9 +12,9 @@ describe("SectionLabel", () => {
         Recent activity
       </SectionLabel>,
     );
-    const heading = screen.getByRole("heading", { level: 2 });
-    expect(heading).toHaveTextContent("Recent activity4");
+    const heading = screen.getByRole("heading", { level: 2, name: "Recent activity" });
     expect(heading.className).toContain("uppercase");
+    expect(heading.parentElement).toHaveTextContent("Recent activity4");
     expect(screen.getByRole("link", { name: "View all" })).toBeInTheDocument();
   });
 });

@@ -273,8 +273,13 @@
       "mine": "Mine",
       "recent": "Recent",
       "unread": "Unread",
-      "blocked": "Blocked"
+      "blocked": "Blocked",
+      "approvals": "Approvals",
+      "decisions": "Decisions"
     },
+    "search": "Search the inbox",
+    "searchPlaceholder": "Search by title or identifier",
+    "noMatch": "Nothing in this view matches \"{query}\".",
     "archive": "Archive",
     "archived": "Archived: {identifier}"
   },
