@@ -37,6 +37,17 @@ export interface ScreencastFrame {
   width: number;
   height: number;
 }
+/** What a saved login is made of: cookies (HttpOnly included) and localStorage per origin. Never logged, never in a thread. */
+export interface StorageState {
+  cookies: Array<Record<string, unknown>>;
+  origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+}
+export interface BrowserIdentityInput {
+  device: { userAgent: string; width: number; height: number; timezone: string; locale: string };
+  /** http(s)://[user:pass@]host:port or socks5://host:port; credentials are answered to the proxy's challenge, never put on the command line. */
+  proxyUrl?: string | undefined;
+  state?: StorageState | undefined;
+}
 export type InputEvent =
   | { type: "mouse"; kind: "down" | "up" | "move"; x: number; y: number; button?: "left" | "right" | "middle" | undefined; clickCount?: number | undefined }
   | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number }
@@ -120,6 +131,24 @@ export function renderAxTree(nodes: AxNode[]): { tree: string; refs: Map<string,
   return { tree: lines.join("\n"), refs };
 }
 
+/** Cookies go in directly; localStorage needs its origin loaded, so each one is visited once and written through the page. */
+async function importState(call: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>, state: StorageState): Promise<void> {
+  if (state.cookies.length) {
+    const cookies = state.cookies.map((c) => {
+      const { size: _size, session: _session, priority: _priority, sourceScheme: _ss, sourcePort: _sp, partitionKey: _pk, partitionKeyOpaque: _pko, ...rest } = c as Record<string, unknown>;
+      return rest;
+    });
+    await call("Network.setCookies", { cookies });
+  }
+  for (const entry of state.origins) {
+    if (entry.localStorage.length === 0) continue;
+    await call("Page.navigate", { url: entry.origin });
+    await new Promise((r) => setTimeout(r, 500));
+    const script = `(() => { try { for (const [k, v] of ${JSON.stringify(entry.localStorage.map((i) => [i.name, i.value]))}) localStorage.setItem(k, v); } catch {} })()`;
+    await call("Runtime.evaluate", { expression: script, returnByValue: true }).catch(() => undefined);
+  }
+}
+
 export interface LocalBrowserSession {
   id: string;
   navigate(url: string): Promise<PageSnapshot>;
@@ -131,6 +160,12 @@ export interface LocalBrowserSession {
   scroll(deltaY: number): Promise<PageSnapshot>;
   screenshot(): Promise<{ data: string; mimeType: "image/jpeg" }>;
   resize(width: number, height: number, mobile: boolean): Promise<void>;
+  /** The storage state for these origins, for saving a login. */
+  exportState(origins: string[]): Promise<StorageState>;
+  /** The current page's origin, so a login can be saved without the person typing it. */
+  currentOrigin(): Promise<string | null>;
+  /** The browser's own user agent, with the headless mark removed: what a saved login's device starts from. */
+  userAgent(): Promise<string>;
   /** Frames for as long as the subscriber stays; the screencast runs while anybody watches. */
   watch(onFrame: (frame: ScreencastFrame) => void): () => void;
   input(events: InputEvent[]): Promise<void>;
@@ -142,11 +177,16 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   const profilesDir = join(deps.dataDir, "browsers", "profiles");
   const sessionsDir = join(deps.dataDir, "browsers", "sessions");
 
-  async function open(id: string, options: { profileId?: string | undefined; width: number; height: number }): Promise<LocalBrowserSession> {
+  async function open(id: string, options: { profileId?: string | undefined; width: number; height: number; identity?: BrowserIdentityInput | undefined }): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
     const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, id);
     await mkdir(userDataDir, { recursive: true });
-    const launched = await deps.launch({ userDataDir, width: options.width, height: options.height });
+    if (options.identity) {
+      options.width = options.identity.device.width;
+      options.height = options.identity.device.height;
+    }
+    const proxy = options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null;
+    const launched = await deps.launch({ userDataDir, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined });
     let cdp: CdpConnection;
     try {
       cdp = await deps.connect(launched.wsUrl);
@@ -160,8 +200,30 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     await call("Page.enable");
     await call("Runtime.enable");
     await call("DOM.enable");
+    await call("DOMStorage.enable").catch(() => undefined);
     await call("Accessibility.enable");
     await call("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false });
+    if (options.identity) {
+      // The same device every time: the site fingerprints it, and a login made on one must be used on the same one.
+      const d = options.identity.device;
+      await call("Emulation.setUserAgentOverride", { userAgent: d.userAgent, acceptLanguage: d.locale, platform: d.userAgent.includes("Macintosh") ? "MacIntel" : d.userAgent.includes("Windows") ? "Win32" : "Linux x86_64" });
+      await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
+      await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
+      if (proxy && (proxy.username || proxy.password)) {
+        await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+        cdp.on("Fetch.authRequired", (event) => {
+          if (event.sessionId !== sessionId) return;
+          const p = event.params as { requestId: string; authChallenge: { source: string } };
+          const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: decodeURIComponent(proxy.username), password: decodeURIComponent(proxy.password) } : { response: "Default" };
+          void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
+        });
+        cdp.on("Fetch.requestPaused", (event) => {
+          if (event.sessionId !== sessionId) return;
+          void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
+        });
+      }
+      if (options.identity.state) await importState(call, options.identity.state);
+    }
     let refs = new Map<string, number>();
     const watchers = new Set<(frame: ScreencastFrame) => void>();
     let casting = false;
@@ -275,6 +337,34 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       },
       async resize(width, height, mobile) {
         await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+      },
+      async exportState(origins) {
+        const hosts = origins.map((o) => new URL(o).hostname.toLowerCase());
+        const { cookies } = await call<{ cookies: Array<Record<string, unknown>> }>("Network.getAllCookies");
+        const kept = cookies.filter((c) => {
+          const domain = String(c.domain ?? "").toLowerCase().replace(/^\./, "");
+          return hosts.some((h) => h === domain || h.endsWith(`.${domain}`) || domain.endsWith(`.${h}`));
+        });
+        const stores: StorageState["origins"] = [];
+        for (const origin of origins) {
+          const securityOrigin = new URL(origin).origin;
+          try {
+            const { entries } = await call<{ entries: Array<[string, string]> }>("DOMStorage.getDOMStorageItems", { storageId: { securityOrigin, isLocalStorage: true } });
+            if (entries.length) stores.push({ origin: securityOrigin, localStorage: entries.map(([name, value]) => ({ name, value })) });
+          } catch {
+            // An origin never visited has no storage area; nothing to keep.
+          }
+        }
+        return { cookies: kept, origins: stores };
+      },
+      async userAgent() {
+        const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
+        return userAgent.replace(/HeadlessChrome/g, "Chrome");
+      },
+      async currentOrigin() {
+        const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "location.origin", returnByValue: true });
+        const value = String(result.value ?? "");
+        return /^https?:\/\//.test(value) ? value : null;
       },
       watch(onFrame) {
         watchers.add(onFrame);

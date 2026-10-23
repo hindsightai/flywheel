@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -62,6 +63,10 @@ export function TaskPage({ identifier }: { identifier: string }) {
 }
 
 function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
+  // `?tab=browser` lands a person on the live view (the sign-in flow sends them here); null while statically rendered.
+  const search = useSearchParams();
+  const requestedTab = search?.get("tab") ?? null;
+  const initialTab = requestedTab && ["thread", "documents", "files", "browser"].includes(requestedTab) ? requestedTab : "thread";
   const t = useTranslations("task");
   const patch = usePatchTask(companyId, task.id);
   const { mutate: markRead } = useMarkTaskRead(companyId);
@@ -113,7 +118,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               )
             }
           />
-          <Tabs defaultValue="thread">
+          <Tabs defaultValue={initialTab}>
             <TabsList>
               <TabsTrigger value="thread">{t("tabThread")}</TabsTrigger>
               <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>

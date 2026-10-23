@@ -25,6 +25,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   artifacts: "runtime",
   assets: "runtime",
   board_api_keys: "secret",
+  browser_identities: "runtime",
   browser_instances: "runtime",
   browser_runs: "runtime",
   browser_sessions: "runtime",

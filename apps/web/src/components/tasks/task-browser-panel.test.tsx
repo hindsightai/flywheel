@@ -17,6 +17,7 @@ const browser = (over: Partial<TaskBrowser> = {}): TaskBrowser => ({
   taskId: ids.task1,
   agentId: ids.cmo,
   connectionId: ids.connection,
+  identityId: null,
   provider: "browser_use_cloud",
   status: "running",
   runStatus: "running",
@@ -107,5 +108,23 @@ describe("the task's Browser tab", () => {
     open();
     expect(await screen.findByRole("button", { name: "Reconnect" })).toBeInTheDocument();
     expect(screen.queryByTitle("Live browser")).not.toBeInTheDocument();
+  });
+});
+
+describe("saving a login from the Browser tab", () => {
+  it("offers Save login on a browser this instance runs, and sends the name to the server", async () => {
+    const calls = mockFetch([
+      { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null })] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: `${base}/${browserId}/stream`, viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+      { path: api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`), body: { items: [] } },
+      { method: "POST", path: `${base}/${browserId}/save-login`, status: 200, body: { id: "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a91", connectionId: ids.connection, name: "YouTube channel", origins: ["https://www.youtube.com"], checkUrl: "https://www.youtube.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status: "signed_in", statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" } },
+    ]);
+    open();
+    await screen.findByTestId("local-browser-view");
+    await userEvent.click(screen.getByRole("button", { name: "Save login" }));
+    await userEvent.type(await screen.findByLabelText("Name"), "YouTube channel");
+    await userEvent.click(screen.getByRole("button", { name: "Save login", hidden: false }).closest("form") ? screen.getAllByRole("button", { name: "Save login" }).at(-1)! : screen.getByRole("button", { name: "Save login" }));
+    await waitFor(() => expect(calls.find((c) => c.url.endsWith("/save-login"))?.body).toEqual({ name: "YouTube channel" }));
   });
 });

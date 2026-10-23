@@ -21,15 +21,19 @@ const AX_TREE = [
 
 function fakeChromium() {
   const state = {
-    launches: [] as Array<{ userDataDir: string; width: number; height: number }>,
+    launches: [] as Array<{ userDataDir: string; width: number; height: number; proxyServer?: string | undefined }>,
     killed: 0,
     commands: [] as Array<{ method: string; params: Record<string, unknown> }>,
     url: "about:blank",
     title: "",
     emit: (_event: CdpEvent) => {},
     closed: 0,
+    /** The cookies the fake browser holds; a sign-in sets one, an import brings them in. */
+    cookies: [] as Array<Record<string, unknown>>,
+    /** When set, every navigation to the site lands on a sign-in page instead. */
+    loginWall: false,
   };
-  const launch = async (options: { userDataDir: string; width: number; height: number }) => {
+  const launch = async (options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined }) => {
     state.launches.push(options);
     return { wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", pid: 4242, kill: () => void state.killed++ };
   };
@@ -49,11 +53,17 @@ function fakeChromium() {
           case "Runtime.evaluate": {
             const expression = String(params.expression);
             if (expression.includes("location.href")) return answer({ result: { value: JSON.stringify({ url: state.url, title: state.title }) } });
+            if (expression === "location.origin") return answer({ result: { value: new URL(state.url).origin } });
+            if (expression.startsWith("(() => { try { for (const [k, v] of")) return answer({ result: { value: undefined } });
             return answer({ result: { value: "Example Domain\nThis domain is for use in examples." } });
           }
+          case "Network.getAllCookies": return answer({ cookies: state.cookies });
+          case "Network.setCookies": { state.cookies = [...(params.cookies as Array<Record<string, unknown>>)]; return answer({}); }
+          case "DOMStorage.getDOMStorageItems": return answer({ entries: String((params.storageId as { securityOrigin: string }).securityOrigin).includes("youtube") ? [["yt-remote-device-id", "dev-1"]] : [] });
+          case "Browser.getVersion": return answer({ userAgent: "Mozilla/5.0 (Macintosh) HeadlessChrome/155.0 Safari/537.36" });
           case "Page.navigate": {
-            state.url = String(params.url);
-            state.title = "Example Domain";
+            state.url = state.loginWall ? `${new URL(String(params.url)).origin}/login` : String(params.url);
+            state.title = state.loginWall ? "Sign in" : "Example Domain";
             setTimeout(() => state.emit({ method: "Page.loadEventFired", params: {}, sessionId }), 5);
             return answer({ frameId: "f1" });
           }
@@ -104,6 +114,8 @@ beforeEach(async () => {
   chromium.state.killed = 0;
   chromium.state.closed = 0;
   chromium.state.url = "about:blank";
+  chromium.state.cookies = [];
+  chromium.state.loginWall = false;
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -208,14 +220,105 @@ describe("the agent drives it", () => {
     const stale = await call("browser_click", { sessionId, ref: "e9" });
     expect(stale.status).toBe("failed");
     expect(stale.message).toContain("No element on the page has ref e9");
-    const profile = await call("browser_start", { profileId: "work" });
+    const profile = await call("browser_start", { identityId: "00000000-0000-4000-8000-000000000001" });
     expect(profile.status).toBe("failed");
     expect(profile.message).toContain("not one this connection allows");
-    await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: ["work"], maxCostUsd: null });
-    const ok = await call("browser_start", { profileId: "work" });
-    expect(ok.status, ok.message).toBe("ok");
-    expect(chromium.state.launches.at(-1)!.userDataDir).toContain("/browsers/profiles/work");
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-profiles`)).json()).items).toEqual([{ id: "work", name: "work" }]);
+  });
+});
+
+describe("saved logins", () => {
+  const identities = () => ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`).then((r) => r.json()).then((b) => b.items as Array<Record<string, unknown>>);
+  const vaultKey = (id: string, kind: "STATE" | "PROXY") => `BROWSER_IDENTITY_${id.replace(/-/g, "").toUpperCase()}_${kind}`;
+
+  it("a person signs in through the live view and saves it; the agent then opens a browser signed in as that login, and the login is written back when the browser closes", async () => {
+    // The agent is on the site; the person takes over, signs in (a cookie appears), and presses Save login.
+    const { sessionId } = (await call("browser_start", { url: "https://www.youtube.com/" })).result as { sessionId: string };
+    chromium.state.cookies = [{ name: "SID", value: "session-secret-1", domain: ".youtube.com", path: "/", httpOnly: true, secure: true, expires: 4102444800 }, { name: "other", value: "x", domain: "example.org", path: "/" }];
+    const row = (await list())[0]!;
+    const saved = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/save-login`, { name: "Channel" });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const identity = await saved.json();
+    expect(identity).toMatchObject({ name: "Channel", origins: ["https://www.youtube.com"], checkUrl: "https://www.youtube.com/", status: "signed_in", hasState: true, hasProxy: false });
+    expect(identity.device.userAgent).toBe("Mozilla/5.0 (Macintosh) Chrome/155.0 Safari/537.36"); // the real browser's, unmasked of "Headless"
+    // The state is in the vault, scoped to the login's sites, and nowhere a listing reaches.
+    const state = JSON.parse((await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "STATE")))!);
+    expect(state.cookies.map((c: { name: string }) => c.name)).toEqual(["SID"]);
+    expect(state.origins).toEqual([{ origin: "https://www.youtube.com", localStorage: [{ name: "yt-remote-device-id", value: "dev-1" }] }]);
+    expect(JSON.stringify(await identities())).not.toContain("session-secret-1");
+    expect(JSON.stringify(await list())).not.toContain("session-secret-1");
+    // Saved from the live view, it is allowed to the agent at once.
+    expect((await call("browser_profiles")).result).toEqual({ profiles: [{ id: identity.id, name: "Channel", origins: ["https://www.youtube.com"], status: "signed_in" }] });
+    await call("browser_end", { sessionId });
+
+    // A new browser opened with it carries the device and the cookies in before the first page.
+    chromium.state.cookies = [];
+    chromium.state.commands.length = 0;
+    const again = await call("browser_start", { identityId: identity.id, url: "https://www.youtube.com/" });
+    expect(again.status, again.message).toBe("ok");
+    const order = chromium.state.commands.map((c) => c.method);
+    expect(order.indexOf("Emulation.setUserAgentOverride")).toBeGreaterThan(-1);
+    expect(order.indexOf("Network.setCookies")).toBeLessThan(order.indexOf("Page.navigate"));
+    expect(sent("Emulation.setUserAgentOverride")[0]!.params).toMatchObject({ userAgent: "Mozilla/5.0 (Macintosh) Chrome/155.0 Safari/537.36", acceptLanguage: "en-US" });
+    expect(chromium.state.cookies.map((c) => c.name)).toEqual(["SID"]);
+    // The site rotated the session cookie while the agent worked; closing the browser keeps the new one.
+    chromium.state.cookies = [{ name: "SID", value: "session-secret-2", domain: ".youtube.com", path: "/" }];
+    await call("browser_end", { sessionId: (again.result as { sessionId: string }).sessionId });
+    const rotated = JSON.parse((await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "STATE")))!);
+    expect(rotated.cookies[0].value).toBe("session-secret-2");
+    expect((await identities())[0]!.lastSavedAt).toBeTruthy();
+  });
+
+  it("is named on the connection page, signed in through the company's sign-in task, checked, flagged for attention when it lapses, and forgotten with its secrets", async () => {
+    const created = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "LinkedIn page", origins: ["https://www.linkedin.com"], proxyUrl: "http://proxy-user:proxy-pass@egress.example.net:8080" });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const identity = await created.json();
+    expect(identity).toMatchObject({ status: "needs_sign_in", hasProxy: true, hasState: false, checkUrl: "https://www.linkedin.com/" });
+    expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "PROXY"))).toBe("http://proxy-user:proxy-pass@egress.example.net:8080");
+    // Not signed in yet: the attention feed says so, and the agent is refused it even when allowed.
+    const attention = await (await ctx.request("GET", `/api/v1/companies/${companyId}/attention`)).json();
+    expect(attention.items).toContainEqual(expect.objectContaining({ kind: "sign_in_needed", id: identity.id, title: "LinkedIn page", href: `connectors/${connection.id}` }));
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [identity.id], maxCostUsd: null });
+    const refused = await call("browser_start", { identityId: identity.id });
+    expect(refused.status).toBe("failed");
+    expect(refused.message).toContain("needs a person to sign in again");
+
+    // Sign in: a browser on the sign-in task, already at the site, through the proxy, with no credential on the command line.
+    const where = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/sign-in`);
+    expect(where.status, await where.clone().text()).toBe(200);
+    const go = await where.json();
+    expect(go.taskIdentifier).toMatch(/^[A-Z]+-\d+$/);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
+    expect(sent("Fetch.enable").length).toBe(1);
+    const browsers = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${go.taskId}/browsers`)).json()).items;
+    expect(browsers[0]).toMatchObject({ id: go.browserId, agentId: null, identityId: identity.id, status: "running" });
+    chromium.state.cookies = [{ name: "li_at", value: "li-secret", domain: ".linkedin.com", path: "/" }];
+    const saved = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${go.taskId}/browsers/${go.browserId}/save-login`, { identityId: identity.id });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ id: identity.id, status: "signed_in", hasState: true });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/attention`)).json()).items.some((i: { kind: string }) => i.kind === "sign_in_needed")).toBe(false);
+    // A second sign-in reuses the one task.
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/sign-in`);
+    const taskRows = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items.filter((t: { title: string }) => t.title === "Browser sign-ins");
+    expect(taskRows).toHaveLength(1);
+
+    // A check loads the site with the login: fine today, lapsed tomorrow.
+    const ok = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
+    expect(ok).toMatchObject({ status: "signed_in" });
+    chromium.state.loginWall = true;
+    chromium.state.url = "about:blank";
+    const lapsed = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
+    expect(lapsed).toMatchObject({ status: "needs_sign_in" });
+    expect(lapsed.statusDetail).toContain("sign-in page");
+    expect(lapsed.statusDetail).not.toContain("li-secret");
+    // Every check browser is closed again.
+    expect(chromium.state.killed).toBeGreaterThanOrEqual(3);
+
+    const gone = await ctx.request("DELETE", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}`);
+    expect(gone.status).toBe(204);
+    expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "STATE"))).toBeNull();
+    expect(await ctx.services.secrets.readValue(companyId, vaultKey(identity.id, "PROXY"))).toBeNull();
+    expect(await identities()).toEqual([]);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`)).json()).toEqual({ allowedProfileIds: [], maxCostUsd: null });
   });
 });
 

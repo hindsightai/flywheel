@@ -17,7 +17,7 @@ export interface ChromiumLaunch {
   pid: number;
   kill(): void;
 }
-export type ChromiumLauncher = (options: { userDataDir: string; width: number; height: number }) => Promise<ChromiumLaunch>;
+export type ChromiumLauncher = (options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined }) => Promise<ChromiumLaunch>;
 
 const exists = (path: string) => {
   try {
@@ -67,12 +67,14 @@ export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: str
 }
 
 export function createChromiumLauncher(binary: string): ChromiumLauncher {
-  return ({ userDataDir, width, height }) =>
+  return ({ userDataDir, width, height, proxyServer }) =>
     new Promise<ChromiumLaunch>((resolve, reject) => {
       const child = spawn(
         binary,
         [
           "--headless=new",
+          // The proxy's address only; its credentials are answered over CDP when the proxy challenges.
+          ...(proxyServer ? [`--proxy-server=${proxyServer}`] : []),
           "--remote-debugging-port=0",
           `--user-data-dir=${userDataDir}`,
           `--window-size=${width},${height}`,

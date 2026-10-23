@@ -29,6 +29,8 @@ import type { InboxService } from "./inbox";
 export interface AttentionServiceDeps {
   db: Database;
   inbox: Pick<InboxService, "listForCompany">;
+  /** Saved logins a person has to renew: "YouTube needs you to sign in again" belongs in the same feed. */
+  browsers?: { needingSignIn(companyId: string): Promise<Array<{ id: string; connectionId: string; name: string; since: string }>> } | undefined;
   now?: () => Date;
 }
 
@@ -114,6 +116,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
         .from(joinRequests)
         .where(and(eq(joinRequests.companyId, companyId), eq(joinRequests.status, "pending")));
       for (const join of joins) items.push({ kind: "join_request", id: join.id, title: join.note || join.id, detail: "", since: join.createdAt.toISOString(), href: "settings/access" });
+      for (const login of (await deps.browsers?.needingSignIn(companyId)) ?? []) items.push({ kind: "sign_in_needed", id: login.id, title: login.name, detail: "", since: login.since, href: `connectors/${login.connectionId}` });
       items.sort((a, b) => a.since.localeCompare(b.since));
       return { items };
     },

@@ -40,8 +40,10 @@ export const TaskBrowser = z
     id: Id,
     sessionId: Id,
     taskId: Id,
-    agentId: Id,
+    /** Null for a browser a person opened to sign an identity in. */
+    agentId: Id.nullable(),
     connectionId: Id,
+    identityId: Id.nullable(),
     provider: BrowserProvider,
     status: BrowserSessionStatus,
     runStatus: BrowserRunStatus.nullable(),
@@ -90,3 +92,63 @@ export const BrowserInputEvent = z.discriminatedUnion("type", [
 export type BrowserInputEvent = z.infer<typeof BrowserInputEvent>;
 export const BrowserInputBatch = z.object({ events: z.array(BrowserInputEvent).min(1).max(200) }).meta({ id: "BrowserInputBatch" });
 export type BrowserInputBatch = z.infer<typeof BrowserInputBatch>;
+
+/**
+ * A saved login: a site's storage state (cookies, localStorage) captured from a browser a person signed in to,
+ * with the device it was made on, so the site sees the same browser every time. Values never leave the vault:
+ * this is the name, the origins, the device, and the last word on whether the login still holds.
+ */
+export const BROWSER_IDENTITY_STATUSES = ["unknown", "signed_in", "needs_sign_in"] as const;
+export const BrowserIdentityStatus = z.enum(BROWSER_IDENTITY_STATUSES);
+export type BrowserIdentityStatus = z.infer<typeof BrowserIdentityStatus>;
+export const BrowserDevice = z
+  .object({ userAgent: z.string().min(1).max(400), width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2400), timezone: z.string().min(1).max(64), locale: z.string().min(2).max(16) })
+  .meta({ id: "BrowserDevice" });
+export type BrowserDevice = z.infer<typeof BrowserDevice>;
+/** An origin and nothing more: scheme, host, optional port, at most a trailing slash. */
+const Origin = z.string().max(200).regex(/^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/, "an origin such as https://www.youtube.com");
+export const BrowserIdentity = z
+  .object({
+    id: Id,
+    connectionId: Id,
+    name: z.string(),
+    origins: z.array(z.string()),
+    checkUrl: z.string(),
+    device: BrowserDevice,
+    hasProxy: z.boolean(),
+    hasState: z.boolean(),
+    status: BrowserIdentityStatus,
+    statusDetail: z.string().nullable(),
+    lastCheckedAt: z.iso.datetime().nullable(),
+    lastSavedAt: z.iso.datetime().nullable(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "BrowserIdentity" });
+export type BrowserIdentity = z.infer<typeof BrowserIdentity>;
+export const BrowserIdentityList = z.object({ items: z.array(BrowserIdentity) }).meta({ id: "BrowserIdentityList" });
+export const BrowserIdentityCreate = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    origins: z.array(Origin).min(1).max(12),
+    checkUrl: z.string().url().max(2048).optional(),
+    device: BrowserDevice.partial().optional(),
+    /** An egress proxy for this login (http://user:pass@host:port or socks5://…). Stored in the vault, never read back. */
+    proxyUrl: z.string().url().max(2048).nullable().optional(),
+  })
+  .meta({ id: "BrowserIdentityCreate" });
+export type BrowserIdentityCreate = z.infer<typeof BrowserIdentityCreate>;
+export const BrowserIdentityPatch = z
+  .object({ name: z.string().trim().min(1).max(80).optional(), origins: z.array(Origin).min(1).max(12).optional(), checkUrl: z.string().url().max(2048).optional(), proxyUrl: z.string().url().max(2048).nullable().optional() })
+  .meta({ id: "BrowserIdentityPatch" });
+export type BrowserIdentityPatch = z.infer<typeof BrowserIdentityPatch>;
+/** Save the login a person just made in a live browser: into an identity that exists, or a new one named here. */
+export const BrowserSaveLogin = z
+  .object({ identityId: Id.optional(), name: z.string().trim().min(1).max(80).optional(), origins: z.array(Origin).max(12).optional() })
+  .refine((v) => Boolean(v.identityId) !== Boolean(v.name), { message: "Name a new identity, or pick one that exists" })
+  .meta({ id: "BrowserSaveLogin" });
+export type BrowserSaveLogin = z.infer<typeof BrowserSaveLogin>;
+/** Where a person goes to sign an identity in: a browser on the company's sign-in task, already at the site. */
+export const BrowserSignIn = z.object({ taskId: Id, taskIdentifier: z.string(), browserId: Id }).meta({ id: "BrowserSignIn" });
+export type BrowserSignIn = z.infer<typeof BrowserSignIn>;

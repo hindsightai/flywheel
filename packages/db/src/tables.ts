@@ -8,7 +8,8 @@
 export const EXPECTED_TABLES = [
   "agent_action_audit", "agent_api_keys", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
   "aggregator_accounts", "announcement_dismissals", "announcements", "approval_comments", "approvals", "artifacts",
-  "assets", "board_api_keys", "browser_instances", "browser_runs", "browser_sessions", "browser_settings", "budget_incidents", "budget_policies", "budget_reservations", "case_attachments", "case_blockers", "case_events", "case_labels", "case_task_links", "cases",
+  "assets", "board_api_keys", "browser_identities",
+  "browser_instances", "browser_runs", "browser_sessions", "browser_settings", "budget_incidents", "budget_policies", "budget_reservations", "case_attachments", "case_blockers", "case_events", "case_labels", "case_task_links", "cases",
   "chat_conversations",
   "chat_deliveries", "chat_endpoints", "chat_external_principals", "chat_identity_links", "chat_message_links",
   "cli_auth_challenges", "companies", "company_exports", "company_import_jobs", "company_members", "company_notes", "company_onboarding",

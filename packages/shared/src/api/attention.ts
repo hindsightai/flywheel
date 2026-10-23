@@ -51,7 +51,7 @@ export const SidebarBadges = z
   .meta({ id: "SidebarBadges" });
 export type SidebarBadges = z.infer<typeof SidebarBadges>;
 
-export const ATTENTION_KINDS = ["decision", "blocked", "failed_run", "join_request", "unread"] as const;
+export const ATTENTION_KINDS = ["decision", "blocked", "failed_run", "join_request", "unread", "sign_in_needed"] as const;
 export const AttentionKind = z.enum(ATTENTION_KINDS);
 export type AttentionKind = z.infer<typeof AttentionKind>;
 

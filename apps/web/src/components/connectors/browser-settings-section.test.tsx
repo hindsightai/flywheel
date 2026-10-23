@@ -19,22 +19,16 @@ describe("a hosted-browser connection's settings", () => {
     expect(browserProviderOf({ config: { url: "https://api.browser-use.com/api/v4" } })).toBe("browser_use_cloud");
   });
 
-  it("for a browser this instance runs: no cost cap, and a profile is made by naming it", async () => {
-    const calls = mockFetch([
+  it("for a browser this instance runs: no cost cap, and the saved logins take the profiles' place", async () => {
+    mockFetch([
       { path: `${base}/browser-settings`, body: { allowedProfileIds: [], maxCostUsd: null } },
-      { path: `${base}/browser-profiles`, body: { items: [] } },
-      { method: "PUT", path: `${base}/browser-settings`, status: 200, body: { allowedProfileIds: ["work"], maxCostUsd: null } },
+      { path: `${base}/browser-identities`, body: { items: [] } },
     ]);
     open("self_hosted");
-    expect(await screen.findByText(/No saved profiles yet. Add a name below/)).toBeInTheDocument();
+    expect(await screen.findByText("Saved logins")).toBeInTheDocument();
+    expect(screen.getByText(/No saved logins yet/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Most one run may cost (USD)")).not.toBeInTheDocument();
-    const add = screen.getByRole("button", { name: "Add" });
-    expect(add).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("New profile"), "work");
-    await userEvent.click(add);
-    expect(screen.getByRole("checkbox", { name: "Profile work" })).toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Save browser settings" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: ["work"], maxCostUsd: null }));
+    expect(screen.queryByText("Saved profiles")).not.toBeInTheDocument();
   });
 
   it("lists the provider's profiles by name with the allowed ones checked, and saves what was changed", async () => {

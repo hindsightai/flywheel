@@ -8,6 +8,7 @@ import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { isLiveBrowser, useBrowserControl, useBrowserPresence, useBrowserViewer, useBrowserViewport, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
+import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
 
 const PRESENCE_MS = 60_000;
 const STATUS_TONE = { starting: "neutral", running: "success", idle: "warning", stopping: "neutral", closed: "neutral", failed: "destructive" } as const;
@@ -28,6 +29,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
   const viewport = useBrowserViewport(companyId, taskId);
   const [preset, setPreset] = useState<BrowserViewportPreset>("fit");
   const [view, setView] = useState<{ browserId: string; url: string } | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const items = browsers.data?.items ?? [];
   const current = items.find(isLiveBrowser) ?? items[0] ?? null;
@@ -135,6 +137,14 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
           <Button variant="ghost" size="sm" disabled={control.isPending} onClick={() => control.mutate({ browserId: current.id, action: "end" })}>
             {t("closeBrowser")}
           </Button>
+          {current.provider === "self_hosted" && watchable ? (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
+                {t("saveLoginButton")}
+              </Button>
+              <SaveLoginDialog open={saving} onOpenChange={setSaving} companyId={companyId} taskId={taskId} browserId={watchable.id} connectionId={current.connectionId} identityId={current.identityId} />
+            </>
+          ) : null}
           <span className="text-[12px] text-muted-foreground">{hint}</span>
         </div>
       ) : null}

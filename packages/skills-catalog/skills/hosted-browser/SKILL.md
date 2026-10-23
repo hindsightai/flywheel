@@ -26,7 +26,7 @@ Open a browser only for the step that needs it. Reading a public page is a fetch
 
 Pass a fresh `requestId` with every intended start and reuse it if you retry an uncertain answer. The same id never starts a second paid run.
 
-If the company allows saved profiles, `browser_profiles` lists them by id. A profile keeps logins between sessions; use one only when the job needs an account that profile holds. A profile you were not offered cannot be opened.
+If the company allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site (a YouTube channel, a LinkedIn page), kept so a browser can open the site as it; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for a person to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
 
 ## While it works
 

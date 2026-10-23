@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button, Checkbox, Input, Label } from "@hindsight-os/ui";
 import { useBrowserProfiles, useBrowserSettings, useSaveBrowserSettings } from "@/lib/api/browsers";
+import { BrowserIdentitiesSection } from "@/components/connectors/browser-identities-section";
 import { ErrorState } from "@/components/error-state";
 
 export const BROWSER_USE_URL_PREFIX = "https://api.browser-use.com";
@@ -26,11 +27,10 @@ export const isBrowserConnection = (connection: { config: Record<string, unknown
 export function BrowserSettingsSection({ companyId, connectionId, provider }: { companyId: string; connectionId: string; provider: "browser_use_cloud" | "self_hosted" }) {
   const t = useTranslations("browsers.settings");
   const settings = useBrowserSettings(companyId, connectionId);
-  const profiles = useBrowserProfiles(companyId, connectionId);
+  const profiles = useBrowserProfiles(companyId, connectionId, provider === "browser_use_cloud");
   const save = useSaveBrowserSettings(companyId, connectionId);
   const [allowed, setAllowed] = useState<string[]>([]);
   const [maxCost, setMaxCost] = useState("");
-  const [newProfile, setNewProfile] = useState("");
 
   useEffect(() => {
     if (!settings.data) return;
@@ -50,44 +50,29 @@ export function BrowserSettingsSection({ companyId, connectionId, provider }: { 
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("heading")}</h2>
         <p className="text-[12px] text-muted-foreground">{provider === "self_hosted" ? t("subtitleLocal") : t("subtitle")}</p>
       </div>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-[13px] font-medium">{t("profiles")}</legend>
-        {profiles.isPending ? (
-          <p className="text-[12px] text-muted-foreground">{t("profilesLoading")}</p>
-        ) : profiles.error ? (
-          <p className="text-[12px] text-danger">{t("profilesUnavailable")}</p>
-        ) : rows.length === 0 ? (
-          <p className="text-[12px] text-muted-foreground">{provider === "self_hosted" ? t("profilesNoneLocal") : t("profilesNone")}</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {rows.map((profile) => (
-              <li key={profile.id} className="flex items-center gap-2 text-[13px]">
-                <Checkbox id={`profile-${profile.id}`} checked={allowed.includes(profile.id)} onCheckedChange={(next) => setAllowed((prev) => (next === true ? [...prev, profile.id] : prev.filter((id) => id !== profile.id)))} />
-                <Label htmlFor={`profile-${profile.id}`}>{profile.name ?? t("unnamedProfile", { id: profile.id })}</Label>
-              </li>
-            ))}
-          </ul>
-        )}
-        {provider === "self_hosted" ? (
-          <div className="flex max-w-[360px] items-end gap-2">
-            <div className="flex flex-1 flex-col gap-1">
-              <Label htmlFor="browser-new-profile">{t("newProfile")}</Label>
-              <Input id="browser-new-profile" value={newProfile} placeholder={t("newProfilePlaceholder")} onChange={(event) => setNewProfile(event.target.value)} />
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!/^[A-Za-z0-9_-]{1,64}$/.test(newProfile)}
-              onClick={() => {
-                setAllowed((prev) => (prev.includes(newProfile) ? prev : [...prev, newProfile]));
-                setNewProfile("");
-              }}
-            >
-              {t("addProfile")}
-            </Button>
-          </div>
-        ) : null}
-      </fieldset>
+      {provider === "self_hosted" ? (
+        <BrowserIdentitiesSection companyId={companyId} connectionId={connectionId} allowed={allowed} onAllowedChange={setAllowed} />
+      ) : (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-[13px] font-medium">{t("profiles")}</legend>
+          {profiles.isPending ? (
+            <p className="text-[12px] text-muted-foreground">{t("profilesLoading")}</p>
+          ) : profiles.error ? (
+            <p className="text-[12px] text-danger">{t("profilesUnavailable")}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">{t("profilesNone")}</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {rows.map((profile) => (
+                <li key={profile.id} className="flex items-center gap-2 text-[13px]">
+                  <Checkbox id={`profile-${profile.id}`} checked={allowed.includes(profile.id)} onCheckedChange={(next) => setAllowed((prev) => (next === true ? [...prev, profile.id] : prev.filter((id) => id !== profile.id)))} />
+                  <Label htmlFor={`profile-${profile.id}`}>{profile.name ?? t("unnamedProfile", { id: profile.id })}</Label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+      )}
       {provider === "self_hosted" ? null : (
       <div className="flex max-w-[280px] flex-col gap-1">
         <Label htmlFor="browser-max-cost">{t("maxCost")}</Label>

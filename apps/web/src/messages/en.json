@@ -2915,6 +2915,50 @@
       "addProfile": "Add"
     },
     "viewLost": "The live view was lost. Reconnecting…",
-    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The agent sees the page as you left it."
+    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The agent sees the page as you left it.",
+    "saveLoginButton": "Save login",
+    "saveLogin": {
+      "title": "Save this login",
+      "description": "Keep the sign-in you just made so agents can open this site signed in. The cookies go to the vault; nobody sees them, including the agents.",
+      "into": "Save into",
+      "newLogin": "A new saved login",
+      "name": "Name",
+      "namePlaceholder": "YouTube channel",
+      "cancel": "Cancel",
+      "save": "Save login",
+      "saved": "{name} saved. Agents allowed to use it can open the site signed in."
+    },
+    "identities": {
+      "heading": "Saved logins",
+      "subtitle": "A sign-in a person made through the live view, kept so agents can open the site as it. Ticked ones may be used by agents.",
+      "loading": "Reading saved logins…",
+      "unavailable": "The saved logins could not be read.",
+      "none": "No saved logins yet. Name one below, then sign in.",
+      "status": {
+        "unknown": "Not checked",
+        "signed_in": "Signed in",
+        "needs_sign_in": "Needs sign-in"
+      },
+      "viaProxy": "Own egress",
+      "signIn": "Sign in",
+      "signInOpened": "A browser is open for {name}. Sign in there, then press Save login.",
+      "check": "Check",
+      "checkedOk": "{name} is still signed in.",
+      "checkedLapsed": "{name} needs you to sign in again.",
+      "remove": "Remove",
+      "removed": "{name} removed, cookies and all.",
+      "checkedAt": "checked {when}",
+      "savedAt": "saved {when}",
+      "newHeading": "New saved login",
+      "name": "Name",
+      "namePlaceholder": "YouTube channel",
+      "site": "Site",
+      "add": "Add",
+      "addProxy": "Use its own egress address (proxy)",
+      "proxy": "Proxy",
+      "proxyHint": "Sites tie a login to the address it came from. Give this login a proxy of its own and it is used every time, so the site sees one device.",
+      "newHint": "After adding, press Sign in: a browser opens at the site where you sign in yourself and press Save login.",
+      "created": "{name} added."
+    }
   }
 }

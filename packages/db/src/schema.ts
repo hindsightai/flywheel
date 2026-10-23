@@ -4614,6 +4614,42 @@ export const publicMcpFileTickets = hos.table(
  * every later question (is it still open, what did it cost, where is the live view) is asked of the
  * provider by them; nothing here is a credential or a viewer address.
  */
+/**
+ * A saved login: the storage state (cookies, localStorage) of a site a person signed in to through the live
+ * view, plus the device it was made on, so the site sees the same browser every time. The state and the egress
+ * proxy live in the vault (`BROWSER_IDENTITY_<ID>_STATE`, `BROWSER_IDENTITY_<ID>_PROXY`); this row is the name,
+ * the origins, the device and the last word on whether the login still holds.
+ */
+export const browserIdentities = hos.table(
+  "browser_identities",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Origins the state covers, e.g. https://www.youtube.com; cookies are filtered to their registrable domains. */
+    origins: jsonb("origins").$type<string[]>().notNull().default([]),
+    /** Loaded by a check; landing on a known sign-in page means the login has lapsed. */
+    checkUrl: text("check_url").notNull(),
+    device: jsonb("device").$type<{ userAgent: string; width: number; height: number; timezone: string; locale: string }>().notNull(),
+    hasProxy: boolean("has_proxy").notNull().default(false),
+    hasState: boolean("has_state").notNull().default(false),
+    status: text("status").notNull().default("unknown"),
+    statusDetail: text("status_detail"),
+    lastCheckedAt: tz("last_checked_at"),
+    lastSavedAt: tz("last_saved_at"),
+    lastUsedAt: tz("last_used_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("browser_identities_status", sql`${t.status} in ('unknown', 'signed_in', 'needs_sign_in')`),
+    index("browser_identities_connection_idx").on(t.companyId, t.connectionId),
+  ],
+);
+
 export const browserSessions = hos.table(
   "browser_sessions",
   {
@@ -4622,12 +4658,13 @@ export const browserSessions = hos.table(
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id")
-      .notNull()
-      .references(() => agents.id, { onDelete: "cascade" }),
+    /** Null for a browser a person opened to sign an identity in; an agent's session always names its agent. */
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
     connectionId: uuid("connection_id")
       .notNull()
       .references(() => toolConnections.id, { onDelete: "cascade" }),
+    /** The saved login this browser was opened with, if any; its state is written back when the browser closes. */
+    identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
     provider: text("provider").notNull(),
     providerSessionId: text("provider_session_id"),
     status: text("status").notNull().default("starting"),

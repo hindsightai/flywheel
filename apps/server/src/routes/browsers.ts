@@ -1,12 +1,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { BrowserControl, BrowserInputBatch, BrowserProfileList, BrowserSettings, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { BrowserService } from "../services/browsers";
 import { errorResponse } from "./responses";
 
 export interface BrowserRouteDeps {
   browsers: BrowserService;
+  principal: PrincipalResolver;
 }
 
 const tags = ["Browsers"];
@@ -15,6 +17,8 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "applicat
 const TaskParam = z.object({ companyId: z.uuid(), id: z.uuid() });
 const BrowserParam = z.object({ companyId: z.uuid(), id: z.uuid(), browserId: z.uuid() });
 const ConnectionParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+const IdentityParam = z.object({ companyId: z.uuid(), id: z.uuid(), identityId: z.uuid() });
+const localOnly = errorResponse("Saved logins are for a browser this instance runs");
 const gone = errorResponse("This browser is not open any more");
 const notFound = errorResponse("Not found");
 
@@ -33,6 +37,13 @@ const r = {
   input: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/input", tags, summary: "The person's mouse and keyboard, replayed in a self-hosted browser", request: { params: BrowserParam, ...body(BrowserInputBatch) }, responses: { 204: { description: "Replayed" }, 404: notFound, 409: gone } }),
   settings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Which saved profiles agents may open through this connection, and the most one run may cost", request: { params: ConnectionParam }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
+  saveLogin: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/save-login", tags, summary: "Keep the login the person just made in this browser, as a saved login", request: { params: BrowserParam, ...body(BrowserSaveLogin) }, responses: { 200: json("Identity", BrowserIdentity), 400: errorResponse("No site to save"), 404: notFound, 409: gone } }),
+  listIdentities: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "The saved logins this connection holds, and whether each still holds", request: { params: ConnectionParam }, responses: { 200: json("Identities", BrowserIdentityList), 404: notFound, 409: localOnly } }),
+  createIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "Name a saved login, to be signed in through the live view", request: { params: ConnectionParam, ...body(BrowserIdentityCreate) }, responses: { 201: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
+  patchIdentity: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Rename it, change its sites, set or clear its proxy", request: { params: IdentityParam, ...body(BrowserIdentityPatch) }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
+  deleteIdentity: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Forget it, state and proxy included", request: { params: IdentityParam }, responses: { 204: { description: "Forgotten" }, 404: notFound, 409: localOnly } }),
+  checkIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/check", tags, summary: "Does the login still hold? Loads the site with it and reads the answer", request: { params: IdentityParam }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
+  signInIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/sign-in", tags, summary: "Open a browser at the site, on the company's sign-in task, for the person to sign in", request: { params: IdentityParam }, responses: { 200: json("Where to go", BrowserSignIn), 404: notFound, 409: localOnly } }),
   profiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-profiles", tags, summary: "The saved profiles the provider holds for this connection's key", request: { params: ConnectionParam }, responses: { 200: json("Profiles", BrowserProfileList), 404: notFound, 409: errorResponse("The connection has no key"), 502: errorResponse("The provider could not be reached") } }),
 };
 
@@ -111,6 +122,36 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.saveSettings, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await browsers.saveSettings(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(r.saveLogin, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json(await browsers.saveLogin(companyId, id, browserId, c.req.valid("json")), 200);
+  });
+  app.openapi(r.listIdentities, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await browsers.listIdentities(companyId, id) }, 200);
+  });
+  app.openapi(r.createIdentity, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await browsers.createIdentity(companyId, id, c.req.valid("json")), 201);
+  });
+  app.openapi(r.patchIdentity, async (c) => {
+    const { companyId, id, identityId } = c.req.valid("param");
+    return c.json(await browsers.patchIdentity(companyId, id, identityId, c.req.valid("json")), 200);
+  });
+  app.openapi(r.deleteIdentity, async (c) => {
+    const { companyId, id, identityId } = c.req.valid("param");
+    await browsers.deleteIdentity(companyId, id, identityId);
+    return c.body(null, 204);
+  });
+  app.openapi(r.checkIdentity, async (c) => {
+    const { companyId, id, identityId } = c.req.valid("param");
+    return c.json(await browsers.checkIdentity(companyId, id, identityId), 200);
+  });
+  app.openapi(r.signInIdentity, async (c) => {
+    const { companyId, id, identityId } = c.req.valid("param");
+    const user = await requireUser(deps.principal, c);
+    return c.json(await browsers.signIn(companyId, id, identityId, user), 200);
   });
   app.openapi(r.profiles, async (c) => {
     const { companyId, id } = c.req.valid("param");

@@ -26,8 +26,14 @@ beforeAll(async () => {
   if (!enabled) return;
   dataDir = mkdtempSync(join(tmpdir(), "hos-chromium-live-"));
   host = createLocalBrowserHost({ log: createLogger("error"), launch: createChromiumLauncher(binary!), connect: connectCdp, dataDir, allowPrivateUrls: true });
-  server = createServer((_req, res) => {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  server = createServer((req, res) => {
+    // `/` sets a session cookie the way a sign-in would; `/whoami` shows the cookies the browser sent back.
+    if (req.url === "/whoami") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><title>Who</title><p id="c">cookies: ${req.headers.cookie ?? "(none)"}</p>`);
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "sid=live-secret-7; Path=/; HttpOnly" });
     res.end(PAGE);
   });
   await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
@@ -67,7 +73,20 @@ describe.skipIf(!enabled)("a Chromium this instance runs", () => {
     expect(frames.length).toBeGreaterThan(0);
     expect(frames[0]!.data.startsWith("/9j/")).toBe(true);
     stop();
+    // The login the page set is exported, HttpOnly cookie included, and a fresh browser opened with it is signed in.
+    const origin = new URL(url).origin;
+    const state = await session.exportState([origin]);
+    expect(state.cookies.map((c) => [c.name, c.value, c.httpOnly])).toEqual([["sid", "live-secret-7", true]]);
+    const agent = await session.userAgent();
+    expect(agent).toContain("Chrome/");
+    expect(agent).not.toContain("Headless");
     await session.close();
     expect(host!.get("live-1")).toBeNull();
-  }, 90_000);
+
+    const second = await host!.open("live-2", { width: 1024, height: 700, identity: { device: { userAgent: agent, width: 1024, height: 700, timezone: "Europe/Berlin", locale: "de-DE" }, state } });
+    const who = await second.navigate(`${origin}/whoami`);
+    expect(who.title).toBe("Who");
+    expect(await second.text()).toContain("cookies: sid=live-secret-7");
+    await second.close();
+  }, 120_000);
 });

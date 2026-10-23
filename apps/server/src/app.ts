@@ -364,7 +364,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const chromium = deps.browserLocal === undefined ? findChromium(process.env, browserDataDir) : null;
   const browserLocal = deps.browserLocal === undefined ? (chromium ? createLocalBrowserHost({ log: deps.log, launch: createChromiumLauncher(chromium), connect: connectCdp, dataDir: browserDataDir }) : null) : deps.browserLocal;
   if (deps.browserLocal === undefined) deps.log.info(chromium ? "self-hosted browser available" : "no Chromium found; the self-hosted browser connection will say so", chromium ? { chromium } : {});
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, tasks });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
@@ -479,7 +479,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
   // answer, and a second query would let the sidebar's count disagree with the page under it.
-  const attention = createAttentionService({ db: deps.db, inbox });
+  const attention = createAttentionService({ db: deps.db, inbox, browsers });
   // Labels, uploads, attachments and folders. The bytes land beside the backups, under the instance
   // directory the CLI made — never inside the repository, which is where a relative default would put them.
   // What agents did, the cross-entity timeline, and the operator's own notes.
@@ -680,7 +680,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
-  app.route("/", browserRoutes({ browsers }));
+  app.route("/", browserRoutes({ browsers, principal }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own

@@ -70,6 +70,6 @@ export function useSaveBrowserSettings(companyId: string, connectionId: string) 
     onError: (err) => toastError(err),
   });
 }
-export function useBrowserProfiles(companyId: string, connectionId: string) {
-  return useQuery({ queryKey: [...browserSettingsKey(companyId, connectionId), "profiles"], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-profiles`, { schema: BrowserProfileList, signal }), retry: false });
+export function useBrowserProfiles(companyId: string, connectionId: string, enabled = true) {
+  return useQuery({ queryKey: [...browserSettingsKey(companyId, connectionId), "profiles"], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-profiles`, { schema: BrowserProfileList, signal }), retry: false, enabled });
 }
