@@ -9,7 +9,7 @@ import { findCompanyById, lockCompany, settingsOf, updateCompany } from "../repo
 import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
-import { sendDesktopInput, watchDesktop, type DesktopRelay } from "./browser-desktop";
+import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
 import { createRelayLauncher, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
@@ -172,6 +172,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   const clientFor = (apiKey: string): BrowserUseClient => createBrowserUseClient(apiKey, deps.request, deps.apiBaseUrl);
   /** Keys resolved at session open, kept for the life of the server by session id, never on a row. */
   const keys = new Map<string, string>();
+  /** The full browser view's frame streams (D8), one per session however many tabs this instance serves on it. */
+  const desktopStreams = createDesktopStreams();
 
   const cdp = deps.cdp ?? (async (url: URL, method: string, params: Record<string, unknown>) => {
     const socket = new WebSocket(url);
@@ -210,7 +212,23 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [row] = await db.select().from(browserInstances).where(and(eq(browserInstances.sessionId, sessionId), eq(browserInstances.status, "active"))).orderBy(desc(browserInstances.createdAt)).limit(1);
     return row ?? null;
   }
-  async function view(s: SessionRow): Promise<TaskBrowser> {
+  /**
+   * Settings read once per `(company, connection)` within one call that lists many rows: a list of twenty
+   * browsers on one connection is one settings query, not twenty. The promise is what is kept, so rows mapped
+   * at once share the read rather than each starting one before the first answers.
+   */
+  type SettingsMemo = Map<string, Promise<BrowserSettings>>;
+  function settingsVia(memo: SettingsMemo | undefined, companyId: string, connectionId: string): Promise<BrowserSettings> {
+    if (!memo) return settingsFor(companyId, connectionId);
+    const key = `${companyId}\n${connectionId}`;
+    let read = memo.get(key);
+    if (!read) {
+      read = settingsFor(companyId, connectionId);
+      memo.set(key, read);
+    }
+    return read;
+  }
+  async function view(s: SessionRow, memo?: SettingsMemo): Promise<TaskBrowser> {
     const [run, instance] = await Promise.all([latestRun(s.id), instanceOf(s.id)]);
     return {
       id: instance?.id ?? s.id,
@@ -228,7 +246,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       idleDeadline: s.idleDeadline?.toISOString() ?? null,
       keepOpen: s.keepOpen,
       expiresAt: instance?.expiresAt?.toISOString() ?? null,
-      view: await servedView(s),
+      view: await servedView(s, memo),
       error: s.error,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
@@ -239,9 +257,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    * and the browser runs in the full image, which the row says. A connection set to `full` over a bare relay
    * or a local Chromium gets the page view, and the tab is told which it got rather than left to guess.
    */
-  async function servedView(s: Pick<SessionRow, "provider" | "desktop" | "companyId" | "connectionId">): Promise<BrowserView> {
+  async function servedView(s: Pick<SessionRow, "provider" | "desktop" | "companyId" | "connectionId">, memo?: SettingsMemo): Promise<BrowserView> {
     if (s.provider !== "self_hosted" || !s.desktop) return "page";
-    return (await settingsFor(s.companyId, s.connectionId)).view;
+    return (await settingsVia(memo, s.companyId, s.connectionId)).view;
   }
   /**
    * The relay's desktop routes for a session that runs in the full image (D8): the endpoint this process holds
@@ -259,8 +277,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     return { relayUrl: endpoint.relayUrl, sessionId: endpoint.relaySessionId, token, fetchImpl: deps.relayFetch };
   }
   /** What the agent reads back: the view, with the provider's browser never named by its own id. */
-  const snapshot = async (s: SessionRow) => {
-    const v = await view(s);
+  const snapshot = async (s: SessionRow, memo?: SettingsMemo) => {
+    const v = await view(s, memo);
     return { sessionId: v.sessionId, status: v.status, runStatus: v.runStatus, progress: v.progress, result: v.result, costCents: v.costCents, idleDeadline: v.idleDeadline, expiresAt: v.expiresAt, error: v.error };
   };
 
@@ -998,7 +1016,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_sessions": {
           if (!caller.agentId || !caller.taskId) return { sessions: [] };
           const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId), eq(browserSessions.taskId, caller.taskId))).orderBy(desc(browserSessions.createdAt));
-          return { sessions: await Promise.all(rows.map(snapshot)) };
+          const memo: SettingsMemo = new Map();
+          return { sessions: await Promise.all(rows.map((row) => snapshot(row, memo))) };
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
@@ -1097,7 +1116,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const relay = (await servedView(s)) === "full" ? await desktopRelayOf(s) : null;
       if (!relay) return handle.watch(onFrame);
       try {
-        return await watchDesktop(relay, onFrame);
+        return await desktopStreams.watch(relay, onFrame);
       } catch (err) {
         throw new ConflictError(`The full browser view could not be opened: ${messageOf(err)}`, { sessionId: s.id });
       }
@@ -1127,7 +1146,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_sessions": {
           if (!caller.agentId || !caller.taskId) return { sessions: [] };
           const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId), eq(browserSessions.taskId, caller.taskId))).orderBy(desc(browserSessions.createdAt));
-          return { sessions: await Promise.all(rows.map(snapshot)) };
+          const memo: SettingsMemo = new Map();
+          return { sessions: await Promise.all(rows.map((row) => snapshot(row, memo))) };
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
@@ -1166,7 +1186,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async list(companyId: string, taskId: string): Promise<TaskBrowser[]> {
       const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.taskId, taskId))).orderBy(desc(browserSessions.createdAt)).limit(20);
-      return Promise.all(rows.map(view));
+      const memo: SettingsMemo = new Map();
+      return Promise.all(rows.map((row) => view(row, memo)));
     },
 
     /** The live view, answered to the tab that asked and held there. The provider is asked again every time, so a closed browser is not opened from a stale address. */

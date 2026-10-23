@@ -108,6 +108,8 @@ const DESKTOP_FRAMES = [jpeg(1600, 1000), jpeg(1600, 1000)];
 const multipart = (frames: Buffer[]) => Buffer.concat(frames.flatMap((frame) => [Buffer.from(`--hindsight-frame\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`), frame, Buffer.from("\r\n")]));
 /** The relay as the second instance reaches it, with no launcher of its own: every call recorded; the desktop routes answered the way the full image's relay does. */
 const relayCalls: Array<{ method: string; url: string; authorization: string | undefined; body?: unknown }> = [];
+/** How many frame streams the control plane has ended: at the relay, each is an ffmpeg stopped. */
+const relayStreams = { ended: 0 };
 const relayFetch: RelayFetch = async (url, init = {}) => {
   const headers = (init.headers ?? {}) as Record<string, string>;
   const method = (init.method ?? "GET").toUpperCase();
@@ -120,10 +122,20 @@ const relayFetch: RelayFetch = async (url, init = {}) => {
     const firstPart = multipart(DESKTOP_FRAMES.slice(0, 1)).length;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(bytes.subarray(0, firstPart));
-        setTimeout(() => controller.enqueue(bytes.subarray(firstPart, firstPart + 70)), 150);
-        setTimeout(() => controller.enqueue(bytes.subarray(firstPart + 70)), 160);
-        init.signal?.addEventListener("abort", () => controller.close());
+        // A watcher who leaves before the later pieces closes the stream; a piece timed to land after that is dropped, as a socket drops it.
+        let closed = false;
+        const enqueue = (piece: Uint8Array) => {
+          if (!closed) controller.enqueue(piece);
+        };
+        enqueue(bytes.subarray(0, firstPart));
+        setTimeout(() => enqueue(bytes.subarray(firstPart, firstPart + 70)), 150);
+        setTimeout(() => enqueue(bytes.subarray(firstPart + 70)), 160);
+        init.signal?.addEventListener("abort", () => {
+          if (closed) return;
+          closed = true;
+          relayStreams.ended += 1;
+          controller.close();
+        });
       },
     });
     return new Response(stream, { status: 200, headers: { "content-type": "multipart/x-mixed-replace; boundary=hindsight-frame" } });
@@ -162,6 +174,7 @@ beforeEach(async () => {
   second.state.commands.length = 0;
   second.state.connectedTo.length = 0;
   relayCalls.length = 0;
+  relayStreams.ended = 0;
   logLines.length = 0;
   first.state.closed = 0;
   second.state.closed = 0;
@@ -368,6 +381,49 @@ describe("the full browser view", () => {
     const pageFrames = await readFrames(two, browser.id, 1);
     expect(pageFrames[0]!.data).toBe("/9j/second");
     expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
+  });
+
+  it("shares one stream of the display between the tabs watching a browser, and ends it with the last of them", async () => {
+    launches.desktop = true;
+    await settings("full");
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    expect(await sessionRow(sessionId)).toMatchObject({ desktop: true });
+    const browser = (await listThrough(two))[0]!;
+    const open = async () => {
+      const res = await two.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/stream`);
+      expect(res.status).toBe(200);
+      return res.body!.getReader();
+    };
+    const frameFrom = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+      let text = "";
+      while (!text.includes("event: frame")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += new TextDecoder().decode(value);
+      }
+      return text;
+    };
+    // Two tabs on the same browser: one request to the relay, and both draw its frames.
+    const first = await open();
+    const second = await open();
+    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
+    expect(await frameFrom(first)).toContain(DESKTOP_FRAMES[1]!.toString("base64"));
+    expect(await frameFrom(second)).toContain(DESKTOP_FRAMES[1]!.toString("base64"));
+    // The first tab closes: the stream stays for the second.
+    await first.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(relayStreams.ended).toBe(0);
+    // The last tab closes: the stream, and the ffmpeg behind it, end.
+    await second.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(relayStreams.ended).toBe(1);
+    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
+    // A tab that opens afterwards gets a stream of its own.
+    const third = await open();
+    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(2);
+    await third.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(relayStreams.ended).toBe(2);
   });
 
   it("falls back to the page view, and says so, when the connection asks for the full browser but the browser does not run in the full image", async () => {

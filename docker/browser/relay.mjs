@@ -21,6 +21,14 @@ const START_TIMEOUT_MS = 20_000;
 const TERM_GRACE_MS = 5_000;
 /** The part boundary of a desktop frame stream; a JPEG never contains it, because it is not bytes a JPEG has. */
 const FRAME_BOUNDARY = "hindsight-frame";
+/**
+ * The most bytes a watcher's response may hold unsent before frames are dropped rather than queued. A frame of
+ * the display is tens to a few hundred kilobytes; a watcher on a slow link is shown the newest picture late
+ * rather than every picture later and later, and the relay's memory stays the size of one frame per watcher.
+ */
+const STREAM_BUFFER_MAX = 512 * 1024;
+/** ffmpeg is asked to stop and then, if it is still grabbing after this, killed: a stuck grab must not outlive its watcher. */
+const FFMPEG_TERM_GRACE_MS = 3_000;
 /** The most input events one POST may carry; the same cap the control plane's own route has. */
 const INPUT_BATCH_MAX = 200;
 /** One notch of a wheel, in the pixels browsers report per notch; a bigger delta is more notches, up to a few. */
@@ -91,9 +99,10 @@ const readBody = (req, limit = 64 * 1024) =>
  * The X keysyms for the key names the control plane's input events carry (the web's `KeyboardEvent.key`), for
  * `xdotool keydown`/`keyup`. A single letter or digit is its own keysym; punctuation has names; anything not
  * here (a dead key, an IME key) is not replayed rather than guessed at. Nothing in this table starts with a dash,
- * and nothing outside it reaches xdotool, which is what keeps a key name from being read as an option.
+ * and nothing outside it reaches xdotool, which is what keeps a key name from being read as an option. The
+ * table has no prototype, so a key named "constructor" or "__proto__" finds nothing rather than a function.
  */
-const KEYSYMS = {
+const KEYSYMS = Object.assign(Object.create(null), {
   Enter: "Return",
   Backspace: "BackSpace",
   Tab: "Tab",
@@ -126,9 +135,41 @@ const KEYSYMS = {
   "]": "bracketright",
   "\\": "backslash",
   "`": "grave",
-};
-const keysymOf = (key) => KEYSYMS[key] ?? (/^(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2]))$/.test(key) ? key : null);
-const MOUSE_BUTTONS = { left: 1, middle: 2, right: 3 };
+});
+const keysymOf = (key) => (Object.hasOwn(KEYSYMS, key) ? KEYSYMS[key] : /^(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2]))$/.test(key) ? key : null);
+const MOUSE_BUTTONS = Object.assign(Object.create(null), { left: 1, middle: 2, right: 3 });
+const MOUSE_KINDS = new Set(["move", "down", "up"]);
+const KEY_KINDS = new Set(["down", "up"]);
+const finite = (n) => typeof n === "number" && Number.isFinite(n);
+
+/**
+ * Why one of the control plane's input events is not one the display can replay, as a sentence, or null for
+ * one that is. The control plane validates the same shapes at its own route; this is the relay refusing to
+ * trust that, because what reaches xdotool is an argv.
+ */
+export function invalidInputEvent(e) {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return "an event is an object";
+  switch (e.type) {
+    case "mouse":
+      if (!MOUSE_KINDS.has(e.kind)) return "a mouse event's kind is move, down or up";
+      if (!finite(e.x) || !finite(e.y)) return "a mouse event's x and y are finite numbers";
+      if (e.button !== undefined && !Object.hasOwn(MOUSE_BUTTONS, e.button)) return "a mouse event's button is left, right or middle";
+      return null;
+    case "wheel":
+      if (!finite(e.x) || !finite(e.y) || !finite(e.deltaX) || !finite(e.deltaY)) return "a wheel event's x, y, deltaX and deltaY are finite numbers";
+      return null;
+    case "key":
+      if (!KEY_KINDS.has(e.kind)) return "a key event's kind is down or up";
+      if (typeof e.key !== "string" || typeof e.code !== "string") return "a key event's key and code are strings";
+      if (e.modifiers !== undefined && !Number.isInteger(e.modifiers)) return "a key event's modifiers is an integer";
+      return null;
+    case "text":
+      if (typeof e.text !== "string") return "a text event's text is a string";
+      return null;
+    default:
+      return "an event's type is mouse, wheel, key or text";
+  }
+}
 /** The modifier bits the control plane's events carry (CDP's): alt 1, ctrl 2, meta 4, shift 8. Shift is in the key itself. */
 const HOLDS_SHORTCUT = 1 | 2 | 4;
 /** A whole, non-negative pixel coordinate: xdotool reads a negative number as an option. */
@@ -141,6 +182,8 @@ const px = (n) => String(Math.max(0, Math.round(Number.isFinite(n) ? n : 0)));
  * and its text always follows `--` so text beginning with a dash is typed rather than read as an option. A
  * printable key with no shortcut modifier is typed rather than pressed by keysym, so the character is what
  * arrives whatever the layout; its release is still sent, which is harmless for a key xdotool never held.
+ * Text that follows text with nothing between is one `type`, so a pasted paragraph is one process, not one per
+ * event.
  */
 export function xdotoolCommands(events) {
   const commands = [];
@@ -148,6 +191,12 @@ export function xdotoolCommands(events) {
   const flush = () => {
     if (chain.length) commands.push(chain);
     chain = [];
+  };
+  const type = (text) => {
+    flush();
+    const last = commands.at(-1);
+    if (last?.[0] === "type") last[last.length - 1] += text;
+    else commands.push(["type", "--delay", "0", "--", text]);
   };
   for (const e of events) {
     if (e.type === "mouse") {
@@ -166,15 +215,13 @@ export function xdotoolCommands(events) {
     } else if (e.type === "key") {
       const shortcut = ((e.modifiers ?? 0) & HOLDS_SHORTCUT) !== 0;
       if (e.kind === "down" && e.key.length === 1 && !shortcut) {
-        flush();
-        commands.push(["type", "--delay", "0", "--", e.key]);
+        type(e.key);
         continue;
       }
       const keysym = keysymOf(e.key);
       if (keysym) chain.push(e.kind === "down" ? "keydown" : "keyup", keysym);
     } else if (e.type === "text") {
-      flush();
-      commands.push(["type", "--delay", "0", "--", e.text]);
+      type(e.text);
     }
   }
   flush();
@@ -240,6 +287,43 @@ export function createJpegSplitter(onFrame) {
       onFrame(buf.subarray(0, end));
       buf = buf.subarray(end);
     }
+  };
+}
+
+/**
+ * Writes frames to a watcher's response as multipart parts, without ever queueing behind the watcher. A frame
+ * that arrives while the response is waiting to drain, or already holds more than `bufferMax` unsent, is not
+ * written but kept as the newest; when the socket drains, the newest is what goes out. A watcher who stops
+ * reading therefore costs one frame of memory, not one ffmpeg's output, and sees the present when they return.
+ */
+export function createFrameWriter(res, { boundary = FRAME_BOUNDARY, bufferMax = STREAM_BUFFER_MAX } = {}) {
+  let newest = null;
+  let ended = false;
+  const write = (frame) => {
+    if (ended) return;
+    if (res.writableNeedDrain || res.writableLength > bufferMax) {
+      newest = frame;
+      return;
+    }
+    newest = null;
+    // The part is three writes rather than one copy of the frame; nothing checks the buffer between them,
+    // because a part that is half written is worse than one more frame in the buffer.
+    res.write(`--${boundary}\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`);
+    res.write(frame);
+    res.write("\r\n");
+  };
+  res.on("drain", () => {
+    if (newest === null) return;
+    const frame = newest;
+    newest = null;
+    write(frame);
+  });
+  return {
+    write,
+    end: () => {
+      ended = true;
+      newest = null;
+    },
   };
 }
 
@@ -316,6 +400,7 @@ export function createRelay({
   displaySize = "1600x1000",
   ffmpegPath = "ffmpeg",
   xdotoolPath = "xdotool",
+  ffmpegTermGraceMs = FFMPEG_TERM_GRACE_MS,
 }) {
   if (!token) throw new Error("the relay needs a token");
   if (mode !== "page" && mode !== "full") throw new Error(`the relay's mode is page or full, not ${mode}`);
@@ -473,39 +558,54 @@ export function createRelay({
 
   /**
    * The whole display as a stream of JPEG parts (D8): one ffmpeg per watcher, grabbing the X display at a few
-   * frames a second, its output split into images and written as `multipart/x-mixed-replace`. Ended with the
-   * response: a watcher who leaves takes their ffmpeg with them.
+   * frames a second, its output split into images and written as `multipart/x-mixed-replace` through a writer
+   * that drops frames the watcher is not keeping up with. Ended with the response: a watcher who leaves takes
+   * their ffmpeg with them.
    */
   const streamDesktop = (session, res) => {
     const child = spawn(ffmpegPath, ["-loglevel", "error", "-f", "x11grab", "-framerate", "5", "-video_size", `${displayWidth}x${displayHeight}`, "-i", display, "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "-"], { stdio: ["ignore", "pipe", "pipe"], env });
     let stderr = "";
     let ended = false;
+    let exited = false;
     res.writeHead(200, { "content-type": `multipart/x-mixed-replace; boundary=${FRAME_BOUNDARY}`, "cache-control": "no-store" });
     // Out now, not with the first frame: the watcher's request resolves on the headers, and a display that has
     // nothing to show yet is still a stream that opened.
     res.flushHeaders();
-    const split = createJpegSplitter((frame) => {
-      if (ended) return;
-      res.write(`--${FRAME_BOUNDARY}\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`);
-      res.write(frame);
-      res.write("\r\n");
-    });
+    const frames = createFrameWriter(res);
+    const split = createJpegSplitter(frames.write);
     child.stdout?.on("data", split);
     child.stderr?.on("data", (chunk) => (stderr += chunk.toString("utf8")));
     const finish = (why) => {
       if (ended) return;
       ended = true;
+      frames.end();
       session.streams.delete(res);
       renewIdle(session);
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        // Already gone.
+      if (!exited) {
+        // ffmpeg stops on SIGTERM once it has flushed; one wedged on a display that went away does not, and
+        // would keep grabbing for nobody.
+        const hard = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        }, ffmpegTermGraceMs);
+        hard.unref?.();
+        child.once("exit", () => clearTimeout(hard));
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          clearTimeout(hard);
+        }
       }
       if (why) log(`session ${session.id} desktop stream ended: ${why}`);
       res.end();
     };
-    child.on("exit", (code) => finish(code === 0 || code === null ? "" : `ffmpeg exited with ${code}: ${stderr.slice(-STDERR_TAIL).trim()}`));
+    child.on("exit", (code) => {
+      exited = true;
+      finish(code === 0 || code === null ? "" : `ffmpeg exited with ${code}: ${stderr.slice(-STDERR_TAIL).trim()}`);
+    });
     child.on("error", (err) => finish(`ffmpeg could not be started: ${err.message}`));
     res.on("close", () => finish(""));
     session.streams.add(res);
@@ -523,9 +623,17 @@ export function createRelay({
       return;
     }
     const events = Array.isArray(body) ? body : body?.events;
-    if (!Array.isArray(events) || events.length === 0 || events.length > INPUT_BATCH_MAX || !events.every((e) => e && typeof e === "object" && ["mouse", "wheel", "key", "text"].includes(e.type))) {
+    if (!Array.isArray(events) || events.length === 0 || events.length > INPUT_BATCH_MAX) {
       json(res, 400, { error: `events is an array of 1 to ${INPUT_BATCH_MAX} mouse, wheel, key or text events` });
       return;
+    }
+    // Nothing of a batch runs until all of it has been read: a batch that is half replayed leaves a key held.
+    for (const [index, e] of events.entries()) {
+      const why = invalidInputEvent(e);
+      if (why) {
+        json(res, 400, { error: `Event ${index} cannot be replayed: ${why}` });
+        return;
+      }
     }
     for (const argv of xdotoolCommands(events)) await run(spawn, xdotoolPath, argv, env);
     session.lastSeenAt = new Date().toISOString();

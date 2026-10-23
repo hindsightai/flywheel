@@ -9,8 +9,8 @@ import { request } from "node:http";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
-import { createRelay, chromiumArgs, createJpegSplitter, xdotoolCommands } from "./relay.mjs";
+import { PassThrough, Writable } from "node:stream";
+import { createRelay, chromiumArgs, createFrameWriter, createJpegSplitter, invalidInputEvent, xdotoolCommands } from "./relay.mjs";
 
 const RELAY_TOKEN = "relay-secret";
 
@@ -29,6 +29,35 @@ function jpeg(width, height) {
     0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a,
     0xff, 0xd9,
   ]);
+}
+
+/**
+ * The same JPEG with `bytes` of APP1 padding filled with `tag`, so a frame is big enough to fill a socket and
+ * can be told from the others by its byte at offset 6 (the first byte of the first APP1 payload).
+ */
+function bigJpeg(tag, bytes) {
+  const base = jpeg(1600, 1000);
+  const segments = [];
+  for (let left = bytes; left > 0; ) {
+    const n = Math.min(left, 65_000);
+    segments.push(Buffer.from([0xff, 0xe1, (n + 2) >> 8, (n + 2) & 0xff]), Buffer.alloc(n, tag));
+    left -= n;
+  }
+  return Buffer.concat([base.subarray(0, 2), ...segments, base.subarray(2)]);
+}
+const tagOf = (frame) => frame[6];
+/** The tags of the whole parts in a multipart body so far, by their content-length. */
+function tagsIn(body) {
+  const tags = [];
+  const delimiter = Buffer.from("--hindsight-frame\r\n");
+  for (let at = body.indexOf(delimiter); at !== -1; at = body.indexOf(delimiter, at + 1)) {
+    const headersEnd = body.indexOf("\r\n\r\n", at);
+    if (headersEnd === -1) break;
+    const length = Number(/content-length: (\d+)/.exec(body.subarray(at, headersEnd).toString("latin1"))[1]);
+    if (headersEnd + 4 + length > body.length) break;
+    tags.push(tagOf(body.subarray(headersEnd + 4, headersEnd + 4 + length)));
+  }
+  return tags;
 }
 
 /** Answers the WebSocket handshake with a 101 and then echoes bytes; records each request head it saw. */
@@ -86,6 +115,11 @@ async function setup(options = {}) {
       tools.push({ binary, args, child });
       // xdotool is over at once; ffmpeg runs until it is killed, writing what the test feeds its stdout.
       if (binary === "xdotool") setImmediate(() => child.emit("exit", options.xdotoolFails ? 1 : 0, null));
+      if (binary === "ffmpeg" && options.ffmpegIgnoresTerm) {
+        // A wedged ffmpeg: SIGTERM is noted and does nothing; only SIGKILL ends it.
+        const kill = child.kill;
+        child.kill = (signal) => (signal === "SIGTERM" ? void child.signals.push(signal) : kill(signal));
+      }
       return child;
     }
     spawned.push({ binary, args, spawnOptions, child });
@@ -99,7 +133,7 @@ async function setup(options = {}) {
     });
     return child;
   };
-  const relay = createRelay({ port: 0, host: "127.0.0.1", token: RELAY_TOKEN, chromiumPath: "/fake/chromium", dataDir, spawn, idleMs: options.idleMs ?? 60_000, startTimeoutMs: 2_000, log: () => {}, mode: options.mode ?? "page", displaySize: "1600x1000", display: ":99" });
+  const relay = createRelay({ port: 0, host: "127.0.0.1", token: RELAY_TOKEN, chromiumPath: "/fake/chromium", dataDir, spawn, idleMs: options.idleMs ?? 60_000, startTimeoutMs: 2_000, log: () => {}, mode: options.mode ?? "page", displaySize: "1600x1000", display: ":99", ffmpegTermGraceMs: options.ffmpegTermGraceMs ?? 3_000 });
   const { port } = await relay.listen();
   const base = `http://127.0.0.1:${port}`;
   const call = (method, path, body, headers = {}) =>
@@ -455,6 +489,96 @@ test("full mode: a frame stream holds the session open the way a DevTools socket
   }
 });
 
+test("createFrameWriter never queues behind a watcher: a response that does not drain holds one part, and the newest frame goes out when it does", async () => {
+  const chunks = [];
+  const callbacks = [];
+  // A socket that accepts nothing until the test says so: every write stays buffered, as on a link that stalled.
+  const res = new Writable({
+    highWaterMark: 16 * 1024,
+    write(chunk, _encoding, callback) {
+      chunks.push(chunk);
+      callbacks.push(callback);
+    },
+  });
+  const writer = createFrameWriter(res, { bufferMax: 64 * 1024 });
+  const ffmpeg = fakeChild();
+  ffmpeg.stdout.on("data", createJpegSplitter(writer.write));
+  const frames = Array.from({ length: 200 }, (_, i) => bigJpeg(i, 32 * 1024));
+  for (const frame of frames) ffmpeg.stdout.write(frame);
+  await sleep(20);
+  const partBytes = (frame) => Buffer.byteLength(`--hindsight-frame\r\ncontent-type: image/jpeg\r\ncontent-length: ${frame.length}\r\n\r\n`) + frame.length + 2;
+  assert.equal(res.writableLength, partBytes(frames[0]), "exactly the first part is buffered; the 199 after it were dropped, not queued");
+  assert.ok(res.writableNeedDrain);
+  // The socket drains: the newest frame is written, once, and nothing of the backlog.
+  while (callbacks.length) callbacks.shift()();
+  assert.equal(res.writableLength, 0);
+  assert.equal(chunks.length, 6, "two parts of three writes each");
+  assert.equal(tagOf(chunks[1]), 0);
+  assert.equal(tagOf(chunks[4]), 199);
+  // Ended: a frame that arrives after the watcher left is not written to a closed response.
+  writer.end();
+  ffmpeg.stdout.write(frames[5]);
+  await sleep(10);
+  assert.equal(chunks.length, 6);
+});
+
+test("full mode: a watcher who stops reading is sent the newest frame when they read again, not every frame since, and the relay stays answering", async () => {
+  const t = await setup({ mode: "full" });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    // http.request rather than fetch: a response nobody reads stops the socket, which is what a stalled tab does.
+    const res = await new Promise((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port: t.port, path: `/sessions/${id}/desktop/frames`, headers: { authorization: `Bearer ${RELAY_TOKEN}` } }, resolve);
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(res.statusCode, 200);
+    const ffmpeg = t.tools.find((tool) => tool.binary === "ffmpeg");
+    // Sixteen megabytes of frames into a socket nobody reads: more than any loopback holds.
+    for (let i = 0; i < 64; i++) {
+      ffmpeg.child.stdout.write(bigJpeg(i, 256 * 1024));
+      await sleep(1);
+    }
+    await sleep(50);
+    assert.equal((await fetch(`${t.base}/healthz`)).status, 200);
+    const tags = await new Promise((resolve) => {
+      let got = Buffer.alloc(0);
+      res.on("data", (chunk) => {
+        got = Buffer.concat([got, chunk]);
+        const seen = tagsIn(got);
+        if (seen.at(-1) === 63) resolve(seen);
+      });
+    });
+    assert.equal(tags[0], 0, "what the socket held comes first");
+    assert.equal(tags.at(-1), 63, "then the newest");
+    assert.ok(tags.length < 64, `${tags.length} of 64 frames arrived: the rest were dropped while the watcher was not reading`);
+    res.destroy();
+    await sleep(20);
+    assert.deepEqual(ffmpeg.child.signals, ["SIGTERM"]);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("full mode: an ffmpeg that ignores SIGTERM is killed after the grace", async () => {
+  const t = await setup({ mode: "full", ffmpegIgnoresTerm: true, ffmpegTermGraceMs: 60 });
+  try {
+    const { id } = await (await t.call("POST", "/sessions", { id: "f", width: 1, height: 1 })).json();
+    const controller = new AbortController();
+    await fetch(`${t.base}/sessions/${id}/desktop/frames`, { headers: { authorization: `Bearer ${RELAY_TOKEN}` }, signal: controller.signal });
+    const ffmpeg = t.tools.find((tool) => tool.binary === "ffmpeg");
+    controller.abort();
+    await sleep(30);
+    assert.deepEqual(ffmpeg.child.signals, ["SIGTERM"]);
+    assert.ok(!ffmpeg.child.killed);
+    await sleep(80);
+    assert.deepEqual(ffmpeg.child.signals, ["SIGTERM", "SIGKILL"]);
+    assert.ok(ffmpeg.child.killed);
+  } finally {
+    await t.teardown();
+  }
+});
+
 test("full mode: the input route replays the batch with xdotool in order and answers 204; a bad batch is a 400 that runs nothing", async () => {
   const t = await setup({ mode: "full" });
   try {
@@ -480,6 +604,28 @@ test("full mode: the input route replays the batch with xdotool in order and ans
     assert.equal(t.tools.filter((tool) => tool.binary === "xdotool").length, 4);
     for (const bad of [{ events: [] }, { events: "x" }, { events: [{ type: "dance" }] }, { events: Array.from({ length: 201 }, () => ({ type: "text", text: "a" })) }]) {
       assert.equal((await t.call("POST", `/sessions/${id}/desktop/input`, bad)).status, 400);
+    }
+    // One event of the wrong shape refuses the whole batch, with a sentence that says which and why.
+    const shapes = [
+      [{ type: "mouse", kind: "down", x: "10", y: 20 }, /x and y are finite numbers/],
+      [{ type: "mouse", kind: "move", x: null, y: 0 }, /finite numbers/],
+      [{ type: "mouse", kind: "sideways", x: 1, y: 1 }, /kind is move, down or up/],
+      [{ type: "mouse", kind: "down", x: 1, y: 1, button: "constructor" }, /button is left, right or middle/],
+      [{ type: "mouse", kind: "down", x: 1, y: 1, button: "__proto__" }, /button is left, right or middle/],
+      [{ type: "wheel", x: 1, y: 1, deltaY: 3 }, /deltaX and deltaY are finite numbers/],
+      [{ type: "key", kind: "down", key: 5, code: "" }, /key and code are strings/],
+      [{ type: "key", kind: "held", key: "a", code: "KeyA" }, /kind is down or up/],
+      [{ type: "key", kind: "down", key: "a", code: "KeyA", modifiers: "2" }, /modifiers is an integer/],
+      [{ type: "text", text: ["a"] }, /text is a string/],
+      [null, /an event is an object/],
+      [["type", "text"], /an event is an object/],
+    ];
+    for (const [event, why] of shapes) {
+      const res = await t.call("POST", `/sessions/${id}/desktop/input`, { events: [{ type: "text", text: "ok" }, event] });
+      assert.equal(res.status, 400, JSON.stringify(event));
+      const { error } = await res.json();
+      assert.match(error, /^Event 1 cannot be replayed: /, error);
+      assert.match(error, why, error);
     }
     assert.equal(t.tools.filter((tool) => tool.binary === "xdotool").length, 4, "nothing ran for a refused batch");
     assert.equal((await t.call("POST", "/sessions/nope/desktop/input", { events })).status, 404);
@@ -541,7 +687,36 @@ test("xdotoolCommands maps the control plane's events to xdotool: the key names,
   );
   // A key with no keysym here (a dead key, something made up) is dropped rather than passed through to xdotool.
   assert.deepEqual(xdotoolCommands([{ type: "key", kind: "down", key: "Dead", code: "Quote" }, { type: "key", kind: "down", key: "--version", code: "" }]), []);
+  // A key named for something on Object's prototype finds nothing in the table: no function reaches an argv.
+  assert.deepEqual(xdotoolCommands(["constructor", "__proto__", "toString", "hasOwnProperty"].map((key) => ({ type: "key", kind: "down", key, code: "" }))), []);
+  assert.deepEqual(xdotoolCommands([{ type: "mouse", kind: "down", x: 1, y: 1, button: "__proto__" }, { type: "mouse", kind: "up", x: 1, y: 1, button: "constructor" }]), [["mousemove", "1", "1", "mousedown", "1", "mousemove", "1", "1", "mouseup", "1"]]);
+  // Text after text, with nothing between, is one `type`; a key between them is what separates two.
+  assert.deepEqual(
+    xdotoolCommands([
+      { type: "text", text: "ab" },
+      { type: "text", text: "cd" },
+      { type: "key", kind: "down", key: "e", code: "KeyE" },
+      { type: "key", kind: "up", key: "e", code: "KeyE" },
+      { type: "text", text: "-f" },
+    ]),
+    [["type", "--delay", "0", "--", "abcde"], ["keyup", "e"], ["type", "--delay", "0", "--", "-f"]],
+  );
   assert.deepEqual(xdotoolCommands([]), []);
+});
+
+test("invalidInputEvent accepts what the control plane's schema sends and names what it does not", () => {
+  for (const ok of [
+    { type: "mouse", kind: "move", x: 0, y: 0 },
+    { type: "mouse", kind: "down", x: 1.5, y: 2, button: "right", clickCount: 2 },
+    { type: "wheel", x: 1, y: 1, deltaX: 0, deltaY: -120 },
+    { type: "key", kind: "down", key: "a", code: "KeyA", modifiers: 2 },
+    { type: "key", kind: "up", key: "Enter", code: "Enter" },
+    { type: "text", text: "hello" },
+  ]) assert.equal(invalidInputEvent(ok), null, JSON.stringify(ok));
+  assert.equal(invalidInputEvent({ type: "wheel", x: 1, y: 1, deltaX: Infinity, deltaY: 0 }), "a wheel event's x, y, deltaX and deltaY are finite numbers");
+  assert.equal(invalidInputEvent({ type: "mouse", kind: "down", x: 1, y: 1, button: "valueOf" }), "a mouse event's button is left, right or middle");
+  assert.equal(invalidInputEvent({ type: "constructor" }), "an event's type is mouse, wheel, key or text");
+  assert.equal(invalidInputEvent("text"), "an event is an object");
 });
 
 test("createJpegSplitter cuts a stream of JPEGs on their real ends, not on an EOI inside a segment, and recovers from bytes before a start", () => {

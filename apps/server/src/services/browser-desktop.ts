@@ -92,7 +92,8 @@ const route = (relay: DesktopRelay, what: "frames" | "input") => `${relay.relayU
 /** The relay's refusal as a sentence, with the token it might have echoed taken out. */
 const refused = async (relay: DesktopRelay, doing: string, res: Response): Promise<Error> => {
   const body = await res.text().catch(() => "");
-  const shown = body.split(relay.token).join("[relay token]").slice(0, 200);
+  // Splitting on an empty token would put the placeholder between every character.
+  const shown = (relay.token ? body.split(relay.token).join("[relay token]") : body).slice(0, 200);
   return new Error(`The browser relay answered ${res.status} to ${doing}${shown ? `: ${shown}` : ""}`);
 };
 
@@ -100,9 +101,10 @@ const refused = async (relay: DesktopRelay, doing: string, res: Response): Promi
  * Frames of the whole display for as long as the subscriber stays. Resolves once the relay has answered the
  * stream's headers, so a relay that refuses (a page-mode relay's 409, a session that is gone) is an error to
  * the caller rather than a view that never draws; the frames then arrive in the background until the returned
- * function is called, which ends the request and, at the relay, the ffmpeg behind it.
+ * function is called, which ends the request and, at the relay, the ffmpeg behind it. `onEnd` is told once
+ * the frames have stopped for any reason, the unsubscribe included.
  */
-export async function watchDesktop(relay: DesktopRelay, onFrame: (frame: ScreencastFrame) => void): Promise<() => void> {
+export async function watchDesktop(relay: DesktopRelay, onFrame: (frame: ScreencastFrame) => void, onEnd?: () => void): Promise<() => void> {
   const controller = new AbortController();
   const res = await request(relay)(route(relay, "frames"), { method: "GET", headers: { authorization: `Bearer ${relay.token}` }, signal: controller.signal });
   if (!res.ok || !res.body) throw await refused(relay, "the full browser view", res);
@@ -125,10 +127,82 @@ export async function watchDesktop(relay: DesktopRelay, onFrame: (frame: Screenc
         if (value) read(value);
       }
     } catch {
-      // Unsubscribed, or the relay went: either way the frames stop, and the tab's reconnect asks again.
+      // Unsubscribed, the relay went, or a frame's handler threw: either way the frames stop, and the tab's
+      // reconnect asks again.
+    } finally {
+      // The relay's ffmpeg runs for as long as this request stays open, and a loop that left by a throw has
+      // not closed it; aborting here is what ends it, and is nothing new after an unsubscribe.
+      controller.abort();
+      onEnd?.();
     }
   })();
   return () => controller.abort();
+}
+
+/**
+ * One desktop stream per session however many tabs watch it, the way the page view is one `Page.startScreencast`
+ * behind a set of watchers: the first opens the relay's stream, the ones after share it, and the last to leave
+ * ends it. A session therefore has one ffmpeg grabbing its display, not one per tab that happens to be open on it.
+ */
+export interface DesktopStreams {
+  watch(relay: DesktopRelay, onFrame: (frame: ScreencastFrame) => void): Promise<() => void>;
+}
+
+type FrameSink = (frame: ScreencastFrame) => void;
+interface SharedStream {
+  watchers: Set<FrameSink>;
+  opened: Promise<() => void>;
+}
+
+export function createDesktopStreams(open: typeof watchDesktop = watchDesktop): DesktopStreams {
+  const streams = new Map<string, SharedStream>();
+  // A relay's session is one display; two of this control plane's sessions never share one.
+  const keyOf = (relay: DesktopRelay) => `${relay.relayUrl}\n${relay.sessionId}`;
+  // Only the stream that was put there is taken out: a later one under the same key is somebody else's.
+  const forget = (key: string, stream: SharedStream) => {
+    if (streams.get(key) === stream) streams.delete(key);
+  };
+  return {
+    async watch(relay, onFrame) {
+      const key = keyOf(relay);
+      let stream = streams.get(key);
+      if (!stream) {
+        const watchers = new Set<FrameSink>();
+        const fresh: SharedStream = {
+          watchers,
+          opened: open(
+            relay,
+            (frame) => {
+              for (const watcher of watchers) watcher(frame);
+            },
+            // Ended at the relay's side (ffmpeg died, the session was deleted) or by the last watcher: either
+            // way the next watcher opens a stream of their own rather than joining one that sends nothing.
+            () => forget(key, fresh),
+          ),
+        };
+        fresh.opened.catch(() => forget(key, fresh));
+        streams.set(key, fresh);
+        stream = fresh;
+      }
+      const held = stream;
+      held.watchers.add(onFrame);
+      try {
+        await held.opened;
+      } catch (err) {
+        held.watchers.delete(onFrame);
+        throw err;
+      }
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        held.watchers.delete(onFrame);
+        if (held.watchers.size > 0) return;
+        forget(key, held);
+        void held.opened.then((stop) => stop(), () => undefined);
+      };
+    },
+  };
 }
 
 /** The person's mouse and keyboard, replayed on the display by the relay in the order given. */
