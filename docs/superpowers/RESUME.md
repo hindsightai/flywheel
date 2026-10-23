@@ -5,7 +5,8 @@ A fresh session reads this file plus the named plan and continues without recons
 
 ## Now
 
-- **Phase:** **P4a is merged to `main`** at `376d135`, a no-fast-forward merge of fifteen commits with no conflicts. P0, P1, P2, P3, P5a and P4a are all shipped. **P4b is next**, or P5b if the operator's Composio and Arcade credentials arrive first.
+- **Phase:** **P9, the operator UI, is merged to `develop`** (plan `docs/superpowers/plans/2026-10-23-p9-the-operator-ui.md`, status complete). P0–P3, P5a, P4a, P6a, P7 and P9 are shipped. **P4b is next**, or P5b if the operator's Composio and Arcade credentials arrive first; P7's live drill (`HOS_LIVE_SUPERVISOR=1`) has still not been run. The seeded demo company for judging pages with data is `node scripts/seed-demo-company.mjs` (Demo Studio, `demo-studio`).
+- **Earlier phase state, kept for its migration and database notes:** P4a merged to `main` at `376d135`, a no-fast-forward merge of fifteen commits with no conflicts.
 - **Plan:** `docs/superpowers/plans/2026-10-20-p4a-environments-and-sandboxes.md` (Status: Complete; all thirteen tasks done).
 - **Branch / worktree:** `p4a-environments` in `.worktrees/p4a` is merged and can be removed. Create a fresh worktree for the next phase.
 - **Next migration number:** `0010`. P4a's `0009` is applied to the test databases **and to the operator's development database** — it is purely additive (two tables, one nullable column on agents, constraints and indexes; nothing dropped), so applying it destroyed nothing. The development database now has **61** tables.
@@ -178,7 +179,8 @@ These were learned while building P4a and still bear on the next phase. The prov
 5. **Keep walking the flows by hand.** Started 2026-10-20 and it paid for itself immediately: four defects in the first ninety seconds of a new user's path, none of which a test had caught (see above). What has now been walked is onboarding, hiring a CEO on Codex, and a first run. Still unwalked: everything on P5a's Task 15 Step 4, and all seven items of P4a's "What a reviewer should check first" — in particular the by-hand check that `environments.config` holds only a secret key, the Kubernetes create dialog having no reuse control, and each of the eight declared capability booleans against the code that would deliver it.
 6. Run the live Modal check with the operator's own account (the command is above). Until it runs, the `modal` provider is verified only against a faked transport.
 7. **P6a, live feedback** — newly split out of P6 and small. The operator cannot tell from any page but the Overview that work is moving, and answering a question gives no sign the answer landed. Found by walking the product; the handoff after an answer is the piece to do first.
-8. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6b, P7 and P8.
+8. ~~P9, the operator UI — the shell, the vocabulary, the dashboard, tasks, agents, inbox, the audit hub and the long tail, measured against Paperclip page by page.~~ Done on `develop`; what stayed open is in the plan's gap tables (the search page, the audit filter row and CSV export, the pannable org chart).
+9. P4b, or P5b if the Composio and Arcade credentials arrive first. Then P6b and P8.
 
 ## Shipped
 
