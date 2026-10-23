@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { Run } from "@hindsight-os/shared";
-import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import { Button, Identity, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
@@ -14,8 +14,8 @@ function duration(run: Run): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Status, trigger, started, duration, comments, cost; rows link to the run page. */
-export function RunList({ runs, slug, hasMore, loadMore, loading }: { runs: Run[]; slug: string; hasMore: boolean; loadMore: () => void; loading: boolean }) {
+/** Status, (agent,) trigger, started, duration, comments, cost; rows link to the run page. `agentNames` adds the agent column, for lists across agents. */
+export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: { runs: Run[]; slug: string; hasMore: boolean; loadMore: () => void; loading: boolean; agentNames?: ReadonlyMap<string, string> | undefined }) {
   const t = useTranslations("runs");
   return (
     <div className="flex flex-col gap-3">
@@ -23,6 +23,7 @@ export function RunList({ runs, slug, hasMore, loadMore, loading }: { runs: Run[
         <TableHeader>
           <TableRow>
             <TableHead>{t("columns.status")}</TableHead>
+            {agentNames ? <TableHead>{t("columns.agent")}</TableHead> : null}
             <TableHead>{t("columns.trigger")}</TableHead>
             <TableHead>{t("columns.started")}</TableHead>
             <TableHead>{t("columns.duration")}</TableHead>
@@ -38,6 +39,14 @@ export function RunList({ runs, slug, hasMore, loadMore, loading }: { runs: Run[
                   <RunStatusBadge status={run.status} />
                 </Link>
               </TableCell>
+              {agentNames ? (
+                <TableCell className="text-[13px]">
+                  <span className="inline-flex items-center gap-2">
+                    <Identity id={run.agentId} name={agentNames.get(run.agentId) ?? t("agent")} size="xs" />
+                    <span className="truncate">{agentNames.get(run.agentId) ?? t("agent")}</span>
+                  </span>
+                </TableCell>
+              ) : null}
               <TableCell className="text-[13px]">{t(`trigger.${run.invocationSource}`)}</TableCell>
               <TableCell className="text-[13px] tabular-nums text-muted-foreground">{run.startedAt ? formatDateTime(run.startedAt) : "–"}</TableCell>
               <TableCell className="text-[13px] tabular-nums">{duration(run)}</TableCell>

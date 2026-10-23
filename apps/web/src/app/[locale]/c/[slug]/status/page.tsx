@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { StatusPage } from "@/components/status/status-page";
-import { pageTitle } from "@/lib/page-title";
+import { redirect } from "@/i18n/navigation";
 
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "status", "title");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
+/** P9 W7: this page is a tab of the audit hub; the old address keeps working. */
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+  const { locale, slug } = await params;
   setRequestLocale(locale);
-  return <StatusPage />;
+  redirect({ href: `/c/${slug}/audit?tab=watch`, locale });
 }

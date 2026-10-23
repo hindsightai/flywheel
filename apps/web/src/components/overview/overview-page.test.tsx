@@ -34,7 +34,7 @@ describe("OverviewPage", () => {
     expect(tiles[0]).toHaveTextContent(/Working for 4\ds/);
     expect(within(tiles[0] as HTMLElement).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
     expect(tiles[1]).toHaveTextContent(/Finished/);
-    expect(screen.getByRole("link", { name: "7 more runs this week" })).toHaveAttribute("href", "/c/acme/activity?tab=runs");
+    expect(screen.getByRole("link", { name: "7 more runs this week" })).toHaveAttribute("href", "/c/acme/audit?tab=runs");
   });
 
   it("renders four tiles with the line under each that says what the number is made of", async () => {

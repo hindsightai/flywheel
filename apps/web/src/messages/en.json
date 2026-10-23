@@ -563,6 +563,7 @@
     "checkingIn": "{agent} is checking in",
     "columns": {
       "status": "Status",
+      "agent": "Agent",
       "trigger": "Trigger",
       "started": "Started",
       "duration": "Duration",
@@ -627,6 +628,7 @@
     "failedToday": "Failed today",
     "spentToday": "Spent today",
     "runs": "Recent runs",
+    "allRuns": "View all",
     "noRuns": "No runs yet",
     "noRunsHint": "Assign a task to an agent and its run appears here.",
     "feed": "Recent activity",
@@ -2458,6 +2460,26 @@
     "loading": "Loading…"
   },
   "audit": {
+    "hub": {
+      "title": "Audit",
+      "tabs": "Audit views",
+      "tab": {
+        "activity": "Activity",
+        "runs": "Runs",
+        "costs": "Costs",
+        "budgets": "Budgets",
+        "timeline": "Timeline",
+        "actions": "Agent actions",
+        "learnings": "Learnings",
+        "watch": "Watch"
+      },
+      "filterAgent": "Agent",
+      "anyAgent": "Any agent",
+      "filterStatus": "Status",
+      "anyStatus": "Any status",
+      "noRuns": "No runs match",
+      "noRunsHint": "Change the filters, or assign a task to an agent and its run appears here."
+    },
     "filter": {
       "all": "Everything",
       "allowed": "Allowed",

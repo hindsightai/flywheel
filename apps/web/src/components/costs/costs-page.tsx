@@ -18,28 +18,29 @@ import { TableSkeleton } from "@/components/page-skeleton";
  * Spec §8 /costs: what this month cost, and who or what it went on. The window is the server's default — the current
  * UTC month to date — so the page asks nothing before it answers.
  */
-export function CostsPage() {
+export function CostsPage({ embedded = false }: { embedded?: boolean | undefined }) {
   const company = useCompany();
   const t = useTranslations("costs");
   const [by, setBy] = useState<CostBreakdownBy>("agent");
   const summary = useCostSummary(company.id);
   const breakdown = useCostBreakdown(company.id, by);
 
-  const header = <PageHeader title={t("title")} description={t("subtitle")} />;
+  const Frame = embedded ? EmbeddedFrame : PageContainer;
+  const header = embedded ? null : <PageHeader title={t("title")} />;
   if (summary.isPending) {
     return (
-      <PageContainer>
+      <Frame>
         {header}
         <TableSkeleton rows={3} />
-      </PageContainer>
+      </Frame>
     );
   }
   if (summary.error) {
     return (
-      <PageContainer>
+      <Frame>
         {header}
         <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
-      </PageContainer>
+      </Frame>
     );
   }
 
@@ -47,7 +48,7 @@ export function CostsPage() {
   const tokens = data.inputTokens + data.cachedInputTokens + data.cacheWriteTokens + data.outputTokens;
 
   return (
-    <PageContainer>
+    <Frame>
       {header}
       {data.eventCount === 0 ? (
         <EmptyState icon={Coins} title={t("empty")} description={t("emptyHint")} />
@@ -94,6 +95,10 @@ export function CostsPage() {
           </section>
         </>
       )}
-    </PageContainer>
+    </Frame>
   );
+}
+
+function EmbeddedFrame({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
 }

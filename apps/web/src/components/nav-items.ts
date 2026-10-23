@@ -98,7 +98,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
   { id: "skills", icon: BookOpen, group: "company", segment: "skills" },
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
-  { id: "audit", icon: Activity, group: "company", segment: "activity" },
+  { id: "audit", icon: Activity, group: "company", segment: "audit" },
 ];
 
 /** Pages with a route and a palette entry but no sidebar slot. Each names where it is reached from in the sidebar. */
@@ -108,11 +108,11 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "org", icon: Network, group: "folded", segment: "org" },
   { id: "cases", icon: Workflow, group: "folded", segment: "cases" },
   { id: "pipelines", icon: GitBranch, group: "folded", segment: "pipelines" },
-  { id: "learnings", icon: GraduationCap, group: "folded", segment: "learnings" },
+  { id: "learnings", icon: GraduationCap, group: "folded", segment: "audit?tab=learnings" },
   { id: "goals", icon: Target, group: "folded", segment: "goals" },
   { id: "chats", icon: MessagesSquare, group: "folded", segment: "chats" },
-  { id: "status", icon: Gauge, group: "folded", segment: "status" },
-  { id: "costs", icon: Coins, group: "folded", segment: "costs" },
+  { id: "status", icon: Gauge, group: "folded", segment: "audit?tab=watch" },
+  { id: "costs", icon: Coins, group: "folded", segment: "audit?tab=costs" },
 ];
 
 /** The settings area's left nav. Three former sidebar entries (tools, environments, secrets) live here now. */

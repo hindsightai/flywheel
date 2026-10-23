@@ -74,7 +74,7 @@ export function OverviewPage() {
       <OverviewCharts companyId={company.id} />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="flex flex-col gap-3" aria-labelledby="overview-activity">
-          <SectionLabel id="overview-activity" action={<Link href={`/c/${company.slug}/activity`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allActivity")}</Link>}>
+          <SectionLabel id="overview-activity" action={<Link href={`/c/${company.slug}/audit`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allActivity")}</Link>}>
             {t("activity")}
           </SectionLabel>
           {data.recentActivity.length === 0 ? (

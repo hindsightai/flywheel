@@ -50,7 +50,7 @@ export function AgentStrip({ runs, more, slug }: { runs: LiveRun[]; more: number
   if (runs.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="overview-strip">
-      <SectionLabel id="overview-strip" action={more > 0 ? <Link href={`/c/${slug}/activity?tab=runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("more", { count: more })}</Link> : null}>
+      <SectionLabel id="overview-strip" action={more > 0 ? <Link href={`/c/${slug}/audit?tab=runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("more", { count: more })}</Link> : null}>
         {t("heading")}
       </SectionLabel>
       <ul aria-labelledby="overview-strip" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -119,7 +119,7 @@ function Grid({ items }: { items: Artifact[] }) {
                   <div className="flex-1" />
                   {/* The reason the gallery exists: the output, one click from the run that made it. */}
                   {artifact.producedByRunId ? (
-                    <Link href={`/c/${company.slug}/activity`} className="shrink-0 text-primary hover:underline">
+                    <Link href={`/c/${company.slug}/audit`} className="shrink-0 text-primary hover:underline">
                       {t("viewRun")}
                     </Link>
                   ) : null}
