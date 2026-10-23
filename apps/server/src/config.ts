@@ -38,6 +38,10 @@ const EnvSchema = z.object({
   HOS_SECRETS_KEY_FILE: z.string().min(1).optional(),
   /** The same key inline as 32 hex-encoded bytes, for containers with no writable instance directory. */
   HOS_SECRETS_KEY: z.string().regex(/^[0-9a-f]{64}$/, "must be 32 bytes as 64 hex characters").optional(),
+  /** A browser relay (the hindsight-browser image) to start sessions through; set, this host needs no Chromium. */
+  HOS_BROWSER_RELAY_URL: z.url().optional(),
+  /** The relay's bearer token. Never logged. */
+  HOS_BROWSER_RELAY_TOKEN: z.string().min(1).optional(),
 });
 
 export interface Config {
@@ -59,6 +63,8 @@ export interface Config {
   instanceDir: string | undefined;
   secretsKeyFile: string | undefined;
   secretsKey: string | undefined;
+  browserRelayUrl: string | undefined;
+  browserRelayToken: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -96,5 +102,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     instanceDir: e.HOS_INSTANCE_DIR,
     secretsKeyFile: e.HOS_SECRETS_KEY_FILE,
     secretsKey: e.HOS_SECRETS_KEY,
+    browserRelayUrl: e.HOS_BROWSER_RELAY_URL?.replace(/\/+$/, ""),
+    browserRelayToken: e.HOS_BROWSER_RELAY_TOKEN,
   };
 }

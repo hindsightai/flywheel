@@ -29,6 +29,8 @@ const config: Config = {
   secretsKeyFile: undefined,
   secretsKey: undefined,
   agentMcpBin: undefined,
+  browserRelayUrl: undefined,
+  browserRelayToken: undefined,
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };

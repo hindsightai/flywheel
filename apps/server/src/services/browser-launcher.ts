@@ -1,0 +1,129 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { ProviderLease } from "../environments/contract";
+import type { ChromiumLauncher } from "./chromium";
+
+/**
+ * Where a browser process is started, said once. A launcher answers an endpoint the host attaches to over CDP
+ * and a way to end the process; the host never learns whether that is a Chromium on this machine, one behind
+ * the relay in the browser image, one on an SSH host with its port tunnelled, or one a sandbox provider ran.
+ *
+ * The endpoint is what a session row keeps: a replica that did not launch the browser rebuilds a handle from it
+ * through `reattach`, which only launchers whose endpoints reach past this process provide. A loopback Chromium
+ * says `portable: false`, and the row says so too.
+ */
+export type BrowserLauncherKind = "local" | "relay" | "ssh" | "sandbox";
+
+export interface BrowserLaunchOptions {
+  sessionId: string;
+  width: number;
+  height: number;
+  /** The proxy's address only; its credentials are answered over CDP when the proxy challenges. */
+  proxyServer?: string | undefined;
+  /** A kept profile to open the browser with; without one the browser's state is thrown away with it. */
+  profileId?: string | undefined;
+}
+
+export interface BrowserEndpoint {
+  launcher: BrowserLauncherKind;
+  wsUrl: string;
+  /** The per-session token the relay checks on upgrade. */
+  token?: string | undefined;
+  relayUrl?: string | undefined;
+  relaySessionId?: string | undefined;
+  /** true when another API replica could attach to wsUrl */
+  portable: boolean;
+}
+
+export interface LaunchedBrowser {
+  endpoint: BrowserEndpoint;
+  kill(): Promise<void>;
+  /** What a sandbox provider made for this browser, for the session's lease row (D3); nothing else sets it. */
+  lease?: ProviderLease | undefined;
+}
+
+export interface BrowserLauncher {
+  kind: BrowserLauncherKind;
+  launch(options: BrowserLaunchOptions): Promise<LaunchedBrowser>;
+  /** Rebuild a handle from a stored endpoint, for a replica that did not launch it. Absent for launchers whose endpoints are not portable. */
+  reattach?(endpoint: BrowserEndpoint): LaunchedBrowser;
+}
+
+/** Sessions' user-data-dirs are thrown away with the session; profiles' are kept, named by the profile. */
+export function localBrowserDirs(dataDir: string): { profilesDir: string; sessionsDir: string } {
+  return { profilesDir: join(dataDir, "browsers", "profiles"), sessionsDir: join(dataDir, "browsers", "sessions") };
+}
+
+export function createLocalChromiumLauncher({ chromium, dataDir }: { chromium: ChromiumLauncher; dataDir: string }): BrowserLauncher {
+  const { profilesDir, sessionsDir } = localBrowserDirs(dataDir);
+  return {
+    kind: "local",
+    async launch(options) {
+      const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, options.sessionId);
+      await mkdir(userDataDir, { recursive: true });
+      const process = await chromium({ userDataDir, width: options.width, height: options.height, proxyServer: options.proxyServer });
+      return {
+        // The debugging socket is loopback only: nothing but this process reaches it.
+        endpoint: { launcher: "local", wsUrl: process.wsUrl, portable: false },
+        async kill() {
+          process.kill();
+          if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
+        },
+      };
+    },
+  };
+}
+
+/**
+ * Narrower than `typeof fetch` for the reason `KubeFetch` is: the launcher only ever calls it with a string it
+ * built, and a recording fake in a test is written against this shape.
+ */
+export type RelayFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The relay in the browser image (D1): `POST /sessions` starts a Chromium and answers where its socket is
+ * reachable and the token that socket checks; `DELETE /sessions/:id` ends it. Every request carries the relay's
+ * own bearer token, which is never part of an error or a log line.
+ */
+export function createRelayLauncher({ url, token, fetchImpl }: { url: string; token: string; fetchImpl?: RelayFetch | undefined }): BrowserLauncher {
+  const base = url.replace(/\/+$/, "");
+  const request: RelayFetch = fetchImpl ?? ((target, init) => fetch(target, init));
+  const headers = (extra: Record<string, string> = {}) => ({ ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra });
+  const failure = async (doing: string, res: Response): Promise<Error> => {
+    const body = await res.text().catch(() => "");
+    // A relay that echoed its request headers would otherwise put the token in a sentence the operator reads.
+    const shown = (token ? body.split(token).join("[relay token]") : body).slice(0, 200);
+    return new Error(`The browser relay answered ${res.status} to ${doing}${shown ? `: ${shown}` : ""}`);
+  };
+  const end = async (id: string): Promise<void> => {
+    const res = await request(`${base}/sessions/${encodeURIComponent(id)}`, { method: "DELETE", headers: headers() });
+    // Already gone is the outcome wanted.
+    if (!res.ok && res.status !== 404) throw await failure("ending the browser", res);
+  };
+  const handle = (endpoint: BrowserEndpoint, id: string): LaunchedBrowser => ({ endpoint, kill: () => end(id) });
+  return {
+    kind: "relay",
+    async launch(options) {
+      const res = await request(`${base}/sessions`, {
+        method: "POST",
+        headers: headers({ "content-type": "application/json" }),
+        body: JSON.stringify({ id: options.sessionId, width: options.width, height: options.height, ...(options.proxyServer ? { proxyServer: options.proxyServer } : {}), ...(options.profileId ? { profileId: options.profileId } : {}) }),
+      });
+      if (!res.ok) throw await failure("starting a browser", res);
+      const session = (await res.json()) as { id: string; wsUrl: string; token: string };
+      return handle({ launcher: "relay", wsUrl: session.wsUrl, token: session.token, relayUrl: base, relaySessionId: session.id, portable: true }, session.id);
+    },
+    reattach(endpoint) {
+      if (!endpoint.relaySessionId) throw new Error("That browser endpoint names no relay session to attach to");
+      return handle(endpoint, endpoint.relaySessionId);
+    },
+  };
+}
+
+/** The address to open the socket at: the relay checks the session's token on upgrade, so it rides the URL. */
+export function relayWsUrl(endpoint: BrowserEndpoint): string {
+  if (!endpoint.token) return endpoint.wsUrl;
+  const target = new URL(endpoint.wsUrl);
+  target.searchParams.set("token", endpoint.token);
+  return target.toString();
+}

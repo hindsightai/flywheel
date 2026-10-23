@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLogger } from "../log";
+import { createLocalChromiumLauncher } from "./browser-launcher";
 import { createLocalBrowserHost, type LocalBrowserHost } from "./browser-local";
 import { connectCdp } from "./cdp";
 import { createChromiumLauncher, findChromium } from "./chromium";
@@ -25,7 +26,7 @@ let url = "";
 beforeAll(async () => {
   if (!enabled) return;
   dataDir = mkdtempSync(join(tmpdir(), "hos-chromium-live-"));
-  host = createLocalBrowserHost({ log: createLogger("error"), launch: createChromiumLauncher(binary!), connect: connectCdp, dataDir, allowPrivateUrls: true });
+  host = createLocalBrowserHost({ log: createLogger("error"), launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(binary!), dataDir }), connect: connectCdp, dataDir, allowPrivateUrls: true });
   server = createServer((req, res) => {
     // `/` sets a session cookie the way a sign-in would; `/whoami` shows the cookies the browser sent back.
     if (req.url === "/whoami") {

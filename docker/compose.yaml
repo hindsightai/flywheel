@@ -21,5 +21,24 @@ services:
       timeout: 3s
       retries: 30
 
+  # The browser relay (docker/browser). `docker compose --profile browser up` runs it beside the control plane,
+  # which points HOS_BROWSER_RELAY_URL at http://127.0.0.1:${HOS_BROWSER_PORT:-9222} with the same token.
+  browser:
+    image: ${HOS_BROWSER_IMAGE:-hindsight-browser:dev}
+    container_name: hindsight-os-browser
+    profiles: ["browser"]
+    environment:
+      HOS_RELAY_TOKEN: ${HOS_BROWSER_RELAY_TOKEN:?set HOS_BROWSER_RELAY_TOKEN}
+    ports:
+      - "127.0.0.1:${HOS_BROWSER_PORT:-9222}:9222"
+    volumes:
+      - hos-browser-data:/data
+    # Chromium runs sandboxed as uid 10001, and that sandbox is built on a user namespace Docker's default seccomp
+    # profile refuses. The shipped profile is Docker's own plus the four namespace syscalls, which is what keeps
+    # Chromium's sandbox on rather than turning it off with --no-sandbox. Kubernetes pods are unconfined by default.
+    security_opt:
+      - seccomp:./browser/seccomp.json
+
 volumes:
   hos-postgres-data:
+  hos-browser-data:

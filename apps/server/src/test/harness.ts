@@ -211,6 +211,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     agentMcpBin: undefined,
     instanceDir: undefined,
     secretsKeyFile: undefined,
+    browserRelayUrl: undefined,
+    browserRelayToken: undefined,
     ...configOverrides,
   };
   const hindsight = createFakeHindsight();
