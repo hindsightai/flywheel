@@ -22,11 +22,9 @@ import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
 import { WhereItRuns } from "@/components/agents/where-it-runs";
 import { BudgetSection } from "@/components/budgets/budget-section";
+import type { AgentSection } from "@/components/agents/agent-sections";
 
 export { nearestCheckInMinutes } from "@/components/agents/agent-overview";
-
-export const AGENT_SECTIONS = ["overview", "charter", "harness", "tools", "trust", "keys", "tasks", "runs", "documents", "budget"] as const;
-export type AgentSection = (typeof AGENT_SECTIONS)[number];
 
 const GROUPS: { key: string; items: { section: AgentSection; icon: typeof LayoutDashboard }[] }[] = [
   { key: "agent", items: [{ section: "overview", icon: LayoutDashboard }, { section: "charter", icon: BookOpen }] },

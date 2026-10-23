@@ -31,9 +31,10 @@ export function useProjectKeys(companyId: string): ReadonlyMap<string, string> {
 /**
  * One activity row, "<actor> <verb> <before → after>", per spec §5 kind. Shared by the task thread
  * and the overview feed. Project ids resolve to keys through `projectKeys` (see useProjectKeys); parent
- * task ids are not resolved (one request per row would not be worth it for a feed line).
+ * task ids are not resolved (one request per row would not be worth it for a feed line). The absolute time is the
+ * detail view's (the task); a feed passes `time="none"` and puts a relative time on the row itself, per DESIGN.md.
  */
-export function ActivityLine({ activity, companyId, projectKeys }: { activity: TaskActivity; companyId: string; projectKeys: ReadonlyMap<string, string> }) {
+export function ActivityLine({ activity, companyId, projectKeys, time = "absolute" }: { activity: TaskActivity; companyId: string; projectKeys: ReadonlyMap<string, string>; time?: "absolute" | "none" }) {
   const t = useTranslations("tasks.activity");
   const tt = useTranslations("tasks");
   const tp = useTranslations("tasks.priority");
@@ -128,9 +129,11 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
       <span className="font-medium text-foreground">{actor}</span>
       <span>{t(activity.kind)}</span>
       {detail}
-      <time dateTime={activity.createdAt} className="ml-auto tabular-nums">
-        {formatDateTime(activity.createdAt)}
-      </time>
+      {time === "absolute" ? (
+        <time dateTime={activity.createdAt} className="ml-auto tabular-nums">
+          {formatDateTime(activity.createdAt)}
+        </time>
+      ) : null}
     </div>
   );
 }

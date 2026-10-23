@@ -108,7 +108,7 @@ function ActivityTab() {
               <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
                 {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
                 <div className="min-w-0 flex-1 text-[13px]">
-                  <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} />
+                  <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} time="none" />
                 </div>
                 <Link href={`/c/${company.slug}/tasks/${task.identifier}`} className="shrink-0 font-mono text-[11px] text-muted-foreground hover:underline">
                   {task.identifier}
