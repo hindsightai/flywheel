@@ -1,6 +1,7 @@
-import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, Repeat, Workflow, GitBranch, BookOpen, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Coins, FolderKanban, Gavel, Inbox, KeyRound, LayoutDashboard, ListChecks, Network, Plug, Server, Settings, ShieldCheck, Target, Users, Images, MessagesSquare, Gauge, Vote, Repeat, Workflow, GitBranch,
+  GraduationCap, BookOpen, type LucideIcon } from "lucide-react";
 
-export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "skills" | "connectors" | "org" | "tasks" | "routines" | "cases" | "pipelines" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
+export type NavId = "inbox" | "approvals" | "decisions" | "overview" | "agents" | "skills" | "connectors" | "org" | "tasks" | "routines" | "cases" | "pipelines" | "learnings" | "projects" | "goals" | "activity" | "costs" | "tools" | "environments" | "secrets" | "people" | "artifacts" | "chats" | "status" | "settings";
 export type NavGroup = "work" | "company" | "system";
 
 export interface NavItem {
@@ -33,6 +34,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // P6b W11: a case is one request and a pipeline is the path it takes, so they sit beside the work.
   { id: "cases", icon: Workflow, group: "company", segment: "cases" },
   { id: "pipelines", icon: GitBranch, group: "company", segment: "pipelines" },
+  // P7: what the company learned — findings, the supervisor's acts, answered decisions, case moves — by day.
+  { id: "learnings", icon: GraduationCap, group: "company", segment: "learnings" },
   { id: "projects", icon: FolderKanban, group: "company", segment: "projects" },
   { id: "goals", icon: Target, group: "company", segment: "goals" },
   // P6b W6: the visible output of the whole system, beside the work that produced it.

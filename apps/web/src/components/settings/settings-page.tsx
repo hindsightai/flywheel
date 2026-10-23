@@ -34,6 +34,9 @@ export function SettingsPage() {
             <Button variant="outline" size="sm" asChild>
               <Link href={`/c/${company.slug}/settings/plugins`}>{t("plugins")}</Link>
             </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/c/${company.slug}/settings/supervisor`}>{t("supervisor")}</Link>
+            </Button>
           </div>
         }
       />

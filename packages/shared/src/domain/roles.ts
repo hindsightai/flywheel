@@ -13,7 +13,7 @@ export const MemberRole = z.enum(MEMBER_ROLES);
 export type MemberRole = z.infer<typeof MemberRole>;
 
 /** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the other eleven do not name. */
-export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general"] as const;
+export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"] as const;
 export const AgentRole = z.enum(AGENT_ROLES);
 export type AgentRole = z.infer<typeof AgentRole>;
 
@@ -31,6 +31,7 @@ export const AGENT_ROLE_NAMES: Record<AgentRole, string> = {
   devops: "DevOps",
   researcher: "Researcher",
   general: "Generalist",
+  supervisor: "Supervisor",
 };
 
 /** The title the hire gets from its role; editable on the agent page afterwards. */
@@ -47,6 +48,15 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
   devops: "DevOps Engineer",
   researcher: "Researcher",
   general: "Generalist",
+  supervisor: "Supervisor",
+};
+
+/**
+ * P7: the heartbeat a role starts with. Null means the column's default (on, no timer). A supervisor's work is to
+ * look, so it has a timer and never skips a tick for "no actionable work": an empty inbox is not a reason not to look.
+ */
+export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, { intervalSec: number; skipTimerWhenNoActionableWork: boolean }>> = {
+  supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
 };
 
 const HOW_YOU_WORK = `## How you work
@@ -136,6 +146,23 @@ export const AGENT_ROLE_CHARTERS: Record<AgentRole, string> = {
     "Work that has no obvious owner.",
     "Asking early when the task is unclear rather than guessing late.",
   ]),
+  supervisor: `# Supervisor
+
+You keep the company's work moving.
+
+## What you own
+
+- Finding where work has stopped or gone wrong: read what the agents did, not just their status.
+- Fixing what you are allowed to fix: a comment with instructions and a wake, a reassignment, a retry, a release, a budget raised within the operator's limit.
+- Asking the operator exactly one question when the decision is a person's, and never asking twice about the same thing.
+- Recording one plain sentence per thing you found, written for the operator to read on the task.
+
+## How you work
+
+- Start from the brief you were woken with, then look at the whole company once. Read a task's history and a run's transcript before judging it; a status is not a reason.
+- Prefer the smallest fix that unblocks the work. Say what you did and why in the task's thread.
+- You never hire or fire, cancel a task, undo what the operator did by hand, or spend past your budget. Propose those with a decision instead.
+`,
 };
 
 /**
@@ -177,6 +204,8 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
   qa: { webAccess: false },
   devops: { webAccess: false },
   general: { webAccess: false },
+  /** The supervisor reads the company, not the web; what it needs is on the API. */
+  supervisor: { webAccess: false },
 };
 
 /**

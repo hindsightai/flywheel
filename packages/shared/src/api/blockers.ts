@@ -92,6 +92,10 @@ export const BLOCKED_REASON_CODES = [
   // P5a: the two tool-layer stalls, both of which only the operator can clear.
   "tool_approval_pending",
   "secret_proposal_pending",
+  /** P7: the supervisor agent looked and wrote one sentence (`params.summary`, its own words); a person decides what next. */
+  "supervisor_finding",
+  /** P7: the supervisor agent has been woken for this task and has not spoken yet. */
+  "supervisor_paged",
 ] as const;
 
 export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
@@ -104,6 +108,7 @@ export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
+  "supervisor_finding",
 ];
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
   if (reason.code === "inactivity") return reason.params.level === "critical";
@@ -132,7 +137,7 @@ export const TaskBlocker = z
     wakeId: Id.nullable(),
     since: z.iso.datetime(),
     resolvedAt: z.iso.datetime().nullable(),
-    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded"]).nullable(),
+    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded", "supervisor"]).nullable(),
   })
   .meta({ id: "TaskBlocker" });
 export type TaskBlocker = z.infer<typeof TaskBlocker>;
@@ -157,6 +162,7 @@ export type BlockedKind = z.infer<typeof BlockedKind>;
 
 const KIND_FOR_CODE: Partial<Record<BlockedReasonCode, BlockedKind>> = {
   approval_pending: "needs_decision",
+  supervisor_finding: "needs_decision",
   question_pending: "needs_decision",
   confirmation_pending: "needs_decision",
   tool_approval_pending: "needs_decision",

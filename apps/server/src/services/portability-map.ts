@@ -138,6 +138,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   summary_slot_revisions: "runtime",
   summary_slots: "runtime",
   supervisor_actions: "instance",
+  supervisor_findings: "instance",
+  supervisor_limits: "exported",
   task_activity: "runtime",
   task_approvals: "runtime",
   task_attachments: "runtime",

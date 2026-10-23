@@ -1,5 +1,6 @@
-import { newId, type Database } from "@hindsight-os/db";
-import type { BlockedReasonCode, BlockedReasonParams, SupervisorActionKind, SupervisorActionList } from "@hindsight-os/shared";
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { agents, newId, runs, supervisorActions, taskActivity, taskBlockers, tasks, type Database } from "@hindsight-os/db";
+import { NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind, type SupervisorActionList } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listHeldForTerminalRuns, releaseForRun } from "../repos/budget-reservations";
@@ -15,6 +16,7 @@ import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { WakeService } from "./wakes";
+import type { SupervisionService } from "./supervision";
 
 /** Bounds from the plan's Decisions. Each one is the point at which waiting longer tells the operator nothing new. */
 export const RETRY_COOLDOWN_MS = 10 * 60_000;
@@ -33,7 +35,16 @@ export interface SupervisorServiceDeps {
   agentApi: Pick<AgentApiService, "forceRelease">;
   /** The stranded release hands the task back and asks the agent to pick it up again; without the wake, "started again" would be a lie. */
   wakes: Pick<WakeService, "enqueue">;
+  /** P7: the operator's limits, read for how old a stall may get before the supervisor agent is paged, and how often. */
+  supervision?: Pick<SupervisionService, "limits"> | undefined;
 }
+
+/** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
+export const UNPRODUCTIVE_RUNS = 3;
+/** A supervision wake carries at most this many stalls; the company view has the rest. */
+export const PAGE_STALLS = 20;
+/** A live run silent this long is worth a look. */
+export const SILENT_RUN_MS = 10 * 60_000;
 
 /** The four causes the supervisor owns. Everything else on a task is the operator's or the runtime's own. */
 const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "orphaned", "stranded", "provider_quota"];
@@ -160,7 +171,78 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         reservationsReleased += await releaseForRun(db, row.runId);
       }
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
+      await this.pageSupervisors(now);
       return { acted, reservationsReleased };
+    },
+
+    /**
+     * P7: the rules cannot resolve what they are about to list; they wake the supervisor agent with it. Per company
+     * with an active `supervisor`-preset agent: Needs-you stalls older than `pageAfterMinutes` with no operator
+     * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
+     * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
+     * twice in an hour. A company with no supervisor is left exactly as P3 left it.
+     */
+    async pageSupervisors(now = new Date()): Promise<number> {
+      const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), sql`${agents.permissions}->>'preset' = 'supervisor'`));
+      let paged = 0;
+      for (const supervisor of supervisors) {
+        const companyId = supervisor.companyId;
+        const limits = deps.supervision ? await deps.supervision.limits(companyId) : { pageAfterMinutes: 30, maxRunsPerHour: 4 };
+        const gapMs = Math.floor(3_600_000 / Math.max(1, limits.maxRunsPerHour));
+        const [lastPage] = await db.select({ at: supervisorActions.createdAt, params: supervisorActions.params }).from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"))).orderBy(desc(supervisorActions.createdAt)).limit(1);
+        if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
+        const recentlyListed = new Set<string>();
+        for (const row of await db.select({ params: supervisorActions.params }).from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
+          for (const id of String(row.params.taskIds ?? "").split(",")) if (id) recentlyListed.add(id);
+        }
+        const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number; needsYou: boolean }> = [];
+        const threshold = new Date(now.getTime() - limits.pageAfterMinutes * 60_000);
+        // Needs-you stalls the operator has left alone.
+        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES]), lt(taskBlockers.since, threshold))).limit(100);
+        for (const { blocker, identifier } of aged) {
+          const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
+          if (Number(touched?.n ?? 0) > 0) continue;
+          stalls.push({ taskId: blocker.taskId, taskIdentifier: identifier, cause: blocker.cause, stoppedForMinutes: Math.floor((now.getTime() - blocker.since.getTime()) / 60_000), needsYou: true });
+        }
+        // Three no-progress runs in a row on an open task.
+        const streaks = await db
+          .select({ taskId: runs.taskId, identifier: tasks.identifier, outcomes: sql<string[]>`(array_agg(${runs.outcome} order by ${runs.createdAt} desc))[1:${UNPRODUCTIVE_RUNS}]` })
+          .from(runs)
+          .innerJoin(tasks, eq(tasks.id, runs.taskId))
+          .where(and(eq(runs.companyId, companyId), inArray(runs.status, ["completed", "failed"]), inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"])))
+          .groupBy(runs.taskId, tasks.identifier);
+        for (const row of streaks) {
+          if (!row.taskId || row.outcomes.length < UNPRODUCTIVE_RUNS || !row.outcomes.every((o) => o === "no_progress")) continue;
+          if (stalls.some((s) => s.taskId === row.taskId)) continue;
+          stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", stoppedForMinutes: 0, needsYou: false });
+        }
+        // Agents in error that long, and live runs silent that long.
+        const agentStalls: Array<{ agent: string; cause: string }> = [];
+        for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active")))) {
+          if (a.lastError && a.updatedAt < threshold) agentStalls.push({ agent: a.name, cause: "agent_error" });
+        }
+        for (const r of await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.status, "running")))) {
+          const last = r.lastOutputAt ?? r.startedAt ?? r.createdAt;
+          if (now.getTime() - last.getTime() > SILENT_RUN_MS && r.taskId) {
+            const [t] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
+            if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000), needsYou: false });
+          }
+        }
+        const fresh = stalls.filter((s) => !recentlyListed.has(s.taskId)).slice(0, PAGE_STALLS);
+        if (fresh.length === 0 && agentStalls.length === 0) continue;
+        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls, supervisorAgentId: supervisor.id };
+        const outcome = await deps.wakes.enqueue(null, { companyId, agentId: supervisor.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
+        if (outcome.kind === "refused") {
+          deps.log.info("supervisor could not be paged", { companyId, supervisor: supervisor.id, code: outcome.code });
+          continue;
+        }
+        // The paged tasks say so, where nothing stronger is already said.
+        for (const s of fresh) if (!s.needsYou) await deps.blockers.block(null, { companyId, taskId: s.taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
+        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") } });
+        paged += 1;
+        deps.log.info("supervisor paged", { companyId, supervisor: supervisor.id, stalls: fresh.length });
+      }
+      return paged;
     },
 
     async list(companyId: string): Promise<SupervisorActionList> {

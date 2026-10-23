@@ -1,7 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
+  type AgentRole,
+  AGENT_ROLE_HEARTBEATS,
+  DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
@@ -62,6 +66,11 @@ export interface AgentServiceDeps {
    * (it needs wakes and the governance recompute), and fills the holder passed here.
    */
   approvals: ApprovalSeam;
+  /**
+   * P7: what happens after a hire commits, late-bound like the approvals (the skills service is built after this one):
+   * a supervisor hire is given the supervising skill. Failures are logged, never thrown — a hire without its skill beats no hire.
+   */
+  afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -246,6 +255,10 @@ export function createAgentService(deps: AgentServiceDeps) {
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
+        // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether or
+        // not it has a task, and holds the preset that lets it see the company and act on it.
+        ...(AGENT_ROLE_HEARTBEATS[input.role] ? { heartbeat: { ...parseHeartbeatPolicy(null), ...AGENT_ROLE_HEARTBEATS[input.role]! } } : {}),
+        ...(input.role === "supervisor" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: "supervisor" as const } } : {}),
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         avatarSeed: id,
@@ -265,7 +278,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * reads depends on it: a budget hard stop offers Keep paused / Raise the budget, the operator's own pause offers
    * Resume.
    */
-  async function pauseWithin(tx: Executor, companyId: string, id: string, reason: "manual" | "budget"): Promise<repo.AgentRow> {
+  async function pauseWithin(tx: Executor, companyId: string, id: string, reason: "manual" | "budget" | "supervisor"): Promise<repo.AgentRow> {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
     if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
@@ -285,7 +298,7 @@ export function createAgentService(deps: AgentServiceDeps) {
   }
 
   /** The resume half. `onlyPauseReason` leaves an agent paused for any other reason exactly as it was. */
-  async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined }): Promise<repo.AgentRow> {
+  async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined }): Promise<repo.AgentRow> {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
     if (current.status !== "paused") return current;
@@ -337,7 +350,15 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
     async hire(companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
-      return db.transaction((tx) => hireWithin(tx, companyId, input, actor));
+      const hired = await db.transaction((tx) => hireWithin(tx, companyId, input, actor));
+      if (deps.afterHire?.current) {
+        try {
+          await deps.afterHire.current(companyId, { id: hired.id, role: hired.role }, actor);
+        } catch (err) {
+          log.warn("after-hire step failed", { companyId, agentId: hired.id, role: hired.role, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return hired;
     },
 
     async get(companyId: string, id: string): Promise<Agent> {
@@ -385,14 +406,14 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     /** `reason` distinguishes the operator's pause from a budget hard stop, which answers a different sentence and offers different buttons. */
-    async pause(companyId: string, id: string, reason: "manual" | "budget" = "manual"): Promise<Agent> {
+    async pause(companyId: string, id: string, reason: "manual" | "budget" | "supervisor" = "manual"): Promise<Agent> {
       const row = await db.transaction((tx) => pauseWithin(tx, companyId, id, reason));
-      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : "Paused by the operator");
+      await deps.runs.cancelActiveForAgent(companyId, id, reason === "budget" ? "Paused by a budget hard stop" : reason === "supervisor" ? "Paused by the supervisor" : "Paused by the operator");
       return present(db, row);
     },
 
     /** `onlyPauseReason` makes a budget resume a no-op on an agent the operator paused by hand. */
-    async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | undefined } = {}): Promise<Agent> {
+    async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined } = {}): Promise<Agent> {
       return present(db, await db.transaction((tx) => resumeWithin(tx, companyId, id, options)));
     },
 

@@ -27,7 +27,7 @@ export const Company = z
     mission: Mission,
     settings: CompanySettings,
     /** P3: why the company is paused — the operator's hand, or a budget that ran out. Null when it is not paused. */
-    pauseReason: z.enum(["manual", "budget"]).nullable(),
+    pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
     taskKey: TaskKey,
     nextTaskNumber: z.number().int().min(1),
     hindsightBankId: z.string().nullable(),

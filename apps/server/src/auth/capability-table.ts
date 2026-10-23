@@ -316,6 +316,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "tool-connections/{id}/grants/{grantId}/delegations/{delegationId}", "tools:configure"],
   ["POST", "tool-connections/{id}/health-check", "tools:configure"],
   ["PUT", "tool-connections/{id}/browser-settings", "tools:configure"],
+  // P7: what the supervisor agent may do on its own is the operator's to set.
+  ["PUT", "supervisor-limits", "company:configure"],
+  ["POST", "tasks/{id}/monitor/check", "tasks:write"],
   ["POST", "tool-connections/{id}/browser-identities", "tools:configure"],
   ["PATCH", "tool-connections/{id}/browser-identities/{identityId}", "tools:configure"],
   ["DELETE", "tool-connections/{id}/browser-identities/{identityId}", "tools:configure"],
