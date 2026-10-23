@@ -59,7 +59,7 @@ export function InvitesPanel({ companyId }: { companyId: string }) {
               </Field>
             </div>
             <Select value={role} onValueChange={(value) => setRole(value as MemberRole)}>
-              <SelectTrigger className="w-[140px]" aria-label={t("role")}>
+              <SelectTrigger className="w-[140px]" aria-label={t("roleLabel")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

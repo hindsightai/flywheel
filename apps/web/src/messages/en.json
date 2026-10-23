@@ -728,8 +728,7 @@
         "clear_error": "Error cleared",
         "check_now": "The supervisor has been asked"
       }
-    },
-    "tabBrowser": "Browser"
+    }
   },
   "task": {
     "editTitle": "Edit title",
@@ -745,6 +744,7 @@
     "tabThread": "Thread",
     "tabDocuments": "Documents",
     "tabFiles": "Files",
+    "tabBrowser": "Browser",
     "threadEmpty": "No comments yet",
     "threadEmptyHint": "Start the conversation. Activity on the task appears here too.",
     "composerLabel": "Comment",
@@ -1174,7 +1174,9 @@
       },
       "blurb": {
         "composio": "Your apps, reached through Composio's MCP endpoint.",
-        "arcade": "The tools on your own Arcade gateway."
+        "arcade": "The tools on your own Arcade gateway.",
+        "zapier": "Your Zapier actions, reached through its MCP endpoint.",
+        "executor": "The tools your own Executor MCP server exposes."
       },
       "status": {
         "not_connected": "Not connected",
@@ -2066,6 +2068,7 @@
       "email": "Email",
       "emailHint": "Optional. Leave it empty for a link you hand over yourself.",
       "emailPlaceholder": "someone@example.com",
+      "roleLabel": "Role",
       "role": {
         "owner": "Owner",
         "admin": "Admin",

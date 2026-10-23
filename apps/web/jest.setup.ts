@@ -29,11 +29,22 @@ const mockPlural = (template: string, values: Record<string, string | number>): 
     return chosen.replace(/#/g, String(count));
   });
 
+/**
+ * Every message key a test asked for that en.json does not have. next-intl renders a missing key as the key
+ * itself ("task.tabBrowser" on a tab, "connectors.accounts.blurb.zapier" under a card), which is exactly what a
+ * person sees in the product, and a mock that quietly did the same let three of those ship. The check below
+ * fails the test that asked instead.
+ */
+const mockMissingKeys = new Set<string>();
+
 const mockBuildT = (ns?: string) => {
   const section = ns ? mockGet(mockMessages as Node, ns) : (mockMessages as Node);
   const t = (key: string, values?: Record<string, string | number>) => {
     let v = mockGet(section as Node, key);
-    if (typeof v !== "string") return key;
+    if (typeof v !== "string") {
+      mockMissingKeys.add(ns ? `${ns}.${key}` : key);
+      return key;
+    }
     v = mockPlural(v, values ?? {});
     for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
     // ICU quoting, as next-intl renders it in the product: '{'date'}' is the literal text {date}, '' is one apostrophe.
@@ -43,6 +54,13 @@ const mockBuildT = (ns?: string) => {
   t.rich = t;
   return t;
 };
+
+afterEach(() => {
+  if (mockMissingKeys.size === 0) return;
+  const missing = [...mockMissingKeys].sort();
+  mockMissingKeys.clear();
+  throw new Error(`Messages missing from en.json (the product would show the key itself): ${missing.join(", ")}`);
+});
 
 // Deliberately partial next-intl mock; extend as pages use more of the API.
 jest.mock("next-intl", () => ({
