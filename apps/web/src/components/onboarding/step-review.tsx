@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import type { Company } from "@hindsight-os/shared";
-import { Button, Card, CardContent } from "@hindsight-os/ui";
+import { Button } from "@hindsight-os/ui";
+import { StepHeading } from "./step-heading";
 import type { HarnessSelection } from "./step-connect";
 
 /** What Finish will create, and nothing to fill in: the CEO's name, charter, goal, project and first task are all defaults. */
@@ -21,18 +22,14 @@ export function StepReview({
 }) {
   const t = useTranslations("onboarding.review");
   return (
-    <section className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1 text-center">
-        <h2 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("heading")}</h2>
-        <p className="text-[13px] leading-[19px] text-muted-foreground">{t("hint")}</p>
-      </div>
-      <Card>
-        <CardContent className="flex flex-col gap-4 p-[21px]">
-          <Row label={t("company")} value={company.name} />
-          <Row label={t("ceo")} value={t("runsOn", { harness: selection.label })} />
-          <Row label={t("firstTask")} value={t("firstTaskDescription")} />
-        </CardContent>
-      </Card>
+    <section className="flex flex-col gap-8">
+      <StepHeading title={t("heading")} hint={t("hint")} />
+      <dl className="flex flex-col divide-y divide-border/60 rounded-lg border border-border bg-card">
+        <Row label={t("company")} value={company.name} />
+        <Row label={t("ceo")} value={t("ceoValue", { harness: selection.label })} />
+        <Row label={t("goal")} value={t("goalValue", { company: company.name })} />
+        <Row label={t("firstTask")} value={t("firstTaskDescription")} />
+      </dl>
       <div className="flex justify-between">
         <Button variant="ghost" onClick={onBack}>
           {t("back")}
@@ -47,9 +44,9 @@ export function StepReview({
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-      <span className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground sm:w-[108px] sm:shrink-0">{label}</span>
-      <span className="text-[13px] leading-[19px] text-foreground">{value}</span>
+    <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4">
+      <dt className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground sm:w-[96px] sm:shrink-0">{label}</dt>
+      <dd className="text-[13px] leading-[19px] text-foreground">{value}</dd>
     </div>
   );
 }

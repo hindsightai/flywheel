@@ -14,3 +14,12 @@ export function rememberLastCompany(slug: string): void {
 export function forgetLastCompany(): void {
   document.cookie = `${LAST_COMPANY_COOKIE}=; path=/; max-age=0; samesite=lax`;
 }
+
+/** The cookie read back on the client, for pages outside a company that want a way back to the one just left. */
+export function readLastCompany(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.split("; ").find((part) => part.startsWith(`${LAST_COMPANY_COOKIE}=`));
+  if (!match) return null;
+  const value = decodeURIComponent(match.slice(LAST_COMPANY_COOKIE.length + 1));
+  return value.length > 0 ? value : null;
+}

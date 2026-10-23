@@ -23,9 +23,9 @@ async function firstCompanyHref(): Promise<string> {
   try {
     const first = (await apiFetch("/companies", { schema: CompanyList })).items[0];
     // First run: the wizard, which is the whole install-to-first-result path. An unreachable API cannot be onboarded
-    // through, so that case still lands on the create form, whose shell carries the outage banner.
+    // through either, but the wizard's shell carries the outage banner, so that is still where to wait.
     return first ? `/c/${first.slug}/overview` : "/onboarding";
   } catch {
-    return "/companies/new";
+    return "/onboarding";
   }
 }

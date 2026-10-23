@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Company } from "@hindsight-os/shared";
-import { useRouter } from "@/i18n/navigation";
+import { ArrowLeft } from "lucide-react";
+import { Link, useRouter } from "@/i18n/navigation";
+import { useCompanies } from "@/lib/api/companies";
 import { useFinishOnboarding } from "@/lib/api/onboarding";
-import { rememberLastCompany } from "@/lib/last-company";
+import { readLastCompany, rememberLastCompany } from "@/lib/last-company";
 import { clearDraft, readDraft, writeDraft } from "@/lib/onboarding-draft";
 import { PageContainer } from "@/components/app-shell";
 import { StepConnect, type HarnessSelection } from "./step-connect";
@@ -24,6 +26,13 @@ export function OnboardingWizard() {
   const [company, setCompany] = useState<Company | null>(null);
   const [selection, setSelection] = useState<HarnessSelection | null>(null);
   const finish = useFinishOnboarding(company?.id ?? "");
+  // P9c: the wizard is also how a second company starts, so when one already exists there is a way back to it —
+  // the one just left when the cookie says, else the first. On a first run there is nothing to go back to.
+  const companies = useCompanies();
+  const [lastSlug, setLastSlug] = useState<string | null>(null);
+  useEffect(() => setLastSlug(readLastCompany()), []);
+  const others = (companies.data ?? []).filter((candidate) => candidate.id !== company?.id);
+  const back = others.find((candidate) => candidate.slug === lastSlug) ?? others[0] ?? null;
 
   // A reload during the walk returns to the connect step for the company already created, never creating a second one.
   useEffect(() => {
@@ -66,8 +75,14 @@ export function OnboardingWizard() {
   };
 
   return (
-    <PageContainer className="max-w-[640px] py-16 xl:max-w-[640px] 2xl:max-w-[640px]">
+    <PageContainer className="flex max-w-[560px] flex-col py-14 xl:max-w-[560px] 2xl:max-w-[560px]">
       <h1 className="sr-only">{t("title")}</h1>
+      {back ? (
+        <Link href={`/c/${back.slug}/overview`} className="mb-6 inline-flex items-center gap-1.5 self-start text-[13px] text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-3.5" aria-hidden />
+          {t("back", { company: back.name })}
+        </Link>
+      ) : null}
       <Stepper step={step} onJump={setStep} />
       {step === "organization" ? <StepOrganization existing={company} onCreated={onCreated} /> : null}
       {step === "connect" && company ? (

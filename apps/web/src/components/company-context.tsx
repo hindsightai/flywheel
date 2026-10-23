@@ -52,7 +52,7 @@ export function CompanyProvider({ slug, children }: { slug: string; children: Re
           description={t("notFoundHint")}
           action={
             <Button variant="gradient" asChild>
-              <Link href="/companies/new">{t("create")}</Link>
+              <Link href="/onboarding">{t("create")}</Link>
             </Button>
           }
         />

@@ -7,6 +7,7 @@ import { Button } from "@hindsight-os/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { StepHeading } from "./step-heading";
 import { ApiKeyForm } from "./api-key-form";
 import { ClaudeSignIn } from "./claude-sign-in";
 import { HarnessTile } from "./harness-tile";
@@ -73,11 +74,8 @@ export function StepConnect({
   const nothingInstalled = tiles.length > 0 && tiles.every((h) => h.status === "missing");
 
   return (
-    <section className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1 text-center">
-        <h2 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{t("heading")}</h2>
-        <p className="text-[13px] leading-[19px] text-muted-foreground">{t("hint")}</p>
-      </div>
+    <section className="flex flex-col gap-8">
+      <StepHeading title={t("heading")} hint={t("hint")} />
       {harnesses.isPending ? (
         <div className="flex flex-col gap-3">
           {/* A card with nothing in it and no words reads as broken, and this step is the first thing a new
