@@ -55,6 +55,7 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   retry: "Your previous run failed; this is a retry.",
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
   question_answered: "The operator answered what you asked.",
+  supervision: "You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).",
 };
 
 /** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */

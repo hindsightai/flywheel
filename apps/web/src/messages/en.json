@@ -1839,6 +1839,10 @@
       "general": {
         "label": "Generalist",
         "description": "Takes whatever the task asks for and does it well."
+      },
+      "supervisor": {
+        "label": "Supervisor",
+        "description": "Reads what the agents did, finds where work has stopped or gone wrong, fixes what it may, and asks you one question when it must."
       }
     },
     "hireDialog": {

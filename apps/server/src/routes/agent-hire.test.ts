@@ -66,3 +66,30 @@ describe("an agent hiring an agent", () => {
     expect((await res.json()).error.message).toBe("Writer is not allowed to hire agents.");
   });
 });
+
+describe("hiring a supervisor (P7)", () => {
+  it("starts with the supervisor preset, both supervision claims, a fifteen-minute heartbeat that never skips, and no boundary", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const sup = (await hireAgent(ctx, c.id, { role: "supervisor" })) as { id: string; name: string; title: string; heartbeat: { intervalSec: number; skipTimerWhenNoActionableWork: boolean } };
+    expect(sup).toMatchObject({ name: "Supervisor", title: "Supervisor", heartbeat: { intervalSec: 900, skipTimerWhenNoActionableWork: false, enabled: true } });
+    const trust = await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${sup.id}/trust`)).json();
+    expect(trust).toMatchObject({ preset: "supervisor", boundary: null });
+    expect(trust.effectiveClaims).toEqual(expect.arrayContaining(["supervision:read", "supervision:act", "discovery:tasks:read"]));
+    expect(trust.effectiveClaims).not.toContain("governance:approvals:decide");
+    // An engineer is untouched by the new role: the column's default heartbeat and the standard preset.
+    const eng = (await hireAgent(ctx, c.id, { role: "engineer" })) as { id: string; heartbeat: { intervalSec: number } };
+    expect(eng.heartbeat.intervalSec).toBe(0);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`)).json()).preset).toBe("standard");
+  });
+
+  it("moving any agent to the supervisor preset clears a low-trust boundary, as moving to standard does", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const eng = (await hireAgent(ctx, c.id, { role: "engineer" })) as { id: string };
+    const fenced = await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`, { preset: "low_trust_review", boundary: { allowedToolClasses: [], projectIds: [], taskIds: [] } });
+    expect(fenced.status).toBe(200);
+    const promoted = await (await ctx.request("PATCH", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`, { preset: "supervisor" })).json();
+    expect(promoted).toMatchObject({ preset: "supervisor", boundary: null });
+    expect(promoted.effectiveClaims).toContain("supervision:act");
+  });
+});
+

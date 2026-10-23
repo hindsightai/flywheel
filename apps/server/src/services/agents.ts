@@ -1,7 +1,10 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
+  AGENT_ROLE_HEARTBEATS,
+  DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
   AGENT_ROLE_TITLES,
@@ -246,6 +249,10 @@ export function createAgentService(deps: AgentServiceDeps) {
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
+        // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether or
+        // not it has a task, and holds the preset that lets it see the company and act on it.
+        ...(AGENT_ROLE_HEARTBEATS[input.role] ? { heartbeat: { ...parseHeartbeatPolicy(null), ...AGENT_ROLE_HEARTBEATS[input.role]! } } : {}),
+        ...(input.role === "supervisor" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: "supervisor" as const } } : {}),
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         avatarSeed: id,

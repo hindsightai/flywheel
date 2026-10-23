@@ -132,7 +132,7 @@ export const TaskBlocker = z
     wakeId: Id.nullable(),
     since: z.iso.datetime(),
     resolvedAt: z.iso.datetime().nullable(),
-    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded"]).nullable(),
+    resolvedBy: z.enum(["wake_admitted", "run_advanced", "operator", "superseded", "supervisor"]).nullable(),
   })
   .meta({ id: "TaskBlocker" });
 export type TaskBlocker = z.infer<typeof TaskBlocker>;

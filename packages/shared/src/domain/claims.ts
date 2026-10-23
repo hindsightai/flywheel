@@ -25,6 +25,9 @@ export const CLAIMS = [
   "routines:write",
   "secrets:metadata:read",
   "secrets:values:read",
+  /** P7: see the whole company's work (every task's stall, thread tail, runs, transcripts, plan tree) and act on it within the operator's limits. */
+  "supervision:act",
+  "supervision:read",
   "tools:read",
   "tools:request",
   "tools:use",
@@ -35,7 +38,7 @@ export type Claim = (typeof CLAIMS)[number];
 const CLAIM_SET: ReadonlySet<string> = new Set(CLAIMS);
 export const isClaim = (value: string): value is Claim => CLAIM_SET.has(value);
 
-export const TRUST_PRESETS = ["standard", "low_trust_review"] as const;
+export const TRUST_PRESETS = ["standard", "low_trust_review", "supervisor"] as const;
 export type TrustPresetName = (typeof TRUST_PRESETS)[number];
 
 /** Default claims per preset. `governance:approvals:decide` is granted to nobody: the operator decides. */
@@ -64,6 +67,26 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "tools:use",
   ],
   low_trust_review: [],
+  /** P7: everything a standard agent has, plus the two supervision claims. The default trust of a `supervisor` hire; grantable to any agent. */
+  supervisor: [
+    "discovery:agents:read",
+    "discovery:goals:read",
+    "discovery:projects:read",
+    "discovery:tasks:read",
+    "delegation:tasks:create",
+    "delegation:tasks:assign",
+    "delegation:agents:create",
+    "dependencies:write",
+    "governance:approvals:request",
+    "governance:approvals:read",
+    "governance:approvals:comment",
+    "workspace:read",
+    "api:call",
+    "tools:read",
+    "tools:use",
+    "supervision:read",
+    "supervision:act",
+  ],
 });
 
 /**
