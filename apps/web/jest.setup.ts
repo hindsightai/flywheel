@@ -36,6 +36,8 @@ const mockBuildT = (ns?: string) => {
     if (typeof v !== "string") return key;
     v = mockPlural(v, values ?? {});
     for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
+    // ICU quoting, as next-intl renders it in the product: '{'date'}' is the literal text {date}, '' is one apostrophe.
+    v = v.replace(/'\{'/g, "{").replace(/'\}'/g, "}").replace(/''/g, "'");
     return v;
   };
   t.rich = t;

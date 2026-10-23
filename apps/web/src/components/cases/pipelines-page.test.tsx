@@ -142,6 +142,16 @@ describe("PipelineSettingsPage", () => {
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ automation: { kind: "create_task", taskTitle: "Work {case}", instructions: "", assignTo: "stage_owner" } });
   });
 
+  it("names the title's placeholders literally on a stage that makes a task", async () => {
+    const current = pipeline();
+    current.stages[0]!.automation = { kind: "create_task", taskTitle: "Work {case}", instructions: "", assignTo: "stage_owner" };
+    mockFetch(settingsRoutes(current));
+    renderWithProviders(<PipelineSettingsPage pipelineId={pipelineId} />, { company: company() });
+    const triage = await screen.findByTestId(`stage-${stageIds.triage}`);
+    // Braces in a message are variables to the formatter unless quoted; the hint has to say {case} and {title} as such.
+    expect(await within(triage).findByText("{case} and {title} are filled in.")).toBeInTheDocument();
+  });
+
   it("adds a stage from a name alone", async () => {
     const calls = mockFetch(settingsRoutes());
     renderWithProviders(<PipelineSettingsPage pipelineId={pipelineId} />, { company: company() });

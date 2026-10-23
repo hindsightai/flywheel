@@ -124,6 +124,8 @@ describe("RoutinesPage", () => {
     const calls = mockFetch(routes([]));
     renderWithProviders(<RoutinesPage />, { company: company() });
     await userEvent.click(await screen.findByRole("button", { name: "New routine" }));
+    // The hint names the placeholders literally; braces in a message are variables to the formatter unless quoted.
+    expect(screen.getByText("{date}, {time} and {name} are filled in, so a month of runs is not one repeated line.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Name"), "Morning standup");
     await userEvent.type(screen.getByLabelText("Task title"), "Standup for {{date}");
     await userEvent.click(screen.getByRole("button", { name: "Create routine" }));
