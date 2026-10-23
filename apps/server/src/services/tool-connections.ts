@@ -32,6 +32,14 @@ export interface ToolConnectionsDeps {
    */
   oauthProvider?: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | undefined;
   /**
+   * Browsers: a connection to the hosted-browser provider is answered by the browser service rather than by a
+   * connector — its tools are this server's own, executed here, on the key the vault resolved for the session.
+   * The route goes *through* the policy like every other connection's, so the catalogue, the profile, the
+   * approvals and the audit row all apply. Also told before a connection's credential goes, so no browser keeps
+   * driving on a key that has been removed.
+   */
+  browserSessions?: { matches(row: connections.ToolConnectionRow): boolean; open(row: connections.ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller): McpSession; stopAllFor(companyId: string, connectionId: string): Promise<void> } | undefined;
+  /**
    * Where a `local_stdio` connection's session comes from: a pooled child process, not a fresh spawn per call.
    * Only a type import, so there is no runtime cycle with the service that imports `sanitizeFailure` from here.
    */
@@ -204,6 +212,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       if (!deps.pluginSessions) throw new ConflictError("This instance has no plugin host", { connectionId: row.id });
       return deps.pluginSessions.open(row.companyId, String(row.config.pluginKey ?? ""), caller);
     }
+    if (deps.browserSessions?.matches(row)) return deps.browserSessions.open(row, credentials, caller);
     const authProvider = deps.oauthProvider?.(row) ?? undefined;
     return deps.connector({
       transport: row.transport as "mcp_http" | "local_stdio" | "rest_api",
@@ -343,7 +352,8 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
 
     /** The catalog entries, the grants and the delegations go with it; so do the secret bindings pointed at it. */
     async deleteConnection(companyId: string, id: string): Promise<void> {
-      await requireConnection(companyId, id);
+      const row = await requireConnection(companyId, id);
+      if (deps.browserSessions?.matches(row.row)) await deps.browserSessions.stopAllFor(companyId, id);
       await deps.secrets.unbind(companyId, { targetType: "tool_connection", targetId: id });
       await connections.deleteConnection(db, companyId, id);
       deps.log.info("tool connection deleted", { companyId, connectionId: id });

@@ -154,6 +154,9 @@ export interface TestContextOptions {
   oauthAuth?: AppDeps["oauthAuth"];
   /** P5b close: where subscription deliveries go; a suite is the other end. */
   publicMcpFetch?: AppDeps["publicMcpFetch"];
+  /** Browsers: the suite is Browser Use Cloud. */
+  browserRequest?: AppDeps["browserRequest"];
+  browserCdp?: AppDeps["browserCdp"];
   /**
    * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
    * holds a transaction open across an await: suites run in parallel against one database by default, and
@@ -275,6 +278,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     skillCatalog: options.skillCatalog,
     oauthAuth: options.oauthAuth,
     publicMcpFetch: options.publicMcpFetch,
+    browserRequest: options.browserRequest,
+    browserCdp: options.browserCdp,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",

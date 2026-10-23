@@ -11,6 +11,9 @@ import { createPluginService, type PluginService } from "./plugins/service";
 import { pluginUiRoutes } from "./plugins/ui";
 import { pluginRoutes } from "./routes/plugins";
 import { portabilityRoutes } from "./routes/portability";
+import { browserRoutes } from "./routes/browsers";
+import { createBrowserService, type BrowserServiceDeps } from "./services/browsers";
+import type { ToolConnectionRow } from "./repos/tool-connections";
 import { createPortabilityService } from "./services/portability";
 import { createConnectorDirectService } from "./services/connector-direct";
 import { createPublicMcpExtras, type PublicMcpExtrasDeps } from "./services/public-mcp-extras";
@@ -179,6 +182,9 @@ export type AppDeps = HealthDeps & {
   oauthAuth?: typeof mcpAuth | undefined;
   /** P5b close: how a subscription delivery leaves; a test is the other end. */
   publicMcpFetch?: PublicMcpExtrasDeps["fetch"];
+  /** Browsers: how requests reach Browser Use Cloud; a suite is the provider. Defaults to `fetch`. */
+  browserRequest?: BrowserServiceDeps["request"] | undefined;
+  browserCdp?: BrowserServiceDeps["cdp"];
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -345,7 +351,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     return pluginRef.current.openSession(companyId, pluginKey, caller);
   } };
   const toolConnectionsOAuth: { current: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | null } = { current: null };
-  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
+  /**
+   * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
+   * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
+   */
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp });
+  const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
+  const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
   // making a tool connection — an account nobody can call is not an account. It is given a handful of vault
   // methods rather than the vault, because storing one well-known key per provider and naming it on the
@@ -566,6 +578,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
   runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });
+  /** Browsers: the run's progress and cost, the browsers the provider opened, and the idle clock. */
+  runtime.registerPhase("browser-sessions", { everyMs: 10_000, run: (now) => browsers.sweep(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
   runtime.registerPhase("plugin-jobs", {
     everyMs: 30_000,
@@ -574,12 +588,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -657,6 +671,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
+  app.route("/", browserRoutes({ browsers }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own

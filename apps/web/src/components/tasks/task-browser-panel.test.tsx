@@ -1,0 +1,97 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { TaskBrowser } from "@hindsight-os/shared";
+import { api, company, ids } from "@/test/fixtures";
+import { mockFetch } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { TaskBrowserPanel } from "./task-browser-panel";
+
+const co = company();
+const base = api(`/companies/${ids.company}/tasks/${ids.task1}/browsers`);
+const browserId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a81";
+const sessionId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a82";
+
+const browser = (over: Partial<TaskBrowser> = {}): TaskBrowser => ({
+  id: browserId,
+  sessionId,
+  taskId: ids.task1,
+  agentId: ids.cmo,
+  connectionId: ids.connection,
+  provider: "browser_use_cloud",
+  status: "running",
+  runStatus: "running",
+  progress: "Opening the registrar's sign-in page",
+  result: null,
+  costCents: 12,
+  idleDeadline: null,
+  keepOpen: false,
+  expiresAt: "2026-10-22T13:00:00.000Z",
+  error: null,
+  createdAt: "2026-10-22T12:00:00.000Z",
+  updatedAt: "2026-10-22T12:00:00.000Z",
+  ...over,
+});
+
+const open = () => renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} />, { company: co });
+
+describe("the task's Browser tab", () => {
+  it("says there is no browser until an agent opens one", async () => {
+    mockFetch([{ path: base, body: { items: [] } }]);
+    open();
+    expect(await screen.findByText(/No browser on this task/)).toBeInTheDocument();
+  });
+
+  it("shows the live view in a frame, with what the run is doing and what it has cost, and pings presence", async () => {
+    const calls = mockFetch([
+      { path: base, body: { items: [browser()] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: "https://live.browser-use.com/view/abc?token=viewer-secret", viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    ]);
+    open();
+    const frame = await screen.findByTitle("Live browser");
+    expect(frame).toHaveAttribute("src", "https://live.browser-use.com/view/abc?token=viewer-secret");
+    expect(screen.getByText("Browsing")).toBeInTheDocument();
+    expect(screen.getByText("run in progress")).toBeInTheDocument();
+    expect(screen.getByText("$0.12 so far")).toBeInTheDocument();
+    expect(screen.getByTestId("browser-progress")).toHaveTextContent("Opening the registrar's sign-in page");
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/presence"))).toBe(true));
+    expect(screen.getByRole("button", { name: "Stop this run" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
+  });
+
+  it("the controls send the action by name, and a kept-open browser says so", async () => {
+    const calls = mockFetch([
+      { path: base, body: { items: [browser({ status: "idle", runStatus: "completed", result: "Renewed for a year.", idleDeadline: "2026-10-22T12:10:00.000Z" })] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: "https://live.browser-use.com/view/abc?token=viewer-secret", viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+      { method: "POST", path: `${base}/${browserId}/control`, status: 200, body: browser({ status: "idle", keepOpen: true, idleDeadline: null }) },
+    ]);
+    open();
+    await screen.findByTitle("Live browser");
+    expect(screen.getByText(/Closes at/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop this run" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep open" }));
+    await waitFor(() => expect(calls.find((c) => c.url.endsWith("/control"))?.body).toEqual({ action: "keep_open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close browser" }));
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/control")).at(-1)?.body).toEqual({ action: "end" }));
+  });
+
+  it("a closed browser shows its result and no frame; a failed one shows the sentence", async () => {
+    mockFetch([{ path: base, body: { items: [browser({ id: sessionId, status: "closed", runStatus: "completed", result: "Renewed for a year. Confirmation 4471.", progress: null })] } }]);
+    open();
+    expect(await screen.findByText("Renewed for a year. Confirmation 4471.")).toBeInTheDocument();
+    expect(screen.queryByTitle("Live browser")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close browser" })).not.toBeInTheDocument();
+  });
+
+  it("when the view cannot be opened it offers to reconnect rather than showing a blank frame", async () => {
+    mockFetch([
+      { path: base, body: { items: [browser()] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, status: 409, body: { error: { code: "conflict", message: "This browser is not open any more" } } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+    ]);
+    open();
+    expect(await screen.findByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    expect(screen.queryByTitle("Live browser")).not.toBeInTheDocument();
+  });
+});

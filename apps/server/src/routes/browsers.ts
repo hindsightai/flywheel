@@ -1,0 +1,74 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { BrowserControl, BrowserProfileList, BrowserSettings, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import type { AppEnv } from "../env";
+import type { BrowserService } from "../services/browsers";
+import { errorResponse } from "./responses";
+
+export interface BrowserRouteDeps {
+  browsers: BrowserService;
+}
+
+const tags = ["Browsers"];
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "application/json": { schema } } } });
+const TaskParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+const BrowserParam = z.object({ companyId: z.uuid(), id: z.uuid(), browserId: z.uuid() });
+const ConnectionParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+const gone = errorResponse("This browser is not open any more");
+const notFound = errorResponse("Not found");
+
+/**
+ * The person's side of a browser an agent is driving. The live view is answered to the tab that asked and
+ * carries a viewer credential, so it is never written anywhere by this server and is fetched again each time
+ * the tab opens. Presence is a heartbeat from an open tab; control is the three things a person may do.
+ */
+const r = {
+  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers", tags, summary: "The browsers agents have opened on this task", request: { params: TaskParam }, responses: { 200: json("Browsers", TaskBrowserList), 404: notFound } }),
+  viewer: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewer", tags, summary: "The live view of one browser, for the tab that asked", request: { params: BrowserParam, query: z.object({ viewport: BrowserViewportPreset.optional() }) }, responses: { 200: json("Viewer", BrowserViewer), 404: notFound, 409: gone, 502: errorResponse("The provider could not be reached") } }),
+  presence: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence", tags, summary: "Somebody is watching: keep an idle browser open a while longer", request: { params: BrowserParam }, responses: { 200: json("Accepted", z.object({ accepted: z.boolean() })), 404: notFound, 409: gone } }),
+  control: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/control", tags, summary: "Cancel the run, close the browser, or keep it open", request: { params: BrowserParam, ...body(BrowserControl) }, responses: { 200: json("Browser", TaskBrowser), 404: notFound, 409: gone } }),
+  viewport: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport", tags, summary: "Resize the browser to a preset", request: { params: BrowserParam, ...body(BrowserViewportRequest) }, responses: { 200: json("Viewport", z.object({ preset: BrowserViewportPreset })), 404: notFound, 409: gone, 502: errorResponse("The browser could not be resized") } }),
+  settings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Which saved profiles agents may open through this connection, and the most one run may cost", request: { params: ConnectionParam }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
+  saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
+  profiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-profiles", tags, summary: "The saved profiles the provider holds for this connection's key", request: { params: ConnectionParam }, responses: { 200: json("Profiles", BrowserProfileList), 404: notFound, 409: errorResponse("The connection has no key"), 502: errorResponse("The provider could not be reached") } }),
+};
+
+export function browserRoutes(deps: BrowserRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  const { browsers } = deps;
+
+  app.openapi(r.list, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await browsers.list(companyId, id) }, 200);
+  });
+  app.openapi(r.viewer, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    const { viewport } = c.req.valid("query");
+    return c.json(await browsers.viewer(companyId, id, browserId, viewport ?? "fit"), 200, { "cache-control": "no-store" });
+  });
+  app.openapi(r.presence, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json(await browsers.presence(companyId, id, browserId), 200);
+  });
+  app.openapi(r.control, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json(await browsers.control(companyId, id, browserId, c.req.valid("json").action), 200);
+  });
+  app.openapi(r.viewport, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json({ preset: await browsers.resize(companyId, id, browserId, c.req.valid("json").preset) }, 200);
+  });
+  app.openapi(r.settings, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await browsers.settings(companyId, id), 200);
+  });
+  app.openapi(r.saveSettings, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await browsers.saveSettings(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(r.profiles, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await browsers.profiles(companyId, id) }, 200);
+  });
+  return app;
+}

@@ -57,6 +57,8 @@ export const ApiErrorCode = z.enum([
   "last_owner",
   /** 410: an invite, a claim link or a device-login code that has expired, been used, or been revoked. */
   "link_no_longer_valid",
+  /** Browsers: the hosted-browser provider refused or could not be reached. */
+  "browser_use",
 ]);
 
 export const ApiError = z

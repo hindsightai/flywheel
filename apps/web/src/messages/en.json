@@ -714,7 +714,8 @@
         "resume_agent": "Agent resumed",
         "clear_error": "Error cleared"
       }
-    }
+    },
+    "tabBrowser": "Browser"
   },
   "task": {
     "editTitle": "Edit title",
@@ -2844,6 +2845,61 @@
         "applied": "Applied",
         "failed": "Failed"
       }
+    }
+  },
+  "browsers": {
+    "loading": "Looking for a browser…",
+    "none": "No browser on this task. An agent opens one when a job needs a website; it shows up here, live.",
+    "status": {
+      "starting": "Starting",
+      "running": "Browsing",
+      "idle": "Idle",
+      "stopping": "Stopping",
+      "closed": "Closed",
+      "failed": "Failed"
+    },
+    "run": {
+      "creating": "run starting",
+      "queued": "run queued",
+      "running": "run in progress",
+      "completed": "run finished",
+      "failed": "run failed",
+      "cancelled": "run cancelled"
+    },
+    "cost": "{amount} so far",
+    "keptOpen": "Kept open",
+    "closesAt": "Closes at {when} unless someone is watching",
+    "viewport": "Screen size",
+    "viewportFit": "Fit",
+    "viewportPreset": {
+      "phone": "Phone",
+      "tablet": "Tablet",
+      "laptop": "Laptop",
+      "desktop": "Desktop"
+    },
+    "viewTitle": "Live browser",
+    "connecting": "Connecting to the browser…",
+    "viewUnavailable": "The live view is not available right now.",
+    "reconnect": "Reconnect",
+    "result": "Result",
+    "cancelRun": "Stop this run",
+    "keepOpen": "Keep open",
+    "closeBrowser": "Close browser",
+    "takeoverHint": "Click and type in the browser to sign in or take over. The agent carries on when you stop.",
+    "settings": {
+      "heading": "Browser",
+      "subtitle": "Which saved profiles agents may open through this connection, and the most one run may cost.",
+      "profiles": "Saved profiles",
+      "profilesLoading": "Reading profiles from Browser Use…",
+      "profilesUnavailable": "The profiles could not be read. Check the key, then refresh.",
+      "profilesNone": "No saved profiles yet. Create one at Browser Use to keep logins between runs.",
+      "unnamedProfile": "Profile {id}",
+      "maxCost": "Most one run may cost (USD)",
+      "maxCostNone": "No cap",
+      "maxCostHint": "The smaller of this and what the agent asks for goes to the provider as the run's limit.",
+      "maxCostInvalid": "Enter an amount above zero, or leave it empty for no cap.",
+      "save": "Save browser settings",
+      "saved": "Browser settings saved."
     }
   }
 }

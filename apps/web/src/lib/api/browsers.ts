@@ -1,0 +1,70 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BrowserProfileList, BrowserSettings, BrowserViewer, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { apiFetch } from "./client";
+import { useErrorToast } from "./errors";
+
+const LIVE = new Set(["starting", "running", "idle", "stopping"]);
+export const isLiveBrowser = (b: Pick<TaskBrowser, "status">) => LIVE.has(b.status);
+const taskBrowsersKey = (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "browsers"] as const;
+const browserSettingsKey = (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "browser-settings"] as const;
+
+/** The browsers agents have opened on a task; polled while any is live, so the tab follows the run. */
+export function useTaskBrowsers(companyId: string, taskId: string) {
+  return useQuery({
+    queryKey: taskBrowsersKey(companyId, taskId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers`, { schema: TaskBrowserList, signal }),
+    refetchInterval: (query) => (query.state.data?.items.some(isLiveBrowser) ? 5000 : false),
+  });
+}
+
+/**
+ * The live view. A mutation, not a query: the URL carries a viewer credential, so it is asked for when the tab
+ * opens, kept in the component's own state, and never put in the query cache where another part of the page
+ * could read it back.
+ */
+export function useBrowserViewer(companyId: string, taskId: string) {
+  return useMutation({
+    mutationFn: ({ browserId, viewport }: { browserId: string; viewport: BrowserViewportPreset }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/viewer?viewport=${viewport}`, { schema: BrowserViewer }),
+  });
+}
+
+/** Somebody is watching: an idle browser is kept open a while longer. Quiet on failure; the next ping says more. */
+export function useBrowserPresence(companyId: string, taskId: string) {
+  return useMutation({ mutationFn: (browserId: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/presence`, { method: "POST", body: {} }) });
+}
+
+export function useBrowserControl(companyId: string, taskId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ browserId, action }: { browserId: string; action: BrowserControl["action"] }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/control`, { method: "POST", body: { action }, schema: TaskBrowser }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: taskBrowsersKey(companyId, taskId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+export function useBrowserViewport(companyId: string, taskId: string) {
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ browserId, preset }: { browserId: string; preset: BrowserViewportPreset }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/viewport`, { method: "POST", body: { preset } }),
+    onError: (err) => toastError(err),
+  });
+}
+
+export function useBrowserSettings(companyId: string, connectionId: string) {
+  return useQuery({ queryKey: browserSettingsKey(companyId, connectionId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-settings`, { schema: BrowserSettings, signal }) });
+}
+export function useSaveBrowserSettings(companyId: string, connectionId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (body: BrowserSettings) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-settings`, { method: "PUT", body, schema: BrowserSettings }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: browserSettingsKey(companyId, connectionId) }),
+    onError: (err) => toastError(err),
+  });
+}
+export function useBrowserProfiles(companyId: string, connectionId: string) {
+  return useQuery({ queryKey: [...browserSettingsKey(companyId, connectionId), "profiles"], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-profiles`, { schema: BrowserProfileList, signal }), retry: false });
+}
