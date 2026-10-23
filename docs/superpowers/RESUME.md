@@ -170,6 +170,16 @@ These were learned while building P4a and still bear on the next phase. The prov
 - A harness that cannot use a chosen environment is refused at the point of choosing, at both the hire and the patch door, and also when a harness change would strand an agent in an environment its new harness cannot use. The web filters on the same matrix, so the refusal is a backstop rather than the operator's first hint.
 - Nothing in this repo imports from `"vitest"`: both packages set `globals: true` with `vitest/globals` in tsconfig, and all 119 test files use bare globals.
 
+## After any merge that touches a migration
+
+Run `pnpm db:migrate` against the development database and then create a company through the wizard and watch
+its first run finish, before reporting. The automated gate cannot catch a running server ahead of its database:
+every test database is migrated before its suite starts. On 2026-10-23 the P7 and P4b migrations had merged while
+the dev API ran, the dev server restarts on code changes without the CLI's migrate step, and a new company's first
+task failed three times with `environment_unavailable` until the operator found it. The server now migrates at
+boot under an advisory lock (`apps/server/src/db/migrate-on-boot.ts`), so the schema cannot fall behind the code
+again; the by-hand first-run walk stays, because it is the check that finds what the gate cannot.
+
 ## Order of work
 
 1. ~~Write the P5a plan, review it, execute it task by task.~~ Done.
