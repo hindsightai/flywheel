@@ -42,6 +42,12 @@ A list row is 36px: a 16px glyph, 13px text, 12px metadata, 12px side padding. A
 columns compared; a list is for things that are opened. A page's toolbar is one `Toolbar` row: search, view
 segment, filter, sort, group.
 
+A board card is the row turned sideways and nothing more: identifier, a two-line title, the waiting or blocked
+pill when there is one, the assignee's mark. No priority, no sentence, no time. Columns are a fixed 260px with the
+status glyph and colour in a sticky header, a faint wash of the same colour on the body, ten cards then "Show 10
+more"; an empty lane folds to a rail. The board scrolls inside a bounded area so the headers stay and the scrollbar
+is reachable.
+
 ## Shell
 
 The sidebar is the company's home: its mark and name at the top, ten entries in three groups, the viewer's recent
