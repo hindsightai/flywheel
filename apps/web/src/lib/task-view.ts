@@ -68,3 +68,28 @@ export function dayBucket(iso: string, now: Date = new Date()): "today" | "yeste
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+/** P9b: the board. A column shows this many cards before "Show N more". */
+export const BOARD_PAGE = 10;
+
+/**
+ * Which lanes the board folds into rails. `warm` keeps only the columns that wait on a person (In review, Blocked)
+ * open and folds the rest; `all` folds only columns with nothing in them. Remembered per viewer like the view.
+ */
+export type BoardLanes = "all" | "warm";
+export const BOARD_LANES_KEY = "hos-tasks-board-lanes";
+export const WARM_STATUSES: readonly TaskStatus[] = ["in_review", "blocked"];
+
+export function readBoardLanes(): BoardLanes {
+  try {
+    return localStorage.getItem(BOARD_LANES_KEY) === "warm" ? "warm" : "all";
+  } catch {
+    return "all";
+  }
+}
+
+export function writeBoardLanes(lanes: BoardLanes): void {
+  try {
+    localStorage.setItem(BOARD_LANES_KEY, lanes);
+  } catch {}
+}

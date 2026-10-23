@@ -11,7 +11,7 @@ import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import type { TaskFilters } from "@/lib/api/tasks";
-import { quickViewStatuses, readTasksView, TASKS_QUICK_VIEWS, writeTasksView, type TasksGroup, type TasksQuickView, type TasksSort, type TasksView } from "@/lib/task-view";
+import { quickViewStatuses, readBoardLanes, readTasksView, TASKS_QUICK_VIEWS, writeBoardLanes, writeTasksView, type BoardLanes, type TasksGroup, type TasksQuickView, type TasksSort, type TasksView } from "@/lib/task-view";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { TaskListView } from "@/components/task-list-view";
@@ -30,6 +30,7 @@ export function TasksPage() {
   const requested = search?.get("view") ?? null;
   const quick: TasksQuickView = TASKS_QUICK_VIEWS.includes(requested as TasksQuickView) ? (requested as TasksQuickView) : "all";
   const [view, setView] = useState<TasksView>("list");
+  const [lanes, setLanes] = useState<BoardLanes>("all");
   const [sort, setSort] = useState<TasksSort>("updated");
   const [group, setGroup] = useState<TasksGroup>("day");
   const [extra, setExtra] = useState<TaskFilters>({});
@@ -42,11 +43,16 @@ export function TasksPage() {
   // Read after mount: the server cannot know the viewer's preference.
   useEffect(() => {
     setView(readTasksView());
+    setLanes(readBoardLanes());
   }, []);
 
   const changeView = (next: TasksView) => {
     setView(next);
     writeTasksView(next);
+  };
+  const changeLanes = (next: BoardLanes) => {
+    setLanes(next);
+    writeBoardLanes(next);
   };
 
   const fixed = quickViewStatuses(quick);
@@ -100,13 +106,15 @@ export function TasksPage() {
         onSort={setSort}
         group={group}
         onGroup={setGroup}
+        lanes={lanes}
+        onLanes={changeLanes}
         agents={agents.data ?? []}
         person={me.data?.user ?? null}
         projects={projects.data ?? []}
         goals={goals.data ?? []}
         statusesFixed={fixed !== undefined}
       />
-      <TaskListView companyId={company.id} slug={company.slug} filters={filters} view={view} sort={sort} group={quick === "recent" ? "day" : group} empty={empty} />
+      <TaskListView companyId={company.id} slug={company.slug} filters={filters} view={view} sort={sort} group={quick === "recent" ? "day" : group} lanes={lanes} empty={empty} />
       <NewTaskDialog open={createOpen} onOpenChange={setCreateOpen} companyId={company.id} />
     </PageContainer>
   );

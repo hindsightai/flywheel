@@ -5,7 +5,7 @@ import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
 import { flattenTasks, useTasks, type TaskFilters } from "@/lib/api/tasks";
-import { sortTasks, type TasksGroup, type TasksSort, type TasksView } from "@/lib/task-view";
+import { sortTasks, type BoardLanes, type TasksGroup, type TasksSort, type TasksView } from "@/lib/task-view";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
@@ -27,6 +27,7 @@ export function TaskListView({
   view = "list",
   sort = "updated",
   group = "day",
+  lanes = "all",
   empty,
 }: {
   companyId: string;
@@ -35,6 +36,7 @@ export function TaskListView({
   view?: TasksView | undefined;
   sort?: TasksSort | undefined;
   group?: TasksGroup | undefined;
+  lanes?: BoardLanes | undefined;
   empty: TaskListEmpty;
 }) {
   const t = useTranslations("tasks");
@@ -48,7 +50,7 @@ export function TaskListView({
   return (
     <div className="flex flex-col gap-3">
       {view === "board" ? (
-        <TaskBoard tasks={items} slug={slug} companyId={companyId} />
+        <TaskBoard tasks={items} slug={slug} companyId={companyId} lanes={lanes} />
       ) : view === "tree" ? (
         <TaskTree tasks={items} slug={slug} companyId={companyId} />
       ) : (

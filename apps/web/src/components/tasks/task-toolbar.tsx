@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUpDown, Check, Layers, List, ListFilter, ListTree, SquareKanban } from "lucide-react";
+import { ArrowUpDown, Check, Layers, List, ListFilter, ListTree, PanelLeftClose, PanelLeftOpen, SquareKanban } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { TaskStatus, type Agent, type Goal, type Project, type User } from "@hindsight-os/shared";
 import {
@@ -23,7 +23,7 @@ import {
   Toolbar,
 } from "@hindsight-os/ui";
 import type { TaskFilters } from "@/lib/api/tasks";
-import type { TasksGroup, TasksSort, TasksView } from "@/lib/task-view";
+import type { BoardLanes, TasksGroup, TasksSort, TasksView } from "@/lib/task-view";
 import { ActorSelect } from "@/components/actor-select";
 
 const ANY = "any";
@@ -47,6 +47,9 @@ export interface TaskToolbarProps {
   onSort: (sort: TasksSort) => void;
   group: TasksGroup;
   onGroup: (group: TasksGroup) => void;
+  /** P9b: on the board, whether the quiet lanes are folded. */
+  lanes?: BoardLanes | undefined;
+  onLanes?: ((lanes: BoardLanes) => void) | undefined;
   agents: Agent[];
   person: User | null;
   projects: Project[];
@@ -59,7 +62,7 @@ export interface TaskToolbarProps {
  * P9 W4: one row above the list. Search applies on Enter so each keystroke is not a request; the view is a segment;
  * the four filters that used to sit inline live behind one button with a count; sort and group are menus.
  */
-export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, agents, person, projects, goals, statusesFixed = false }: TaskToolbarProps) {
+export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, lanes = "all", onLanes, agents, person, projects, goals, statusesFixed = false }: TaskToolbarProps) {
   const t = useTranslations("tasks");
   const ts = useTranslations("tasks.status");
   const [q, setQ] = useState(filters.q ?? "");
@@ -179,6 +182,11 @@ export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, gr
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      {view === "board" && onLanes ? (
+        <Toolbar.Button aria-label={lanes === "warm" ? t("board.expandLanes") : t("board.collapseLanes")} hint={lanes === "warm" ? t("board.expandLanes") : t("board.collapseLanes")} aria-pressed={lanes === "warm"} active={lanes === "warm"} onClick={() => onLanes(lanes === "warm" ? "all" : "warm")}>
+          {lanes === "warm" ? <PanelLeftOpen /> : <PanelLeftClose />}
+        </Toolbar.Button>
+      ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Toolbar.Button aria-label={t("group.label")} hint={t("group.label")} disabled={view !== "list"}>

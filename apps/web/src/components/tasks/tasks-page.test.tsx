@@ -157,12 +157,30 @@ describe("TasksPage", () => {
     expect(within(rowOf("ACME-2")).queryByText("Waiting")).toBeNull();
   });
 
-  it("puts the reason sentence on the board card", async () => {
+  /** P9b: the card is the row turned sideways — the pill, not the sentence; the sentence is the card's title and on the task. */
+  it("puts the pill on the board card, the sentence in its title, and folds the empty lanes", async () => {
     window.localStorage.setItem("hos-tasks-view", "board");
     mockFetch(routes([task({ blockedReason: blocked("slot_full", { agent: "Wren Ito" }) })]));
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
-    expect(within(todo).getByRole("status")).toHaveTextContent("Wren Ito is busy with another task; this one is queued behind it.");
-    expect(screen.getByRole("region", { name: "Blocked" })).toBeInTheDocument();
+    const card = within(todo).getByRole("link", { name: /ACME-1/ });
+    expect(within(card).getByText("Waiting")).toBeInTheDocument();
+    expect(card).toHaveAttribute("title", "Wren Ito is busy with another task; this one is queued behind it.");
+    expect(within(todo).queryByText(/is busy with another task/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Blocked" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Blocked: 0" })).toBeInTheDocument();
+  });
+
+  it("folds the quiet lanes from the toolbar and remembers it", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("hos-tasks-view", "board");
+    mockFetch(routes());
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("region", { name: "Todo" });
+    await user.click(screen.getByRole("button", { name: "Fold the quiet lanes" }));
+    expect(screen.queryByRole("region", { name: "Todo" })).toBeNull();
+    expect(screen.getByRole("region", { name: "In review" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("hos-tasks-board-lanes")).toBe("warm");
+    expect(screen.getByRole("button", { name: "Open every lane" })).toBeInTheDocument();
   });
 });

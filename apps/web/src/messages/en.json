@@ -838,6 +838,14 @@
         "clear_error": "Error cleared",
         "check_now": "The supervisor has been asked"
       }
+    },
+    "board": {
+      "rail": "{status}: {count}",
+      "expand": "Open {status}",
+      "showMore": "Show {count} more",
+      "showing": "Showing {shown} of {total}",
+      "collapseLanes": "Fold the quiet lanes",
+      "expandLanes": "Open every lane"
     }
   },
   "task": {

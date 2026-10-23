@@ -187,6 +187,17 @@ export function usePatchTask(companyId: string, taskId: string) {
 }
 
 /** Evicts both cached details (and the thread under the id key) before the invalidation so nothing refetches the deleted task. */
+/** P9b: a card dragged to another column. One mutation for the whole board, keyed by the task it moves. */
+export function useMoveTask(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ taskId, status }: { taskId: string; status: TaskStatus }) => patchTask(companyId, taskId, { status }),
+    onSuccess: () => void invalidateCompany(queryClient, companyId),
+    onError: (err) => toastError(err),
+  });
+}
+
 export function useDeleteTask(companyId: string, taskId: string, identifier: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
