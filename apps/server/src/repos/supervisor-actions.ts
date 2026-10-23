@@ -15,6 +15,7 @@ export const toSupervisorAction = (row: SupervisorActionRow): SupervisorAction =
   action: row.action as SupervisorActionKind,
   code: row.code as BlockedReasonCode,
   params: row.params as BlockedReasonParams,
+  findingId: row.findingId ?? null,
   createdAt: row.createdAt.toISOString(),
 });
 

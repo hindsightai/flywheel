@@ -1047,6 +1047,8 @@ export const supervisorActions = hos.table(
     /** The blocked-reason code the task now carries and the params its sentence needs; the web renders them, nothing is stored as prose. */
     code: text("code").notNull(),
     params: jsonb("params").$type<Record<string, string | number>>().notNull().default(sql`'{}'::jsonb`),
+    /** P7: the supervisor agent's finding this act belongs to, when it made one. */
+    findingId: uuid("finding_id"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4750,3 +4752,52 @@ export const browserSettings = hos.table("browser_settings", {
   maxCostUsd: text("max_cost_usd"),
   updatedAt: updatedAt(),
 });
+
+// ---- P7: the supervisor agent ----
+
+/**
+ * What the supervisor agent may do on its own, per company. Defaults are permissive about reading and about the
+ * reversible acts, and forbid the one that spends money until the operator sets a percent.
+ */
+export const supervisorLimits = hos.table("supervisor_limits", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  mayReassign: boolean("may_reassign").notNull().default(true),
+  mayWakeWithInstructions: boolean("may_wake_with_instructions").notNull().default(true),
+  mayPauseAgents: boolean("may_pause_agents").notNull().default(true),
+  mayCancelRuns: boolean("may_cancel_runs").notNull().default(true),
+  mayForceRelease: boolean("may_force_release").notNull().default(true),
+  maxBudgetRaisePercent: integer("max_budget_raise_percent").notNull().default(0),
+  maxRunsPerHour: integer("max_runs_per_hour").notNull().default(4),
+  pageAfterMinutes: integer("page_after_minutes").notNull().default(30),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * One sentence the supervisor wrote about one thing: what is wrong and, when it fixed it, what it did. The words
+ * are the agent's, stored as such (as `agent_blocked` carries an agent's own sentence); the task's blocker renders them.
+ */
+export const supervisorFindings = hos.table(
+  "supervisor_findings",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    supervisorAgentId: uuid("supervisor_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    runId: uuid("run_id"),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    subjectAgentId: uuid("subject_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    summary: text("summary").notNull(),
+    cause: text("cause"),
+    severity: text("severity").notNull().default("stuck"),
+    resolution: text("resolution"),
+    resolvedByActionId: uuid("resolved_by_action_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("supervisor_findings_severity", sql`${t.severity} in ('info', 'stuck', 'wrong')`),
+    index("supervisor_findings_company_recent_idx").on(t.companyId, t.createdAt),
+    index("supervisor_findings_task_idx").on(t.taskId),
+  ],
+);
+

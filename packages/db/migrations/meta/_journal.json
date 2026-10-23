@@ -337,6 +337,13 @@
       "when": 1792727437313,
       "tag": "0047_supervisor_enums",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1792728307529,
+      "tag": "0048_supervision",
+      "breakpoints": true
     }
   ]
 }
