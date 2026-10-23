@@ -552,7 +552,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   pluginRef.current = pluginsService;
   /** P6b W14: a company as a bundle. Reads through the services that own each entity, so it carries exactly what they say. */
   const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, goals, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
-  const overview = createOverviewService({ db: deps.db, inbox });
+  const overview = createOverviewService({ db: deps.db, inbox, runs, costs, approvals, budgets });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });

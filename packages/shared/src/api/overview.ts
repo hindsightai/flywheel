@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentStatus } from "./agents";
+import { LiveRun } from "./runtime";
 import { TaskActivity, TaskStatus, TaskSummary } from "./tasks";
 
 /** One activity row with the task it belongs to, so the overview feed needs no second query. */
@@ -16,8 +17,39 @@ export const Overview = z
     /** The current user's inbox size. */
     awaitingYou: Count,
     recentActivity: z.array(ActivityFeedItem),
+    /** P9 W3: the sub-lines under the tiles and the strip of who did what. */
+    running: Count,
+    errored: Count,
+    pendingApprovals: Count,
+    spendMonthCents: Count,
+    /** The company's own monthly policy, or null when it has none ("Unlimited"). */
+    budgetMonthCents: Count.nullable(),
+    /** The latest runs, live first, with who ran them and on what. */
+    recentRuns: z.array(LiveRun),
+    /** How many runs the company had in the last seven days beyond the ones above. */
+    moreRuns: Count,
   })
   .meta({ id: "Overview" });
 export type Overview = z.infer<typeof Overview>;
 
 export const OVERVIEW_ACTIVITY_LIMIT = 20;
+
+/** P9 W3: one bucket per calendar day (UTC), oldest first. Tasks are bucketed by the day they were created and segmented by where they are now. */
+export const OverviewSeriesDay = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    runs: z.object({ completed: Count, failed: Count, cancelled: Count }),
+    tasks: z.record(TaskStatus, Count),
+    /** completed / (completed + failed) for the day, or null when nothing finished. */
+    successRate: z.number().min(0).max(1).nullable(),
+  })
+  .meta({ id: "OverviewSeriesDay" });
+export type OverviewSeriesDay = z.infer<typeof OverviewSeriesDay>;
+
+export const OverviewSeries = z.object({ days: z.array(OverviewSeriesDay) }).meta({ id: "OverviewSeries" });
+export type OverviewSeries = z.infer<typeof OverviewSeries>;
+
+export const OverviewSeriesQuery = z.object({ days: z.coerce.number().int().min(1).max(90).default(14) });
+export type OverviewSeriesQuery = z.infer<typeof OverviewSeriesQuery>;
+
+export const OVERVIEW_RECENT_RUNS = 4;

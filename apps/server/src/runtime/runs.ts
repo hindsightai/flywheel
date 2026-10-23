@@ -380,6 +380,13 @@ export function createRunService(deps: RunServiceDeps) {
       return { items: await withBilling(page), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
+    /** P9 W3: the latest runs whatever their state, live first, with who and on what — the dashboard strip. */
+    async recent(companyId: string, limit: number): Promise<LiveRuns> {
+      const rows = await repo.listRecentRunsWithContext(db, companyId, limit);
+      const billed = await withBilling(rows.map((r) => r.run));
+      return { items: rows.map((r, i) => ({ run: billed[i]!, agent: { id: r.agent.id, name: r.agent.name, slug: r.agent.slug }, task: r.task ? toTaskSummary(r.task) : null })) };
+    },
+
     async live(companyId: string, limit = 50): Promise<LiveRuns> {
       const rows = await repo.listLiveRuns(db, companyId, limit);
       const billed = await withBilling(rows.map((r) => r.run));

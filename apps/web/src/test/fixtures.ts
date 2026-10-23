@@ -38,6 +38,7 @@ import type {
   OnboardingResult,
   OrgChart,
   Overview,
+  OverviewSeries,
   Project,
   Run,
   RunEvent,
@@ -445,7 +446,26 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
       { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
       { activity: activity(), task: taskSummary(task()) },
     ],
+    running: 1,
+    errored: 0,
+    pendingApprovals: 1,
+    spendMonthCents: 1234,
+    budgetMonthCents: null,
+    recentRuns: [liveRunItem(), { run: run(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "done" })) }],
+    moreRuns: 7,
     ...overrides,
+  };
+}
+
+/** Three days, the last one busy. */
+export function overviewSeries(): OverviewSeries {
+  const zero = { triage: 0, backlog: 0, todo: 0, in_progress: 0, in_review: 0, blocked: 0, done: 0, cancelled: 0 };
+  return {
+    days: [
+      { date: "2026-10-21", runs: { completed: 2, failed: 1, cancelled: 0 }, tasks: { ...zero, done: 1 }, successRate: 2 / 3 },
+      { date: "2026-10-22", runs: { completed: 0, failed: 0, cancelled: 0 }, tasks: zero, successRate: null },
+      { date: "2026-10-23", runs: { completed: 4, failed: 0, cancelled: 1 }, tasks: { ...zero, todo: 2, in_progress: 1 }, successRate: 1 },
+    ],
   };
 }
 

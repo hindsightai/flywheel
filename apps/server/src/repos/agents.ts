@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import type { Agent, AgentHarness, AgentPermissions, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
@@ -129,6 +129,12 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
     .where(and(eq(agents.companyId, companyId), eq(agents.reportsToAgentId, fromManagerId)))
     .returning({ id: agents.id });
   return rows.length;
+}
+
+/** Agents whose last run left an error they have not cleared. */
+export async function countAgentsInError(db: Executor, companyId: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(agents).where(and(eq(agents.companyId, companyId), isNotNull(agents.lastError)));
+  return row?.n ?? 0;
 }
 
 export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
