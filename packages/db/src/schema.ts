@@ -4606,3 +4606,103 @@ export const publicMcpFileTickets = hos.table(
   },
   (t) => [check("public_mcp_file_tickets_kind", sql`${t.kind} in ('upload', 'download')`), index("public_mcp_file_tickets_expiry_idx").on(t.expiresAt)],
 );
+
+// ---- Browsers: a browser an agent drives on a task, which a person can watch and take over ----
+
+/**
+ * One browser conversation an agent owns on a task, with one provider. The provider's own ids are kept so
+ * every later question (is it still open, what did it cost, where is the live view) is asked of the
+ * provider by them; nothing here is a credential or a viewer address.
+ */
+export const browserSessions = hos.table(
+  "browser_sessions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => toolConnections.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    providerSessionId: text("provider_session_id"),
+    status: text("status").notNull().default("starting"),
+    /** `cancel` stops the run and keeps the browser; `end` closes it. Null means nobody has asked. */
+    stopRequested: text("stop_requested"),
+    idleDeadline: tz("idle_deadline"),
+    keepOpen: boolean("keep_open").notNull().default(false),
+    error: text("error"),
+    nextPollAt: tz("next_poll_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("browser_sessions_status", sql`${t.status} in ('starting', 'running', 'idle', 'stopping', 'closed', 'failed')`),
+    check("browser_sessions_provider", sql`${t.provider} in ('browser_use_cloud', 'self_hosted')`),
+    index("browser_sessions_task_idx").on(t.companyId, t.taskId),
+    index("browser_sessions_poll_idx").on(t.nextPollAt),
+    uniqueIndex("browser_sessions_provider_uq").on(t.providerSessionId),
+  ],
+);
+
+/** One piece of browsing the agent asked for, in one session; its cost is accounted as it is learned. */
+export const browserRuns = hos.table(
+  "browser_runs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => browserSessions.id, { onDelete: "cascade" }),
+    /** The agent run that asked; the one that is kept alive while the browser works. */
+    runId: uuid("run_id"),
+    /** The agent's own idempotency key, so a retried tool call does not start a second paid run. */
+    requestKey: text("request_key"),
+    providerRunId: text("provider_run_id"),
+    status: text("status").notNull().default("creating"),
+    eventCursor: integer("event_cursor").notNull().default(0),
+    accountedCents: integer("accounted_cents").notNull().default(0),
+    progress: text("progress"),
+    result: text("result"),
+    createdAt: createdAt(),
+    finishedAt: tz("finished_at"),
+  },
+  (t) => [
+    check("browser_runs_status", sql`${t.status} in ('creating', 'queued', 'running', 'completed', 'failed', 'cancelled')`),
+    uniqueIndex("browser_runs_request_uq").on(t.sessionId, t.requestKey),
+    uniqueIndex("browser_runs_provider_uq").on(t.providerRunId),
+    index("browser_runs_session_idx").on(t.sessionId, t.createdAt),
+  ],
+);
+
+/** A browser the provider opened for a session: what the live view and the viewport address. */
+export const browserInstances = hos.table(
+  "browser_instances",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => browserSessions.id, { onDelete: "cascade" }),
+    providerBrowserId: text("provider_browser_id").notNull(),
+    status: text("status").notNull().default("active"),
+    expiresAt: tz("expires_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("browser_instances_provider_uq").on(t.providerBrowserId), index("browser_instances_session_idx").on(t.sessionId)],
+);
+
+/** Per-connection settings: which saved profiles an agent may open, and the most one run may cost. */
+export const browserSettings = hos.table("browser_settings", {
+  connectionId: uuid("connection_id")
+    .primaryKey()
+    .references(() => toolConnections.id, { onDelete: "cascade" }),
+  companyId: companyId(),
+  allowedProfileIds: jsonb("allowed_profile_ids").$type<string[]>().notNull().default([]),
+  maxCostUsd: text("max_cost_usd"),
+  updatedAt: updatedAt(),
+});

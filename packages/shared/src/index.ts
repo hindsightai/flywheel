@@ -18,6 +18,7 @@ export * from "./api/cases";
 export * from "./api/skills";
 export * from "./api/plugins";
 export * from "./api/portability";
+export * from "./api/browsers";
 export * from "./api/annotations";
 export * from "./api/routines";
 export * from "./api/attention";

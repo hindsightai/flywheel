@@ -22,6 +22,7 @@ import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { DeleteTaskButton } from "@/components/tasks/delete-task-button";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
+import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
 import { TaskPropertiesPane } from "@/components/tasks/task-properties-pane";
 import { TaskThread } from "@/components/tasks/task-thread";
@@ -118,6 +119,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <TabsTrigger value="documents">{t("tabDocuments")}</TabsTrigger>
               {/* A file is not a document: one is bytes somebody uploaded, the other is text with revisions. */}
               <TabsTrigger value="files">{t("tabFiles")}</TabsTrigger>
+              {/* The browser an agent is driving for this task, live, with the person able to take over. */}
+              <TabsTrigger value="browser">{t("tabBrowser")}</TabsTrigger>
             </TabsList>
             <TabsContent value="thread">
               <TaskThread companyId={companyId} task={task} />
@@ -127,6 +130,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             </TabsContent>
             <TabsContent value="files">
               <TaskAttachments companyId={companyId} taskId={task.id} />
+            </TabsContent>
+            <TabsContent value="browser">
+              <TaskBrowserPanel companyId={companyId} taskId={task.id} />
             </TabsContent>
           </Tabs>
           {/*

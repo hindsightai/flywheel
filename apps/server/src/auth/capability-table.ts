@@ -138,6 +138,10 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PUT", "tasks/{id}/labels", "tasks:write"],
   ["POST", "assets", "tasks:write"],
   ["POST", "tasks/{id}/attachments", "tasks:write"],
+  // Browsers: watching is reading; a presence ping keeps a browser open and starts nothing; the three controls act on the task.
+  ["POST", "tasks/{id}/browsers/{browserId}/presence", "company:read"],
+  ["POST", "tasks/{id}/browsers/{browserId}/control", "tasks:write"],
+  ["POST", "tasks/{id}/browsers/{browserId}/viewport", "tasks:write"],
   ["DELETE", "tasks/{id}/attachments/{attachmentId}", "tasks:write"],
   ["POST", "folders", "tasks:write"],
   ["PATCH", "folders/{id}", "tasks:write"],
@@ -309,6 +313,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tool-connections/{id}/grants/{grantId}/delegations", "tools:configure"],
   ["DELETE", "tool-connections/{id}/grants/{grantId}/delegations/{delegationId}", "tools:configure"],
   ["POST", "tool-connections/{id}/health-check", "tools:configure"],
+  ["PUT", "tool-connections/{id}/browser-settings", "tools:configure"],
   ["POST", "tool-gateways", "tools:configure"],
   ["DELETE", "tool-gateways/{id}", "tools:configure"],
   ["PATCH", "tool-gateways/{id}", "tools:configure"],
