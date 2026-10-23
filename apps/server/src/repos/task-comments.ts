@@ -43,6 +43,11 @@ export async function insertComment(db: Executor, row: NewCommentRow): Promise<C
  * asserts an edit is not older than its original failed twice on that, seven and fourteen milliseconds out, and
  * was read as flake both times. A timestamp that is compared against another must come from whatever stamped it.
  */
+export async function findComment(db: Executor, companyId: string, id: string): Promise<CommentRow | null> {
+  const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
+  return row ?? null;
+}
+
 export async function updateCommentBody(db: Executor, companyId: string, id: string, body: string): Promise<CommentRow | null> {
   const now = sql`now()`;
   const [row] = await db
