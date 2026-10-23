@@ -103,6 +103,12 @@ export function ActivityLine({ activity, companyId, projectKeys }: { activity: T
       break;
     }
     case "tool_call": {
+      // A browser event rides the tool_call kind with `browser: true`; it is named in words, not by a tool.
+      if (activity.data.browser === true) {
+        const event = asString(activity.data.event);
+        detail = event ? <span className="text-foreground">{t(`browserEvent.${event}` as never)}</span> : null;
+        break;
+      }
       const tool = asString(activity.data.toolName);
       detail = tool ? <span className="font-mono text-foreground">{tool}</span> : null;
       break;

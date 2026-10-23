@@ -79,3 +79,14 @@ export const BrowserSettings = z
   .object({ allowedProfileIds: z.array(z.string().min(1).max(200)).max(100).default([]), maxCostUsd: z.number().positive().finite().nullable().default(null) })
   .meta({ id: "BrowserSettings" });
 export type BrowserSettings = z.infer<typeof BrowserSettings>;
+
+/** What a person does in a self-hosted browser's live view, replayed by the server with its own mouse and keyboard. */
+export const BrowserInputEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("mouse"), kind: z.enum(["down", "up", "move"]), x: z.number().finite(), y: z.number().finite(), button: z.enum(["left", "right", "middle"]).optional(), clickCount: z.number().int().min(1).max(3).optional() }),
+  z.object({ type: z.literal("wheel"), x: z.number().finite(), y: z.number().finite(), deltaX: z.number().finite(), deltaY: z.number().finite() }),
+  z.object({ type: z.literal("key"), kind: z.enum(["down", "up"]), key: z.string().min(1).max(32), code: z.string().max(32), modifiers: z.number().int().min(0).max(15).optional() }),
+  z.object({ type: z.literal("text"), text: z.string().min(1).max(4000) }),
+]);
+export type BrowserInputEvent = z.infer<typeof BrowserInputEvent>;
+export const BrowserInputBatch = z.object({ events: z.array(BrowserInputEvent).min(1).max(200) }).meta({ id: "BrowserInputBatch" });
+export type BrowserInputBatch = z.infer<typeof BrowserInputBatch>;

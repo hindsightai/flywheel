@@ -8,20 +8,29 @@ import { useBrowserProfiles, useBrowserSettings, useSaveBrowserSettings } from "
 import { ErrorState } from "@/components/error-state";
 
 export const BROWSER_USE_URL_PREFIX = "https://api.browser-use.com";
-export const isBrowserConnection = (connection: { config: Record<string, unknown> }) => String(connection.config.url ?? "").startsWith(BROWSER_USE_URL_PREFIX);
+export const LOCAL_BROWSER_URL = "hindsight://browser";
+/** Which kind of browser connection this is, or null for an ordinary one. Mirrors the server's own reading of the address. */
+export function browserProviderOf(connection: { config: Record<string, unknown> }): "browser_use_cloud" | "self_hosted" | null {
+  const url = String(connection.config.url ?? "");
+  if (url.startsWith(BROWSER_USE_URL_PREFIX)) return "browser_use_cloud";
+  if (url === LOCAL_BROWSER_URL) return "self_hosted";
+  return null;
+}
+export const isBrowserConnection = (connection: { config: Record<string, unknown> }) => browserProviderOf(connection) !== null;
 
 /**
  * What a hosted-browser connection adds to the detail page: which saved profiles (persisting logins) an agent
  * may open, and the most one run may cost. The profiles are read from the provider with the connection's own
  * key; only their names are shown, never what is in them.
  */
-export function BrowserSettingsSection({ companyId, connectionId }: { companyId: string; connectionId: string }) {
+export function BrowserSettingsSection({ companyId, connectionId, provider }: { companyId: string; connectionId: string; provider: "browser_use_cloud" | "self_hosted" }) {
   const t = useTranslations("browsers.settings");
   const settings = useBrowserSettings(companyId, connectionId);
   const profiles = useBrowserProfiles(companyId, connectionId);
   const save = useSaveBrowserSettings(companyId, connectionId);
   const [allowed, setAllowed] = useState<string[]>([]);
   const [maxCost, setMaxCost] = useState("");
+  const [newProfile, setNewProfile] = useState("");
 
   useEffect(() => {
     if (!settings.data) return;
@@ -39,7 +48,7 @@ export function BrowserSettingsSection({ companyId, connectionId }: { companyId:
     <section className="flex flex-col gap-3" data-testid="browser-settings">
       <div>
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("heading")}</h2>
-        <p className="text-[12px] text-muted-foreground">{t("subtitle")}</p>
+        <p className="text-[12px] text-muted-foreground">{provider === "self_hosted" ? t("subtitleLocal") : t("subtitle")}</p>
       </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-[13px] font-medium">{t("profiles")}</legend>
@@ -48,7 +57,7 @@ export function BrowserSettingsSection({ companyId, connectionId }: { companyId:
         ) : profiles.error ? (
           <p className="text-[12px] text-danger">{t("profilesUnavailable")}</p>
         ) : rows.length === 0 ? (
-          <p className="text-[12px] text-muted-foreground">{t("profilesNone")}</p>
+          <p className="text-[12px] text-muted-foreground">{provider === "self_hosted" ? t("profilesNoneLocal") : t("profilesNone")}</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {rows.map((profile) => (
@@ -59,12 +68,33 @@ export function BrowserSettingsSection({ companyId, connectionId }: { companyId:
             ))}
           </ul>
         )}
+        {provider === "self_hosted" ? (
+          <div className="flex max-w-[360px] items-end gap-2">
+            <div className="flex flex-1 flex-col gap-1">
+              <Label htmlFor="browser-new-profile">{t("newProfile")}</Label>
+              <Input id="browser-new-profile" value={newProfile} placeholder={t("newProfilePlaceholder")} onChange={(event) => setNewProfile(event.target.value)} />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!/^[A-Za-z0-9_-]{1,64}$/.test(newProfile)}
+              onClick={() => {
+                setAllowed((prev) => (prev.includes(newProfile) ? prev : [...prev, newProfile]));
+                setNewProfile("");
+              }}
+            >
+              {t("addProfile")}
+            </Button>
+          </div>
+        ) : null}
       </fieldset>
+      {provider === "self_hosted" ? null : (
       <div className="flex max-w-[280px] flex-col gap-1">
         <Label htmlFor="browser-max-cost">{t("maxCost")}</Label>
         <Input id="browser-max-cost" type="number" min="0.01" step="0.01" inputMode="decimal" value={maxCost} placeholder={t("maxCostNone")} onChange={(event) => setMaxCost(event.target.value)} />
         <p className="text-[12px] text-muted-foreground">{t("maxCostHint")}</p>
       </div>
+      )}
       <div>
         <Button
           size="sm"

@@ -13,6 +13,9 @@ import { pluginRoutes } from "./routes/plugins";
 import { portabilityRoutes } from "./routes/portability";
 import { browserRoutes } from "./routes/browsers";
 import { createBrowserService, type BrowserServiceDeps } from "./services/browsers";
+import { createLocalBrowserHost, type LocalBrowserHost } from "./services/browser-local";
+import { connectCdp } from "./services/cdp";
+import { createChromiumLauncher, findChromium } from "./services/chromium";
 import type { ToolConnectionRow } from "./repos/tool-connections";
 import { createPortabilityService } from "./services/portability";
 import { createConnectorDirectService } from "./services/connector-direct";
@@ -185,6 +188,8 @@ export type AppDeps = HealthDeps & {
   /** Browsers: how requests reach Browser Use Cloud; a suite is the provider. Defaults to `fetch`. */
   browserRequest?: BrowserServiceDeps["request"] | undefined;
   browserCdp?: BrowserServiceDeps["cdp"];
+  /** Browsers part 2: the Chromium host; a suite hands in one over a fake launcher. Omitted: found on this machine, or absent. */
+  browserLocal?: LocalBrowserHost | null | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -355,7 +360,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp });
+  const browserDataDir = config.instanceDir ?? join(tmpdir(), "hindsight-os");
+  const chromium = deps.browserLocal === undefined ? findChromium(process.env, browserDataDir) : null;
+  const browserLocal = deps.browserLocal === undefined ? (chromium ? createLocalBrowserHost({ log: deps.log, launch: createChromiumLauncher(chromium), connect: connectCdp, dataDir: browserDataDir }) : null) : deps.browserLocal;
+  if (deps.browserLocal === undefined) deps.log.info(chromium ? "self-hosted browser available" : "no Chromium found; the self-hosted browser connection will say so", chromium ? { chromium } : {});
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*

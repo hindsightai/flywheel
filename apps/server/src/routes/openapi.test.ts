@@ -329,7 +329,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks/{id}/blockers",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/control",
+      "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/input",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence",
+      "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewer",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport",
       "/api/v1/companies/{companyId}/tasks/{id}/comments",
@@ -519,6 +521,7 @@ describe("OpenAPI document", () => {
       "BoardApiKey",
       "BoardApiKeyList",
       "BrowserControl",
+      "BrowserInputBatch",
       "BrowserProfile",
       "BrowserProfileList",
       "BrowserSettings",
@@ -1033,7 +1036,7 @@ describe("OpenAPI document", () => {
       $ref: "#/components/schemas/DocumentDetail",
     });
     // The two event streams are documented as SSE, not JSON, so a generated client never tries to parse one as a body.
-    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream", "/api/v1/companies/{companyId}/events/stream", "/api/v1/companies/{companyId}/plugins/{pluginKey}/stream/{channel}"]) {
+    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream", "/api/v1/companies/{companyId}/events/stream", "/api/v1/companies/{companyId}/plugins/{pluginKey}/stream/{channel}", "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream"]) {
       expect(Object.keys(doc.paths[path].get.responses["200"].content), path).toEqual(["text/event-stream"]);
     }
   });

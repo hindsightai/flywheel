@@ -673,7 +673,15 @@
         "no_progress": "made no progress"
       },
       "unassigned": "Unassigned",
-      "none": "None"
+      "none": "None",
+      "browserEvent": {
+        "opened": "opened a browser",
+        "closed": "closed the browser",
+        "cancelled": "stopped the browser's run",
+        "kept_open": "kept the browser open",
+        "run_finished": "the browser finished its run",
+        "failed": "the browser failed"
+      }
     },
     "newDialog": {
       "heading": "Create task",
@@ -2899,7 +2907,14 @@
       "maxCostHint": "The smaller of this and what the agent asks for goes to the provider as the run's limit.",
       "maxCostInvalid": "Enter an amount above zero, or leave it empty for no cap.",
       "save": "Save browser settings",
-      "saved": "Browser settings saved."
-    }
+      "saved": "Browser settings saved.",
+      "subtitleLocal": "Which saved profiles agents may open through this connection. A profile keeps logins on this machine between browsers.",
+      "profilesNoneLocal": "No saved profiles yet. Add a name below; the first browser opened with it creates it.",
+      "newProfile": "New profile",
+      "newProfilePlaceholder": "work",
+      "addProfile": "Add"
+    },
+    "viewLost": "The live view was lost. Reconnecting…",
+    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The agent sees the page as you left it."
   }
 }
