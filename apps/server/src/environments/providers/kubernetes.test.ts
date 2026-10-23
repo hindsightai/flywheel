@@ -298,8 +298,28 @@ describe("the kubernetes provider's browser pod", () => {
     const relayCall = k.calls[4]!;
     expect(relayCall.headers.authorization).toBe(`Bearer ${minted}`);
     expect(relayCall.body).toEqual({ id: "sess-1", width: 1280, height: 800, proxyServer: "http://proxy.test:3128" });
-    expect(endpoint).toEqual({ launcher: "sandbox", wsUrl: "ws://10.1.2.3:9222/sessions/sess-1/devtools", token: "per-session-token", relayUrl: "http://10.1.2.3:9222", relaySessionId: "sess-1", portable: true });
+    // The pod's relay token is on the endpoint and nowhere else (D4): it exists only in this process until the
+    // endpoint reaches the vault, and a replica that did not make the pod ends its relay session with it.
+    expect(endpoint).toEqual({ launcher: "sandbox", wsUrl: "ws://10.1.2.3:9222/sessions/sess-1/devtools", token: "per-session-token", relayUrl: "http://10.1.2.3:9222", relaySessionId: "sess-1", relayToken: minted, portable: true });
     expect(lease).toEqual({ providerLeaseId: "hos-browser-abc", metadata: { kind: "browser", namespace: "hos", podName: "hos-browser-abc", relayUrl: "http://10.1.2.3:9222" }, expiresAt: null, remoteCwd: "/" });
+    expect(JSON.stringify(lease)).not.toContain(minted);
+  });
+
+  it("a relay that refuses the session is its own sentence with neither token in it, and the pod is deleted", async () => {
+    const k = recordedKube({
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: { metadata: { name: "hos-browser-abc" } } }],
+      "GET /api/v1/namespaces/hos/pods/hos-browser-abc": [{ body: running }],
+      "GET /healthz": [{ body: { ok: true } }],
+      "POST /sessions": [{ status: 503, text: "no browser slots free" }],
+      "DELETE /api/v1/namespaces/hos/pods/hos-browser-abc": [{ body: {} }],
+    });
+    const failure = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!(ctx(), launch).then(() => null, (err: Error) => err);
+    const minted = ((k.calls[0]!.body as { spec: { containers: Array<{ env: Array<{ value: string }> }> } }).spec.containers[0]!.env[0]!).value;
+    expect(failure?.message).toContain("503");
+    expect(failure?.message).toContain("no browser slots free");
+    expect(failure?.message).not.toContain(minted);
+    expect(failure?.message).not.toContain("sa-token-value");
+    expect(k.calls.at(-1)).toMatchObject({ method: "DELETE", url: "https://k8s.test/api/v1/namespaces/hos/pods/hos-browser-abc" });
   });
 
   it("an image that will not pull is the cluster's own sentence, and the pod is deleted rather than left Pending", async () => {

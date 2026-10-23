@@ -1,4 +1,4 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProviderLease } from "../environments/contract";
 import type { ChromiumLauncher } from "./chromium";
@@ -31,6 +31,12 @@ export interface BrowserEndpoint {
   token?: string | undefined;
   relayUrl?: string | undefined;
   relaySessionId?: string | undefined;
+  /**
+   * The relay's own bearer token, where it is minted per browser rather than configured per instance (a
+   * Kubernetes pod's). It is how a replica that did not launch the browser ends the relay session; it lives
+   * in the vault with the rest of the endpoint and is never logged, never on a row, never in a sentence.
+   */
+  relayToken?: string | undefined;
   /** true when another API replica could attach to wsUrl */
   portable: boolean;
 }
@@ -47,6 +53,8 @@ export interface BrowserLauncher {
   launch(options: BrowserLaunchOptions): Promise<LaunchedBrowser>;
   /** Rebuild a handle from a stored endpoint, for a replica that did not launch it. Absent for launchers whose endpoints are not portable. */
   reattach?(endpoint: BrowserEndpoint): LaunchedBrowser;
+  /** The kept profiles where this launcher's browsers run, by id. Absent where a launcher keeps none. */
+  profiles?(): Promise<string[]>;
 }
 
 /** Sessions' user-data-dirs are thrown away with the session; profiles' are kept, named by the profile. */
@@ -71,6 +79,14 @@ export function createLocalChromiumLauncher({ chromium, dataDir }: { chromium: C
         },
       };
     },
+    async profiles() {
+      try {
+        return (await readdir(profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+      } catch {
+        // No profile has been kept yet, so the directory is not there; that is an empty list, not a failure.
+        return [];
+      }
+    },
   };
 }
 
@@ -83,7 +99,8 @@ export type RelayFetch = (url: string, init?: RequestInit) => Promise<Response>;
 /**
  * The relay in the browser image (D1): `POST /sessions` starts a Chromium and answers where its socket is
  * reachable and the token that socket checks; `DELETE /sessions/:id` ends it. Every request carries the relay's
- * own bearer token, which is never part of an error or a log line.
+ * own bearer token, which is never part of an error or a log line. `GET /profiles` lists the profiles kept on
+ * the relay's disk, which is the only place a relay-run browser's profile can be.
  */
 export function createRelayLauncher({ url, token, fetchImpl }: { url: string; token: string; fetchImpl?: RelayFetch | undefined }): BrowserLauncher {
   const base = url.replace(/\/+$/, "");
@@ -116,6 +133,12 @@ export function createRelayLauncher({ url, token, fetchImpl }: { url: string; to
     reattach(endpoint) {
       if (!endpoint.relaySessionId) throw new Error("That browser endpoint names no relay session to attach to");
       return handle(endpoint, endpoint.relaySessionId);
+    },
+    async profiles() {
+      const res = await request(`${base}/profiles`, { method: "GET", headers: headers() });
+      if (!res.ok) throw await failure("listing its profiles", res);
+      const body = (await res.json()) as { profiles?: unknown };
+      return Array.isArray(body.profiles) ? body.profiles.filter((p): p is string => typeof p === "string") : [];
     },
   };
 }

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLogger } from "../log";
-import { createLocalChromiumLauncher } from "./browser-launcher";
+import { createLocalChromiumLauncher, type BrowserLauncher } from "./browser-launcher";
 import { createLocalBrowserHost, type LocalBrowserHost } from "./browser-local";
 import { connectCdp } from "./cdp";
 import { createChromiumLauncher, findChromium } from "./chromium";
@@ -20,13 +20,15 @@ const PAGE = `<!doctype html><title>Renewal</title><h1>Renewal</h1><label>Domain
 
 let dataDir = "";
 let host: LocalBrowserHost | null = null;
+let launcher: BrowserLauncher;
 let server: Server | null = null;
 let url = "";
 
 beforeAll(async () => {
   if (!enabled) return;
   dataDir = mkdtempSync(join(tmpdir(), "hos-chromium-live-"));
-  host = createLocalBrowserHost({ log: createLogger("error"), launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(binary!), dataDir }), connect: connectCdp, dataDir, allowPrivateUrls: true });
+  launcher = createLocalChromiumLauncher({ chromium: createChromiumLauncher(binary!), dataDir });
+  host = createLocalBrowserHost({ log: createLogger("error"), launcher, connect: connectCdp, allowPrivateUrls: true });
   server = createServer((req, res) => {
     // `/` sets a session cookie the way a sign-in would; `/whoami` shows the cookies the browser sent back.
     if (req.url === "/whoami") {
@@ -49,7 +51,7 @@ afterAll(async () => {
 
 describe.skipIf(!enabled)("a Chromium this instance runs", () => {
   it("opens a page, reads it as a tree, types and clicks by ref, screencasts, screenshots, and closes", async () => {
-    const session = await host!.open("live-1", { width: 1024, height: 700 });
+    const session = await host!.open("live-1", { width: 1024, height: 700, launcher });
     const frames: Array<{ width: number; height: number; data: string }> = [];
     const stop = session.watch((frame) => frames.push(frame));
     const page = await session.navigate(url);
@@ -84,7 +86,7 @@ describe.skipIf(!enabled)("a Chromium this instance runs", () => {
     await session.close();
     expect(host!.get("live-1")).toBeNull();
 
-    const second = await host!.open("live-2", { width: 1024, height: 700, identity: { device: { userAgent: agent, width: 1024, height: 700, timezone: "Europe/Berlin", locale: "de-DE" }, state } });
+    const second = await host!.open("live-2", { width: 1024, height: 700, launcher, identity: { device: { userAgent: agent, width: 1024, height: 700, timezone: "Europe/Berlin", locale: "de-DE" }, state } });
     const who = await second.navigate(`${origin}/whoami`);
     expect(who.title).toBe("Who");
     expect(await second.text()).toContain("cookies: sid=live-secret-7");

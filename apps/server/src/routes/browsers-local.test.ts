@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { browserSessions, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
@@ -33,11 +35,14 @@ function fakeChromium() {
     cookies: [] as Array<Record<string, unknown>>,
     /** When set, every navigation to the site lands on a sign-in page instead. */
     loginWall: false,
+    /** When set, a launch waits on it before answering: a browser that takes its time to start. */
+    holdLaunch: null as Promise<void> | null,
   };
   const launcher: BrowserLauncher = {
     kind: "local",
     async launch(options) {
       state.launches.push(options);
+      if (state.holdLaunch) await state.holdLaunch;
       return { endpoint: { launcher: "local", wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", portable: false }, kill: async () => void state.killed++ };
     },
   };
@@ -52,6 +57,7 @@ function fakeChromium() {
         const answer = (v: unknown) => v as T;
         switch (method) {
           case "Target.createTarget": return answer({ targetId: "t1" });
+          case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t1", type: "page", url: state.url }] });
           case "Target.attachToTarget": return answer({ sessionId: "s1" });
           case "Accessibility.getFullAXTree": return answer({ nodes: AX_TREE });
           case "Runtime.evaluate": {
@@ -119,6 +125,7 @@ beforeEach(async () => {
   chromium.state.url = "about:blank";
   chromium.state.cookies = [];
   chromium.state.loginWall = false;
+  chromium.state.holdLaunch = null;
   companyId = (await createCompany(ctx)).id;
   const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
@@ -212,6 +219,40 @@ describe("the agent drives it", () => {
     const gone = await call("browser_status", { sessionId });
     expect(gone.status).toBe("failed");
     expect(gone.message).toContain("That browser is closed; start a new one with browser_start");
+  });
+
+  /**
+   * The row is written before the launch, so a sweep can find it `starting` with no handle; past the grace it
+   * reads that as a process that died mid-open and closes it. A launch that was merely slow then lands on a row
+   * that is closed and a lease that is released, and neither write is allowed to undo the sweep's: the browser
+   * it made is ended, the agent is told, and nothing is left running against a row nobody will ever close.
+   */
+  it("a launch that lands after the sweep gave up on it ends what it started rather than reopening the row", async () => {
+    let release!: () => void;
+    chromium.state.holdLaunch = new Promise<void>((resolve) => (release = resolve));
+    const starting = call("browser_start", { url: "https://example.com/" });
+    const rows = () => ctx.db.select().from(browserSessions).where(eq(browserSessions.companyId, companyId));
+    // The launch is reached only after the row and its lease are written, so a held launch is a row to read.
+    while (chromium.state.launches.length === 0) await new Promise((r) => setTimeout(r, 5));
+    const [row] = await rows();
+    expect(row).toMatchObject({ status: "starting", portable: false, endpointRef: null, launcher: null });
+    expect(row!.environmentLeaseId).not.toBeNull();
+    // Well inside the grace the sweep leaves it alone.
+    await ctx.services.browsers.sweep(new Date(Date.now() + 60_000));
+    expect((await rows())[0]!.status).toBe("starting");
+    await ctx.services.browsers.sweep(new Date(Date.now() + 11 * 60_000));
+    expect((await rows())[0]).toMatchObject({ status: "closed", error: "The browser is no longer running" });
+    const [lease] = await ctx.db.select().from(environmentLeases).where(eq(environmentLeases.id, row!.environmentLeaseId!));
+    expect(lease!.status).toBe("released");
+
+    release();
+    const answer = await starting;
+    expect(answer.status).toBe("failed");
+    expect(answer.message).toContain("closed while it was starting");
+    expect(chromium.state.killed).toBe(1);
+    expect((await rows())[0]).toMatchObject({ status: "closed", error: "The browser is no longer running" });
+    expect((await ctx.db.select().from(environmentLeases).where(eq(environmentLeases.id, row!.environmentLeaseId!)))[0]!.status).toBe("released");
+    expect(await ctx.services.secrets.readValue(companyId, `BROWSER_SESSION_${row!.id.replace(/-/g, "").toUpperCase()}_ENDPOINT`)).toBeNull();
   });
 
   it("refuses an address inside the machine, a ref that is not on the page, and a profile not allowed", async () => {

@@ -7,7 +7,7 @@
 // so it depends on nothing but Node's builtins and reads its configuration from the environment.
 import { spawn as spawnChild } from "node:child_process";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -290,6 +290,13 @@ export function createRelay({
     }
     if (req.method === "POST" && url.pathname === "/sessions") {
       await createSession(req, res);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/profiles") {
+      // The profiles are directories on this relay's disk and nowhere else, so the control plane asks here.
+      // A relay that has kept none yet has no directory, and that is an empty list.
+      const entries = await readdir(join(dataDir, "profiles"), { withFileTypes: true }).catch(() => []);
+      json(res, 200, { profiles: entries.filter((e) => e.isDirectory()).map((e) => e.name).sort() });
       return;
     }
     const match = url.pathname.match(/^\/sessions\/([^/]+)$/);

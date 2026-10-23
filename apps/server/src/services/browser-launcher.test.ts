@@ -55,9 +55,10 @@ describe("a Chromium on this machine", () => {
     expect(existsSync(userDataDir)).toBe(false);
   });
 
-  it("keeps a profile's directory, named safely, across the browser's end", async () => {
+  it("keeps a profile's directory, named safely, across the browser's end, and lists it as a profile", async () => {
     const fake = fakeChromium();
     const launcher = createLocalChromiumLauncher({ chromium: fake.chromium, dataDir });
+    expect(await launcher.profiles!()).toEqual([]);
     const launched = await launcher.launch({ sessionId: "sess-2", width: 1024, height: 700, profileId: "../etc/passwd" });
     const userDataDir = join(dataDir, "browsers", "profiles", "___etc_passwd");
     expect(fake.state.launches[0]!.userDataDir).toBe(userDataDir);
@@ -65,6 +66,7 @@ describe("a Chromium on this machine", () => {
     await launched.kill();
     expect(fake.state.killed).toBe(1);
     expect(existsSync(userDataDir)).toBe(true);
+    expect(await launcher.profiles!()).toEqual(["___etc_passwd"]);
   });
 });
 
@@ -119,6 +121,17 @@ describe("the relay in the browser image", () => {
     await handle.kill();
     expect(relay.calls).toEqual([expect.objectContaining({ method: "DELETE", url: "http://browser.internal:9000/sessions/s-9", headers: { authorization: `Bearer ${TOKEN}` } })]);
     expect(() => launcher.reattach!({ launcher: "relay", wsUrl: "ws://x/", portable: true })).toThrow(/no relay session/);
+  });
+
+  it("lists the relay's profiles with the bearer, and a refusal is a sentence without the token", async () => {
+    const relay = recordedRelay({ "GET /profiles": { status: 200, body: { profiles: ["acme-twitter", "zeta-login"] } } });
+    const launcher = createRelayLauncher({ url: "http://browser.internal:9000", token: TOKEN, fetchImpl: relay.fetchImpl });
+    expect(await launcher.profiles!()).toEqual(["acme-twitter", "zeta-login"]);
+    expect(relay.calls[0]).toMatchObject({ method: "GET", url: "http://browser.internal:9000/profiles", headers: { authorization: `Bearer ${TOKEN}` } });
+    const refusing = recordedRelay({ "GET /profiles": { status: 401, text: `the relay token is missing or wrong (got ${TOKEN})` } });
+    const err = await createRelayLauncher({ url: "http://browser.internal:9000", token: TOKEN, fetchImpl: refusing.fetchImpl }).profiles!().catch((e: Error) => e);
+    expect((err as Error).message).toContain("401");
+    expect((err as Error).message).not.toContain(TOKEN);
   });
 
   it("puts the session's token on the socket address, which a local endpoint has no need of", () => {

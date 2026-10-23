@@ -16,7 +16,7 @@ import { supervisionRoutes } from "./routes/supervision";
 import { createSupervisionService } from "./services/supervision";
 import { createBrowserService, type BrowserServiceDeps } from "./services/browsers";
 import { createLocalBrowserHost, type LocalBrowserHost } from "./services/browser-local";
-import { createLocalChromiumLauncher, createRelayLauncher } from "./services/browser-launcher";
+import { createLocalChromiumLauncher, createRelayLauncher, type RelayFetch } from "./services/browser-launcher";
 import { connectCdp } from "./services/cdp";
 import { createChromiumLauncher, findChromium } from "./services/chromium";
 import type { ToolConnectionRow } from "./repos/tool-connections";
@@ -193,6 +193,8 @@ export type AppDeps = HealthDeps & {
   browserCdp?: BrowserServiceDeps["cdp"];
   /** Browsers part 2: the Chromium host; a suite hands in one over a fake launcher. Omitted: found on this machine, or absent. */
   browserLocal?: LocalBrowserHost | null | undefined;
+  /** P4b D4: how a replica reaches a relay it did not start a browser through; a suite records the calls. Defaults to `fetch`. */
+  browserRelayFetch?: RelayFetch | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -368,7 +370,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
@@ -632,10 +634,10 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
   const chromium = findChromium(process.env, dataDir);
   if (!chromium) {
     log.info("no Chromium found; the self-hosted browser connection will say so for the Local environment");
-    return createLocalBrowserHost({ log, connect: connectCdp, dataDir });
+    return createLocalBrowserHost({ log, connect: connectCdp });
   }
   log.info("self-hosted browser available", { chromium });
-  return createLocalBrowserHost({ log, launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(chromium), dataDir }), connect: connectCdp, dataDir });
+  return createLocalBrowserHost({ log, launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(chromium), dataDir }), connect: connectCdp });
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {

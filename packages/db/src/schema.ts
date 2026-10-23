@@ -4691,6 +4691,21 @@ export const browserSessions = hos.table(
     environmentLeaseId: uuid("environment_lease_id").references((): AnyPgColumn => environmentLeases.id, { onDelete: "set null" }),
     provider: text("provider").notNull(),
     providerSessionId: text("provider_session_id"),
+    /**
+     * Where a self-hosted browser's process was started (P4b D4): `local`, `relay`, `ssh` or `sandbox`. Kept after
+     * the close, for the record of where the session ran; null for a hosted browser and for rows older than it.
+     */
+    launcher: text("launcher"),
+    /**
+     * The vault key the session's endpoint is under (`BROWSER_SESSION_<hex>_ENDPOINT`), so any replica can
+     * rebuild a handle from the row alone. The endpoint's per-session token is in the vault and never here.
+     * Nulled on close, when the vault entry goes.
+     */
+    endpointRef: text("endpoint_ref"),
+    /** True when another replica could attach to the endpoint: a relay, a pod. A loopback Chromium is not. */
+    portable: boolean("portable").notNull().default(false),
+    /** How far the self-hosted session's time has been booked to the ledger (D7); null until the first minute. */
+    billedThroughAt: tz("billed_through_at"),
     status: text("status").notNull().default("starting"),
     /** `cancel` stops the run and keeps the browser; `end` closes it. Null means nobody has asked. */
     stopRequested: text("stop_requested"),

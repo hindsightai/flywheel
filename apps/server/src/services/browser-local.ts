@@ -1,6 +1,5 @@
-import { readdir } from "node:fs/promises";
 import type { Logger } from "../log";
-import { localBrowserDirs, relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
+import { relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
 import type { CdpConnect, CdpConnection } from "./cdp";
 
 /**
@@ -19,13 +18,12 @@ export interface LocalBrowserHostDeps {
   log: Logger;
   /**
    * This machine's own launcher: the Chromium found here, or the relay (D1). Absent where neither exists; the host
-   * still runs, because a browser in an ssh or sandbox environment is driven from here too, and every `open` then
-   * has to name the launcher it means (D2).
+   * still runs, because a browser in an ssh or sandbox environment is driven from here too. Every `open` names
+   * the launcher it means (D2); this one is what the `Local` environment is answered with, and whose profiles are
+   * the instance's.
    */
   launcher?: BrowserLauncher | undefined;
   connect: CdpConnect;
-  /** Where kept profiles live, under `browsers/profiles/`; only a launcher on this machine has any. */
-  dataDir?: string | undefined;
   /** Tests only: let the agent be sent to a loopback address, so a live check can serve its own page. */
   allowPrivateUrls?: boolean | undefined;
 }
@@ -182,8 +180,8 @@ export interface OpenOptions {
   width: number;
   height: number;
   identity?: BrowserIdentityInput | undefined;
-  /** Where this session's browser starts: the environment's launcher (D2). Falls back to this machine's own. */
-  launcher?: BrowserLauncher | undefined;
+  /** Where this session's browser starts, or started: the environment's launcher (D2). Always named, never assumed. */
+  launcher: BrowserLauncher;
 }
 
 export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
@@ -194,30 +192,26 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   const sized = (options: OpenOptions) => (options.identity ? { ...options, width: options.identity.device.width, height: options.identity.device.height } : options);
   const proxyOf = (options: OpenOptions) => (options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null);
 
-  /** The launcher an open or an attach means, or a sentence when this machine has none and the caller named none. */
-  const launcherOf = (input: Pick<OpenOptions, "launcher">): BrowserLauncher => {
-    const launcher = input.launcher ?? deps.launcher;
-    if (!launcher) throw new Error("No browser launcher: this machine has no Chromium and no relay, and the environment named none");
-    return launcher;
-  };
-
   async function open(id: string, input: OpenOptions): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
     const options = sized(input);
     const proxy = proxyOf(options);
-    const launched = await launcherOf(input).launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
-    return drive(id, launched, options);
+    const launched = await input.launcher.launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
+    return drive(id, launched, options, "open");
   }
 
-  /** The same session over a browser another replica launched: everything `open` does past the launch. */
+  /**
+   * The same session over a browser another replica launched (D4): everything `open` does past the launch, on
+   * the page that browser already has rather than a new one, and without the login's state, which that browser
+   * already holds — importing it again would navigate the page out from under whoever is on it.
+   */
   async function attach(id: string, endpoint: BrowserEndpoint, input: OpenOptions): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
-    const launcher = launcherOf(input);
-    if (!launcher.reattach) throw new Error(`A browser started by the ${launcher.kind} launcher is reachable only from the process that started it`);
-    return drive(id, launcher.reattach(endpoint), sized(input));
+    if (!input.launcher.reattach) throw new Error(`A browser started by the ${input.launcher.kind} launcher is reachable only from the process that started it`);
+    return drive(id, input.launcher.reattach(endpoint), sized(input), "attach");
   }
 
-  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions): Promise<LocalBrowserSession> {
+  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions, mode: "open" | "attach"): Promise<LocalBrowserSession> {
     const proxy = proxyOf(options);
     let cdp: CdpConnection;
     try {
@@ -226,7 +220,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await launched.kill().catch(() => undefined);
       throw err;
     }
-    const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+    const targetId = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : await existingPage(cdp);
     const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
     await call("Page.enable");
@@ -254,7 +248,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
         });
       }
-      if (options.identity.state) await importState(call, options.identity.state);
+      if (options.identity.state && mode === "open") await importState(call, options.identity.state);
     }
     let refs = new Map<string, number>();
     const watchers = new Set<(frame: ScreencastFrame) => void>();
@@ -447,6 +441,14 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     return session;
   }
 
+  /** The page the session's browser already shows: `open` made exactly one, and it is the one everybody is looking at. */
+  async function existingPage(cdp: CdpConnection): Promise<string> {
+    const { targetInfos } = await cdp.send<{ targetInfos: Array<{ targetId: string; type: string }> }>("Target.getTargets");
+    const page = targetInfos.find((t) => t.type === "page");
+    if (!page) throw new Error("The browser has no page to attach to");
+    return page.targetId;
+  }
+
   return {
     open,
     attach,
@@ -459,13 +461,9 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     endpointOf(id: string): BrowserEndpoint | null {
       return endpoints.get(id) ?? null;
     },
+    /** The kept profiles where this instance's own browsers run: the launcher's, since only it knows where that is. */
     async profiles(): Promise<string[]> {
-      if (!deps.dataDir) return [];
-      try {
-        return (await readdir(localBrowserDirs(deps.dataDir).profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-      } catch {
-        return [];
-      }
+      return deps.launcher?.profiles ? deps.launcher.profiles() : [];
     },
     async closeAll(): Promise<void> {
       await Promise.all([...sessions.values()].map((s) => s.close().catch(() => undefined)));

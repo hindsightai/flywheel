@@ -152,7 +152,16 @@ export interface BrowserPlacement {
 }
 
 /** Whatever a thrown thing had to say, without ever stringifying an object into `[object Object]`. */
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "The provider failed without saying why.");
+export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "The provider failed without saying why.");
+
+/**
+ * The most a browser lease may hold anything, measured from the acquire. A browser's lease has no run to end it,
+ * and a throwaway one (an identity check, a device probe) has no session row either: a process that dies
+ * mid-check would otherwise leave an `active` lease nothing ever reaps, since a pod's own expiry is null. Six
+ * hours is longer than any session a person keeps open on purpose and short enough that a leaked pod is one
+ * afternoon's cost; a provider that names an earlier expiry wins.
+ */
+export const BROWSER_LEASE_MAX_MS = 6 * 60 * 60_000;
 
 /**
  * A provider that created something and then threw puts the id it did get on the error. That id is the only
@@ -751,6 +760,8 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
       provider: environment.provider,
       environmentName: environment.name,
       providerConfig: environment.config,
+      // From the insert, so a lease the launch never finishes recording still expires (see the constant).
+      expiresAt: new Date(Date.now() + BROWSER_LEASE_MAX_MS),
     });
 
     const recordFailure = async (err: unknown, created: LaunchedBrowser["lease"] | null): Promise<void> => {
@@ -784,10 +795,14 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
           // than a Job, and the reaper hands the row's metadata back exactly as it was stored.
           changes.providerLeaseId = launched.lease.providerLeaseId;
           changes.providerMetadata = launched.lease.metadata;
-          changes.expiresAt = launched.lease.expiresAt;
+          // The provider's expiry only ever shortens the one the insert set; its null would make the lease immortal.
+          if (launched.lease.expiresAt && lease.expiresAt && launched.lease.expiresAt < lease.expiresAt) changes.expiresAt = launched.lease.expiresAt;
         }
+        let active: leaseRepo.LeaseRow | null;
         try {
-          await leaseRepo.updateLease(db, lease.id, changes);
+          // Only while still `pending`: a close that landed during the launch (the sweep giving up on a `starting`
+          // row) has already released this lease, and an unconditional write here would resurrect it.
+          active = await leaseRepo.updateLeaseIf(db, lease.id, ["pending"], changes);
         } catch (err) {
           // The browser is up and the row does not say so. It is ended here rather than left for a reaper that
           // may have nothing to go on, and the row keeps whatever id there was in case the second write lands.
@@ -795,26 +810,40 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
           await launched.kill().catch(() => undefined);
           throw err;
         }
+        if (!active) {
+          // Released under the launch. What the launch made is ended now, by the kill that knows what it is; a
+          // kill that fails leaves the id on the row for the reaper, which is the one record of the thing.
+          await launched.kill().catch(async (err: unknown) => {
+            log.warn("a browser launched under a released lease could not be ended; the reaper will", { leaseId: lease.id, message: messageOf(err) });
+            await recordFailure(err, launched.lease ?? null);
+          });
+          throw new ConflictError("The browser was closed while it was starting", { leaseId: lease.id });
+        }
         return launched;
       },
     };
     if (launcher.reattach) wrapped.reattach = launcher.reattach.bind(launcher);
+    if (launcher.profiles) wrapped.profiles = launcher.profiles.bind(launcher);
     return { environment, lease, launcher: wrapped };
   }
 
   /**
-   * **Never throws**, and never releases twice: the row is read first and anything past `pending`/`active` is
-   * already done, which is what lets every close path — the agent's end, the sweep, the idle clock, a throwaway's
-   * `finally` — call this without knowing whether another already has. The provider's `release` is the run
-   * path's; for a sandbox it is the same deletion the host's `kill` made, answered by an already-gone pod.
+   * **Never throws**, and never releases twice: the row is claimed in one statement — `released`, only while it
+   * is still `pending` or `active` — and whoever's statement updated nothing stops there. That is what lets every
+   * close path — the agent's end, the sweep, the idle clock, a throwaway's `finally`, a replica's — call this
+   * without knowing whether another already has, and without two of them reaching the provider at once. The
+   * provider is told after the claim, through the run path's `release`, which puts the row back to
+   * `pending_cleanup` with the provider's words if the teardown fails; for a sandbox it is the same deletion the
+   * host's `kill` made, answered by an already-gone pod.
    */
   async function releaseForBrowser(leaseId: string): Promise<void> {
-    const lease = await leaseRepo.findLeaseById(db, leaseId).catch((err: unknown) => {
-      log.warn("a browser lease could not be read for release", { leaseId, message: messageOf(err) });
+    const now = new Date();
+    const claimed = await leaseRepo.updateLeaseIf(db, leaseId, ["pending", "active"], { status: "released", releasedAt: now, lastUsedAt: now }).catch((err: unknown) => {
+      log.warn("a browser lease could not be claimed for release", { leaseId, message: messageOf(err) });
       return null;
     });
-    if (!lease || (lease.status !== "pending" && lease.status !== "active")) return;
-    await releaseForRun(lease);
+    if (!claimed) return;
+    await releaseForRun(claimed);
   }
 
   /**

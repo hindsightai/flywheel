@@ -66,6 +66,21 @@ export async function updateLease(db: Executor, id: string, changes: LeaseChange
 }
 
 /**
+ * The same write, applied only while the row is still at one of `from`, and null when it is not. This is what
+ * lets two paths race for one row without a read in between: a close that lands while the launch is in flight
+ * leaves the launch's "active" write with nothing to update, and two closers leave the second one nothing to
+ * release. One statement, so there is no window between the read and the write.
+ */
+export async function updateLeaseIf(db: Executor, id: string, from: EnvironmentLeaseStatus[], changes: LeaseChanges): Promise<LeaseRow | null> {
+  const [row] = await db
+    .update(environmentLeases)
+    .set({ ...changes, updatedAt: sql`now()` })
+    .where(and(eq(environmentLeases.id, id), inArray(environmentLeases.status, from)))
+    .returning();
+  return row ?? null;
+}
+
+/**
  * By id alone, for the browser's close paths: the session row carries the lease id and nothing else, and a
  * release that scoped by company would need a second read to learn what it already knows.
  */

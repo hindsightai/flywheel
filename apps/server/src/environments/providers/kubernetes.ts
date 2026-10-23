@@ -568,8 +568,10 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         await sleep(pollMs);
       }
       const launched = await createRelayLauncher({ url: relayUrl, token: relayToken, fetchImpl }).launch(input);
-      // The pod is what ends the session, so the relay's own `kill` is not kept: `destroy` on the lease is.
-      return { endpoint: { ...launched.endpoint, launcher: "sandbox" }, lease: leaseOf(relayUrl) };
+      // The pod is what ends the session, so the relay's own `kill` is not kept: `destroy` on the lease is. The
+      // relay token rides the endpoint (D4) because it exists nowhere else: a replica that did not launch this
+      // pod reaches its relay with it, and the endpoint's home is the vault, not the lease row's metadata.
+      return { endpoint: { ...launched.endpoint, launcher: "sandbox", relayToken }, lease: leaseOf(relayUrl) };
     } catch (err) {
       // Nothing above recorded the pod yet, so nothing but this line would ever delete it.
       await deleteOrThrow(ctx, settings, podPath(settings.namespace, podName)).catch((cause: Error) => ctx.log.warn("a kubernetes browser pod could not be deleted", { namespace: settings.namespace, pod: podName, message: cause.message }));

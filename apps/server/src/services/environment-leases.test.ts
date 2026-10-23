@@ -4,6 +4,7 @@ import { NEEDS_YOU_CODES, type ToolConnection } from "@hindsight-os/shared";
 import { createLogger } from "../log";
 import { planRetry } from "../runtime/retries";
 import { createLocalBrowserHost } from "../services/browser-local";
+import { BROWSER_LEASE_MAX_MS } from "../services/environments";
 import type { CdpConnect } from "../services/cdp";
 import { aSandboxEnvironment, anAgentInEnvironment, createCompany, createProject, createTask, finishRun, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -222,9 +223,44 @@ describe("a browser session is a lease", () => {
       runId: null,
     });
     expect(ctx.fakeProvider.browsers[0]).toMatchObject({ sessionId, width: 1280, height: 800 });
+    // The provider's expiry is null and the lease still expires: the maximum session length, set at the insert.
+    expect(lease!.expiresAt!.getTime()).toBeGreaterThan(Date.now() + BROWSER_LEASE_MAX_MS - 60_000);
+    expect(lease!.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + BROWSER_LEASE_MAX_MS);
     // And the session row points back, so any close path — and any replica — knows what to release.
     const [session] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId));
-    expect(session).toMatchObject({ status: "running", environmentLeaseId: lease!.id });
+    expect(session).toMatchObject({ status: "running", environmentLeaseId: lease!.id, launcher: "sandbox", portable: true });
+  });
+
+  /**
+   * A throwaway browser's lease — an identity check, a device probe — has no session row and no run, so no orphan
+   * rule ever finds it. A process that dies mid-check leaves it `active`; the expiry the insert set is the one
+   * thing that ends it, and a launch that lands must not take it away.
+   */
+  it("a throwaway browser's lease expires on its own, with the provider's null expiry never overwriting the insert's", async () => {
+    const { company, agent } = await inTheSandbox();
+    const placement = await ctx.services.environments.acquireForBrowser({ companyId: company.id, agentId: agent.id, taskId: null, browserSessionId: null });
+    const before = (await leaseRows(company.id)).find((row) => row.id === placement.lease.id)!;
+    expect(before.status).toBe("pending");
+    expect(before.expiresAt).not.toBeNull();
+    await placement.launcher.launch({ sessionId: "check-1", width: 1280, height: 800 });
+    const after = (await leaseRows(company.id)).find((row) => row.id === placement.lease.id)!;
+    expect(after).toMatchObject({ status: "active", providerLeaseId: "fake-browser-1", expiresAt: before.expiresAt });
+    // Nobody released it. Past the maximum, the reaper does, as a browser.
+    await ctx.services.environments.reapLeases(new Date(Date.now() + BROWSER_LEASE_MAX_MS - 60_000));
+    expect(ctx.fakeProvider.destroyed).toEqual([]);
+    await ctx.services.environments.reapLeases(new Date(Date.now() + BROWSER_LEASE_MAX_MS + 60_000));
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1"]);
+    expect(ctx.fakeProvider.destroyedWith[0]!.metadata).toMatchObject({ kind: "browser" });
+    expect((await leaseRows(company.id)).find((row) => row.id === placement.lease.id)).toMatchObject({ status: "released" });
+  });
+
+  it("two closers racing for one lease reach the provider once", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    const lease = (await browserLease(company.id, sessionId))!;
+    await Promise.all([ctx.services.environments.releaseForBrowser(lease.id), ctx.services.environments.releaseForBrowser(lease.id), ctx.services.environments.releaseForBrowser(lease.id)]);
+    expect(ctx.fakeProvider.released).toEqual(["fake-browser-1"]);
+    expect(await browserLease(company.id, sessionId)).toMatchObject({ status: "released" });
   });
 
   it("closing the browser releases the lease in the same breath as the host's close, and the provider is told once", async () => {

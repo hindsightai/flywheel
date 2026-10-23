@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -124,7 +124,7 @@ test("every route but healthz wants the relay bearer", async () => {
     const health = await fetch(`${t.base}/healthz`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { ok: true, sessions: 0 });
-    for (const [method, path] of [["POST", "/sessions"], ["DELETE", "/sessions/a"]]) {
+    for (const [method, path] of [["POST", "/sessions"], ["DELETE", "/sessions/a"], ["GET", "/profiles"]]) {
       const res = await fetch(`${t.base}${path}`, { method });
       assert.equal(res.status, 401, `${method} ${path}`);
       assert.ok((await res.json()).error);
@@ -211,6 +211,25 @@ test("a profile keeps its directory under profiles/, a session gets one under se
     assert.ok(!existsSync(join(t.dataDir, "sessions", "s")), "the session directory is gone");
     assert.ok(existsSync(join(t.dataDir, "profiles", "acme-twitter")), "the profile stays");
     assert.deepEqual(t.spawned[0].child.signals, ["SIGTERM"]);
+  } finally {
+    await t.teardown();
+  }
+});
+
+test("GET /profiles lists the profile directories, sorted, and nothing before any profile has been kept", async () => {
+  const t = await setup();
+  try {
+    assert.deepEqual(await (await t.call("GET", "/profiles")).json(), { profiles: [] });
+    await t.call("POST", "/sessions", { id: "p1", width: 1, height: 1, profileId: "zeta-login" });
+    await t.call("POST", "/sessions", { id: "p2", width: 1, height: 1, profileId: "acme-twitter" });
+    await t.call("POST", "/sessions", { id: "s", width: 1, height: 1 });
+    // A stray file beside the directories is not a profile.
+    writeFileSync(join(t.dataDir, "profiles", "notes.txt"), "");
+    assert.deepEqual(await (await t.call("GET", "/profiles")).json(), { profiles: ["acme-twitter", "zeta-login"] });
+    // Kept after the sessions end: a profile is the directory, not the process.
+    await t.call("DELETE", "/sessions/p1");
+    await t.call("DELETE", "/sessions/p2");
+    assert.deepEqual(await (await t.call("GET", "/profiles")).json(), { profiles: ["acme-twitter", "zeta-login"] });
   } finally {
     await t.teardown();
   }

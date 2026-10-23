@@ -351,6 +351,13 @@
       "when": 1792783880024,
       "tag": "0049_browser_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1792784868078,
+      "tag": "0050_browser_endpoints",
+      "breakpoints": true
     }
   ]
 }

@@ -159,6 +159,8 @@ export interface TestContextOptions {
   browserCdp?: AppDeps["browserCdp"];
   /** Browsers part 2: a host over a fake launcher, or null for "no Chromium here". Defaults to null: a suite never starts a real browser by accident. */
   browserLocal?: AppDeps["browserLocal"];
+  /** P4b D4: the relay a replica reaches a browser it did not start through; a suite records the calls. */
+  browserRelayFetch?: AppDeps["browserRelayFetch"];
   /**
    * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
    * holds a transaction open across an await: suites run in parallel against one database by default, and
@@ -285,6 +287,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     browserRequest: options.browserRequest,
     browserCdp: options.browserCdp,
     browserLocal: options.browserLocal === undefined ? null : options.browserLocal,
+    browserRelayFetch: options.browserRelayFetch,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
       autoKick: options.runtime === "auto",
