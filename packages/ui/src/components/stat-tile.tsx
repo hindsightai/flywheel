@@ -20,7 +20,7 @@ const TrendIcon = { up: TrendingUp, down: TrendingDown, neutral: Minus } as cons
 export function StatTile({ label, value, trend, trendDirection = "neutral", icon, iconBadgeClassName, className, ...props }: StatTileProps) {
   const Icon = TrendIcon[trendDirection];
   return (
-    <div className={cn("flex items-center gap-3 rounded-[16px] border border-border bg-card p-[21px]", className)} {...props}>
+    <div className={cn("flex items-center gap-3 rounded-lg border border-border bg-card p-[21px]", className)} {...props}>
       {icon ? (
         <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-[12px] [&_svg]:size-[18px]", iconBadgeClassName ?? "bg-primary/10 text-primary")}>
           {icon}
