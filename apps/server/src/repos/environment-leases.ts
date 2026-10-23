@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { environmentLeases, runs, type Executor } from "@hindsight-os/db";
+import { browserSessions, environmentLeases, runs, type Executor } from "@hindsight-os/db";
 import type { EnvironmentLease, EnvironmentLeaseStatus, SandboxProviderKey } from "@hindsight-os/shared";
 import type { LeasePolicy } from "../environments/contract";
 
@@ -32,6 +32,7 @@ export function toEnvironmentLease(row: LeaseRow): EnvironmentLease {
     agentId: row.agentId,
     taskId: row.taskId,
     runId: row.runId,
+    browserSessionId: row.browserSessionId,
     status: row.status as EnvironmentLeaseStatus,
     leasePolicy: row.leasePolicy as LeasePolicy,
     provider: row.provider as SandboxProviderKey | null,
@@ -62,6 +63,15 @@ export async function updateLease(db: Executor, id: string, changes: LeaseChange
     .returning();
   if (!row) throw new Error(`environment lease ${id} vanished mid-update`);
   return row;
+}
+
+/**
+ * By id alone, for the browser's close paths: the session row carries the lease id and nothing else, and a
+ * release that scoped by company would need a second read to learn what it already knows.
+ */
+export async function findLeaseById(db: Executor, id: string): Promise<LeaseRow | null> {
+  const [row] = await db.select().from(environmentLeases).where(eq(environmentLeases.id, id)).limit(1);
+  return row ?? null;
 }
 
 export async function findLease(db: Executor, companyId: string, id: string): Promise<LeaseRow | null> {
@@ -121,21 +131,27 @@ export async function listExpiredLeases(db: Executor, now: Date): Promise<LeaseR
  *
  * **Ephemeral only.** A reusable lease is deliberately held past the run that opened it — that is what reusable
  * means — so sweeping one here would destroy the sandbox the next run was going to resume.
+ *
+ * A browser's lease (P4b D3) has the same leak with a different durable record: the session row, which the
+ * browser sweep marks `closed` when the process that held the handle is gone. `failed` is read the same way —
+ * a session that failed is driving nothing either — so a lease is never left `active` behind a row that is over.
  */
 export async function listOrphanedLeases(db: Executor): Promise<LeaseRow[]> {
-  const rows = await db
-    .select({ lease: environmentLeases })
-    .from(environmentLeases)
-    .innerJoin(runs, eq(runs.id, environmentLeases.runId))
-    .where(
-      and(
-        inArray(environmentLeases.status, ["pending", "active"]),
-        eq(environmentLeases.leasePolicy, "ephemeral"),
-        inArray(runs.status, ["completed", "failed", "cancelled", "scheduled_retry"]),
-      ),
-    )
-    .orderBy(environmentLeases.acquiredAt);
-  return rows.map((r) => r.lease);
+  const holding = and(inArray(environmentLeases.status, ["pending", "active"]), eq(environmentLeases.leasePolicy, "ephemeral"));
+  const [byRun, bySession] = await Promise.all([
+    db
+      .select({ lease: environmentLeases })
+      .from(environmentLeases)
+      .innerJoin(runs, eq(runs.id, environmentLeases.runId))
+      .where(and(holding, inArray(runs.status, ["completed", "failed", "cancelled", "scheduled_retry"]))),
+    db
+      .select({ lease: environmentLeases })
+      .from(environmentLeases)
+      .innerJoin(browserSessions, eq(browserSessions.id, environmentLeases.browserSessionId))
+      .where(and(holding, inArray(browserSessions.status, ["closed", "failed"]))),
+  ]);
+  // One row holds a run or a session, never both, so this is an ordering and not a de-duplication.
+  return [...byRun, ...bySession].map((r) => r.lease).sort((a, b) => a.acquiredAt.getTime() - b.acquiredAt.getTime());
 }
 
 /** The teardown queue: rows that still have attempts left on them. */

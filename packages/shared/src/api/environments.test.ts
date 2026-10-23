@@ -1,4 +1,4 @@
-import { EnvironmentConfigValue, EnvironmentCreate, EnvironmentPatch, SecretRef } from "./environments";
+import { EnvironmentConfigValue, EnvironmentCreate, EnvironmentLease, EnvironmentPatch, SecretRef } from "./environments";
 
 describe("EnvironmentCreate", () => {
   it("a local environment needs a name and nothing else", () => {
@@ -32,5 +32,36 @@ describe("EnvironmentCreate", () => {
 
   it("a patch carries only what was sent", () => {
     expect(EnvironmentPatch.parse({ name: "Renamed" })).toEqual({ name: "Renamed" });
+  });
+});
+
+describe("EnvironmentLease", () => {
+  const lease = {
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f22",
+    environmentId: null,
+    environmentName: "Cloud",
+    agentId: null,
+    taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90",
+    runId: null,
+    browserSessionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
+    status: "active",
+    leasePolicy: "ephemeral",
+    provider: "kubernetes",
+    providerLeaseId: "hos-browser-abc",
+    failureReason: null,
+    acquiredAt: "2026-10-23T10:00:00.000Z",
+    lastUsedAt: "2026-10-23T10:00:00.000Z",
+    expiresAt: null,
+    releasedAt: null,
+  };
+
+  it("a browser's lease names its session, and a run's names neither a session nor is it a browser", () => {
+    expect(EnvironmentLease.parse(lease).browserSessionId).toBe(lease.browserSessionId);
+    expect(EnvironmentLease.parse({ ...lease, browserSessionId: null, runId: lease.taskId }).browserSessionId).toBeNull();
+  });
+
+  it("the session is a column the server always answers, never an optional the web would have to guess at", () => {
+    const { browserSessionId: _omitted, ...without } = lease;
+    expect(EnvironmentLease.safeParse(without).success).toBe(false);
   });
 });

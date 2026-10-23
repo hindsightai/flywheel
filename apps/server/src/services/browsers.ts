@@ -8,8 +8,7 @@ import type { McpSession, McpToolDescriptor } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
-import type { BrowserLauncher } from "./browser-launcher";
-import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
+import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import type { EnvironmentService } from "./environments";
 import type { TaskService } from "./tasks";
 import type { CostService } from "./costs";
@@ -50,8 +49,12 @@ export interface BrowserServiceDeps {
   apiBaseUrl?: string | undefined;
   /** Part 2: the host that drives a self-hosted browser over CDP. Absent only in tests that never open one. */
   local?: LocalBrowserHost | undefined;
-  /** Where a browser runs (D2): the agent's environment, or the company's default for a person's own flows. */
-  environments: Pick<EnvironmentService, "resolveEnvironment" | "browserLauncherFor">;
+  /**
+   * Where a browser runs (D2) and the lease it runs under (D3): the agent's environment, or the company's default
+   * for a person's own flows. Every open goes through `acquireForBrowser` and every close through
+   * `releaseForBrowser`, so there is no branch on the driver anywhere in this file.
+   */
+  environments: Pick<EnvironmentService, "acquireForBrowser" | "releaseForBrowser">;
   /** Where the web reaches this server's API, for the self-hosted live view's address. */
   apiPrefix?: string | undefined;
 }
@@ -63,6 +66,12 @@ type InstanceRow = typeof browserInstances.$inferSelect;
 const LIVE: BrowserSessionStatus[] = ["starting", "running", "idle", "stopping"];
 const TERMINAL_RUN: BrowserRunStatus[] = ["completed", "failed", "cancelled"];
 const POLL_MS = 5000;
+/**
+ * How long a `starting` self-hosted row is left alone by the sweep. The row is written before the browser is
+ * launched (so its lease has a session to point at), and the sweep reads "no handle" as "gone" — which, for a
+ * launch still in flight, it is not. A row still `starting` after this is a process that died mid-open.
+ */
+const STARTING_GRACE_MS = 60_000;
 /** The header the direct-connect method binds the key at; what `credentials` carries into a session. */
 const KEY_HEADER = "headers.X-Browser-Use-API-Key";
 
@@ -220,12 +229,40 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
     return deps.local;
   }
+  const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
   /**
-   * The launcher for whoever is opening a browser: an agent's environment, or — with no agent — the company's
-   * default, which is where a person's sign-in and an identity's check run (D2). The environment service's
-   * refusal names the environment, so there is nothing to add here.
+   * The lease a session runs under is over (D3). Safe from every close path and safe twice: the environment
+   * service reads the row's status before it does anything, so the sweep and the agent's end can both say so.
    */
-  const launcherFor = async (companyId: string, agentId: string | null): Promise<BrowserLauncher> => deps.environments.browserLauncherFor(await deps.environments.resolveEnvironment(companyId, agentId));
+  async function releaseLeaseOf(s: SessionRow): Promise<void> {
+    if (s.environmentLeaseId) await deps.environments.releaseForBrowser(s.environmentLeaseId);
+  }
+  /**
+   * A browser that closes in the call that opened it — the identity check, the device probe — under a lease of
+   * its own (D3): it runs where the company's default environment runs and the company pays for it. It has no
+   * session row, so the lease names none, and its release is in the same `finally` as its close, whatever `drive`
+   * did or threw.
+   */
+  async function throwaway<T>(companyId: string, prefix: "check" | "device", options: Omit<OpenOptions, "launcher">, drive: (handle: LocalBrowserSession) => Promise<T>): Promise<T> {
+    const local = requireLocal();
+    const placement = await deps.environments.acquireForBrowser({ companyId, agentId: null, taskId: null, browserSessionId: null });
+    let handle: LocalBrowserSession;
+    try {
+      handle = await local.open(`${prefix}-${newId()}`, { ...options, launcher: placement.launcher });
+    } catch (err) {
+      await deps.environments.releaseForBrowser(placement.lease.id);
+      throw err;
+    }
+    try {
+      return await drive(handle);
+    } finally {
+      try {
+        await handle.close().catch(() => undefined);
+      } finally {
+        await deps.environments.releaseForBrowser(placement.lease.id);
+      }
+    }
+  }
   /** Somebody used the self-hosted browser: the idle clock starts over. */
   async function touchLocal(s: SessionRow): Promise<void> {
     if (s.keepOpen) return;
@@ -301,12 +338,40 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
-    const launcher = await launcherFor(connection.companyId, input.agentId);
-    const handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher, identity: input.identity ? await identityInput(input.identity) : undefined });
     const now = new Date();
-    const [inserted] = await db.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "running", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + POLL_MS) }).returning();
+    // The row first, `starting`: the lease is written against it (D3), and a process that dies between here and
+    // `running` leaves a row the sweep closes once the grace is up — which is how the reaper finds the lease.
+    const [starting] = await db.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
+    if (!starting) throw new ConflictError("The browser session could not be recorded");
+    const failed = async (err: unknown): Promise<void> => {
+      await db.update(browserSessions).set(touch({ status: "failed", idleDeadline: null, error: messageOf(err) })).where(eq(browserSessions.id, id));
+    };
+    let placement: Awaited<ReturnType<EnvironmentService["acquireForBrowser"]>>;
+    try {
+      placement = await deps.environments.acquireForBrowser({ companyId: connection.companyId, agentId: input.agentId, taskId: input.taskId, browserSessionId: id });
+    } catch (err) {
+      await failed(err);
+      throw err;
+    }
+    // On the row before the launch, so a replica that did not open this browser still knows what to release.
+    await db.update(browserSessions).set({ environmentLeaseId: placement.lease.id }).where(eq(browserSessions.id, id));
+    let handle: LocalBrowserSession;
+    try {
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity: input.identity ? await identityInput(input.identity) : undefined });
+    } catch (err) {
+      // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);
+      // a browser that launched and then could not be reached was killed by the host and is released here.
+      await deps.environments.releaseForBrowser(placement.lease.id);
+      await failed(err);
+      throw err;
+    }
+    const [inserted] = await db.update(browserSessions).set(touch({ status: "running", nextPollAt: new Date(Date.now() + POLL_MS) })).where(eq(browserSessions.id, id)).returning();
     if (!inserted) {
-      await handle.close();
+      try {
+        await handle.close().catch(() => undefined);
+      } finally {
+        await deps.environments.releaseForBrowser(placement.lease.id);
+      }
       throw new ConflictError("The browser session could not be recorded");
     }
     await db.insert(browserInstances).values({ id: newId(), companyId: connection.companyId, sessionId: id, providerBrowserId: `local:${id}`, status: "active", expiresAt: null });
@@ -328,7 +393,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1);
       if (identity) await writeBack(s, handle, identity);
     }
-    await handle?.close().catch((err: Error) => log.warn("local browser did not close cleanly", { sessionId: s.id, message: err.message }));
+    try {
+      await handle?.close().catch((err: Error) => log.warn("local browser did not close cleanly", { sessionId: s.id, message: err.message }));
+    } finally {
+      // The same `finally` as the host's close (D3): a browser that is gone is a lease that is over, however it went.
+      await releaseLeaseOf(s);
+    }
     await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
     const [closedRow] = await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, stopRequested: null })).where(eq(browserSessions.id, s.id)).returning();
     await note(s, "closed");
@@ -439,6 +509,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (!handle) {
         await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
         await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
+        // The host already lost the process; what is left to end is the lease. Should this process not get to
+        // it, the row just went `closed`, which is what the reaper's orphan rule reads.
+        await releaseLeaseOf(s);
         await note(s, "closed", { reason: "gone" });
         return;
       }
@@ -576,7 +649,10 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         const s = await owned(caller, connection, sessionId);
         const handle = local.get(s.id);
         if (!handle || !LIVE.includes(s.status as BrowserSessionStatus)) {
-          if (LIVE.includes(s.status as BrowserSessionStatus)) await db.update(browserSessions).set(touch({ status: "closed", error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
+          if (LIVE.includes(s.status as BrowserSessionStatus)) {
+            await db.update(browserSessions).set(touch({ status: "closed", error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
+            await releaseLeaseOf(s);
+          }
           throw new ConflictError("That browser is closed; start a new one with browser_start", { sessionId });
         }
         await touchLocal(s);
@@ -825,17 +901,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     },
     async createIdentity(companyId: string, connectionId: string, input: BrowserIdentityCreate): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
-      const local = requireLocal();
       // The device is the browser the company's default environment has, so the user agent is a real one and not a guess.
-      const probe = await local.open(`device-${newId()}`, { ...DEFAULT_VIEWPORT, launcher: await launcherFor(companyId, null) });
-      let device: BrowserDevice;
-      try {
+      const device = await throwaway(companyId, "device", DEFAULT_VIEWPORT, async (probe): Promise<BrowserDevice> => {
         const base = await defaultDevice(probe);
         const over = input.device ?? {};
-        device = { userAgent: over.userAgent ?? base.userAgent, width: over.width ?? base.width, height: over.height ?? base.height, timezone: over.timezone ?? base.timezone, locale: over.locale ?? base.locale };
-      } finally {
-        await probe.close().catch(() => undefined);
-      }
+        return { userAgent: over.userAgent ?? base.userAgent, width: over.width ?? base.width, height: over.height ?? base.height, timezone: over.timezone ?? base.timezone, locale: over.locale ?? base.locale };
+      });
       const id = newId();
       const origins = input.origins.map((o) => new URL(o).origin);
       if (input.proxyUrl) await deps.secrets.put(companyId, identityKeys(id).proxy, input.proxyUrl);
@@ -875,21 +946,21 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async checkIdentity(companyId: string, connectionId: string, id: string): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
-      const local = requireLocal();
-      const handle = await local.open(`check-${newId()}`, { ...DEFAULT_VIEWPORT, launcher: await launcherFor(companyId, null), identity: await identityInput(row) });
-      let verdict: { status: "signed_in" | "needs_sign_in"; detail: string };
-      try {
-        const page = await handle.navigate(row.checkUrl);
-        verdict = row.hasState ? judge(page.url, page.tree) : { status: "needs_sign_in", detail: "Not signed in yet" };
-        if (verdict.status === "signed_in") {
-          const state = await handle.exportState(row.origins);
-          await deps.secrets.put(companyId, identityKeys(id).state, JSON.stringify(state));
+      requireLocal();
+      type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
+      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row) }, async (handle): Promise<Verdict> => {
+        try {
+          const page = await handle.navigate(row.checkUrl);
+          const judged: Verdict = row.hasState ? judge(page.url, page.tree) : { status: "needs_sign_in", detail: "Not signed in yet" };
+          if (judged.status === "signed_in") {
+            const state = await handle.exportState(row.origins);
+            await deps.secrets.put(companyId, identityKeys(id).state, JSON.stringify(state));
+          }
+          return judged;
+        } catch (err) {
+          return { status: "needs_sign_in", detail: `The check could not load the page: ${messageOf(err)}` };
         }
-      } catch (err) {
-        verdict = { status: "needs_sign_in", detail: `The check could not load the page: ${err instanceof Error ? err.message : String(err)}` };
-      } finally {
-        await handle.close().catch(() => undefined);
-      }
+      });
       const now = new Date();
       const [updated] = await db.update(browserIdentities).set({ status: verdict.status, statusDetail: verdict.detail, lastCheckedAt: now, ...(verdict.status === "signed_in" ? { lastSavedAt: now } : {}), updatedAt: now }).where(eq(browserIdentities.id, id)).returning();
       return identityView(updated!);
@@ -956,10 +1027,28 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         try {
           await control(s, "end");
         } catch (err) {
-          log.warn("browser could not be closed before its credential went", { sessionId: s.id, message: err instanceof Error ? err.message : String(err) });
+          log.warn("browser could not be closed before its credential went", { sessionId: s.id, message: messageOf(err) });
           await db.update(browserSessions).set(touch({ status: "closed", error: "Closed when its connection was removed" })).where(eq(browserSessions.id, s.id));
+          await releaseLeaseOf(s);
         }
       }
+    },
+
+    /**
+     * Shutdown: every self-hosted browser this process holds a handle for, closed through the path the agent's
+     * `browser_end` takes, so each one's lease is released now (D3) rather than found by the reaper behind a row
+     * the next process's sweep marks closed. Whatever the rows do not name — a throwaway mid-check — goes with
+     * the host's own `closeAll`.
+     */
+    async closeAll(): Promise<void> {
+      const local = deps.local;
+      if (!local) return;
+      const live = await db.select().from(browserSessions).where(and(eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
+      for (const s of live) {
+        if (!local.get(s.id)) continue;
+        await closeLocal(s).catch((err: unknown) => log.warn("browser could not be closed at shutdown", { sessionId: s.id, message: messageOf(err) }));
+      }
+      await local.closeAll();
     },
 
     /** For tests: a key the service would otherwise only learn at session open. */

@@ -801,8 +801,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   });
 
   // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
-  // `toolRuntime` rides along for one reason: shutdown has to stop the children this process started.
-  return Object.assign(app, { runtime, toolRuntime });
+  // `toolRuntime` and `browsers` ride along for one reason: shutdown has to stop the children this process
+  // started, and close the browsers it opened so their leases are released rather than reaped (D3).
+  return Object.assign(app, { runtime, toolRuntime, browsers });
 }
 
 export type App = ReturnType<typeof createApp>;

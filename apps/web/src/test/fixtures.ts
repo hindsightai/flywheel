@@ -1119,6 +1119,7 @@ export const environmentLease = (over: Partial<EnvironmentLease> = {}): Environm
   agentId: null,
   taskId: null,
   runId: null,
+  browserSessionId: null,
   status: "active",
   leasePolicy: "ephemeral",
   provider: "modal",

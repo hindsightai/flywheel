@@ -93,6 +93,9 @@ export function main() {
       // Every local tool server this process started is this process's responsibility: stop them before the
       // socket closes, so a restart never leaves an orphaned child holding a credential on its environment.
       await app.toolRuntime.stopAll().catch(() => undefined);
+      // And every browser it opened: closed through the service so each one's lease is released now, not found
+      // by the next process's reaper behind a row its sweep had to mark closed first.
+      await app.browsers.closeAll().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await db.close();
     } catch (err) {

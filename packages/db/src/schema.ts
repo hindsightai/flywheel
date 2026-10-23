@@ -1909,6 +1909,14 @@ export const environmentLeases = hos.table(
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
     runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    /**
+     * P4b D3: a browser session is a lease too. Set for a lease `acquireForBrowser` took for a session row; the
+     * orphan sweep joins through it so a session the API died mid-way through — closed by the sweep, never
+     * released by anybody — is torn down like a run's. `set null` because a deleted session leaves the row for
+     * the same reason a deleted environment does: it is the reaper's only reference to what is still out there.
+     * A throwaway browser (an identity check, a device probe) has no session row and leaves this null.
+     */
+    browserSessionId: uuid("browser_session_id").references((): AnyPgColumn => browserSessions.id, { onDelete: "set null" }),
     status: text("status").notNull().default("pending"),
     leasePolicy: text("lease_policy").notNull().default("ephemeral"),
     /** Copied from the environment at acquire time so a deleted environment still says what to tear down. */
@@ -1940,6 +1948,7 @@ export const environmentLeases = hos.table(
     index("environment_leases_run_idx").on(t.runId),
     index("environment_leases_company_expires_idx").on(t.companyId, t.expiresAt),
     index("environment_leases_cleanup_idx").on(t.status, t.cleanupAttempts),
+    index("environment_leases_browser_session_idx").on(t.browserSessionId),
   ],
 );
 
@@ -4674,6 +4683,12 @@ export const browserSessions = hos.table(
       .references(() => toolConnections.id, { onDelete: "cascade" }),
     /** The saved login this browser was opened with, if any; its state is written back when the browser closes. */
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
+    /**
+     * The lease this browser runs under (P4b D3), kept on the row so every close path — the agent's `browser_end`,
+     * the sweep, the idle clock, a connection being removed — releases the same lease the open took, and a
+     * replica that did not open the browser can still release it. `set null`: the lease row outlives nothing here.
+     */
+    environmentLeaseId: uuid("environment_lease_id").references((): AnyPgColumn => environmentLeases.id, { onDelete: "set null" }),
     provider: text("provider").notNull(),
     providerSessionId: text("provider_session_id"),
     status: text("status").notNull().default("starting"),

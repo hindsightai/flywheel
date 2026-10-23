@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, environment, environmentCapabilities, environmentDeleteImpact, environmentLease, ids, probeResult, secretDetail, statefulSecrets } from "@/test/fixtures";
+import { api, company, environment, environmentCapabilities, environmentDeleteImpact, environmentLease, ids, probeResult, secretDetail, statefulSecrets, taskDetail } from "@/test/fixtures";
 import { expectNoHorizontalOverflow, expectOneGradientButton, selectOption } from "@/test/helpers";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -174,6 +174,27 @@ describe("the environments page", () => {
     expect(screen.getByRole("row", { name: /sb-1/ })).toBeInTheDocument();
     await userEvent.click(within(row).getByRole("button", { name: "End it" }));
     expect(calls.some((call) => call.url.endsWith(`/environment-leases/${failed.id}/release`))).toBe(true);
+  });
+
+  /**
+   * P4b D3: a browser session is a lease. The row says which it is, because what is still out there behind a
+   * `failed` row is a pod for one and a sandbox for the other, and names the task so the operator can get to it.
+   */
+  it("a browser's lease says so and links the task it was opened on; a run's does not say browser", async () => {
+    const browser = environmentLease({ id: ids.lease2, browserSessionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6a01", taskId: ids.task1, providerLeaseId: "hos-browser-7" });
+    mockFetch(
+      routes([cloud], [
+        { path: `${base}/${cloud.id}/leases`, body: { items: [environmentLease({ runId: ids.run1 }), browser] } },
+        { path: api(`/companies/${co.id}/tasks/${ids.task1}`), body: taskDetail() },
+      ]),
+    );
+    open();
+    const row = await screen.findByRole("row", { name: /hos-browser-7/ });
+    expect(within(row).getByText("Browser")).toBeInTheDocument();
+    expect(await within(row).findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", `/c/${co.slug}/tasks/ACME-1`);
+    const runRow = screen.getByRole("row", { name: /sb-1/ });
+    expect(within(runRow).getByText("Run")).toBeInTheDocument();
+    expect(within(runRow).queryByText("Browser")).not.toBeInTheDocument();
   });
 
   it("no credential value is anywhere on the page", async () => {

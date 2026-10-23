@@ -55,6 +55,8 @@ export interface FakeDestroyRecord {
   config: Record<string, unknown>;
   credentials: Record<string, string>;
   environmentId: string | null;
+  /** The lease's metadata as handed back, so a test can prove `kind: "browser"` survived the row (D3). */
+  metadata: Record<string, unknown>;
 }
 
 export interface FakeExecRecord {
@@ -159,11 +161,12 @@ export class PartialAcquireError extends Error {
   }
 }
 
-const snapshot = (ctx: ProviderContext): FakeDestroyRecord => ({
+const snapshot = (ctx: ProviderContext, held: ProviderLeaseRef): FakeDestroyRecord => ({
   name: ctx.name,
   config: { ...ctx.config },
   credentials: { ...ctx.credentials },
   environmentId: ctx.environmentId,
+  metadata: { ...held.metadata },
 });
 
 export interface FakeProviderModuleOptions {
@@ -216,7 +219,7 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
     },
     async destroy(ctx: ProviderContext, held: ProviderLeaseRef): Promise<void> {
       state.destroyed.push(held.providerLeaseId);
-      state.destroyedWith.push(snapshot(ctx));
+      state.destroyedWith.push(snapshot(ctx, held));
       // Recorded before the refusal, so a test can count the attempts the reaper actually made.
       if (state.failDestroy !== null) throw new Error(state.failDestroy);
       state.live.delete(held.providerLeaseId);

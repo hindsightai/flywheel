@@ -344,6 +344,13 @@
       "when": 1792728307529,
       "tag": "0048_supervision",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1792783880024,
+      "tag": "0049_browser_leases",
+      "breakpoints": true
     }
   ]
 }

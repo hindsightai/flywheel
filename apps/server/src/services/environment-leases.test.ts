@@ -1,15 +1,50 @@
 import { eq } from "drizzle-orm";
-import { environmentLeases } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
+import { browserSessions, environmentLeases, toolConnections } from "@hindsight-os/db";
+import { NEEDS_YOU_CODES, type ToolConnection } from "@hindsight-os/shared";
+import { createLogger } from "../log";
 import { planRetry } from "../runtime/retries";
-import { aSandboxEnvironment, anAgentInEnvironment, createCompany, finishRun, startRun } from "../test/fixtures";
+import { createLocalBrowserHost } from "../services/browser-local";
+import type { CdpConnect } from "../services/cdp";
+import { aSandboxEnvironment, anAgentInEnvironment, createCompany, createProject, createTask, finishRun, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * A CDP endpoint that answers the handful of commands the host sends while opening, snapshotting and closing a
+ * browser, and nothing else. The browser tests below are about the lease and not the page: the launcher is the
+ * fake provider's `launchBrowser`, reached through the sandbox environment, so the host is given no launcher of
+ * its own and a `Local` open would be refused — which is the point.
+ */
+const connect: CdpConnect = async () => ({
+  async send<T>(method: string): Promise<T> {
+    const answer = (v: unknown) => v as T;
+    switch (method) {
+      case "Target.createTarget": return answer({ targetId: "t1" });
+      case "Target.attachToTarget": return answer({ sessionId: "s1" });
+      case "Accessibility.getFullAXTree": return answer({ nodes: [] });
+      case "Runtime.evaluate": return answer({ result: { value: JSON.stringify({ url: "about:blank", title: "" }) } });
+      default: return answer({});
+    }
+  },
+  on() {
+    return () => undefined;
+  },
+  onClose() {
+    return () => undefined;
+  },
+  close() {},
+});
+const host = createLocalBrowserHost({ log: createLogger("error"), connect });
 
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  ctx = await createTestContext({}, { browserLocal: host });
 });
-beforeEach(() => ctx.reset());
+beforeEach(async () => {
+  // Handles outlive the rows a reset truncates; closed first, so a kill from a previous test lands before the
+  // fake's ledgers are cleared rather than in the next test's.
+  await host.closeAll();
+  await ctx.reset();
+});
 afterAll(() => ctx.close());
 
 const leaseRows = (companyId: string) => ctx.db.select().from(environmentLeases).where(eq(environmentLeases.companyId, companyId));
@@ -142,5 +177,91 @@ describe("a lease is a row first and a sandbox second", () => {
       retry: false,
       reason: "exhausted",
     });
+  });
+});
+
+/**
+ * P4b D3: a browser session is a lease. The agent's browser runs where the agent's environment runs, and the
+ * lease row is what the reaper has when the process that opened it is gone. Everything here goes through the
+ * self-hosted browser's own tools, as the agent would, against the fake provider's `launchBrowser`.
+ */
+describe("a browser session is a lease", () => {
+  /** An agent in the sandbox with a self-hosted browser connection and a task to drive it on. */
+  const aBrowsingAgent = async () => {
+    const { company, env, agent } = await inTheSandbox();
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/connectors/hindsightbrowser/connect`, { method: "open" });
+    if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
+    const listed = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
+    const [connection] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, listed.id));
+    const project = (await createProject(ctx, company.id, { key: "WEB", name: "Web" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Read the example page", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const caller = { agentId: agent.id, runId: run.id, taskId: task.id };
+    const tool = async (name: string, args: Record<string, unknown> = {}) => (await ctx.services.browsers.executeLocal(caller, connection!, name, args)) as { sessionId: string };
+    return { company, env, agent, task, tool };
+  };
+  const browserLease = async (companyId: string, sessionId: string) => (await leaseRows(companyId)).find((row) => row.browserSessionId === sessionId);
+
+  it("opening a browser takes a lease on the agent's environment, naming the session and carrying the provider's lease", async () => {
+    const { company, env, agent, task, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    const lease = await browserLease(company.id, sessionId);
+    // The acquire-time snapshot, same as a run's, and the provider's own lease verbatim: the id the reaper
+    // would delete by, and the metadata that tells the provider it is a browser's pod and not a Job.
+    expect(lease).toMatchObject({
+      status: "active",
+      leasePolicy: "ephemeral",
+      environmentId: env.id,
+      environmentName: "Cloud",
+      provider: "fake",
+      providerConfig: { token: { secretKey: "FAKE_TOKEN" } },
+      providerLeaseId: "fake-browser-1",
+      providerMetadata: { kind: "browser", session: sessionId },
+      agentId: agent.id,
+      taskId: task.id,
+      runId: null,
+    });
+    expect(ctx.fakeProvider.browsers[0]).toMatchObject({ sessionId, width: 1280, height: 800 });
+    // And the session row points back, so any close path — and any replica — knows what to release.
+    const [session] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId));
+    expect(session).toMatchObject({ status: "running", environmentLeaseId: lease!.id });
+  });
+
+  it("closing the browser releases the lease in the same breath as the host's close, and the provider is told once", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    await tool("browser_end", { sessionId });
+    expect(await browserLease(company.id, sessionId)).toMatchObject({ status: "released", providerLeaseId: "fake-browser-1" });
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1"]);
+    expect(ctx.fakeProvider.destroyedWith[0]!.metadata).toMatchObject({ kind: "browser" });
+    // The row is read before anything is done, so the second close path to arrive finds a released row and stops.
+    await ctx.services.environments.releaseForBrowser((await browserLease(company.id, sessionId))!.id);
+    expect(ctx.fakeProvider.released).toEqual(["fake-browser-1"]);
+  });
+
+  /**
+   * The leak a crash leaves, for a browser. The process that held the handle died; the next one's sweep finds no
+   * handle and marks the session closed; nobody ever reached `releaseForBrowser`. The session row is the durable
+   * record that the browser is over, exactly as the run row is for a run's lease.
+   */
+  it("a lease whose session was closed by a sweep that never released it is torn down by the reaper, as a browser", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    await ctx.db.update(browserSessions).set({ status: "closed" }).where(eq(browserSessions.id, sessionId));
+    await ctx.services.environments.reapLeases(new Date());
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1"]);
+    // Verbatim through the row: the provider deletes a pod for this and a Job for anything else.
+    expect(ctx.fakeProvider.destroyedWith[0]).toMatchObject({ name: "Cloud", metadata: { kind: "browser" }, credentials: { FAKE_TOKEN: "fake-token-value" } });
+    expect(await browserLease(company.id, sessionId)).toMatchObject({ status: "released" });
+  });
+
+  it("a browser's lease the provider will not tear down ends failed with the provider's own words, like a run's", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    await ctx.db.update(browserSessions).set({ status: "closed" }).where(eq(browserSessions.id, sessionId));
+    ctx.fakeProvider.failDestroy = "403 the token cannot delete pods";
+    for (let i = 0; i < 6; i += 1) await ctx.services.environments.reapLeases(new Date());
+    expect(await browserLease(company.id, sessionId)).toMatchObject({ status: "failed", providerLeaseId: "fake-browser-1", cleanupAttempts: 5, failureReason: "403 the token cannot delete pods" });
+    expect(ctx.fakeProvider.destroyed).toHaveLength(5);
   });
 });

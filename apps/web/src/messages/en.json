@@ -1832,6 +1832,7 @@
       "empty": "Nothing has run here yet.",
       "columns": {
         "status": "Status",
+        "for": "For",
         "providerId": "The provider's id",
         "taken": "Taken",
         "action": "End it"
@@ -1843,6 +1844,8 @@
         "failed": "Failed",
         "pending_cleanup": "Cleaning up"
       },
+      "browser": "Browser",
+      "run": "Run",
       "release": "End it",
       "releasing": "Ending…",
       "released": "That lease is closed.",
