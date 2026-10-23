@@ -1,13 +1,17 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { BrowserControl, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { BrowserService } from "../services/browsers";
+import type { CompanyService } from "../services/companies";
+import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface BrowserRouteDeps {
   browsers: BrowserService;
+  /** The egress route answers the company, so the page that set it sees "Set" without a second read. */
+  companies: Pick<CompanyService, "get">;
   principal: PrincipalResolver;
 }
 
@@ -44,6 +48,7 @@ const r = {
   deleteIdentity: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Forget it, state and proxy included", request: { params: IdentityParam }, responses: { 204: { description: "Forgotten" }, 404: notFound, 409: localOnly } }),
   checkIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/check", tags, summary: "Does the login still hold? Loads the site with it and reads the answer", request: { params: IdentityParam }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
   signInIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/sign-in", tags, summary: "Open a browser at the site, on the company's sign-in task, for the person to sign in", request: { params: IdentityParam }, responses: { 200: json("Where to go", BrowserSignIn), 404: notFound, 409: localOnly } }),
+  egress: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/browser-egress", tags, summary: "Set or clear the proxy the company's self-hosted browsers leave through; the address is kept in the vault and never answered back", request: { params: CompanyIdParam, ...body(BrowserEgressPut) }, responses: { 200: json("Company", Company), 400: errorResponse("Not a proxy address"), 404: notFound, 409: errorResponse("The vault entry is still required by something that uses it") } }),
   profiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-profiles", tags, summary: "The saved profiles the provider holds for this connection's key", request: { params: ConnectionParam }, responses: { 200: json("Profiles", BrowserProfileList), 404: notFound, 409: errorResponse("The connection has no key"), 502: errorResponse("The provider could not be reached") } }),
 };
 
@@ -156,6 +161,13 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.profiles, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await browsers.profiles(companyId, id) }, 200);
+  });
+  app.openapi(r.egress, async (c) => {
+    const { companyId } = c.req.valid("param");
+    // The operator's, like PATCH company: an agent that could set the door its own traffic leaves by could walk it out.
+    await requireUser(deps.principal, c);
+    await browsers.setEgress(companyId, c.req.valid("json").proxyUrl);
+    return c.json(await deps.companies.get(companyId), 200);
   });
   return app;
 }

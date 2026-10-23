@@ -1,14 +1,18 @@
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserViewer, type BrowserViewportPreset, type TaskBrowser } from "@hindsight-os/shared";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type TaskBrowser } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { McpSession, McpToolDescriptor } from "../mcp/client";
+import { findCompanyById, lockCompany, settingsOf, updateCompany } from "../repos/companies";
 import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
-import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
+import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
+import { createRelayLauncher, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
+import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
+import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
 import type { TaskService } from "./tasks";
 import type { CostService } from "./costs";
 import type { SecretsService } from "./secrets";
@@ -46,8 +50,21 @@ export interface BrowserServiceDeps {
   /** A CDP command against a hosted browser, for resizing. Injected so a test need not open a socket. */
   cdp?: ((url: URL, method: string, params: Record<string, unknown>) => Promise<unknown>) | undefined;
   apiBaseUrl?: string | undefined;
-  /** Part 2: the Chromium this instance runs. Absent where no Chromium was found; the connection's health says so. */
+  /** Part 2: the host that drives a self-hosted browser over CDP. Absent only in tests that never open one. */
   local?: LocalBrowserHost | undefined;
+  /**
+   * Where a browser runs (D2) and the lease it runs under (D3): the agent's environment, or the company's default
+   * for a person's own flows. Every open goes through `acquireForBrowser` and every close through
+   * `releaseForBrowser`, so there is no branch on the driver anywhere in this file.
+   */
+  environments: Pick<EnvironmentService, "acquireForBrowser" | "releaseForBrowser" | "browserLeaseStatus" | "renewBrowserLease">;
+  /**
+   * The instance relay's bearer token (D4): what a replica reaches a browser behind `HOS_BROWSER_RELAY_URL` with
+   * when the row's endpoint names no token of its own. A pod's relay token travels in the endpoint instead.
+   */
+  relayToken?: string | undefined;
+  /** How a replica's relay launcher makes its requests; a test records them. Defaults to `fetch`. */
+  relayFetch?: RelayFetch | undefined;
   /** Where the web reaches this server's API, for the self-hosted live view's address. */
   apiPrefix?: string | undefined;
 }
@@ -59,6 +76,17 @@ type InstanceRow = typeof browserInstances.$inferSelect;
 const LIVE: BrowserSessionStatus[] = ["starting", "running", "idle", "stopping"];
 const TERMINAL_RUN: BrowserRunStatus[] = ["completed", "failed", "cancelled"];
 const POLL_MS = 5000;
+/**
+ * How long a `starting` self-hosted row is left alone by the sweep. The row is written before the browser is
+ * launched (so its lease has a session to point at), and the sweep reads "no handle" as "gone" — which, for a
+ * launch still in flight, it is not. A row still `starting` after this is a process that died mid-open.
+ *
+ * Ten minutes, because the longest a launch can legitimately take is a sandbox provider's startup budget — the
+ * Kubernetes default is 120 seconds and an operator can set it higher — plus the relay's own 20 seconds for
+ * Chromium, and a grace shorter than the budget would have the sweep close a browser that is still on its way.
+ * A launch that lands after the sweep gave up finds its row closed and its lease released, and ends itself.
+ */
+const STARTING_GRACE_MS = 10 * 60_000;
 /** The header the direct-connect method binds the key at; what `credentials` carries into a session. */
 const KEY_HEADER = "headers.X-Browser-Use-API-Key";
 
@@ -75,6 +103,30 @@ const identityKeys = (id: string) => {
   const hex = id.replace(/-/g, "").toUpperCase();
   return { state: `BROWSER_IDENTITY_${hex}_STATE`, proxy: `BROWSER_IDENTITY_${hex}_PROXY` };
 };
+/** The vault key the company's egress proxy is under (D6); the settings JSON says only whether it is set. */
+export const EGRESS_PROXY_KEY = "BROWSER_EGRESS_PROXY";
+/** The meter's unit (D7): a self-hosted browser is booked by the whole minute, the last partial one rounded up at close. */
+const MINUTE_MS = 60_000;
+/** What the ledger names a self-hosted browser's time as, beside `browser_use_cloud` for the hosted one. */
+const SELF_HOSTED_COST_PROVIDER = "self_hosted_browser";
+/** A saved login is checked once a day (D7), by the hourly phase, unless somebody checked it by hand since. */
+const IDENTITY_CHECK_INTERVAL_MS = 24 * 3600_000;
+/** How many logins one company gets checked per hourly run: the rest wait an hour, oldest first, so one company with many logins does not hold a browser for the whole hour. */
+const IDENTITY_CHECKS_PER_RUN = 5;
+/** The vault key a session's endpoint is under (D4), named like a login's state is. */
+const endpointKey = (sessionId: string) => `BROWSER_SESSION_${sessionId.replace(/-/g, "").toUpperCase()}_ENDPOINT`;
+/**
+ * What the vault holds for a session: enough to rebuild a handle on any replica. The per-session token and a
+ * pod's relay token are in here and nowhere else — not on the row, not in a log line, not in a sentence.
+ */
+type StoredEndpoint = Pick<BrowserEndpoint, "launcher" | "wsUrl" | "token" | "relayUrl" | "relaySessionId" | "relayToken" | "targetId" | "desktop">;
+/**
+ * How many sweeps in a row may fail to attach to one session before the row is closed. A relay that is down for
+ * a poll is not a browser that is gone, so one failure is a retry; three in a row (fifteen seconds) is a browser
+ * nothing can reach, and a row that said `running` forever would be a lease nobody ever ends. The count is on
+ * the row (`attach_failures`), because any replica sweeps any row and the three may come from three of them.
+ */
+const ATTACH_FAILURES_BEFORE_CLOSE = 3;
 const NavigateArgs = z.object({ sessionId: z.string().min(1), url: z.string().url() });
 const ClickArgs = z.object({ sessionId: z.string().min(1), ref: Ref.optional(), x: z.number().finite().optional(), y: z.number().finite().optional() });
 const TypeArgs = z.object({ sessionId: z.string().min(1), text: z.string().min(1).max(10_000), ref: Ref.optional(), submit: z.boolean().optional() });
@@ -120,6 +172,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   const clientFor = (apiKey: string): BrowserUseClient => createBrowserUseClient(apiKey, deps.request, deps.apiBaseUrl);
   /** Keys resolved at session open, kept for the life of the server by session id, never on a row. */
   const keys = new Map<string, string>();
+  /** The full browser view's frame streams (D8), one per session however many tabs this instance serves on it. */
+  const desktopStreams = createDesktopStreams();
 
   const cdp = deps.cdp ?? (async (url: URL, method: string, params: Record<string, unknown>) => {
     const socket = new WebSocket(url);
@@ -158,7 +212,23 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [row] = await db.select().from(browserInstances).where(and(eq(browserInstances.sessionId, sessionId), eq(browserInstances.status, "active"))).orderBy(desc(browserInstances.createdAt)).limit(1);
     return row ?? null;
   }
-  async function view(s: SessionRow): Promise<TaskBrowser> {
+  /**
+   * Settings read once per `(company, connection)` within one call that lists many rows: a list of twenty
+   * browsers on one connection is one settings query, not twenty. The promise is what is kept, so rows mapped
+   * at once share the read rather than each starting one before the first answers.
+   */
+  type SettingsMemo = Map<string, Promise<BrowserSettings>>;
+  function settingsVia(memo: SettingsMemo | undefined, companyId: string, connectionId: string): Promise<BrowserSettings> {
+    if (!memo) return settingsFor(companyId, connectionId);
+    const key = `${companyId}\n${connectionId}`;
+    let read = memo.get(key);
+    if (!read) {
+      read = settingsFor(companyId, connectionId);
+      memo.set(key, read);
+    }
+    return read;
+  }
+  async function view(s: SessionRow, memo?: SettingsMemo): Promise<TaskBrowser> {
     const [run, instance] = await Promise.all([latestRun(s.id), instanceOf(s.id)]);
     return {
       id: instance?.id ?? s.id,
@@ -176,14 +246,39 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       idleDeadline: s.idleDeadline?.toISOString() ?? null,
       keepOpen: s.keepOpen,
       expiresAt: instance?.expiresAt?.toISOString() ?? null,
+      view: await servedView(s, memo),
       error: s.error,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
     };
   }
+  /**
+   * The live view the stream serves for this row (D8): the full browser only when the connection asks for it
+   * and the browser runs in the full image, which the row says. A connection set to `full` over a bare relay
+   * or a local Chromium gets the page view, and the tab is told which it got rather than left to guess.
+   */
+  async function servedView(s: Pick<SessionRow, "provider" | "desktop" | "companyId" | "connectionId">, memo?: SettingsMemo): Promise<BrowserView> {
+    if (s.provider !== "self_hosted" || !s.desktop) return "page";
+    return (await settingsVia(memo, s.companyId, s.connectionId)).view;
+  }
+  /**
+   * The relay's desktop routes for a session that runs in the full image (D8): the endpoint this process holds
+   * when it launched the browser, else the one the row keeps, with the pod's own relay token or this instance's.
+   * Null where the endpoint names no relay or no token reaches it, in which case the page view is what is served.
+   */
+  async function desktopRelayOf(s: SessionRow): Promise<DesktopRelay | null> {
+    const endpoint = deps.local?.endpointOf(s.id) ?? (await storedEndpointOf(s));
+    if (!endpoint?.desktop || !endpoint.relayUrl || !endpoint.relaySessionId) return null;
+    const token = endpoint.relayToken ?? deps.relayToken;
+    if (token === undefined) {
+      log.warn("a browser's endpoint names a relay this instance has no token for; the page view is served", { sessionId: s.id });
+      return null;
+    }
+    return { relayUrl: endpoint.relayUrl, sessionId: endpoint.relaySessionId, token, fetchImpl: deps.relayFetch };
+  }
   /** What the agent reads back: the view, with the provider's browser never named by its own id. */
-  const snapshot = async (s: SessionRow) => {
-    const v = await view(s);
+  const snapshot = async (s: SessionRow, memo?: SettingsMemo) => {
+    const v = await view(s, memo);
     return { sessionId: v.sessionId, status: v.status, runStatus: v.runStatus, progress: v.progress, result: v.result, costCents: v.costCents, idleDeadline: v.idleDeadline, expiresAt: v.expiresAt, error: v.error };
   };
 
@@ -194,7 +289,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
   async function settingsFor(companyId: string, connectionId: string): Promise<BrowserSettings> {
     const [row] = await db.select().from(browserSettings).where(and(eq(browserSettings.companyId, companyId), eq(browserSettings.connectionId, connectionId))).limit(1);
-    return { allowedProfileIds: row?.allowedProfileIds ?? [], maxCostUsd: row?.maxCostUsd ? Number(row.maxCostUsd) : null };
+    return { allowedProfileIds: row?.allowedProfileIds ?? [], maxCostUsd: row?.maxCostUsd ? Number(row.maxCostUsd) : null, view: row?.view === "full" ? "full" : "page" };
   }
   async function keyFor(s: SessionRow): Promise<string> {
     const key = keys.get(s.id);
@@ -215,6 +310,149 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   function requireLocal(): LocalBrowserHost {
     if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
     return deps.local;
+  }
+  /**
+   * The lease a session runs under is over (D3), and the endpoint goes with it (D4): the vault entry is removed
+   * and the row stops naming it, so no replica attaches to a browser that is being ended. Safe from every close
+   * path and safe twice: the environment service claims the lease row in one statement, so the sweep, the agent's
+   * end and a replica's close can all say so and only one reaches the provider. `launcher` stays on the row, for
+   * the record of where the session ran.
+   */
+  async function endLease(s: Pick<SessionRow, "id" | "companyId" | "environmentLeaseId">): Promise<void> {
+    try {
+      if (s.environmentLeaseId) await deps.environments.releaseForBrowser(s.environmentLeaseId);
+    } finally {
+      await deps.secrets.remove(s.companyId, endpointKey(s.id)).catch((err: unknown) => {
+        // Never written (a launch that failed), or already removed by the other close path: either is done.
+        if (!(err instanceof NotFoundError)) log.warn("a browser's endpoint could not be removed from the vault", { sessionId: s.id, message: messageOf(err) });
+      });
+      await db.update(browserSessions).set({ endpointRef: null }).where(eq(browserSessions.id, s.id));
+    }
+  }
+  /**
+   * The relay a stored endpoint is behind, rebuilt from the endpoint alone (D4). A pod's relay token rides the
+   * endpoint; the instance relay's is this instance's own configuration. Null for an endpoint no relay fronts —
+   * a loopback Chromium, an SSH tunnel, a provider that answered a bare socket — which only the process that
+   * launched it can reach.
+   */
+  function launcherForEndpoint(sessionId: string, endpoint: StoredEndpoint): BrowserLauncher | null {
+    if (!endpoint.relayUrl || !endpoint.relaySessionId) return null;
+    const token = endpoint.relayToken ?? deps.relayToken;
+    if (token === undefined) {
+      log.warn("a browser's endpoint names a relay this instance has no token for", { sessionId, launcher: endpoint.launcher });
+      return null;
+    }
+    return createRelayLauncher({ url: endpoint.relayUrl, token, fetchImpl: deps.relayFetch });
+  }
+  /**
+   * The session's live handle (D4): this process's own when it launched the browser, else one attached through
+   * the endpoint the row keeps — for any replica, so the agent's next call, the person's live view and the sweep
+   * can land anywhere. Null is "no longer running": a row that is not portable (a loopback Chromium whose process
+   * belonged to another replica, or to a process that is gone), one that has no endpoint any more, or one whose
+   * endpoint nothing here can reach. An attach that fails throws, which is not the same thing: the browser may
+   * well be there, and the caller decides whether to try again or to say so.
+   */
+  /** The endpoint the row keeps in the vault (D4), or null for a row that is not portable or keeps none any more. */
+  async function storedEndpointOf(s: SessionRow): Promise<StoredEndpoint | null> {
+    if (!s.portable || !s.endpointRef) return null;
+    const stored = await deps.secrets.readValue(s.companyId, s.endpointRef);
+    if (!stored) return null;
+    try {
+      return JSON.parse(stored) as StoredEndpoint;
+    } catch {
+      log.warn("a browser's stored endpoint could not be read", { sessionId: s.id });
+      return null;
+    }
+  }
+  async function handleFor(s: SessionRow): Promise<LocalBrowserSession | null> {
+    const local = deps.local;
+    if (!local) return null;
+    const held = local.get(s.id);
+    if (held) return held;
+    const endpoint = await storedEndpointOf(s);
+    if (!endpoint) return null;
+    const launcher = launcherForEndpoint(s.id, endpoint);
+    if (!launcher) return null;
+    const [identity] = s.identityId ? await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1) : [];
+    // The device and the proxy again, so this replica's session emulates what the launch did and answers the
+    // proxy's challenge the way the launch would; the state stays where it is, in the browser.
+    const identityInputs = identity ? await identityInput(identity, { withState: false }) : undefined;
+    return local.attach(s.id, { ...endpoint, portable: true }, { ...DEFAULT_VIEWPORT, launcher, identity: identityInputs, proxyUrl: identityInputs?.proxyUrl ? undefined : ((await egressProxyFor(s.companyId)) ?? undefined) });
+  }
+  /**
+   * Tell the relay a session is over, from the stored endpoint alone (D4): for a close that could not open a
+   * socket to the browser, and for the sweep's "unreachable", which is the same situation seen from the clock.
+   * Without this a relay-backed Chromium on a local environment would live until the relay's own idle reap,
+   * because the lease's release reaches a pod but not a relay. An already-gone session is a 404 the launcher
+   * takes as done; anything else is a warning, and the lease's release is still the backstop.
+   */
+  async function endAtRelay(s: SessionRow): Promise<void> {
+    const endpoint = await storedEndpointOf(s);
+    const launcher = endpoint ? launcherForEndpoint(s.id, endpoint) : null;
+    if (!endpoint || !launcher?.reattach) return;
+    await launcher
+      .reattach({ ...endpoint, portable: true })
+      .kill()
+      .catch((err: unknown) => log.warn("a browser's relay session could not be ended", { sessionId: s.id, message: messageOf(err) }));
+  }
+  /**
+   * The company's egress proxy (D6), read from the vault for one launch or attach: null when the company has
+   * none. A kind that says `proxy` over an empty vault is a settings row edited by hand, and the browser opens
+   * without one rather than not at all — said once in the log, because the alternative is a browser that leaves
+   * by the wrong door and nobody told.
+   */
+  async function egressProxyFor(companyId: string, egress?: CompanyBrowserEgress): Promise<string | null> {
+    if (!egress) {
+      const company = await findCompanyById(db, companyId);
+      if (!company) return null;
+      egress = settingsOf(company).browsers.egress;
+    }
+    if (egress.kind !== "proxy") return null;
+    const url = await deps.secrets.readValue(companyId, EGRESS_PROXY_KEY);
+    if (!url) log.warn("the company's egress is set to a proxy but the vault holds none; the browser opens without one", { companyId });
+    return url;
+  }
+  /** `handleFor` for a call that has a person or an agent waiting: an attach that fails is a sentence, not a 500. */
+  async function reach(s: SessionRow): Promise<LocalBrowserSession | null> {
+    try {
+      return await handleFor(s);
+    } catch (err) {
+      throw new ConflictError(`That browser could not be reached: ${messageOf(err)}`, { sessionId: s.id });
+    }
+  }
+  /**
+   * A browser that closes in the call that opened it — the identity check, the device probe — under a lease of
+   * its own (D3): it runs where the company's default environment runs and the company pays for it. It has no
+   * session row, so the lease names none, and its release is in the same `finally` as its close, whatever `drive`
+   * did or threw.
+   */
+  async function throwaway<T>(companyId: string, prefix: "check" | "device", options: Omit<OpenOptions, "launcher" | "proxyUrl">, drive: (handle: LocalBrowserSession) => Promise<T>): Promise<T> {
+    const local = requireLocal();
+    // Not counted against the cap (D5) — it is over in seconds and has no row — but a cap of zero is "no
+    // self-hosted browsers", and that includes the hourly check and the device probe. The same sentence.
+    const company = await findCompanyById(db, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (settingsOf(company).browsers.maxOpen === 0) throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen: 0 });
+    // The company's egress applies here too (D6): a check that left by a different door than the login's
+    // browsers would be a check of the wrong thing. The login's own proxy wins, as at every launch.
+    const proxyUrl = options.identity?.proxyUrl ? undefined : ((await egressProxyFor(companyId)) ?? undefined);
+    const placement = await deps.environments.acquireForBrowser({ companyId, agentId: null, taskId: null, browserSessionId: null });
+    let handle: LocalBrowserSession;
+    try {
+      handle = await local.open(`${prefix}-${newId()}`, { ...options, proxyUrl, launcher: placement.launcher });
+    } catch (err) {
+      await deps.environments.releaseForBrowser(placement.lease.id);
+      throw err;
+    }
+    try {
+      return await drive(handle);
+    } finally {
+      try {
+        await handle.close().catch(() => undefined);
+      } finally {
+        await deps.environments.releaseForBrowser(placement.lease.id);
+      }
+    }
   }
   /** Somebody used the self-hosted browser: the idle clock starts over. */
   async function touchLocal(s: SessionRow): Promise<void> {
@@ -247,10 +485,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!row) throw new NotFoundError("Saved login not found", { identityId: id });
     return row;
   }
-  /** The identity as the host needs it: device, proxy and state, the last two read from the vault for this one launch. */
-  async function identityInput(row: IdentityRow): Promise<BrowserIdentityInput> {
+  /**
+   * The identity as the host needs it: device, proxy and state, the last two read from the vault for this one
+   * launch. An attach to a running browser wants the device and the proxy but not the state: the browser has it.
+   */
+  async function identityInput(row: IdentityRow, { withState = true }: { withState?: boolean } = {}): Promise<BrowserIdentityInput> {
     const keys = identityKeys(row.id);
-    const [state, proxyUrl] = await Promise.all([row.hasState ? deps.secrets.readValue(row.companyId, keys.state) : null, row.hasProxy ? deps.secrets.readValue(row.companyId, keys.proxy) : null]);
+    const [state, proxyUrl] = await Promise.all([row.hasState && withState ? deps.secrets.readValue(row.companyId, keys.state) : null, row.hasProxy ? deps.secrets.readValue(row.companyId, keys.proxy) : null]);
     let parsed: StorageState | undefined;
     if (state) {
       try {
@@ -291,12 +532,80 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
-    const handle = await local.open(id, { ...DEFAULT_VIEWPORT, identity: input.identity ? await identityInput(input.identity) : undefined });
     const now = new Date();
-    const [inserted] = await db.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "running", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + POLL_MS) }).returning();
-    if (!inserted) {
-      await handle.close();
-      throw new ConflictError("The browser session could not be recorded");
+    // The row first, `starting`: the lease is written against it (D3), and a process that dies between here and
+    // `running` leaves a row the sweep closes once the grace is up — which is how the reaper finds the lease.
+    // The cap (D5) is checked and the row written under the company's row lock, so two starts that arrive
+    // together cannot both count the same open browsers and both get in: the second counts the first's row.
+    const starting = await db.transaction(async (tx) => {
+      const company = await lockCompany(tx, connection.companyId);
+      if (!company) throw new NotFoundError("Company not found", { companyId: connection.companyId });
+      const { maxOpen, egress } = settingsOf(company).browsers;
+      const [open] = await tx.select({ n: count() }).from(browserSessions).where(and(eq(browserSessions.companyId, company.id), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
+      const n = open?.n ?? 0;
+      // One sentence, the same for the agent (it becomes the tool's error) and the person (a 409 on Sign in). A
+      // throwaway check browser has no row and is neither counted nor capped: it is over in seconds and nobody
+      // chose to open it.
+      if (maxOpen === 0) throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen });
+      if (n >= maxOpen) throw new ConflictError(`${company.name} already has ${n === 1 ? "1 browser" : `${n} browsers`} open, which is its limit; close one or raise the limit in Settings.`, { maxOpen, open: n });
+      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
+      return row ? { row, egress } : null;
+    });
+    if (!starting) throw new ConflictError("The browser session could not be recorded");
+    // Only while still `starting`: a sweep that gave up on this row during the launch has closed it, and that
+    // stands — the launch's own outcome is not allowed to reopen a row that was closed out from under it.
+    const failed = async (err: unknown): Promise<void> => {
+      await db.update(browserSessions).set(touch({ status: "failed", idleDeadline: null, error: messageOf(err) })).where(and(eq(browserSessions.id, id), eq(browserSessions.status, "starting")));
+    };
+    let placement: BrowserPlacement;
+    try {
+      placement = await deps.environments.acquireForBrowser({ companyId: connection.companyId, agentId: input.agentId, taskId: input.taskId, browserSessionId: id });
+    } catch (err) {
+      await failed(err);
+      throw err;
+    }
+    // On the row before the launch, so a replica that did not open this browser still knows what to release.
+    await db.update(browserSessions).set({ environmentLeaseId: placement.lease.id }).where(eq(browserSessions.id, id));
+    const ended = { id, companyId: connection.companyId, environmentLeaseId: placement.lease.id };
+    let handle: LocalBrowserSession;
+    try {
+      // The login's proxy, else the company's egress (D6), else none: decided here, where both are known.
+      const identity = input.identity ? await identityInput(input.identity) : undefined;
+      const proxyUrl = identity?.proxyUrl ? undefined : ((await egressProxyFor(connection.companyId, starting.egress)) ?? undefined);
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl });
+    } catch (err) {
+      // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);
+      // a browser that launched and then could not be reached was killed by the host and is released here.
+      await endLease(ended);
+      await failed(err);
+      throw err;
+    }
+    let inserted: SessionRow | undefined;
+    try {
+      // The endpoint to the vault first and the row second (D4): a row that names a key is a key that exists.
+      // The token in it is a secret; the row carries only where to look.
+      const endpoint = local.endpointOf(id);
+      if (!endpoint) throw new ConflictError("The browser opened but its endpoint was not kept");
+      const stored: StoredEndpoint = { launcher: endpoint.launcher, wsUrl: endpoint.wsUrl, token: endpoint.token, relayUrl: endpoint.relayUrl, relaySessionId: endpoint.relaySessionId, relayToken: endpoint.relayToken, targetId: endpoint.targetId, desktop: endpoint.desktop };
+      await deps.secrets.put(connection.companyId, endpointKey(id), JSON.stringify(stored));
+      // The meter's clock starts here, not at the insert (D7): the time a row spent `starting` — a pod being
+      // made, a launch that took its time — was not a browser the company had.
+      [inserted] = await db
+        .update(browserSessions)
+        .set(touch({ status: "running", launcher: endpoint.launcher, endpointRef: endpointKey(id), portable: endpoint.portable, desktop: endpoint.desktop ?? false, billedThroughAt: new Date(), nextPollAt: new Date(Date.now() + POLL_MS) }))
+        .where(and(eq(browserSessions.id, id), eq(browserSessions.status, "starting")))
+        .returning();
+      if (!inserted) throw new ConflictError("The browser was closed while it was starting", { sessionId: id });
+    } catch (err) {
+      // Whatever went wrong between the open and the row — the vault, the row, a sweep that closed it first —
+      // the browser is up and nothing will ever reach it through a row: closed and released here, in one place.
+      try {
+        await handle.close().catch(() => undefined);
+      } finally {
+        await endLease(ended);
+      }
+      await failed(err);
+      throw err;
     }
     await db.insert(browserInstances).values({ id: newId(), companyId: connection.companyId, sessionId: id, providerBrowserId: `local:${id}`, status: "active", expiresAt: null });
     if (input.identity) await db.update(browserIdentities).set({ lastUsedAt: now, updatedAt: now }).where(eq(browserIdentities.id, input.identity.id));
@@ -310,14 +619,35 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     }
     return { session: inserted, handle, page };
   }
-  /** Close a self-hosted browser: its login written back first, then the process, then the rows. */
-  async function closeLocal(s: SessionRow): Promise<SessionRow> {
-    const handle = deps.local?.get(s.id) ?? null;
-    if (handle && s.identityId) {
-      const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1);
-      if (identity) await writeBack(s, handle, identity);
+  /**
+   * Close a self-hosted browser: its login written back first, then the process, then the rows. From any replica
+   * (D4): the handle is this process's or one attached for the purpose. A write-back that fails, or a browser that
+   * cannot be reached to be closed, still ends the lease — the row says closed, and the reaper has the rest.
+   */
+  async function closeLocal(s: SessionRow, now: Date = new Date()): Promise<SessionRow> {
+    let handle: LocalBrowserSession | null = null;
+    try {
+      handle = await handleFor(s);
+    } catch (err) {
+      log.warn("a browser could not be reached to be closed; its lease is released regardless", { sessionId: s.id, message: messageOf(err) });
+      // No socket, but the relay may still be holding a Chromium for this session: told through the endpoint
+      // alone, which is enough to end a relay session (D4); the lease's release below reaches the pod itself.
+      await endAtRelay(s);
     }
-    await handle?.close().catch((err: Error) => log.warn("local browser did not close cleanly", { sessionId: s.id, message: err.message }));
+    // The last partial minute, booked as a whole one (D7), before the row says closed: a close is the one time
+    // the meter runs past the clock, and it must not be lost to a write-back or a relay that fails below.
+    await bill(s, now, { closing: true });
+    try {
+      if (handle && s.identityId) {
+        const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1).catch(() => []);
+        if (identity) await writeBack(s, handle, identity);
+      }
+      // `end`, not `close`: this is the deliberate close, and an attached handle's `close` would only let go.
+      await handle?.end().catch((err: Error) => log.warn("local browser did not close cleanly", { sessionId: s.id, message: err.message }));
+    } finally {
+      // The same `finally` as the host's close (D3): a browser that is gone is a lease that is over, however it went.
+      await endLease(s);
+    }
     await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
     const [closedRow] = await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, stopRequested: null })).where(eq(browserSessions.id, s.id)).returning();
     await note(s, "closed");
@@ -424,19 +754,70 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   /** Bring one session up to date: the run's status and events, its cost, the browsers it opened, and the idle clock. */
   async function reconcile(s: SessionRow, now: Date): Promise<void> {
     if (s.provider === "self_hosted") {
-      const handle = deps.local?.get(s.id) ?? null;
-      if (!handle) {
+      /** The row is over: the instance stopped, the row closed with its reason, the lease and the endpoint gone. */
+      const gone = async (error: string, reason: "lease_ended" | "unreachable" | "gone"): Promise<void> => {
+        // The browser was the company's until this sweep said otherwise: its last minute is booked (D7).
+        await bill(s, now, { closing: true });
+        // A browser nothing could reach may still be a Chromium the relay holds: told before the endpoint goes
+        // with the lease. A lease that ended took the pod with it, and there is nothing left to tell.
+        if (reason === "unreachable") await endAtRelay(s);
         await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
-        await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
-        await note(s, "closed", { reason: "gone" });
+        await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, error })).where(eq(browserSessions.id, s.id));
+        // Should this process not get to the lease, the row just went `closed`, which is what the reaper's
+        // orphan rule reads.
+        await endLease(s);
+        await note(s, "closed", { reason });
+      };
+      // The lease first (D3): one the reaper tore down, the operator released or the provider refused is a
+      // browser that is gone or going, and the row must say so rather than keep attaching to a pod that is not
+      // there. A handle this process still holds is let go of — ended if it launched the browser, dropped if it
+      // only attached — before the row is closed.
+      if (s.environmentLeaseId) {
+        const status = await deps.environments.browserLeaseStatus(s.environmentLeaseId);
+        if (status === "released" || status === "pending_cleanup" || status === "failed") {
+          await deps.local?.get(s.id)?.close().catch(() => undefined);
+          await gone("The browser's lease ended", "lease_ended");
+          return;
+        }
+      }
+      let handle: LocalBrowserSession | null;
+      try {
+        handle = await handleFor(s);
+      } catch (err) {
+        // The relay did not answer this replica just now; the browser may be fine. Next poll, not closed — up
+        // to a point: a browser nothing has reached for three polls running is closed, or its row and its lease
+        // would say `running` for as long as the relay stayed down. Counted on the row, in one statement and
+        // only while the row is still live: a replica that closed it meanwhile is not overwritten.
+        const [bumped] = await db
+          .update(browserSessions)
+          .set({ attachFailures: sql`${browserSessions.attachFailures} + 1`, nextPollAt: new Date(now.getTime() + POLL_MS) })
+          .where(and(eq(browserSessions.id, s.id), inArray(browserSessions.status, LIVE)))
+          .returning({ attachFailures: browserSessions.attachFailures });
+        if (!bumped) return;
+        if (bumped.attachFailures >= ATTACH_FAILURES_BEFORE_CLOSE) {
+          log.warn("a browser could not be reached by the sweep three times running; closing it", { sessionId: s.id, message: messageOf(err) });
+          await gone("The browser could not be reached", "unreachable");
+          return;
+        }
+        log.warn("a browser could not be reached by the sweep; trying again next poll", { sessionId: s.id, attempt: bumped.attachFailures, message: messageOf(err) });
+        return;
+      }
+      if (!handle) {
+        // The host already lost the process; what is left to end is the lease.
+        await gone("The browser is no longer running", "gone");
         return;
       }
       if (!s.keepOpen && s.idleDeadline && s.idleDeadline <= now) {
-        await closeLocal(s);
+        await closeLocal(s, now);
         await db.update(browserSessions).set(touch({ error: "Closed after ten minutes idle" })).where(eq(browserSessions.id, s.id));
         return;
       }
-      await db.update(browserSessions).set({ nextPollAt: new Date(now.getTime() + POLL_MS) }).where(eq(browserSessions.id, s.id));
+      // Reached, and live: the minutes since the last booking go to the ledger (D7), and the six-hour backstop
+      // on its lease moves forward, so a browser somebody is still using is never cut at hour six and one whose
+      // process died stops being renewed. Reached is also what starts the attach count over, for every replica.
+      await bill(s, now);
+      if (s.environmentLeaseId && (s.status === "running" || s.status === "idle")) await deps.environments.renewBrowserLease(s.environmentLeaseId, now);
+      await db.update(browserSessions).set({ attachFailures: 0, nextPollAt: new Date(now.getTime() + POLL_MS) }).where(eq(browserSessions.id, s.id));
       return;
     }
     const key = keys.get(s.id);
@@ -463,7 +844,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           patch.result = summary.result ? sanitizeProviderText(summary.result).slice(0, 20_000) : null;
           patch.finishedAt = now;
           if (cents > run.accountedCents) {
-            await deps.costs.create(s.companyId, { agentId: s.agentId, taskId: s.taskId, provider: "browser_use_cloud", model: summary.model ?? "browser-use", inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costCents: cents - run.accountedCents, idempotencyKey: `browser:${run.id}:${cents}` }, s.agentId ? { kind: "agent", id: s.agentId } : { kind: "user", id: s.companyId });
+            // The agent's, or nobody's: a browser no agent drives has no responsible person to bill it to.
+            await deps.costs.create(s.companyId, { agentId: s.agentId, taskId: s.taskId, provider: "browser_use_cloud", model: summary.model ?? "browser-use", inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costCents: cents - run.accountedCents, idempotencyKey: `browser:${run.id}:${cents}` }, s.agentId ? { kind: "agent", id: s.agentId } : null);
             patch.accountedCents = cents;
           }
         }
@@ -514,6 +896,61 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
   const cents = (patch: Partial<typeof browserRuns.$inferInsert>, run: RunRow) => patch.accountedCents ?? run.accountedCents;
 
+  /**
+   * The meter (D7). Whole minutes since `billedThroughAt` — set when the row went `running`, so nothing it spent
+   * `starting` is charged, and a row that never got there books nothing at all — at the
+   * company's price, as one ledger event keyed `browser:<session>:<n>` where n is the first minute's ordinal from
+   * the open; `billedThroughAt` then moves forward by exactly the minutes booked and never to `now`, so the
+   * seconds left over are counted next sweep rather than lost, and the same minutes carry the same key on every
+   * replica, so a sweep that runs twice for them books nothing twice. At close the partial minute is booked as a
+   * whole one, the one time the meter runs past the clock. Nothing is booked at price zero, which is the
+   * open-source build's default, and a company's price change applies from the next minute booked.
+   *
+   * Never throws: a ledger that cannot be written is a warning here and a browser that stays open, not a sweep
+   * that stops at this row; the key makes the next attempt safe.
+   */
+  async function bill(s: Pick<SessionRow, "id" | "companyId" | "agentId" | "taskId" | "provider">, now: Date, { closing = false }: { closing?: boolean } = {}): Promise<void> {
+    if (s.provider !== "self_hosted") return;
+    try {
+      const company = await findCompanyById(db, s.companyId);
+      if (!company) return;
+      const price = settingsOf(company).browsers.pricePerMinuteCents;
+      if (price <= 0) return;
+      // The row again, not the one the caller holds: a sweep on another replica may have booked since it was read.
+      const [row] = await db.select({ status: browserSessions.status, createdAt: browserSessions.createdAt, billedThroughAt: browserSessions.billedThroughAt }).from(browserSessions).where(eq(browserSessions.id, s.id)).limit(1);
+      if (!row) return;
+      // Never open: a launch still on its way, or one that died and is being swept. Nothing to book, closing or not.
+      if (row.status === "starting") return;
+      // The open, for a row from before the clock was set at the flip.
+      const from = row.billedThroughAt ?? row.createdAt;
+      const elapsed = now.getTime() - from.getTime();
+      let minutes = Math.floor(elapsed / MINUTE_MS);
+      if (closing && elapsed > minutes * MINUTE_MS) minutes += 1;
+      if (minutes < 1) return;
+      const index = Math.round((from.getTime() - row.createdAt.getTime()) / MINUTE_MS);
+      try {
+        await deps.costs.create(
+          s.companyId,
+          { agentId: s.agentId, taskId: s.taskId, provider: SELF_HOSTED_COST_PROVIDER, model: "chromium", inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costCents: minutes * price, idempotencyKey: `browser:${s.id}:${index}`, occurredAt: now.toISOString() },
+          // The agent's, or nobody's: a person's sign-in browser has no responsible person on the ledger.
+          s.agentId ? { kind: "agent", id: s.agentId } : null,
+        );
+      } catch (err) {
+        // Booked already: by a sweep whose clock update below did not land, or by another replica on the same
+        // minutes. The key says so, and the clock still moves.
+        if (!(err instanceof ConflictError)) throw err;
+      }
+      // Conditional on the clock we read: another replica that moved it meanwhile booked these minutes under
+      // the same key, and moving it back would book them again under the next.
+      await db
+        .update(browserSessions)
+        .set({ billedThroughAt: new Date(from.getTime() + minutes * MINUTE_MS) })
+        .where(and(eq(browserSessions.id, s.id), row.billedThroughAt === null ? isNull(browserSessions.billedThroughAt) : eq(browserSessions.billedThroughAt, row.billedThroughAt)));
+    } catch (err) {
+      log.warn("a self-hosted browser's minutes could not be booked; the next sweep tries again", { sessionId: s.id, message: messageOf(err) });
+    }
+  }
+
   const service = {
     BROWSER_TOOLS,
 
@@ -559,13 +996,17 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     // ---- the self-hosted browser's tools ----
 
     async executeLocal(caller: SlotCaller, connection: ToolConnectionRow, name: string, raw: Record<string, unknown>): Promise<unknown> {
-      const local = requireLocal();
+      requireLocal();
       const pageOf = async (s: SessionRow, snapshot: PageSnapshot) => ({ sessionId: s.id, status: "running", url: snapshot.url, title: snapshot.title, page: snapshot.tree });
       const liveHandle = async (sessionId: string): Promise<{ s: SessionRow; handle: LocalBrowserSession }> => {
         const s = await owned(caller, connection, sessionId);
-        const handle = local.get(s.id);
-        if (!handle || !LIVE.includes(s.status as BrowserSessionStatus)) {
-          if (LIVE.includes(s.status as BrowserSessionStatus)) await db.update(browserSessions).set(touch({ status: "closed", error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
+        const live = LIVE.includes(s.status as BrowserSessionStatus);
+        const handle = live ? await reach(s) : null;
+        if (!handle) {
+          if (live) {
+            await db.update(browserSessions).set(touch({ status: "closed", error: "The browser is no longer running" })).where(eq(browserSessions.id, s.id));
+            await endLease(s);
+          }
           throw new ConflictError("That browser is closed; start a new one with browser_start", { sessionId });
         }
         await touchLocal(s);
@@ -575,7 +1016,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_sessions": {
           if (!caller.agentId || !caller.taskId) return { sessions: [] };
           const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId), eq(browserSessions.taskId, caller.taskId))).orderBy(desc(browserSessions.createdAt));
-          return { sessions: await Promise.all(rows.map(snapshot)) };
+          const memo: SettingsMemo = new Map();
+          return { sessions: await Promise.all(rows.map((row) => snapshot(row, memo))) };
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
@@ -659,21 +1101,41 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       }
     },
 
-    /** Frames from a self-hosted browser, for the tab's live view. */
+    /**
+     * Frames from a self-hosted browser, for the tab's live view: the page's screencast over CDP, or — where
+     * the connection asks for the full browser and the browser runs in the full image (D8) — the relay's
+     * stream of the whole display, the same frames to the tab either way. The CDP handle is reached first in
+     * both cases: it is what says the browser is still there.
+     */
     async watch(companyId: string, taskId: string, browserId: string, onFrame: (frame: ScreencastFrame) => void): Promise<() => void> {
       const { s } = await humanBrowser(companyId, taskId, browserId);
       if (s.provider !== "self_hosted") throw new ConflictError("This browser's live view is at the provider, not here");
-      const handle = requireLocal().get(s.id);
-      if (!handle || !LIVE.includes(s.status as BrowserSessionStatus)) throw new ConflictError("This browser is not open any more");
-      return handle.watch(onFrame);
+      requireLocal();
+      const handle = LIVE.includes(s.status as BrowserSessionStatus) ? await reach(s) : null;
+      if (!handle) throw new ConflictError("This browser is not open any more");
+      const relay = (await servedView(s)) === "full" ? await desktopRelayOf(s) : null;
+      if (!relay) return handle.watch(onFrame);
+      try {
+        return await desktopStreams.watch(relay, onFrame);
+      } catch (err) {
+        throw new ConflictError(`The full browser view could not be opened: ${messageOf(err)}`, { sessionId: s.id });
+      }
     },
-    /** The person's own mouse and keyboard, replayed in the browser. Renews the idle clock: somebody is plainly here. */
+    /** The person's own mouse and keyboard, replayed in the browser — on the display, for the full view. Renews the idle clock: somebody is plainly here. */
     async input(companyId: string, taskId: string, browserId: string, events: BrowserInputEvent[]): Promise<void> {
       const { s } = await humanBrowser(companyId, taskId, browserId);
       if (s.provider !== "self_hosted") throw new ConflictError("This browser is driven at the provider; use its live view");
-      const handle = requireLocal().get(s.id);
-      if (!handle || !LIVE.includes(s.status as BrowserSessionStatus)) throw new ConflictError("This browser is not open any more");
-      await handle.input(events);
+      requireLocal();
+      const handle = LIVE.includes(s.status as BrowserSessionStatus) ? await reach(s) : null;
+      if (!handle) throw new ConflictError("This browser is not open any more");
+      const relay = (await servedView(s)) === "full" ? await desktopRelayOf(s) : null;
+      if (relay) {
+        try {
+          await sendDesktopInput(relay, events);
+        } catch (err) {
+          throw new ConflictError(`The full browser view did not take the input: ${messageOf(err)}`, { sessionId: s.id });
+        }
+      } else await handle.input(events);
       await touchLocal(s);
     },
 
@@ -684,7 +1146,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_sessions": {
           if (!caller.agentId || !caller.taskId) return { sessions: [] };
           const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId), eq(browserSessions.taskId, caller.taskId))).orderBy(desc(browserSessions.createdAt));
-          return { sessions: await Promise.all(rows.map(snapshot)) };
+          const memo: SettingsMemo = new Map();
+          return { sessions: await Promise.all(rows.map((row) => snapshot(row, memo))) };
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
@@ -723,7 +1186,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async list(companyId: string, taskId: string): Promise<TaskBrowser[]> {
       const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.taskId, taskId))).orderBy(desc(browserSessions.createdAt)).limit(20);
-      return Promise.all(rows.map(view));
+      const memo: SettingsMemo = new Map();
+      return Promise.all(rows.map((row) => view(row, memo)));
     },
 
     /** The live view, answered to the tab that asked and held there. The provider is asked again every time, so a closed browser is not opened from a stale address. */
@@ -790,8 +1254,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async saveSettings(companyId: string, connectionId: string, input: BrowserSettings): Promise<BrowserSettings> {
       await db
         .insert(browserSettings)
-        .values({ connectionId, companyId, allowedProfileIds: input.allowedProfileIds, maxCostUsd: input.maxCostUsd === null ? null : String(input.maxCostUsd) })
-        .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: input.allowedProfileIds, maxCostUsd: input.maxCostUsd === null ? null : String(input.maxCostUsd), updatedAt: new Date() } });
+        .values({ connectionId, companyId, allowedProfileIds: input.allowedProfileIds, maxCostUsd: input.maxCostUsd === null ? null : String(input.maxCostUsd), view: input.view })
+        .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: input.allowedProfileIds, maxCostUsd: input.maxCostUsd === null ? null : String(input.maxCostUsd), view: input.view, updatedAt: new Date() } });
       return settingsFor(companyId, connectionId);
     },
     /** Every profile the provider holds for this connection's key, for the settings page to pick from. */
@@ -814,17 +1278,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     },
     async createIdentity(companyId: string, connectionId: string, input: BrowserIdentityCreate): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
-      const local = requireLocal();
-      // The device is the browser this instance has, so the user agent is a real one and not a guess.
-      const probe = await local.open(`device-${newId()}`, { ...DEFAULT_VIEWPORT });
-      let device: BrowserDevice;
-      try {
+      // The device is the browser the company's default environment has, so the user agent is a real one and not a guess.
+      const device = await throwaway(companyId, "device", DEFAULT_VIEWPORT, async (probe): Promise<BrowserDevice> => {
         const base = await defaultDevice(probe);
         const over = input.device ?? {};
-        device = { userAgent: over.userAgent ?? base.userAgent, width: over.width ?? base.width, height: over.height ?? base.height, timezone: over.timezone ?? base.timezone, locale: over.locale ?? base.locale };
-      } finally {
-        await probe.close().catch(() => undefined);
-      }
+        return { userAgent: over.userAgent ?? base.userAgent, width: over.width ?? base.width, height: over.height ?? base.height, timezone: over.timezone ?? base.timezone, locale: over.locale ?? base.locale };
+      });
       const id = newId();
       const origins = input.origins.map((o) => new URL(o).origin);
       if (input.proxyUrl) await deps.secrets.put(companyId, identityKeys(id).proxy, input.proxyUrl);
@@ -864,21 +1323,26 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async checkIdentity(companyId: string, connectionId: string, id: string): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
-      const local = requireLocal();
-      const handle = await local.open(`check-${newId()}`, { ...DEFAULT_VIEWPORT, identity: await identityInput(row) });
-      let verdict: { status: "signed_in" | "needs_sign_in"; detail: string };
-      try {
-        const page = await handle.navigate(row.checkUrl);
-        verdict = row.hasState ? judge(page.url, page.tree) : { status: "needs_sign_in", detail: "Not signed in yet" };
-        if (verdict.status === "signed_in") {
+      requireLocal();
+      type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
+      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row) }, async (handle): Promise<Verdict> => {
+        let page: PageSnapshot;
+        try {
+          page = await handle.navigate(row.checkUrl);
+        } catch (err) {
+          // A page that could not be loaded — the proxy down, DNS, a timeout — says nothing about the login,
+          // so nothing about it changes: not the status, not its detail, not the stamp. One behaviour for the
+          // person's check (this sentence, as a 409) and the hourly one (a warning in the log, tried again next
+          // hour), because the alternative is a proxy outage turning into a login agents are refused.
+          throw new ConflictError(`The check could not load the page: ${messageOf(err)}`, { identityId: id });
+        }
+        const judged: Verdict = row.hasState ? judge(page.url, page.tree) : { status: "needs_sign_in", detail: "Not signed in yet" };
+        if (judged.status === "signed_in") {
           const state = await handle.exportState(row.origins);
           await deps.secrets.put(companyId, identityKeys(id).state, JSON.stringify(state));
         }
-      } catch (err) {
-        verdict = { status: "needs_sign_in", detail: `The check could not load the page: ${err instanceof Error ? err.message : String(err)}` };
-      } finally {
-        await handle.close().catch(() => undefined);
-      }
+        return judged;
+      });
       const now = new Date();
       const [updated] = await db.update(browserIdentities).set({ status: verdict.status, statusDetail: verdict.detail, lastCheckedAt: now, ...(verdict.status === "signed_in" ? { lastSavedAt: now } : {}), updatedAt: now }).where(eq(browserIdentities.id, id)).returning();
       return identityView(updated!);
@@ -902,8 +1366,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async saveLogin(companyId: string, taskId: string, browserId: string, input: BrowserSaveLogin): Promise<BrowserIdentity> {
       const { s } = await humanBrowser(companyId, taskId, browserId);
       if (s.provider !== "self_hosted") throw new ConflictError("A hosted browser's logins are kept by the provider as profiles");
-      const handle = requireLocal().get(s.id);
-      if (!handle || !LIVE.includes(s.status as BrowserSessionStatus)) throw new ConflictError("This browser is not open any more");
+      requireLocal();
+      const handle = LIVE.includes(s.status as BrowserSessionStatus) ? await reach(s) : null;
+      if (!handle) throw new ConflictError("This browser is not open any more");
       let identity: IdentityRow;
       if (input.identityId) {
         identity = await requireIdentity(companyId, s.connectionId, input.identityId);
@@ -932,6 +1397,67 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       return rows.map((r) => ({ id: r.id, connectionId: r.connectionId, name: r.name, since: (r.lastCheckedAt ?? r.updatedAt).toISOString() }));
     },
 
+    /**
+     * The company's egress proxy (D6), set or cleared. The address goes to the vault and the settings say only
+     * which kind; the order is what keeps the two honest: a kind that says `proxy` is written after the address
+     * is in the vault, and cleared before the address leaves it, so no launch reads `proxy` over an empty vault.
+     */
+    async setEgress(companyId: string, proxyUrl: string | null): Promise<CompanyBrowserEgress> {
+      const kind: CompanyBrowserEgress["kind"] = proxyUrl === null ? "none" : "proxy";
+      const say = () =>
+        db.transaction(async (tx) => {
+          const company = await lockCompany(tx, companyId);
+          if (!company) throw new NotFoundError("Company not found", { companyId });
+          const settings = settingsOf(company);
+          await updateCompany(tx, companyId, { settings: { ...settings, browsers: { ...settings.browsers, egress: { kind } } } });
+        });
+      if (proxyUrl !== null) {
+        await deps.secrets.put(companyId, EGRESS_PROXY_KEY, proxyUrl);
+        await say();
+      } else {
+        await say();
+        await deps.secrets.remove(companyId, EGRESS_PROXY_KEY).catch((err: unknown) => {
+          if (!(err instanceof NotFoundError)) throw err; // Never set, or cleared twice: either is clear.
+        });
+      }
+      return { kind };
+    },
+
+    /**
+     * The hourly phase (D7): every saved login an agent may open — one its connection's settings allow, the same
+     * rule `browser_profiles` applies — is checked once a day on the company's default environment, so a login
+     * that lapsed is in the attention feed before a task fails on it rather than after. `checkIdentity` writes
+     * the verdict and stamps `last_checked_at`, so a login checked by hand waits its day from then. At most five
+     * per company per run, oldest first: the rest are an hour later, and a company with forty logins does not
+     * hold a browser for the hour. One that cannot be checked — no environment would answer — is a warning and
+     * the next hour's turn, not a stamp: nothing was learned about it.
+     */
+    async checkDueIdentities(now: Date = new Date()): Promise<number> {
+      if (!deps.local) return 0;
+      const cutoff = new Date(now.getTime() - IDENTITY_CHECK_INTERVAL_MS);
+      const due = await db
+        .select({ identity: browserIdentities, allowed: browserSettings.allowedProfileIds })
+        .from(browserIdentities)
+        .leftJoin(browserSettings, eq(browserSettings.connectionId, browserIdentities.connectionId))
+        .where(or(isNull(browserIdentities.lastCheckedAt), lt(browserIdentities.lastCheckedAt, cutoff)))
+        .orderBy(sql`${browserIdentities.lastCheckedAt} asc nulls first`, asc(browserIdentities.createdAt));
+      const taken = new Map<string, number>();
+      let checked = 0;
+      for (const { identity, allowed } of due) {
+        if (!allowed?.includes(identity.id)) continue;
+        const n = taken.get(identity.companyId) ?? 0;
+        if (n >= IDENTITY_CHECKS_PER_RUN) continue;
+        taken.set(identity.companyId, n + 1);
+        try {
+          await service.checkIdentity(identity.companyId, identity.connectionId, identity.id);
+          checked += 1;
+        } catch (err) {
+          log.warn("a saved login's scheduled check could not run; it is tried again next hour", { companyId: identity.companyId, identityId: identity.id, message: messageOf(err) });
+        }
+      }
+      return checked;
+    },
+
     /** The clock: every live session that is due. Rides the runtime tick. */
     async sweep(now: Date = new Date()): Promise<number> {
       const due = await db.select().from(browserSessions).where(and(inArray(browserSessions.status, LIVE), lte(browserSessions.nextPollAt, now))).orderBy(asc(browserSessions.nextPollAt)).limit(50);
@@ -945,10 +1471,30 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         try {
           await control(s, "end");
         } catch (err) {
-          log.warn("browser could not be closed before its credential went", { sessionId: s.id, message: err instanceof Error ? err.message : String(err) });
+          log.warn("browser could not be closed before its credential went", { sessionId: s.id, message: messageOf(err) });
           await db.update(browserSessions).set(touch({ status: "closed", error: "Closed when its connection was removed" })).where(eq(browserSessions.id, s.id));
+          await endLease(s);
         }
       }
+    },
+
+    /**
+     * Shutdown: every self-hosted browser this process **launched**, closed through the path the agent's
+     * `browser_end` takes, so each one's lease is released now (D3) rather than found by the reaper behind a row
+     * the next process's sweep marks closed. A browser this process only attached to (D4) is skipped: it is
+     * another replica's, or the row's and the vault's, to end, and the host's `closeAll` below lets go of the
+     * socket without touching it. Whatever the rows do not name — a throwaway mid-check — is ended by that same
+     * `closeAll`, because the host launched it.
+     */
+    async closeAll(): Promise<void> {
+      const local = deps.local;
+      if (!local) return;
+      const live = await db.select().from(browserSessions).where(and(eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
+      for (const s of live) {
+        if (local.get(s.id)?.mode !== "open") continue;
+        await closeLocal(s).catch((err: unknown) => log.warn("browser could not be closed at shutdown", { sessionId: s.id, message: messageOf(err) }));
+      }
+      await local.closeAll();
     },
 
     /** For tests: a key the service would otherwise only learn at session open. */

@@ -344,6 +344,34 @@
       "when": 1792728307529,
       "tag": "0048_supervision",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1792783880024,
+      "tag": "0049_browser_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1792784868078,
+      "tag": "0050_browser_endpoints",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1792787672947,
+      "tag": "0051_browser_attach_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1792789251175,
+      "tag": "0052_browser_desktop",
+      "breakpoints": true
     }
   ]
 }

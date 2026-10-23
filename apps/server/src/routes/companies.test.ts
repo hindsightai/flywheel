@@ -38,6 +38,54 @@ describe("agent keys on the company routes", () => {
   });
 });
 
+describe("PUT /api/v1/companies/{id}/browser-egress", () => {
+  const EGRESS = "http://egress-user:egress-pass@gateway.example.net:3128";
+  const put = (companyId: string, proxyUrl: string | null, headers?: Record<string, string>) => ctx.request("PUT", `/api/v1/companies/${companyId}/browser-egress`, { proxyUrl }, headers);
+
+  it("keeps the address in the vault, says only that one is set, refuses what is not a proxy, and clears both", async () => {
+    const { body: company } = await create();
+    // A company made before any of this existed carries the defaults, filled in on read.
+    expect(company.settings.browsers).toEqual({ maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } });
+
+    const bad = await put(company.id, "ftp://gateway.example.net:21");
+    expect(bad.status).toBe(400);
+    expect(await ctx.services.secrets.readValue(company.id, "BROWSER_EGRESS_PROXY")).toBeNull();
+
+    const set = await put(company.id, EGRESS);
+    expect(set.status, await set.clone().text()).toBe(200);
+    const updated = await set.json();
+    expect(updated.settings.browsers.egress).toEqual({ kind: "proxy" });
+    // The address, with its credentials, is in the vault and in no answer about the company.
+    expect(await ctx.services.secrets.readValue(company.id, "BROWSER_EGRESS_PROXY")).toBe(EGRESS);
+    for (const answer of [updated, await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json(), await (await ctx.request("GET", "/api/v1/companies")).json()]) {
+      expect(JSON.stringify(answer)).not.toContain("gateway.example.net");
+      expect(JSON.stringify(answer)).not.toContain("egress-pass");
+    }
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).settings.browsers.egress).toEqual({ kind: "proxy" });
+    // A PATCH of the settings cannot flip the kind to proxy by hand: the kind follows the vault, and a PATCH that
+    // carries `egress` carries what the page read, so the kind survives the other fields being edited.
+    const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}`, { settings: { ...updated.settings, browsers: { ...updated.settings.browsers, maxOpen: 3 } } });
+    expect((await patched.json()).settings.browsers).toEqual({ maxOpen: 3, pricePerMinuteCents: 0, egress: { kind: "proxy" } });
+
+    const cleared = await put(company.id, null);
+    expect(cleared.status).toBe(200);
+    expect((await cleared.json()).settings.browsers.egress).toEqual({ kind: "none" });
+    expect(await ctx.services.secrets.readValue(company.id, "BROWSER_EGRESS_PROXY")).toBeNull();
+    // Clearing what is already clear is fine.
+    expect((await put(company.id, null)).status).toBe(200);
+  });
+
+  it("is the operator's: an agent key is refused, and so is a company the user is not in", async () => {
+    const { body: company } = await create();
+    const agent = await hireAgent(ctx, company.id, { name: "Writer", title: "Writer" });
+    const refused = await put(company.id, EGRESS, { authorization: `Bearer ${agent.apiKey.token}` });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.code).toBe("operator_only");
+    expect(await ctx.services.secrets.readValue(company.id, "BROWSER_EGRESS_PROXY")).toBeNull();
+    expect((await put(UNKNOWN, EGRESS)).status).toBe(404);
+  });
+});
+
 describe("POST /api/v1/companies", () => {
   it("provisions the bank, derives the task key, inserts the row, and makes the operator its owner", async () => {
     const { res, body } = await create();

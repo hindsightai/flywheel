@@ -66,4 +66,11 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, HOS_SERVER_HOST: "" }).serverHost).toBe("127.0.0.1");
     expect(loadConfig({ ...valid, HOS_SERVER_HOST: "0.0.0.0" }).serverHost).toBe("0.0.0.0");
   });
+
+  it("refuses a browser relay without its token, because the relay would refuse every request", () => {
+    expect(() => loadConfig({ ...valid, HOS_BROWSER_RELAY_URL: "http://browser.internal:9222/" })).toThrow(/HOS_BROWSER_RELAY_TOKEN/);
+    const c = loadConfig({ ...valid, HOS_BROWSER_RELAY_URL: "http://browser.internal:9222/", HOS_BROWSER_RELAY_TOKEN: "t" });
+    expect(c.browserRelayUrl).toBe("http://browser.internal:9222");
+    expect(c.browserRelayToken).toBe("t");
+  });
 });

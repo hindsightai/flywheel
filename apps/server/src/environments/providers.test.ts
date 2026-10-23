@@ -32,6 +32,10 @@ describe.each(providers.map((p) => [p.key, p] as const))("%s declares what it im
     expect(typeof provider.resume === "function").toBe(provider.capabilities.reusableLeases);
   });
 
+  it("implements launchBrowser if and only if it declares a browser", () => {
+    expect(typeof provider.launchBrowser === "function").toBe(provider.capabilities.browser);
+  });
+
   it("declares nothing P4a has no code for", () => {
     expect([provider.capabilities.interactiveSetup, provider.capabilities.templateCapture, provider.capabilities.templateDelete, provider.capabilities.loginTerminal]).toEqual([
       false,

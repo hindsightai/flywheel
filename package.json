@@ -25,7 +25,7 @@
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
     "test": "pnpm -r --if-present test",
-    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"docker/**/*.test.mjs\"",
     "test:cli": "pnpm --filter hindsight-os test",
     "verify:install": "pnpm build && node scripts/verify-install.mjs",
     "build:web": "pnpm --filter @hindsight-os/web build",

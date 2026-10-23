@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."browser_sessions" ADD COLUMN "attach_failures" integer DEFAULT 0 NOT NULL;

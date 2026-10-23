@@ -7,7 +7,7 @@ const kubernetes = {
   description: "Runs each command as a Job in a namespace you already have.",
   capabilities: {
     savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false,
-    interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false,
+    interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: true,
   },
   configFields: [],
 };
@@ -16,7 +16,7 @@ const modal = {
   key: "modal" as const,
   displayName: "Modal",
   description: "Starts a Modal sandbox.",
-  capabilities: { ...kubernetes.capabilities, reusableLeases: true },
+  capabilities: { ...kubernetes.capabilities, reusableLeases: true, browser: false },
 };
 
 describe("environment drivers", () => {

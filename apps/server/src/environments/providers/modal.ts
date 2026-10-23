@@ -100,6 +100,9 @@ const MODAL_CAPABILITIES: SandboxProviderCapabilities = {
   templateCapture: false,
   templateDelete: false,
   loginTerminal: false,
+  // A Modal sandbox could run the browser image, but nothing here starts one or routes the relay's port out of
+  // it yet; declaring it would offer the operator a browser that fails at the point of opening.
+  browser: false,
 };
 
 interface Settings {

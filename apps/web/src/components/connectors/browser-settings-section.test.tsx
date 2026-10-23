@@ -26,9 +26,36 @@ describe("a hosted-browser connection's settings", () => {
     ]);
     open("self_hosted");
     expect(await screen.findByText("Saved logins")).toBeInTheDocument();
-    expect(screen.getByText(/No saved logins yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No saved logins yet/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Most one run may cost (USD)")).not.toBeInTheDocument();
     expect(screen.queryByText("Saved profiles")).not.toBeInTheDocument();
+  });
+
+  it("for a browser this instance runs: a View choice between the page and the full browser, with its hint, saved with the rest", async () => {
+    const calls = mockFetch([
+      { path: `${base}/browser-settings`, body: { allowedProfileIds: [], maxCostUsd: null, view: "page" } },
+      { path: `${base}/browser-identities`, body: { items: [] } },
+      { method: "PUT", path: `${base}/browser-settings`, status: 200, body: { allowedProfileIds: [], maxCostUsd: null, view: "full" } },
+    ]);
+    open("self_hosted");
+    expect(await screen.findByRole("radio", { name: "Page" })).toBeChecked();
+    const full = screen.getByRole("radio", { name: "Full browser" });
+    expect(full).not.toBeChecked();
+    expect(screen.getByText(/Full browser shows the whole window, including other tabs and dialogs; it needs the full browser image\./)).toBeInTheDocument();
+    await userEvent.click(full);
+    await userEvent.click(screen.getByRole("button", { name: "Save browser settings" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: [], maxCostUsd: null, view: "full" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Browser settings saved."));
+  });
+
+  it("a hosted browser has no View choice: its live view is the provider's", async () => {
+    mockFetch([
+      { path: `${base}/browser-settings`, body: { allowedProfileIds: [], maxCostUsd: null } },
+      { path: `${base}/browser-profiles`, body: { items: [] } },
+    ]);
+    open();
+    await screen.findByLabelText("Most one run may cost (USD)");
+    expect(screen.queryByRole("radio", { name: "Full browser" })).not.toBeInTheDocument();
   });
 
   it("lists the provider's profiles by name with the allowed ones checked, and saves what was changed", async () => {
@@ -48,7 +75,7 @@ describe("a hosted-browser connection's settings", () => {
     await userEvent.clear(cost);
     await userEvent.type(cost, "5");
     await userEvent.click(screen.getByRole("button", { name: "Save browser settings" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: ["p-work", "p-personal"], maxCostUsd: 5 }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: ["p-work", "p-personal"], maxCostUsd: 5, view: "page" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Browser settings saved."));
   });
 
@@ -61,7 +88,7 @@ describe("a hosted-browser connection's settings", () => {
     open();
     expect(await screen.findByText(/The profiles could not be read/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save browser settings" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: [], maxCostUsd: null }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ allowedProfileIds: [], maxCostUsd: null, view: "page" }));
   });
 
   it("refuses a cap that is not above zero without sending it", async () => {

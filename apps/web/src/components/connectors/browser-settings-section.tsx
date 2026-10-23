@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button, Checkbox, Input, Label } from "@hindsight-os/ui";
+import type { BrowserView } from "@hindsight-os/shared";
+import { Button, Checkbox, Input, Label, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
 import { useBrowserProfiles, useBrowserSettings, useSaveBrowserSettings } from "@/lib/api/browsers";
 import { BrowserIdentitiesSection } from "@/components/connectors/browser-identities-section";
 import { ErrorState } from "@/components/error-state";
@@ -31,11 +32,13 @@ export function BrowserSettingsSection({ companyId, connectionId, provider }: { 
   const save = useSaveBrowserSettings(companyId, connectionId);
   const [allowed, setAllowed] = useState<string[]>([]);
   const [maxCost, setMaxCost] = useState("");
+  const [view, setView] = useState<BrowserView>("page");
 
   useEffect(() => {
     if (!settings.data) return;
     setAllowed(settings.data.allowedProfileIds);
     setMaxCost(settings.data.maxCostUsd === null ? "" : String(settings.data.maxCostUsd));
+    setView(settings.data.view);
   }, [settings.data]);
 
   if (settings.isPending) return null;
@@ -73,7 +76,24 @@ export function BrowserSettingsSection({ companyId, connectionId, provider }: { 
           )}
         </fieldset>
       )}
-      {provider === "self_hosted" ? null : (
+      {provider === "self_hosted" ? (
+        // The page view or the whole window (D8): only a browser this instance runs has a second view, and only
+        // when it runs in the full image, which the tab says when it is what it got.
+        <div className="flex flex-col gap-2">
+          <h3 className="text-[13px] font-medium">{t("view")}</h3>
+          <RadioGroup value={view} onValueChange={(next) => setView(next === "full" ? "full" : "page")} aria-label={t("view")}>
+            {(["page", "full"] as const).map((option) => (
+              <div key={option} className="flex items-center gap-2">
+                <RadioGroupItem id={`browser-view-${option}`} value={option} />
+                <Label htmlFor={`browser-view-${option}`} className="text-[13px]">
+                  {option === "page" ? t("viewPage") : t("viewFull")}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+          <p className="text-[12px] leading-[17px] text-muted-foreground">{t("viewHint")}</p>
+        </div>
+      ) : (
       <div className="flex max-w-[280px] flex-col gap-1">
         <Label htmlFor="browser-max-cost">{t("maxCost")}</Label>
         <Input id="browser-max-cost" type="number" min="0.01" step="0.01" inputMode="decimal" value={maxCost} placeholder={t("maxCostNone")} onChange={(event) => setMaxCost(event.target.value)} />
@@ -90,7 +110,7 @@ export function BrowserSettingsSection({ companyId, connectionId, provider }: { 
               toast.error(t("maxCostInvalid"));
               return;
             }
-            save.mutate({ allowedProfileIds: allowed, maxCostUsd: parsed }, { onSuccess: () => toast.success(t("saved")) });
+            save.mutate({ allowedProfileIds: allowed, maxCostUsd: parsed, view }, { onSuccess: () => toast.success(t("saved")) });
           }}
         >
           {t("save")}

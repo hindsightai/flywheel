@@ -1,4 +1,5 @@
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import type { BrowserEndpoint, BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 
 /**
@@ -22,6 +23,9 @@ export const FAKE_TOKEN_KEY = "FAKE_TOKEN";
 export const FAKE_CONFIG_FIELDS: EnvironmentConfigField[] = [
   { key: "token", label: "Token", kind: "secret", required: true, derivedSecretKey: FAKE_TOKEN_KEY, hint: "Any value will do; nothing here leaves this process." },
   { key: "reuseLease", label: "Keep the sandbox between commands", kind: "boolean", required: false, hint: "Hold one sandbox open instead of making a new one each time." },
+  // Load-bearing for the same reason as `reuseLease`: the `browser-pools` phase reads this key off the stored
+  // config, and `normalizeConfig` would drop it from a create that set it if no field declared it.
+  { key: "browserPoolSize", label: "Warm browsers", kind: "number", required: false, hint: "How many pretend browsers to keep ready; nothing is made." },
 ];
 
 const FAKE_CAPABILITIES: SandboxProviderCapabilities = {
@@ -33,6 +37,8 @@ const FAKE_CAPABILITIES: SandboxProviderCapabilities = {
   templateCapture: false,
   templateDelete: false,
   loginTerminal: false,
+  // True, so the service's sandbox arm has a provider to be tested against; `launchBrowser` makes nothing.
+  browser: true,
 };
 
 /** Where a fake sandbox pretends its commands run. A remote path, so a caller that resolves it locally is caught. */
@@ -52,6 +58,8 @@ export interface FakeDestroyRecord {
   config: Record<string, unknown>;
   credentials: Record<string, string>;
   environmentId: string | null;
+  /** The lease's metadata as handed back, so a test can prove `kind: "browser"` survived the row (D3). */
+  metadata: Record<string, unknown>;
 }
 
 export interface FakeExecRecord {
@@ -75,6 +83,12 @@ export interface FakeProviderState {
   destroyed: string[];
   destroyedWith: FakeDestroyRecord[];
   execs: FakeExecRecord[];
+  /** The browsers `launchBrowser` was asked for, so a test can see the session and size the service passed. */
+  browsers: BrowserLaunchOptions[];
+  /** Every `ensureBrowserPool` call, by environment, so a test can see which places the pool phase touched. */
+  pools: Array<{ environmentId: string | null; size: unknown }>;
+  /** What `ensureBrowserPool` answers as made; a string makes it throw with exactly that sentence instead. */
+  poolCreated: number | string;
   probeOk: boolean;
   probeMessage: string;
   /** Non-empty makes `validateConfig` refuse with exactly these strings, for the invalidConfig probe sentence. */
@@ -103,6 +117,9 @@ export function createFakeProviderState(): FakeProviderState {
     destroyed: [],
     destroyedWith: [],
     execs: [],
+    browsers: [],
+    pools: [],
+    poolCreated: 0,
     probeOk: true,
     probeMessage: "fake sandbox answered",
     validateErrors: [],
@@ -125,6 +142,9 @@ export function resetFakeProviderState(state: FakeProviderState): void {
   state.destroyed.length = 0;
   state.destroyedWith.length = 0;
   state.execs.length = 0;
+  state.browsers.length = 0;
+  state.pools.length = 0;
+  state.poolCreated = fresh.poolCreated;
   state.probeOk = fresh.probeOk;
   state.probeMessage = fresh.probeMessage;
   state.validateErrors.length = 0;
@@ -152,11 +172,12 @@ export class PartialAcquireError extends Error {
   }
 }
 
-const snapshot = (ctx: ProviderContext): FakeDestroyRecord => ({
+const snapshot = (ctx: ProviderContext, held: ProviderLeaseRef): FakeDestroyRecord => ({
   name: ctx.name,
   config: { ...ctx.config },
   credentials: { ...ctx.credentials },
   environmentId: ctx.environmentId,
+  metadata: { ...held.metadata },
 });
 
 export interface FakeProviderModuleOptions {
@@ -209,7 +230,7 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
     },
     async destroy(ctx: ProviderContext, held: ProviderLeaseRef): Promise<void> {
       state.destroyed.push(held.providerLeaseId);
-      state.destroyedWith.push(snapshot(ctx));
+      state.destroyedWith.push(snapshot(ctx, held));
       // Recorded before the refusal, so a test can count the attempts the reaper actually made.
       if (state.failDestroy !== null) throw new Error(state.failDestroy);
       state.live.delete(held.providerLeaseId);
@@ -217,6 +238,24 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
     async exec(_ctx: ProviderContext, held: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
       state.execs.push({ leaseId: held.providerLeaseId, command: request.command, args: [...request.args], env: { ...request.env }, cwd: request.cwd });
       return { exitCode: state.answer.exitCode, stdout: state.answer.stdout, stderr: state.answer.stderr, timedOut: false, startFailure: null };
+    },
+    // Present because the fake declares `browser: true`; the lease it answers is destroyed through `destroy`
+    // like any other, which is what lets the service's sandbox arm be tested without a cluster.
+    async launchBrowser(_ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }> {
+      state.browsers.push({ ...input });
+      state.nextLease += 1;
+      const id = `fake-browser-${state.nextLease}`;
+      state.live.add(id);
+      return {
+        endpoint: { launcher: "sandbox", wsUrl: `ws://fake.invalid/devtools/browser/${id}`, portable: true },
+        lease: { providerLeaseId: id, metadata: { kind: "browser", fake: true, session: input.sessionId }, expiresAt: null, remoteCwd: "/" },
+      };
+    },
+    // Present so the `browser-pools` phase has a provider to be tested against; it keeps nothing warm.
+    async ensureBrowserPool(ctx: ProviderContext): Promise<{ created: number }> {
+      state.pools.push({ environmentId: ctx.environmentId, size: ctx.config.browserPoolSize });
+      if (typeof state.poolCreated === "string") throw new Error(state.poolCreated);
+      return { created: state.poolCreated };
     },
   };
 

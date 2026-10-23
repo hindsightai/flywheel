@@ -3,6 +3,7 @@ import {
   getEnvironmentCapabilities,
   type Environment,
   type EnvironmentLease,
+  type EnvironmentLeaseStatus,
   type EnvironmentCapabilities,
   type EnvironmentConfig,
   type EnvironmentConfigField,
@@ -21,9 +22,11 @@ import { createLocalBackend } from "../environments/local";
 import type { ProviderRegistry } from "../environments/registry";
 import { createSandboxBackend } from "../environments/sandbox";
 import { createSshBackend, SSH_CONFIG_FIELDS } from "../environments/ssh";
+import { createSshBrowserLauncher } from "../environments/ssh-browser";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
+import type { BrowserLauncher, LaunchedBrowser } from "./browser-launcher";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, listCompanyIds } from "../repos/companies";
 import * as leaseRepo from "../repos/environment-leases";
@@ -73,6 +76,12 @@ export interface EnvironmentServiceDeps {
     keys(companyId: string): Promise<string[]>;
     readValue(companyId: string, key: string): Promise<string | null>;
   };
+  /**
+   * Where a browser runs for the `Local` environment: the Chromium on this machine, or the relay at
+   * `HOS_BROWSER_RELAY_URL` (D1). Null where neither exists, and `browserLauncherFor` says so in the sentence the
+   * connection's health already uses.
+   */
+  localBrowserLauncher: BrowserLauncher | null;
 }
 
 /** What a driver or a provider calls itself while refusing a configuration, and the fields it accepts. */
@@ -117,8 +126,43 @@ export interface AcquireForRunInput {
   environment?: repo.EnvironmentRow | undefined;
 }
 
+export interface AcquireForBrowserInput {
+  companyId: string;
+  /** The agent whose environment the browser runs in; null is a person's flow, which runs in the company default (D2). */
+  agentId: string | null;
+  taskId: string | null;
+  /**
+   * The session row the lease is for, written before this is called so the row's foreign key has something to
+   * point at. Null for a throwaway browser — an identity check, a device probe — which has no session row and
+   * closes in the same call that opened it.
+   */
+  browserSessionId: string | null;
+  /** The row the caller already resolved, so the environment is read once and the two cannot disagree. */
+  environment?: repo.EnvironmentRow | undefined;
+}
+
+/**
+ * A browser's place to run (P4b D3): the environment, the lease row that records it, and a launcher whose
+ * `launch` is the one the caller's host opens with. One shape for every driver, like `Placement`: the host never
+ * learns whether the lease holds a pod, an SSH tunnel or nothing at all, and the release is the same call for each.
+ */
+export interface BrowserPlacement {
+  environment: repo.EnvironmentRow;
+  lease: leaseRepo.LeaseRow;
+  launcher: BrowserLauncher;
+}
+
 /** Whatever a thrown thing had to say, without ever stringifying an object into `[object Object]`. */
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "The provider failed without saying why.");
+export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "The provider failed without saying why.");
+
+/**
+ * The most a browser lease may hold anything, measured from the acquire. A browser's lease has no run to end it,
+ * and a throwaway one (an identity check, a device probe) has no session row either: a process that dies
+ * mid-check would otherwise leave an `active` lease nothing ever reaps, since a pod's own expiry is null. Six
+ * hours is longer than any session a person keeps open on purpose and short enough that a leaked pod is one
+ * afternoon's cost; a provider that names an earlier expiry wins.
+ */
+export const BROWSER_LEASE_MAX_MS = 6 * 60 * 60_000;
 
 /**
  * A provider that created something and then threw puts the id it did get on the error. That id is the only
@@ -446,6 +490,45 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     }
   }
 
+  /**
+   * Where a browser for this environment is started (D2): on this machine for `local`, on the ssh host with its
+   * DevTools port tunnelled for `ssh`, and through the provider's `launchBrowser` for a `sandbox` whose provider
+   * declares `browser`. A sandbox launch carries its `ProviderLease` on the result, so the caller can record it
+   * as the session's lease (D3) and the reaper can reach the pod with nothing but the row. The refusal names the
+   * environment and the provider, because the fix is on the agent's page and not on the connection's.
+   */
+  async function browserLauncherFor(environment: repo.EnvironmentRow): Promise<BrowserLauncher> {
+    if (environment.driver === "local") {
+      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+      return deps.localBrowserLauncher;
+    }
+    const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
+    if (environment.driver === "ssh") {
+      // The operator's own HOS_CHROMIUM_PATH for that machine, if they set one among the environment's variables.
+      return createSshBrowserLauncher({ config: environment.config, credentials, chromiumPath: environment.envVars.HOS_CHROMIUM_PATH });
+    }
+    const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
+    const launchBrowser = module?.capabilities.browser ? module.launchBrowser?.bind(module) : undefined;
+    if (!module || !launchBrowser) {
+      const providerName = module?.displayName ?? environment.provider ?? "sandbox";
+      throw new ConflictError(`Browsers cannot run in ${environment.name}: the ${providerName} provider does not run them yet. Move the agent to an environment that does, or use the local one.`);
+    }
+    const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: environment.config, credentials });
+    return {
+      kind: "sandbox",
+      async launch(options) {
+        const { endpoint, lease } = await launchBrowser(ctx, options);
+        return {
+          endpoint,
+          lease,
+          // The pod, not the relay session, is what ends this browser: `destroy` on the lease is one call and
+          // the same one the reaper makes for a session nobody closed.
+          kill: () => module.destroy(ctx, { providerLeaseId: lease.providerLeaseId, metadata: lease.metadata }),
+        };
+      },
+    };
+  }
+
   // ---- Leases: the record of a sandbox somebody is paying for ----
 
   /**
@@ -644,6 +727,145 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   }
 
   /**
+   * A browser's lease (D3). The row is written before anything is launched, for the reason `acquireForRun`
+   * writes its row first: once the launcher has made something, the row is where its id goes, and a launch that
+   * throws after creating leaves a `pending_cleanup` row the reaper acts on rather than a pod nobody can name.
+   *
+   * The launcher is resolved **before** the row, which differs from the run path on purpose: resolving creates
+   * nothing — it reads the vault and builds a closure — and its refusals are configuration ("no Chromium here",
+   * "this provider does not run browsers"), which the connection's health already shows. A lease row for every
+   * refused open would be a table of sentences the operator has read elsewhere.
+   *
+   * What comes back is the real launcher wrapped once: `launch` records the provider's lease on the row and sets
+   * it `active`, or applies the run path's partial-id rule when the launch throws. The error is rethrown as it
+   * came — a relay's "answered 503" is the sentence the agent should read — and never wrapped as a 502.
+   */
+  async function acquireForBrowser(input: AcquireForBrowserInput): Promise<BrowserPlacement> {
+    const environment = input.environment ?? (await resolveEnvironment(input.companyId, input.agentId));
+    if (environment.status === "disabled") {
+      throw new DomainError("environment_lease_unavailable", 502, sentences.environmentLeaseUnavailable(environment.name), { environmentId: environment.id });
+    }
+    const launcher = await browserLauncherFor(environment);
+
+    const lease = await leaseRepo.insertLease(db, {
+      id: newId(),
+      companyId: input.companyId,
+      environmentId: environment.id,
+      agentId: input.agentId,
+      taskId: input.taskId,
+      runId: null,
+      browserSessionId: input.browserSessionId,
+      status: "pending",
+      // A browser is never resumed: its state lives in the identity's vault entry, not in the pod.
+      leasePolicy: "ephemeral",
+      provider: environment.provider,
+      environmentName: environment.name,
+      providerConfig: environment.config,
+      // From the insert, so a lease the launch never finishes recording still expires (see the constant).
+      expiresAt: new Date(Date.now() + BROWSER_LEASE_MAX_MS),
+    });
+
+    const recordFailure = async (err: unknown, created: LaunchedBrowser["lease"] | null): Promise<void> => {
+      const partial = partialLeaseIdOf(err) ?? created?.providerLeaseId ?? null;
+      const changes: leaseRepo.LeaseChanges = { failureReason: messageOf(err) };
+      if (partial !== null) {
+        changes.status = "pending_cleanup";
+        changes.providerLeaseId = partial;
+        if (created) changes.providerMetadata = created.metadata;
+      } else {
+        changes.status = "failed";
+      }
+      await leaseRepo.updateLease(db, lease.id, changes).catch((inner: unknown) => {
+        log.error("a failed browser lease could not be recorded", { leaseId: lease.id, message: messageOf(inner) });
+      });
+    };
+
+    const wrapped: BrowserLauncher = {
+      kind: launcher.kind,
+      async launch(options) {
+        let launched: LaunchedBrowser;
+        try {
+          launched = await launcher.launch(options);
+        } catch (err) {
+          await recordFailure(err, null);
+          throw err;
+        }
+        const changes: leaseRepo.LeaseChanges = { status: "active", lastUsedAt: new Date(), failureReason: null };
+        if (launched.lease) {
+          // Verbatim: `metadata.kind === "browser"` is what tells the provider's `destroy` to delete a pod rather
+          // than a Job, and the reaper hands the row's metadata back exactly as it was stored.
+          changes.providerLeaseId = launched.lease.providerLeaseId;
+          changes.providerMetadata = launched.lease.metadata;
+          // The provider's expiry only ever shortens the one the insert set; its null would make the lease immortal.
+          if (launched.lease.expiresAt && lease.expiresAt && launched.lease.expiresAt < lease.expiresAt) changes.expiresAt = launched.lease.expiresAt;
+        }
+        let active: leaseRepo.LeaseRow | null;
+        try {
+          // Only while still `pending`: a close that landed during the launch (the sweep giving up on a `starting`
+          // row) has already released this lease, and an unconditional write here would resurrect it.
+          active = await leaseRepo.updateLeaseIf(db, lease.id, ["pending"], changes);
+        } catch (err) {
+          // The browser is up and the row does not say so. It is ended here rather than left for a reaper that
+          // may have nothing to go on, and the row keeps whatever id there was in case the second write lands.
+          await recordFailure(err, launched.lease ?? null);
+          await launched.kill().catch(() => undefined);
+          throw err;
+        }
+        if (!active) {
+          // Released under the launch. What the launch made is ended now, by the kill that knows what it is; a
+          // kill that fails leaves the id on the row for the reaper, which is the one record of the thing.
+          await launched.kill().catch(async (err: unknown) => {
+            log.warn("a browser launched under a released lease could not be ended; the reaper will", { leaseId: lease.id, message: messageOf(err) });
+            await recordFailure(err, launched.lease ?? null);
+          });
+          throw new ConflictError("The browser was closed while it was starting", { leaseId: lease.id });
+        }
+        return launched;
+      },
+    };
+    if (launcher.reattach) wrapped.reattach = launcher.reattach.bind(launcher);
+    if (launcher.profiles) wrapped.profiles = launcher.profiles.bind(launcher);
+    return { environment, lease, launcher: wrapped };
+  }
+
+  /**
+   * **Never throws**, and never releases twice: the row is claimed in one statement — `released`, only while it
+   * is still `pending` or `active` — and whoever's statement updated nothing stops there. That is what lets every
+   * close path — the agent's end, the sweep, the idle clock, a throwaway's `finally`, a replica's — call this
+   * without knowing whether another already has, and without two of them reaching the provider at once. The
+   * provider is told after the claim, through the run path's `release`, which puts the row back to
+   * `pending_cleanup` with the provider's words if the teardown fails; for a sandbox it is the same deletion the
+   * host's `kill` made, answered by an already-gone pod.
+   */
+  async function releaseForBrowser(leaseId: string): Promise<void> {
+    const now = new Date();
+    const claimed = await leaseRepo.updateLeaseIf(db, leaseId, ["pending", "active"], { status: "released", releasedAt: now, lastUsedAt: now }).catch((err: unknown) => {
+      log.warn("a browser lease could not be claimed for release", { leaseId, message: messageOf(err) });
+      return null;
+    });
+    if (!claimed) return;
+    await releaseForRun(claimed);
+  }
+
+  /** The lease's status as the row has it, for the browser sweep; null when the row is gone. */
+  async function browserLeaseStatus(leaseId: string): Promise<EnvironmentLeaseStatus | null> {
+    const row = await leaseRepo.findLeaseById(db, leaseId);
+    return row ? (row.status as EnvironmentLeaseStatus) : null;
+  }
+
+  /**
+   * The six-hour expiry is a backstop for a browser nobody closes, not a ceiling on one somebody is using: the
+   * sweep pushes it forward each time it reaches the browser, so a kept-open session the person is still
+   * watching is not cut at hour six, and a session whose process died stops being renewed and is reaped. Only
+   * while `active`, in one statement, so a lease a close path has already claimed is never made active again.
+   * A throwaway's lease has no session row, is never renewed, and expires as the insert said.
+   */
+  async function renewBrowserLease(leaseId: string, now: Date): Promise<boolean> {
+    const renewed = await leaseRepo.updateLeaseIf(db, leaseId, ["active"], { expiresAt: new Date(now.getTime() + BROWSER_LEASE_MAX_MS), lastUsedAt: now });
+    return renewed !== null;
+  }
+
+  /**
    * A hold nobody is holding becomes a teardown instruction. No sentence is composed onto `failureReason`: that
    * field is the provider's own words, and the row's status, `runId` and `expiresAt` already say what happened.
    */
@@ -700,6 +922,39 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     return counts;
   }
 
+  /**
+   * The `browser-pools` phase (D5). Every sandbox environment whose provider runs browsers and keeps a pool is
+   * reconciled against the size its config asks for: topped up where it is short, trimmed where it is over. A
+   * disabled environment, and one whose config no longer asks for a pool, is reconciled to zero rather than
+   * skipped, because the pods a pool once made are still running and still paid for until something says
+   * otherwise — the provider's own sweep is what says it. A pool that cannot be reconciled is a warning
+   * carrying the provider's own sentence, never a thrown phase: one cluster that is down must not stop
+   * another's pool from being kept warm.
+   */
+  async function ensureBrowserPools(_now: Date): Promise<{ created: number; failed: number }> {
+    const counts = { created: 0, failed: 0 };
+    for (const environment of await repo.listSandboxEnvironments(db)) {
+      const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
+      if (!module?.capabilities.browser || !module.ensureBrowserPool) continue;
+      const asked = environment.config.browserPoolSize;
+      // A place whose config never had the field has never had a pool and has nothing to trim; one whose field
+      // says zero may have had one yesterday, and the one list call a trim costs is paid to find out.
+      if (typeof asked !== "number") continue;
+      const size = environment.status === "active" && asked > 0 ? asked : 0;
+      try {
+        const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
+        const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: { ...environment.config, browserPoolSize: size }, credentials });
+        const { created } = await module.ensureBrowserPool(ctx);
+        counts.created += created;
+        if (created > 0) log.info("browser pool topped up", { companyId: environment.companyId, environmentId: environment.id, provider: module.key, created, size });
+      } catch (err) {
+        counts.failed += 1;
+        log.warn("a browser pool could not be topped up", { companyId: environment.companyId, environmentId: environment.id, provider: module.key, message: messageOf(err) });
+      }
+    }
+    return counts;
+  }
+
   async function loadLease(companyId: string, id: string): Promise<leaseRepo.LeaseRow> {
     const row = await leaseRepo.findLease(db, companyId, id);
     if (!row) throw new NotFoundError("Environment lease not found", { companyId, leaseId: id });
@@ -732,10 +987,16 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   return {
     ensureLocal,
     backendFor,
+    browserLauncherFor,
     resolveEnvironment,
     acquireForRun,
     releaseForRun,
+    acquireForBrowser,
+    releaseForBrowser,
+    browserLeaseStatus,
+    renewBrowserLease,
     reapLeases,
+    ensureBrowserPools,
     releaseLease,
 
     /** Every lease ever taken on one environment, newest first. The operator's "what is open, and what failed". */

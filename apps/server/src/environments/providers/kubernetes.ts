@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import { createRelayLauncher, type BrowserEndpoint, type BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
 // Nothing the cluster says is printed, stored or returned without passing through `sanitize`. The token is never
@@ -22,6 +23,10 @@ export const KUBERNETES_TOKEN_KEY = "K8S_API_TOKEN";
 export const KUBERNETES_REMOTE_CWD = "/workspace";
 
 const DEFAULT_IMAGE = "node:24";
+/** The browser image `scripts/build-browser-image.sh` builds: Chromium and the relay (D1), nothing else. */
+const DEFAULT_BROWSER_IMAGE = "hindsight-browser:dev";
+/** Where the relay listens inside its pod. The image fixes it; the manifest, the probe and the launch all say it once. */
+export const KUBERNETES_BROWSER_PORT = 9222;
 const DEFAULT_CPU = "500m";
 const DEFAULT_MEMORY = "1Gi";
 const DEFAULT_JOB_TTL_SECONDS = 900;
@@ -41,6 +46,7 @@ const WATCH_GRACE_SECONDS = 30;
 
 /** The container's name inside the Job. One container, and its name is never shown to an operator. */
 const CONTAINER_NAME = "hos";
+const BROWSER_CONTAINER_NAME = "browser";
 
 /** A `state.waiting.reason` that means the work will never begin, whatever the Job's status still says. */
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
@@ -89,7 +95,37 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     hint: "Added to each command's own ceiling, because the cluster's deadline starts before the image is pulled.",
   },
   { key: "serviceAccountName", label: "Service account name", kind: "text", required: false, hint: "The pod's identity, if the namespace wants one." },
+  {
+    key: "browserImage",
+    label: "Browser image",
+    kind: "text",
+    required: false,
+    default: DEFAULT_BROWSER_IMAGE,
+    hint: "The image a browser session is started from, built by scripts/build-browser-image.sh and pushed where this cluster pulls from.",
+  },
+  {
+    key: "browserPoolSize",
+    label: "Browser pool size",
+    kind: "number",
+    required: false,
+    default: 0,
+    hint: "Warm browser pods kept ready so a start takes a second; 0 starts a pod per session.",
+  },
 ];
+
+/** The most warm pods one environment may ask for: a pool is a standing bill, and twenty idle Chromiums is already a lot of one. */
+const MAX_BROWSER_POOL_SIZE = 20;
+/**
+ * Pool labels (D5). `free` is a warm pod nobody holds; `claimed` is one a session took, or one `launchBrowser`
+ * made for itself. A claimed pod is never returned: a browser somebody used is not clean, and the next sweep
+ * makes a fresh one in its place.
+ */
+const POOL_LABEL = "hindsight-os/browser-pool";
+const SESSION_LABEL = "hindsight-os/browser-session";
+const ENVIRONMENT_LABEL = "hindsight-os/environment";
+const COMPANY_LABEL = "hindsight-os/company";
+/** The key the pool Secret keeps its relay token under. */
+const POOL_SECRET_KEY = "token";
 
 const KUBERNETES_CAPABILITIES: SandboxProviderCapabilities = {
   savedProbe: true,
@@ -102,18 +138,22 @@ const KUBERNETES_CAPABILITIES: SandboxProviderCapabilities = {
   templateCapture: false,
   templateDelete: false,
   loginTerminal: false,
+  // A browser is one pod from the browser image, reached through its relay at the pod's own address (D2).
+  browser: true,
 };
 
 interface Settings {
   baseUrl: string;
   namespace: string;
   image: string;
+  browserImage: string;
   cpu: string;
   memory: string;
   ttlSeconds: number;
   startupBudgetSeconds: number;
   imagePullSecrets: string[];
   serviceAccountName: string | null;
+  browserPoolSize: number;
 }
 
 function readSettings(config: Record<string, unknown>): Settings {
@@ -122,12 +162,14 @@ function readSettings(config: Record<string, unknown>): Settings {
     baseUrl: (text(config.apiServerUrl) ?? "").replace(/\/+$/, ""),
     namespace: text(config.namespace) ?? "default",
     image: text(config.image) ?? DEFAULT_IMAGE,
+    browserImage: text(config.browserImage) ?? DEFAULT_BROWSER_IMAGE,
     cpu: text(config.cpu) ?? DEFAULT_CPU,
     memory: text(config.memory) ?? DEFAULT_MEMORY,
     ttlSeconds: positiveInt(config.jobTtlSeconds, DEFAULT_JOB_TTL_SECONDS),
     startupBudgetSeconds: positiveInt(config.startupBudgetSeconds, DEFAULT_STARTUP_BUDGET_SECONDS),
     imagePullSecrets: pullSecrets,
     serviceAccountName: text(config.serviceAccountName),
+    browserPoolSize: Math.min(positiveInt(config.browserPoolSize, 0), MAX_BROWSER_POOL_SIZE),
   };
 }
 
@@ -149,14 +191,23 @@ interface PodView {
   waiting: { reason: string; message: string } | null;
   unschedulable: { reason: string; message: string } | null;
   exitCode: number | null;
+  /** `Pending`, `Running`, `Succeeded`, `Failed` or `Unknown`; a browser pod is waited on until `Running`. */
+  phase: string | null;
+  /** Set once the pod is scheduled and its network is up; what the relay is reached at. */
+  podIP: string | null;
+  /** The kubelet's `Ready` condition, which for a browser pod is the relay's own `/healthz` answering. */
+  ready: boolean;
+  /** `metadata.creationTimestamp`, as a time; what the pool measures a pod that never became Ready against. */
+  createdAt: number | null;
 }
 
-function readPod(body: unknown): PodView | null {
-  const items = (body as { items?: unknown })?.items;
-  if (!Array.isArray(items) || items.length === 0) return null;
-  const pod = items[0] as {
-    metadata?: { name?: unknown };
+/** One pod object, as the API returns it alone or inside a list's `items`. */
+function readPodObject(value: unknown): PodView {
+  const pod = value as {
+    metadata?: { name?: unknown; creationTimestamp?: unknown };
     status?: {
+      phase?: unknown;
+      podIP?: unknown;
       containerStatuses?: Array<{ state?: { waiting?: { reason?: unknown; message?: unknown }; terminated?: { exitCode?: unknown } } }>;
       conditions?: Array<{ type?: unknown; status?: unknown; reason?: unknown; message?: unknown }>;
     };
@@ -165,12 +216,27 @@ function readPod(body: unknown): PodView | null {
   const waiting = first?.state?.waiting;
   const scheduled = pod.status?.conditions?.find((c) => c.type === "PodScheduled" && c.status === "False");
   const terminated = first?.state?.terminated?.exitCode;
+  const ready = pod.status?.conditions?.some((c) => c.type === "Ready" && c.status === "True") ?? false;
+  const created = typeof pod.metadata?.creationTimestamp === "string" ? Date.parse(pod.metadata.creationTimestamp) : Number.NaN;
   return {
     name: typeof pod.metadata?.name === "string" ? pod.metadata.name : null,
+    createdAt: Number.isFinite(created) ? created : null,
     waiting: typeof waiting?.reason === "string" ? { reason: waiting.reason, message: typeof waiting.message === "string" ? waiting.message : "" } : null,
     unschedulable: scheduled ? { reason: typeof scheduled.reason === "string" ? scheduled.reason : "Unschedulable", message: typeof scheduled.message === "string" ? scheduled.message : "" } : null,
     exitCode: typeof terminated === "number" ? terminated : null,
+    phase: text(pod.status?.phase),
+    podIP: text(pod.status?.podIP),
+    ready,
   };
+}
+
+function readPods(body: unknown): PodView[] {
+  const items = (body as { items?: unknown })?.items;
+  return Array.isArray(items) ? items.map(readPodObject) : [];
+}
+
+function readPod(body: unknown): PodView | null {
+  return readPods(body)[0] ?? null;
 }
 
 /**
@@ -233,28 +299,47 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   };
 
   /** One request. The token is a header and never a query parameter, a manifest field or an argument. */
-  async function call(ctx: ProviderContext, settings: Settings, method: string, path: string, body?: unknown, accept = "application/json"): Promise<Response> {
+  async function call(ctx: ProviderContext, settings: Settings, method: string, path: string, body?: unknown, accept = "application/json", contentType = "application/json"): Promise<Response> {
     const token = tokenOf(ctx);
     const headers: Record<string, string> = { accept };
     if (token !== null) headers.authorization = `Bearer ${token}`;
-    if (body !== undefined) headers["content-type"] = "application/json";
+    if (body !== undefined) headers["content-type"] = contentType;
     return fetchImpl(`${settings.baseUrl}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  }
+
+  /**
+   * The body as the API server meant it: JSON when it is, an empty object when there is none, and a `message`
+   * carrying the raw text when it is neither — so a 503 from a proxy in front of the cluster still reaches the
+   * operator as a sentence rather than as a JSON parse error.
+   */
+  async function readBody(res: Response): Promise<unknown> {
+    const raw = await res.text();
+    try {
+      return raw === "" ? {} : (JSON.parse(raw) as unknown);
+    } catch {
+      return { message: raw };
+    }
   }
 
   /** A read whose failure is the cluster's own sentence rather than a stack trace about JSON. */
   async function readJson(ctx: ProviderContext, settings: Settings, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; body: unknown }> {
     const res = await call(ctx, settings, method, path, body);
-    const raw = await res.text();
-    let parsed: unknown = {};
-    try {
-      parsed = raw === "" ? {} : JSON.parse(raw);
-    } catch {
-      parsed = { message: raw };
-    }
-    return { ok: res.ok, status: res.status, body: parsed };
+    return { ok: res.ok, status: res.status, body: await readBody(res) };
   }
 
   const jobPath = (ns: string, name: string): string => `/apis/batch/v1/namespaces/${encodeURIComponent(ns)}/jobs/${encodeURIComponent(name)}`;
+  const podPath = (ns: string, name: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/pods/${encodeURIComponent(name)}`;
+
+  /**
+   * One DELETE, with the cluster's own words on anything but success or 404. Already gone is done, and saying so
+   * is what `destroyOnMissing: "resolves"` declares: the reaper marks the row released on the first attempt
+   * instead of spending five on a Job the TTL collected or a pod somebody deleted by hand.
+   */
+  async function deleteOrThrow(ctx: ProviderContext, settings: Settings, path: string): Promise<void> {
+    const res = await call(ctx, settings, "DELETE", path);
+    if (res.ok || res.status === 404) return;
+    throw new Error(phrase(readApiMessage(res.status, await readBody(res), ctx.credentials)));
+  }
 
   /** Never throws: a teardown is a best effort and the `ttlSecondsAfterFinished` is the backstop. */
   async function deleteQuietly(ctx: ProviderContext, settings: Settings, name: string): Promise<void> {
@@ -331,6 +416,10 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     }
     if (config.imagePullSecrets !== undefined && (!Array.isArray(config.imagePullSecrets) || config.imagePullSecrets.some((entry) => typeof entry !== "string"))) {
       errors.push("Image pull secrets must be a list of names.");
+    }
+    const pool = config.browserPoolSize;
+    if (pool !== undefined && (typeof pool !== "number" || !Number.isInteger(pool) || pool < 0 || pool > MAX_BROWSER_POOL_SIZE)) {
+      errors.push(`Browser pool size must be a whole number from 0 to ${MAX_BROWSER_POOL_SIZE}.`);
     }
     return errors.length > 0 ? { ok: false, errors } : { ok: true };
   }
@@ -414,22 +503,283 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     // acquire time, so a teardown that needed the row it came from would be unrunnable for exactly the leases
     // the reaper exists for.
     const namespace = text(lease.metadata.namespace) ?? text(ctx.config.namespace);
-    const jobName = text(lease.metadata.jobName);
-    if (namespace === null || jobName === null) return;
+    if (namespace === null) return;
     const settings = { ...readSettings(ctx.config), namespace };
     if (settings.baseUrl === "" || tokenOf(ctx) === null) return;
-    const res = await call(ctx, settings, "DELETE", `${jobPath(namespace, jobName)}?propagationPolicy=Background`);
-    // Already gone is done, and saying so is what `destroyOnMissing: "resolves"` declares: the reaper marks the
-    // row released on the first attempt instead of spending five on a Job the TTL collected.
-    if (res.ok || res.status === 404) return;
-    const raw = await res.text();
-    let parsed: unknown = {};
-    try {
-      parsed = raw === "" ? {} : JSON.parse(raw);
-    } catch {
-      parsed = { message: raw };
+    // A browser's lease names a pod, not a Job: there is no controller above it to collect, so the pod itself
+    // is what goes. Everything else a lease can name is a Job.
+    if (lease.metadata.kind === "browser") {
+      const podName = text(lease.metadata.podName) ?? lease.providerLeaseId;
+      await deleteOrThrow(ctx, settings, podPath(namespace, podName));
+      return;
     }
-    throw new Error(phrase(readApiMessage(res.status, parsed, ctx.credentials)));
+    const jobName = text(lease.metadata.jobName);
+    if (jobName === null) return;
+    await deleteOrThrow(ctx, settings, `${jobPath(namespace, jobName)}?propagationPolicy=Background`);
+  }
+
+  /**
+   * One browser pod. A pod made for a session carries its relay token by value and the session's id; a pool pod
+   * carries neither — its token comes from the pool Secret (`secretKeyRef`), because the control plane must be
+   * able to find that token later, when a different replica claims the pod, and a value in a manifest only the
+   * creating process ever saw is findable by nobody.
+   */
+  function browserManifest(ctx: ProviderContext, settings: Settings, name: string, token: { value: string } | { secretName: string }, session: { sessionId: string } | { pool: "free" }): Record<string, unknown> {
+    const labels: Record<string, string> = { [COMPANY_LABEL]: ctx.companyId, [POOL_LABEL]: "pool" in session ? session.pool : "claimed" };
+    if ("sessionId" in session) labels[SESSION_LABEL] = session.sessionId;
+    if (ctx.environmentId !== null) labels[ENVIRONMENT_LABEL] = ctx.environmentId;
+    const env = "value" in token ? { name: "HOS_RELAY_TOKEN", value: token.value } : { name: "HOS_RELAY_TOKEN", valueFrom: { secretKeyRef: { name: token.secretName, key: POOL_SECRET_KEY } } };
+    return {
+      apiVersion: "v1",
+      kind: "Pod",
+      metadata: { name, labels },
+      spec: {
+        // A browser that died is a session that ended; a restarted Chromium would be an empty one under the
+        // same name, and the host attached to the old socket would never know.
+        restartPolicy: "Never",
+        ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
+        ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+        containers: [
+          {
+            name: BROWSER_CONTAINER_NAME,
+            image: settings.browserImage,
+            // Unlike a Job's, this env is not empty: the relay's bearer token has to reach the container somehow,
+            // and the manifest is the only channel a Pod create has. A session's pod gets it by value — it guards
+            // one pod for the life of one session and nothing else, and `kubectl describe pod` showing it is the
+            // cost accepted; a pool pod gets it from the pool Secret, see `ensureBrowserPool` for why.
+            env: [env],
+            ports: [{ name: "relay", containerPort: KUBERNETES_BROWSER_PORT }],
+            // Nothing here reads Ready: the launch polls the relay itself. The probe is for the operator's
+            // `kubectl get pods` and for the pool, which hands out only pods the kubelet says are ready.
+            readinessProbe: { httpGet: { path: "/healthz", port: KUBERNETES_BROWSER_PORT }, initialDelaySeconds: 1, periodSeconds: 2 },
+            resources: { requests: { cpu: settings.cpu, memory: settings.memory }, limits: { cpu: settings.cpu, memory: settings.memory } },
+          },
+        ],
+      },
+    };
+  }
+
+  const podsPath = (ns: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/pods`;
+  const secretPath = (ns: string, name: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/secrets/${encodeURIComponent(name)}`;
+  /** One pool, one Secret, per environment: the name is derived so a claim on any replica finds it without a lookup. */
+  const poolSecretName = (environmentId: string): string => `hindsight-browser-pool-${environmentId}`;
+  const poolSelector = (environmentId: string): string => encodeURIComponent(`${POOL_LABEL}=free,${ENVIRONMENT_LABEL}=${environmentId}`);
+  /**
+   * Pool pods are named by slot, `hos-browser-pool-<12 hex of the environment id>-<i>`, so that the create is
+   * what makes the pool exclusive: every replica runs the `browser-pools` phase against the same list, and
+   * random names would let N replicas each fill the same gap. A slot name that already exists is a 409, which is
+   * another replica's sweep having got there first and not an error. Twelve hex characters keep the name a DNS
+   * label with room for twenty slots; they are the id's last twelve, because an environment id is a UUIDv7
+   * whose first twelve are its millisecond of creation, which two environments made in one request share. The
+   * last twelve are random, and two environments sharing them is a 48-bit collision among a handful of rows.
+   */
+  const poolPodPrefix = (environmentId: string): string => `hos-browser-pool-${environmentId.replace(/-/g, "").slice(-12)}-`;
+  const poolPodName = (environmentId: string, slot: number): string => `${poolPodPrefix(environmentId)}${slot}`;
+  /** The slot a pool pod's name says it fills, or null for a pod from before slots were named, which the sweep retires. */
+  const poolSlotOf = (environmentId: string, name: string): number | null => {
+    const prefix = poolPodPrefix(environmentId);
+    if (!name.startsWith(prefix)) return null;
+    const slot = Number(name.slice(prefix.length));
+    return Number.isInteger(slot) && slot >= 0 ? slot : null;
+  };
+
+  /**
+   * The pool Secret's relay token, read through the API when a warm pod is claimed. The Secret is the one place
+   * the token exists outside the pods themselves: a replica that did not make the pool has nothing else to reach
+   * its relays with. Never logged and never in an error: a failure to read it is the cluster's sentence about
+   * the Secret, which names the Secret and not its contents.
+   */
+  async function readPoolToken(ctx: ProviderContext, settings: Settings, environmentId: string): Promise<string> {
+    const got = await readJson(ctx, settings, "GET", secretPath(settings.namespace, poolSecretName(environmentId)));
+    if (!got.ok) throw new Error(`The browser pool's Secret could not be read. ${phrase(readApiMessage(got.status, got.body, ctx.credentials))}`);
+    const encoded = (got.body as { data?: Record<string, unknown> })?.data?.[POOL_SECRET_KEY];
+    const token = typeof encoded === "string" ? Buffer.from(encoded, "base64").toString("utf8") : "";
+    if (token === "") throw new Error(`The browser pool's Secret ${poolSecretName(environmentId)} holds no ${POOL_SECRET_KEY}.`);
+    return token;
+  }
+
+  /**
+   * A warm pod from this environment's pool, if one can be had: listed `free`, Running, Ready and addressable,
+   * and then taken with a merge patch that relabels it `claimed` under this session. The patch is what makes a
+   * claim exclusive enough — two replicas can list the same pod, and the API server serialises the writes, so
+   * the second's patch lands on a pod already labelled `claimed`. That is detected by the label selector in the
+   * next list rather than by the patch (a merge patch does not conflict on a label), and a 409 or a 404 on the
+   * patch — the pod changed or went while we looked — moves to the next candidate. None claimable is null, and
+   * the caller makes a pod of its own.
+   */
+  async function claimWarmPod(ctx: ProviderContext, settings: Settings, environmentId: string, sessionId: string): Promise<{ podName: string; podIP: string; relayToken: string } | null> {
+    const listed = await readJson(ctx, settings, "GET", `${podsPath(settings.namespace)}?labelSelector=${poolSelector(environmentId)}`);
+    if (!listed.ok) throw new Error(phrase(readApiMessage(listed.status, listed.body, ctx.credentials)));
+    const candidates = readPods(listed.body).filter((pod): pod is PodView & { name: string; podIP: string } => pod.name !== null && pod.phase === "Running" && pod.podIP !== null && pod.ready);
+    if (candidates.length === 0) return null;
+    // The token before the claim: a Secret that cannot be read means no pod in this pool is usable, and finding
+    // that out after relabelling one would leave a claimed pod nothing will ever use or delete.
+    const relayToken = await readPoolToken(ctx, settings, environmentId);
+    for (const pod of candidates) {
+      const patched = await call(ctx, settings, "PATCH", podPath(settings.namespace, pod.name), { metadata: { labels: { [POOL_LABEL]: "claimed", [SESSION_LABEL]: sessionId } } }, "application/json", "application/merge-patch+json");
+      if (patched.ok) return { podName: pod.name, podIP: pod.podIP, relayToken };
+      if (patched.status === 409 || patched.status === 404) continue;
+      throw new Error(phrase(readApiMessage(patched.status, await readBody(patched), ctx.credentials)));
+    }
+    return null;
+  }
+
+  /**
+   * A browser is one pod: a warm one claimed from the environment's pool (D5) when there is one, else one made
+   * here, which is also the path a pool that has just been emptied falls back to. The relay is reached at the
+   * pod's own address, which is cluster-internal — so this needs the API to run in the cluster, or to have a
+   * route to pod IPs (a VPN, a node-port in front of the pool).
+   */
+  async function launchBrowser(ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }> {
+    const settings = readSettings(ctx.config);
+    if (settings.baseUrl === "") throw new Error("No API server URL is configured for this cluster.");
+    if (tokenOf(ctx) === null) throw new Error("No Service Account token is available for this cluster.");
+
+    // A pool belongs to an environment, so a context without one (a draft being probed) has no pool to claim from.
+    const warm = settings.browserPoolSize > 0 && ctx.environmentId !== null ? await claimWarmPod(ctx, settings, ctx.environmentId, input.sessionId) : null;
+    const leaseOf = (podName: string, relayUrl: string): ProviderLease => ({ providerLeaseId: podName, metadata: { kind: "browser", namespace: settings.namespace, podName, relayUrl }, expiresAt: null, remoteCwd: "/" });
+    if (warm !== null) {
+      const relayUrl = `http://${warm.podIP}:${KUBERNETES_BROWSER_PORT}`;
+      try {
+        // Ready already says the relay answers, so there is no wait: the claim is the whole point of the pool.
+        const launched = await createRelayLauncher({ url: relayUrl, token: warm.relayToken, fetchImpl }).launch(input);
+        return { endpoint: { ...launched.endpoint, launcher: "sandbox", relayToken: warm.relayToken }, lease: leaseOf(warm.podName, relayUrl) };
+      } catch (err) {
+        // Claimed and unusable is a pod nothing else will ever delete: it goes now, like a created one would.
+        await deleteOrThrow(ctx, settings, podPath(settings.namespace, warm.podName)).catch((cause: Error) => ctx.log.warn("a claimed kubernetes browser pod could not be deleted", { namespace: settings.namespace, pod: warm.podName, message: cause.message }));
+        throw err;
+      }
+    }
+
+    const requested = `hos-browser-${randomBytes(6).toString("hex")}`;
+    // Per pod, random, and never logged: it is the only thing between the relay and anything else in the namespace.
+    const relayToken = randomBytes(24).toString("hex");
+    const created = await readJson(ctx, settings, "POST", podsPath(settings.namespace), browserManifest(ctx, settings, requested, { value: relayToken }, { sessionId: input.sessionId }));
+    if (!created.ok) throw new Error(phrase(readApiMessage(created.status, created.body, ctx.credentials)));
+    const podName = text((created.body as { metadata?: { name?: unknown } })?.metadata?.name) ?? requested;
+
+    // The same budget a Job gets, measured from the create: it covers scheduling, a node coming up and the pull.
+    const until = Date.now() + settings.startupBudgetSeconds * 1000;
+    try {
+      let podIP: string;
+      for (;;) {
+        // One failed read is not a failed pod: the API server can answer 5xx or drop a connection while the pod
+        // is fine, so a read error is retried inside the budget and only the budget running out ends the wait.
+        const got = await readJson(ctx, settings, "GET", podPath(settings.namespace, podName)).catch(() => null);
+        if (got === null || !got.ok) {
+          if (got !== null && got.status === 404) throw new Error(phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+          if (Date.now() >= until) throw new Error(got === null ? `The browser pod could not be read inside ${settings.startupBudgetSeconds} seconds.` : phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+          await sleep(pollMs);
+          continue;
+        }
+        const pod = readPodObject(got.body);
+        // Read before waiting, for the reason the Job loop does: a pod whose image will not pull stays Pending
+        // for the whole budget, and the cluster's real reason is only ever here.
+        const blocked = startFailureOf(pod, ctx.credentials);
+        if (blocked !== null) throw new Error(blocked);
+        if (pod.phase === "Running" && pod.podIP !== null) {
+          podIP = pod.podIP;
+          break;
+        }
+        if (pod.phase === "Failed" || pod.phase === "Succeeded") throw new Error(`The browser pod exited${pod.exitCode === null ? "" : ` ${pod.exitCode}`} before it was ready.`);
+        if (Date.now() >= until) throw new Error(`The browser pod did not start inside ${settings.startupBudgetSeconds} seconds.`);
+        await sleep(pollMs);
+      }
+      const relayUrl = `http://${podIP}:${KUBERNETES_BROWSER_PORT}`;
+      // Running says the kubelet started the container; the relay says when it listens. Its health is asked
+      // through the same fetch the cluster is, so a test records both and nothing here opens a socket of its own.
+      for (;;) {
+        const healthy = await fetchImpl(`${relayUrl}/healthz`, { method: "GET" }).then((res) => res.ok, () => false);
+        if (healthy) break;
+        if (Date.now() >= until) throw new Error(`The browser relay in ${podName} did not answer inside ${settings.startupBudgetSeconds} seconds.`);
+        await sleep(pollMs);
+      }
+      const launched = await createRelayLauncher({ url: relayUrl, token: relayToken, fetchImpl }).launch(input);
+      // The pod is what ends the session, so the relay's own `kill` is not kept: `destroy` on the lease is. The
+      // relay token rides the endpoint (D4) because it exists nowhere else: a replica that did not launch this
+      // pod reaches its relay with it, and the endpoint's home is the vault, not the lease row's metadata.
+      return { endpoint: { ...launched.endpoint, launcher: "sandbox", relayToken }, lease: leaseOf(podName, relayUrl) };
+    } catch (err) {
+      // Nothing above recorded the pod yet, so nothing but this line would ever delete it.
+      await deleteOrThrow(ctx, settings, podPath(settings.namespace, podName)).catch((cause: Error) => ctx.log.warn("a kubernetes browser pod could not be deleted", { namespace: settings.namespace, pod: podName, message: cause.message }));
+      throw err;
+    }
+  }
+
+  /**
+   * The pool (D5): `browserPoolSize` warm pods per environment, labelled `free`, topped up by the `browser-pools`
+   * phase. Their relay token lives in one Secret per pool, `hindsight-browser-pool-<environmentId>`, made here
+   * the first time and never by the probe: a pod's env takes it by `secretKeyRef`, and `launchBrowser` reads it
+   * back through the API when it claims a pod, so a replica that did not make the pool can still drive its
+   * browsers. One Secret per pool rather than per pod because a per-pod Secret is a second object to reap for
+   * every pod, for the same exposure; and a Secret rather than a pod annotation because an annotation is readable
+   * by anyone who can read pods, which is a wider audience than one who can read Secrets. The control plane's
+   * Service Account needs `get` and `create` on secrets in the namespace and nothing more; to rotate, delete the
+   * Secret and the pool's pods, and the next sweep makes both afresh. One token per pool means one token for
+   * every pod in it: a session's stored endpoint carries the pool token, so anything that reads one session's
+   * endpoint can reach every relay in that pool — which is why the endpoint lives in the vault and nowhere else,
+   * and why a pool is per environment and not per cluster.
+   *
+   * The pool is a set of named slots, `0..size-1` (see `poolPodName`), and this is a reconcile against them: a
+   * missing slot is created, a slot past the size is deleted (lowering the size, to zero included, trims the
+   * pool), a free pod that died is deleted, and a free pod that has not become Ready inside the startup budget —
+   * an image that will not pull, a node that will not schedule it — is deleted rather than counted as warm
+   * forever. A pod still inside the budget is left alone and its slot is not filled twice.
+   */
+  async function ensureBrowserPool(ctx: ProviderContext): Promise<{ created: number }> {
+    const settings = readSettings(ctx.config);
+    if (settings.baseUrl === "") throw new Error("No API server URL is configured for this cluster.");
+    if (tokenOf(ctx) === null) throw new Error("No Service Account token is available for this cluster.");
+    // A pool belongs to an environment; a context without one has no pool to keep and none to trim.
+    if (ctx.environmentId === null) return { created: 0 };
+    const environmentId = ctx.environmentId;
+    const size = settings.browserPoolSize;
+    const secretName = poolSecretName(environmentId);
+
+    // The Secret only for a pool that will have pods: a size of zero is a trim, and a trim needs no token.
+    if (size > 0) {
+      const existing = await readJson(ctx, settings, "GET", secretPath(settings.namespace, secretName));
+      if (!existing.ok && existing.status !== 404) throw new Error(phrase(readApiMessage(existing.status, existing.body, ctx.credentials)));
+      if (existing.status === 404) {
+        const labels: Record<string, string> = { [COMPANY_LABEL]: ctx.companyId, [ENVIRONMENT_LABEL]: environmentId };
+        const made = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/secrets`, {
+          apiVersion: "v1",
+          kind: "Secret",
+          metadata: { name: secretName, labels },
+          type: "Opaque",
+          data: { [POOL_SECRET_KEY]: Buffer.from(randomBytes(24).toString("hex"), "utf8").toString("base64") },
+        });
+        // Another replica's sweep made it between our read and our write: theirs is the pool's token, and fine.
+        if (!made.ok && made.status !== 409) throw new Error(phrase(readApiMessage(made.status, made.body, ctx.credentials)));
+      }
+    }
+
+    const listed = await readJson(ctx, settings, "GET", `${podsPath(settings.namespace)}?labelSelector=${poolSelector(environmentId)}`);
+    if (!listed.ok) throw new Error(phrase(readApiMessage(listed.status, listed.body, ctx.credentials)));
+    const retire = (pod: PodView, why: string) =>
+      pod.name === null ? Promise.resolve() : deleteOrThrow(ctx, settings, podPath(settings.namespace, pod.name)).catch((cause: Error) => ctx.log.warn(`a ${why} kubernetes browser pool pod could not be deleted`, { namespace: settings.namespace, pod: pod.name, message: cause.message }));
+    const budgetMs = settings.startupBudgetSeconds * 1000;
+    const now = Date.now();
+    const filled = new Set<number>();
+    for (const pod of readPods(listed.body)) {
+      const slot = pod.name === null ? null : poolSlotOf(environmentId, pod.name);
+      if (pod.phase === "Failed" || pod.phase === "Succeeded") await retire(pod, "dead");
+      else if (slot === null || slot >= size) await retire(pod, "surplus");
+      else if (!pod.ready && pod.createdAt !== null && now - pod.createdAt > budgetMs) await retire(pod, "stuck");
+      else filled.add(slot);
+    }
+
+    let created = 0;
+    for (let slot = 0; slot < size; slot += 1) {
+      if (filled.has(slot)) continue;
+      const made = await readJson(ctx, settings, "POST", podsPath(settings.namespace), browserManifest(ctx, settings, poolPodName(environmentId, slot), { secretName }, { pool: "free" }));
+      // 409 is the slot's name already taken: another replica's sweep, or a pod retired above still terminating
+      // under that name. Either way the slot is somebody's, and the next sweep sees whose.
+      if (made.status === 409) continue;
+      if (!made.ok) throw new Error(phrase(readApiMessage(made.status, made.body, ctx.credentials)));
+      created += 1;
+    }
+    return { created };
   }
 
   async function probe(ctx: ProviderContext): Promise<ProviderProbe> {
@@ -472,5 +822,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     release: (ctx, held) => destroy(ctx, { providerLeaseId: held.providerLeaseId, metadata: held.metadata }),
     destroy,
     exec,
+    launchBrowser,
+    ensureBrowserPool,
   };
 }

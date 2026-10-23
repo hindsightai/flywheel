@@ -121,15 +121,19 @@ export function createCostService(deps: CostServiceDeps) {
       return repo.sumByRun(db, runIds);
     },
 
-    /** A manual event is the operator's own: they are the responsible person on the by-person breakdown. */
-    async create(companyId: string, input: CostEventCreate, by: Actor): Promise<CostEvent> {
+    /**
+     * A manual event is the operator's own: they are the responsible person on the by-person breakdown. `null`
+     * is an event nobody is responsible for — a meter's booking for a browser no person asked for — and it
+     * lands unattributed, like a timer-woken run's; it is never the company's id in a column meant for a user.
+     */
+    async create(companyId: string, input: CostEventCreate, by: Actor | null): Promise<CostEvent> {
       const { event, inserted } = await book(db, {
         companyId,
         agentId: input.agentId,
         taskId: input.taskId,
         projectId: input.taskId ? ((await findTask(db, companyId, input.taskId))?.projectId ?? null) : null,
         runId: null,
-        responsibleUserId: by.kind === "user" ? by.id : null,
+        responsibleUserId: by?.kind === "user" ? by.id : null,
         idempotencyKey: input.idempotencyKey ?? `manual:${newId()}`,
         occurredAt: input.occurredAt ? new Date(input.occurredAt) : new Date(),
         usage: { provider: input.provider, model: input.model, inputTokens: input.inputTokens, outputTokens: input.outputTokens, cachedInputTokens: input.cachedInputTokens, cacheWriteTokens: input.cacheWriteTokens, reportedCostCents: input.costCents },

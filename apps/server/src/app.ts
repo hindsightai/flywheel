@@ -16,6 +16,7 @@ import { supervisionRoutes } from "./routes/supervision";
 import { createSupervisionService } from "./services/supervision";
 import { createBrowserService, type BrowserServiceDeps } from "./services/browsers";
 import { createLocalBrowserHost, type LocalBrowserHost } from "./services/browser-local";
+import { createLocalChromiumLauncher, createRelayLauncher, type RelayFetch } from "./services/browser-launcher";
 import { connectCdp } from "./services/cdp";
 import { createChromiumLauncher, findChromium } from "./services/chromium";
 import type { ToolConnectionRow } from "./repos/tool-connections";
@@ -192,6 +193,8 @@ export type AppDeps = HealthDeps & {
   browserCdp?: BrowserServiceDeps["cdp"];
   /** Browsers part 2: the Chromium host; a suite hands in one over a fake launcher. Omitted: found on this machine, or absent. */
   browserLocal?: LocalBrowserHost | null | undefined;
+  /** P4b D4: how a replica reaches a relay it did not start a browser through; a suite records the calls. Defaults to `fetch`. */
+  browserRelayFetch?: RelayFetch | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -257,10 +260,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     // A sign-in stored now is one the memory service started without; the supervisor is told so it can pick it up.
     onChanged: createCredentialSignal(config.instanceDir, (message) => deps.log.warn("could not signal the supervisor about a changed sign-in", { message })),
   });
+  // Browsers part 2: the host that drives a self-hosted browser, and this machine's own launcher for it. Built
+  // before the environment service because the `Local` environment answers with that launcher (D2).
+  const browserLocal = deps.browserLocal === undefined ? selfHostedBrowserHost(config, deps.log, config.instanceDir ?? join(tmpdir(), "hindsight-os")) : deps.browserLocal;
   // Where work runs. Built before the company service, which creates every company's `Local` row inside the
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
-  const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets });
+  const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
   const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
@@ -364,11 +370,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browserDataDir = config.instanceDir ?? join(tmpdir(), "hindsight-os");
-  const chromium = deps.browserLocal === undefined ? findChromium(process.env, browserDataDir) : null;
-  const browserLocal = deps.browserLocal === undefined ? (chromium ? createLocalBrowserHost({ log: deps.log, launch: createChromiumLauncher(chromium), connect: connectCdp, dataDir: browserDataDir }) : null) : deps.browserLocal;
-  if (deps.browserLocal === undefined) deps.log.info(chromium ? "self-hosted browser available" : "no Chromium found; the self-hosted browser connection will say so", chromium ? { chromium } : {});
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, tasks });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
@@ -578,6 +580,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // left by a provider that threw after creating something — including rows whose environment has been deleted,
   // which is the only reason those rows are kept.
   runtime.registerPhase("environment-lease-reaper", { everyMs: 60_000, run: (now) => environments.reapLeases(now).then(() => undefined) });
+  // Warm browsers (D5): every sandbox environment that asked for a pool is topped up, so a browser start on it
+  // is a claim rather than a schedule-and-pull. Once a minute, because a claimed pod is never returned and the
+  // gap a start leaves is filled by the next sweep rather than by the start itself.
+  runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervision = createSupervisionService({ db: deps.db, log: deps.log, agents, runs, agentApi, budgets, wakes, blockers, memory });
@@ -603,8 +609,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
   runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });
-  /** Browsers: the run's progress and cost, the browsers the provider opened, and the idle clock. */
+  /** Browsers: the run's progress and cost, the browsers the provider opened, the idle clock, and the self-hosted meter (D7). */
   runtime.registerPhase("browser-sessions", { everyMs: 10_000, run: (now) => browsers.sweep(now).then(() => undefined) });
+  // Saved logins (D7): each one an agent may open is checked once a day, a few per company per hour, so a login
+  // that lapsed is in the attention feed before a task fails on it. Hourly, because the check opens a browser.
+  runtime.registerPhase("browser-identity-checks", { everyMs: 3_600_000, run: (now) => browsers.checkDueIdentities(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
   runtime.registerPhase("plugin-jobs", {
     everyMs: 30_000,
@@ -616,6 +625,27 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
+
+/**
+ * Where this instance's own browsers run: through the relay at HOS_BROWSER_RELAY_URL when one is configured (D1:
+ * the control plane then needs no Chromium), else the Chromium found on this machine, else nowhere for the
+ * `Local` environment — and the connection says so. The host itself always exists, because a browser in an ssh
+ * or sandbox environment is driven from here whatever this machine has (D2). The relay's token reaches the
+ * launcher and nothing else.
+ */
+function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): LocalBrowserHost {
+  if (config.browserRelayUrl) {
+    log.info("self-hosted browser available", { relay: config.browserRelayUrl });
+    return createLocalBrowserHost({ log, launcher: createRelayLauncher({ url: config.browserRelayUrl, token: config.browserRelayToken ?? "" }), connect: connectCdp });
+  }
+  const chromium = findChromium(process.env, dataDir);
+  if (!chromium) {
+    log.info("no Chromium found; the self-hosted browser connection will say so for the Local environment");
+    return createLocalBrowserHost({ log, connect: connectCdp });
+  }
+  log.info("self-hosted browser available", { chromium });
+  return createLocalBrowserHost({ log, launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(chromium), dataDir }), connect: connectCdp });
+}
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
   const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
@@ -697,7 +727,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
-  app.route("/", browserRoutes({ browsers, principal }));
+  app.route("/", browserRoutes({ browsers, companies, principal }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own
@@ -780,8 +810,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   });
 
   // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
-  // `toolRuntime` rides along for one reason: shutdown has to stop the children this process started.
-  return Object.assign(app, { runtime, toolRuntime });
+  // `toolRuntime` and `browsers` ride along for one reason: shutdown has to stop the children this process
+  // started, and close the browsers it opened so their leases are released rather than reaped (D3).
+  return Object.assign(app, { runtime, toolRuntime, browsers });
 }
 
 export type App = ReturnType<typeof createApp>;

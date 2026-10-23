@@ -11,8 +11,40 @@ export type Disposition = z.infer<typeof Disposition>;
 
 export const DEFAULT_DISPOSITION: Readonly<Disposition> = Object.freeze({ skepticism: 3, literalism: 3, empathy: 3 });
 
-export const CompanySettings = z.object({ disposition: Disposition }).meta({ id: "CompanySettings" });
+/** The open-source build's cap on self-hosted browsers a company may have open at once; the cloud sets it per plan. */
+export const DEFAULT_BROWSER_MAX_OPEN = 2;
+/** The most the cap can be set to, here and in the settings page's field, so the field refuses what the server would. */
+export const MAX_BROWSER_MAX_OPEN = 50;
+/** The most a self-hosted browser minute can be priced at: a hundred dollars, which is a typo and not a plan. */
+export const MAX_BROWSER_PRICE_PER_MINUTE_CENTS = 10_000;
+
+/**
+ * Where a self-hosted browser's traffic leaves (D6): nowhere in particular, or through the company's proxy. The
+ * proxy's address is in the vault under `BROWSER_EGRESS_PROXY` and is never in the settings JSON, because the
+ * settings are answered to every reader of the company and the address carries credentials.
+ */
+export const CompanyBrowserEgress = z.discriminatedUnion("kind", [z.object({ kind: z.literal("none") }), z.object({ kind: z.literal("proxy") })]).meta({ id: "CompanyBrowserEgress" });
+export type CompanyBrowserEgress = z.infer<typeof CompanyBrowserEgress>;
+
+/**
+ * P4b browsers (D5, D6, D7): how many self-hosted browsers a company may have open at once (`0` means none at
+ * all, not unlimited), what a minute of one costs on the ledger (zero books nothing, which is the open-source
+ * build's default), and where their traffic leaves. Every field has a default and so does the object, so a
+ * settings JSON written before any of this existed parses to the same thing a new one does.
+ */
+export const CompanyBrowserSettings = z
+  .object({
+    maxOpen: z.number().int().min(0).max(MAX_BROWSER_MAX_OPEN).default(DEFAULT_BROWSER_MAX_OPEN),
+    pricePerMinuteCents: z.number().int().min(0).max(MAX_BROWSER_PRICE_PER_MINUTE_CENTS).default(0),
+    egress: CompanyBrowserEgress.default(() => ({ kind: "none" as const })),
+  })
+  .default(() => ({ maxOpen: DEFAULT_BROWSER_MAX_OPEN, pricePerMinuteCents: 0, egress: { kind: "none" as const } }));
+export type CompanyBrowserSettings = z.infer<typeof CompanyBrowserSettings>;
+
+export const CompanySettings = z.object({ disposition: Disposition, browsers: CompanyBrowserSettings }).meta({ id: "CompanySettings" });
 export type CompanySettings = z.infer<typeof CompanySettings>;
+/** What a caller may send: `browsers` and everything in it is optional, because the defaults fill it. */
+export type CompanySettingsInput = z.input<typeof CompanySettings>;
 
 const CompanyName = z.string().trim().min(1).max(120);
 const Description = z.string().max(2000);
@@ -45,7 +77,7 @@ export const CompanyCreate = z
     mission: Mission.default(""),
     /** Derived from the slug by the server when omitted (spec §5); the form shows the derived value and lets the operator override it. */
     taskKey: TaskKey.optional(),
-    settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION } })),
+    settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION }, browsers: { maxOpen: DEFAULT_BROWSER_MAX_OPEN, pricePerMinuteCents: 0, egress: { kind: "none" as const } } })),
   })
   .meta({ id: "CompanyCreate" });
 export type CompanyCreate = z.infer<typeof CompanyCreate>;

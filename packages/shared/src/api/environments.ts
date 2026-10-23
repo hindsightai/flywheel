@@ -121,6 +121,8 @@ export const EnvironmentLease = z
     agentId: z.uuid().nullable(),
     taskId: z.uuid().nullable(),
     runId: z.uuid().nullable(),
+    /** The browser session this lease runs a browser for (P4b D3); null for a run's lease and for a throwaway probe's. */
+    browserSessionId: z.uuid().nullable(),
     status: EnvironmentLeaseStatus,
     leasePolicy: z.enum(["ephemeral", "reusable"]),
     provider: SandboxProviderKeySchema.nullable(),
@@ -142,6 +144,8 @@ const ProviderCapabilities = z
   .object({
     savedProbe: z.boolean(), unsavedProbe: z.boolean(), runExecution: z.boolean(), reusableLeases: z.boolean(),
     interactiveSetup: z.boolean(), templateCapture: z.boolean(), templateDelete: z.boolean(), loginTerminal: z.boolean(),
+    // The provider can run a browser pod for a session; see P4b.
+    browser: z.boolean(),
   })
   .meta({ id: "SandboxProviderCapabilities" });
 

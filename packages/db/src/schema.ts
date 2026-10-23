@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -255,7 +255,12 @@ export const companies = hos.table(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     mission: text("mission").notNull().default(""),
-    settings: jsonb("settings").$type<CompanySettings>().notNull(),
+    /**
+     * The input shape, not the parsed one: a key added to the settings after a row was written is absent from
+     * that row's JSON until its next write, and the server fills the default on read (`settingsOf`). Typing the
+     * column as the parsed shape would promise a key the column does not hold.
+     */
+    settings: jsonb("settings").$type<CompanySettingsInput>().notNull(),
     taskKey: text("task_key").notNull(),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     /**
@@ -1909,6 +1914,14 @@ export const environmentLeases = hos.table(
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
     runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    /**
+     * P4b D3: a browser session is a lease too. Set for a lease `acquireForBrowser` took for a session row; the
+     * orphan sweep joins through it so a session the API died mid-way through — closed by the sweep, never
+     * released by anybody — is torn down like a run's. `set null` because a deleted session leaves the row for
+     * the same reason a deleted environment does: it is the reaper's only reference to what is still out there.
+     * A throwaway browser (an identity check, a device probe) has no session row and leaves this null.
+     */
+    browserSessionId: uuid("browser_session_id").references((): AnyPgColumn => browserSessions.id, { onDelete: "set null" }),
     status: text("status").notNull().default("pending"),
     leasePolicy: text("lease_policy").notNull().default("ephemeral"),
     /** Copied from the environment at acquire time so a deleted environment still says what to tear down. */
@@ -1940,6 +1953,7 @@ export const environmentLeases = hos.table(
     index("environment_leases_run_idx").on(t.runId),
     index("environment_leases_company_expires_idx").on(t.companyId, t.expiresAt),
     index("environment_leases_cleanup_idx").on(t.status, t.cleanupAttempts),
+    index("environment_leases_browser_session_idx").on(t.browserSessionId),
   ],
 );
 
@@ -4674,8 +4688,44 @@ export const browserSessions = hos.table(
       .references(() => toolConnections.id, { onDelete: "cascade" }),
     /** The saved login this browser was opened with, if any; its state is written back when the browser closes. */
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
+    /**
+     * The lease this browser runs under (P4b D3), kept on the row so every close path — the agent's `browser_end`,
+     * the sweep, the idle clock, a connection being removed — releases the same lease the open took, and a
+     * replica that did not open the browser can still release it. `set null`: the lease row outlives nothing here.
+     */
+    environmentLeaseId: uuid("environment_lease_id").references((): AnyPgColumn => environmentLeases.id, { onDelete: "set null" }),
     provider: text("provider").notNull(),
     providerSessionId: text("provider_session_id"),
+    /**
+     * Where a self-hosted browser's process was started (P4b D4): `local`, `relay`, `ssh` or `sandbox`. Kept after
+     * the close, for the record of where the session ran; null for a hosted browser and for rows older than it.
+     */
+    launcher: text("launcher"),
+    /**
+     * The vault key the session's endpoint is under (`BROWSER_SESSION_<hex>_ENDPOINT`), so any replica can
+     * rebuild a handle from the row alone. The endpoint's per-session token is in the vault and never here.
+     * Nulled on close, when the vault entry goes.
+     */
+    endpointRef: text("endpoint_ref"),
+    /** True when another replica could attach to the endpoint: a relay, a pod. A loopback Chromium is not. */
+    portable: boolean("portable").notNull().default(false),
+    /**
+     * True when the browser runs in the full image (P4b D8): its relay can stream the whole virtual display and
+     * replay input on it, so a connection set to the full view can be served it. Copied from the endpoint at
+     * launch, like `launcher` and `portable`, so the list and the stream read it without opening the vault.
+     */
+    desktop: boolean("desktop").notNull().default(false),
+    /**
+     * How far the self-hosted session's time has been booked to the ledger (D7). Set to the moment the row went
+     * `running`, so a row's time `starting` — a pod being made, a launch that died — is never charged.
+     */
+    billedThroughAt: tz("billed_through_at"),
+    /**
+     * Sweeps in a row that could not attach to the session's endpoint. On the row and not in a process's memory,
+     * because any replica sweeps any due row (D4): one replica's two failures and another's third must add up to
+     * the same browser being closed, and a success on any replica must start the count over for all of them.
+     */
+    attachFailures: integer("attach_failures").notNull().default(0),
     status: text("status").notNull().default("starting"),
     /** `cancel` stops the run and keeps the browser; `end` closes it. Null means nobody has asked. */
     stopRequested: text("stop_requested"),
@@ -4750,6 +4800,8 @@ export const browserSettings = hos.table("browser_settings", {
   companyId: companyId(),
   allowedProfileIds: jsonb("allowed_profile_ids").$type<string[]>().notNull().default([]),
   maxCostUsd: text("max_cost_usd"),
+  /** `page` or `full` (D8): which live view the tab shows for this connection's self-hosted browsers, where the image allows it. */
+  view: text("view").notNull().default("page"),
   updatedAt: updatedAt(),
 });
 

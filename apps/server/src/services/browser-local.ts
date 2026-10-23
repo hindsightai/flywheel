@@ -1,8 +1,6 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
 import type { Logger } from "../log";
+import { relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
 import type { CdpConnect, CdpConnection } from "./cdp";
-import type { ChromiumLauncher } from "./chromium";
 
 /**
  * A browser this instance runs itself: one Chromium per session, driven over CDP, with a live view the person
@@ -12,15 +10,20 @@ import type { ChromiumLauncher } from "./chromium";
  * a snapshot is the accessibility tree with a short ref on every element that can be acted on, and a click or
  * a type names that ref. What the person gets is the same browser, live, through the task's Browser tab.
  *
- * The debugging socket is loopback only and never leaves this process. Everything here is in memory; the
- * session row in the database is what survives, and a row whose process is gone is closed by the sweep.
+ * Where the process runs is the launcher's business: a Chromium on this machine, or one behind a relay. Everything
+ * here is in memory; the session row in the database is what survives, and a row whose process is gone is closed
+ * by the sweep. A replica that holds the row but not the handle attaches to the endpoint the row kept.
  */
 export interface LocalBrowserHostDeps {
   log: Logger;
-  launch: ChromiumLauncher;
+  /**
+   * This machine's own launcher: the Chromium found here, or the relay (D1). Absent where neither exists; the host
+   * still runs, because a browser in an ssh or sandbox environment is driven from here too. Every `open` names
+   * the launcher it means (D2); this one is what the `Local` environment is answered with, and whose profiles are
+   * the instance's.
+   */
+  launcher?: BrowserLauncher | undefined;
   connect: CdpConnect;
-  /** Where user-data-dirs live: sessions under `sessions/`, kept profiles under `profiles/`. */
-  dataDir: string;
   /** Tests only: let the agent be sent to a loopback address, so a live check can serve its own page. */
   allowPrivateUrls?: boolean | undefined;
 }
@@ -151,6 +154,11 @@ async function importState(call: <T = Record<string, unknown>>(method: string, p
 
 export interface LocalBrowserSession {
   id: string;
+  /**
+   * Whether this process launched the browser or attached to one another replica launched (D4). An attached
+   * handle does not own the browser's life: letting go of it is a detach, and only `end` is a close.
+   */
+  mode: "open" | "attach";
   navigate(url: string): Promise<PageSnapshot>;
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
@@ -169,33 +177,88 @@ export interface LocalBrowserSession {
   /** Frames for as long as the subscriber stays; the screencast runs while anybody watches. */
   watch(onFrame: (frame: ScreencastFrame) => void): () => void;
   input(events: InputEvent[]): Promise<void>;
+  /**
+   * Let go of the handle. For a browser this process launched that is the browser's end; for one it attached to
+   * it is a detach — the socket closes and the browser, which another replica may be driving, stays.
+   */
   close(): Promise<void>;
+  /** The browser's end, whichever process launched it: the deliberate close path and nothing else calls this. */
+  end(): Promise<void>;
+}
+
+export interface OpenOptions {
+  profileId?: string | undefined;
+  width: number;
+  height: number;
+  identity?: BrowserIdentityInput | undefined;
+  /**
+   * The company's egress proxy (D6), for a browser opened with no saved login or with one that carries no proxy
+   * of its own; a login's own proxy wins, because the site tied that login to that address. The same shape as a
+   * login's: credentials, if any, are answered to the proxy's challenge and never put on a command line.
+   */
+  proxyUrl?: string | undefined;
+  /** Where this session's browser starts, or started: the environment's launcher (D2). Always named, never assumed. */
+  launcher: BrowserLauncher;
 }
 
 export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   const sessions = new Map<string, LocalBrowserSession>();
-  const profilesDir = join(deps.dataDir, "browsers", "profiles");
-  const sessionsDir = join(deps.dataDir, "browsers", "sessions");
+  const endpoints = new Map<string, BrowserEndpoint>();
 
-  async function open(id: string, options: { profileId?: string | undefined; width: number; height: number; identity?: BrowserIdentityInput | undefined }): Promise<LocalBrowserSession> {
+  // A saved login's device is the browser's size: the site fingerprints it, and the window must match the login's.
+  const sized = (options: OpenOptions) => (options.identity ? { ...options, width: options.identity.device.width, height: options.identity.device.height } : options);
+  const proxyOf = (options: OpenOptions) => {
+    const url = options.identity?.proxyUrl ?? options.proxyUrl;
+    return url ? new URL(url) : null;
+  };
+
+  async function open(id: string, input: OpenOptions): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
-    const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, id);
-    await mkdir(userDataDir, { recursive: true });
-    if (options.identity) {
-      options.width = options.identity.device.width;
-      options.height = options.identity.device.height;
-    }
-    const proxy = options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null;
-    const launched = await deps.launch({ userDataDir, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined });
+    const options = sized(input);
+    const proxy = proxyOf(options);
+    const launched = await input.launcher.launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
+    return drive(id, launched, options, "open");
+  }
+
+  /**
+   * The same session over a browser another replica launched (D4): everything `open` does past the launch, on
+   * the page that browser already has rather than a new one, and without the login's state, which that browser
+   * already holds — importing it again would navigate the page out from under whoever is on it.
+   */
+  async function attach(id: string, endpoint: BrowserEndpoint, input: OpenOptions): Promise<LocalBrowserSession> {
+    if (sessions.has(id)) return sessions.get(id)!;
+    if (!input.launcher.reattach) throw new Error(`A browser started by the ${input.launcher.kind} launcher is reachable only from the process that started it`);
+    return drive(id, input.launcher.reattach(endpoint), sized(input), "attach");
+  }
+
+  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions, mode: "open" | "attach"): Promise<LocalBrowserSession> {
+    const proxy = proxyOf(options);
     let cdp: CdpConnection;
     try {
-      cdp = await deps.connect(launched.wsUrl);
+      cdp = await deps.connect(relayWsUrl(launched.endpoint));
     } catch (err) {
-      launched.kill();
+      // A browser this process launched and cannot reach is ended here, because nothing else knows it exists
+      // yet. One it was only attaching to is left alone: it is somebody's, and the caller decides what to do.
+      if (mode === "open") await launched.kill().catch(() => undefined);
       throw err;
     }
-    const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    // The page: made here on an open, named by the endpoint on an attach. Never "the first page target": Chromium
+    // starts with an about:blank tab beside the one `open` made, and a guess lands on either.
+    const targetId = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
+    if (!targetId) {
+      cdp.close();
+      throw new Error("The browser's endpoint names no page to attach to");
+    }
+    let sessionId: string;
+    try {
+      ({ sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }));
+    } catch (err) {
+      if (mode === "open") throw err;
+      // The page this session was on is gone (closed by the person, or the browser restarted under the same
+      // address). Said plainly, with no attempt to pick another page out from under whoever is driving it.
+      cdp.close();
+      throw new Error(`The browser no longer has the page this session was on: ${err instanceof Error ? err.message : String(err)}`);
+    }
     const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
     await call("Page.enable");
     await call("Runtime.enable");
@@ -209,20 +272,33 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Emulation.setUserAgentOverride", { userAgent: d.userAgent, acceptLanguage: d.locale, platform: d.userAgent.includes("Macintosh") ? "MacIntel" : d.userAgent.includes("Windows") ? "Win32" : "Linux x86_64" });
       await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
-      if (proxy && (proxy.username || proxy.password)) {
-        await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
-        cdp.on("Fetch.authRequired", (event) => {
-          if (event.sessionId !== sessionId) return;
-          const p = event.params as { requestId: string; authChallenge: { source: string } };
-          const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: decodeURIComponent(proxy.username), password: decodeURIComponent(proxy.password) } : { response: "Default" };
-          void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
-        });
-        cdp.on("Fetch.requestPaused", (event) => {
-          if (event.sessionId !== sessionId) return;
-          void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
-        });
-      }
-      if (options.identity.state) await importState(call, options.identity.state);
+      if (options.identity.state && mode === "open") await importState(call, options.identity.state);
+    }
+    // The proxy's credentials, whether the login's or the company's (D6): answered when the proxy asks, over the
+    // session, so they are never an argument. Outside the identity block because a company proxy applies to a
+    // browser with no login at all.
+    if (proxy && (proxy.username || proxy.password)) {
+      await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+      cdp.on("Fetch.authRequired", (event) => {
+        if (event.sessionId !== sessionId) return;
+        const p = event.params as { requestId: string; authChallenge: { source: string } };
+        // A URL's userinfo is percent-encoded by the parser, so it is decoded back for the proxy; a stray `%`
+        // in a hand-written address would make that decode throw, inside an event handler nothing catches,
+        // and it is sent as written instead.
+        const plain = (part: string) => {
+          try {
+            return decodeURIComponent(part);
+          } catch {
+            return part;
+          }
+        };
+        const response = p.authChallenge.source === "Proxy" ? { response: "ProvideCredentials", username: plain(proxy.username), password: plain(proxy.password) } : { response: "Default" };
+        void call("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse: response }).catch(() => undefined);
+      });
+      cdp.on("Fetch.requestPaused", (event) => {
+        if (event.sessionId !== sessionId) return;
+        void call("Fetch.continueRequest", { requestId: (event.params as { requestId: string }).requestId }).catch(() => undefined);
+      });
     }
     let refs = new Map<string, number>();
     const watchers = new Set<(frame: ScreencastFrame) => void>();
@@ -285,8 +361,32 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Input.dispatchKeyEvent", { type, key, code, modifiers, ...(VIRTUAL_KEYS[key] !== undefined ? { windowsVirtualKeyCode: VIRTUAL_KEYS[key], nativeVirtualKeyCode: VIRTUAL_KEYS[key] } : {}), ...(text ? { text, unmodifiedText: text } : {}) });
     };
 
+    /** Drop the handle without touching the browser: the socket closes, the maps forget, nothing is killed. */
+    const detach = (): void => {
+      if (closed) return;
+      closed = true;
+      sessions.delete(id);
+      endpoints.delete(id);
+      cdp.close();
+    };
+    /** The browser's end: ask it to close, drop the socket, and kill what launched it (a process, or a relay session). */
+    const end = async (): Promise<void> => {
+      if (closed) return;
+      closed = true;
+      sessions.delete(id);
+      endpoints.delete(id);
+      try {
+        await Promise.race([cdp.send("Browser.close"), settle(2000)]);
+      } catch {
+        // The process is killed below either way.
+      }
+      cdp.close();
+      await launched.kill();
+    };
+
     const session: LocalBrowserSession = {
       id,
+      mode,
       async navigate(url) {
         const target = deps.allowPrivateUrls ? new URL(url) : assertPublicHttpUrl(url);
         const done = loaded();
@@ -388,46 +488,48 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           else if (e.type === "text") await call("Input.insertText", { text: e.text });
         }
       },
-      async close() {
-        if (closed) return;
-        closed = true;
-        sessions.delete(id);
-        try {
-          await Promise.race([cdp.send("Browser.close"), settle(2000)]);
-        } catch {
-          // The process is killed below either way.
-        }
-        cdp.close();
-        launched.kill();
-        if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
-      },
+      // An attached handle lets go; only the one that launched the browser ends it by letting go.
+      close: mode === "open" ? end : async () => detach(),
+      end,
     };
     cdp.onClose(() => {
       if (closed) return;
       closed = true;
       sessions.delete(id);
-      launched.kill();
+      endpoints.delete(id);
+      if (mode === "attach") {
+        // This replica's socket, not the browser: whoever launched it, or the row and the vault, still has it.
+        deps.log.info("the socket to a browser this process attached to closed; the browser stays", { sessionId: id });
+        return;
+      }
+      void launched.kill().catch(() => undefined);
       deps.log.warn("the browser went away", { sessionId: id });
     });
     sessions.set(id, session);
+    // The page's id rides the endpoint (D4), so a replica attaches to this page and not to a guess.
+    endpoints.set(id, { ...launched.endpoint, targetId });
     return session;
   }
 
   return {
     open,
+    attach,
+    /** This machine's own launcher, for the `Local` environment to be answered with; null where it has none. */
+    launcher: deps.launcher ?? null,
     get(id: string): LocalBrowserSession | null {
       return sessions.get(id) ?? null;
     },
-    async profiles(): Promise<string[]> {
-      const { readdir } = await import("node:fs/promises");
-      try {
-        return (await readdir(profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-      } catch {
-        return [];
-      }
+    /** Where the session's browser is reachable, for the row to keep; null once it is closed or never opened here. */
+    endpointOf(id: string): BrowserEndpoint | null {
+      return endpoints.get(id) ?? null;
     },
+    /** The kept profiles where this instance's own browsers run: the launcher's, since only it knows where that is. */
+    async profiles(): Promise<string[]> {
+      return deps.launcher?.profiles ? deps.launcher.profiles() : [];
+    },
+    /** Shutdown: what this process launched is ended; what it merely attached to is let go of and keeps running. */
     async closeAll(): Promise<void> {
-      await Promise.all([...sessions.values()].map((s) => s.close().catch(() => undefined)));
+      await Promise.all([...sessions.values()].map((s) => (s.mode === "open" ? s.end() : s.close()).catch(() => undefined)));
     },
   };
 }

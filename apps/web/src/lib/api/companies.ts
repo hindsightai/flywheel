@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Company, CompanyList, type CompanyCreateInput, type CompanyPatch } from "@hindsight-os/shared";
+import { Company, CompanyList, type BrowserEgressPut, type CompanyCreateInput, type CompanyPatch } from "@hindsight-os/shared";
 import { apiFetch, isApiError } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -20,6 +20,11 @@ export function createCompany(input: CompanyCreateInput): Promise<Company> {
 
 export function patchCompany(companyId: string, patch: CompanyPatch): Promise<Company> {
   return apiFetch(`/companies/${companyId}`, { method: "PATCH", body: patch, schema: Company });
+}
+
+/** The company's browser egress proxy (P4b D6): the address goes to the vault, the answer is the company saying only that it is set. */
+export function putBrowserEgress(companyId: string, input: BrowserEgressPut): Promise<Company> {
+  return apiFetch(`/companies/${companyId}/browser-egress`, { method: "PUT", body: input, schema: Company });
 }
 
 export function deleteCompany(companyId: string, options: { deleteBank: boolean }): Promise<void> {
@@ -58,6 +63,19 @@ export function usePatchCompany(companyId: string) {
       queryClient.setQueryData(queryKeys.companyBySlug(updated.slug), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
       void queryClient.invalidateQueries({ queryKey: queryKeys.companyMemory(companyId) });
+    },
+    onError: (err) => toastError(err),
+  });
+}
+
+export function usePutBrowserEgress(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (input: BrowserEgressPut) => putBrowserEgress(companyId, input),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.companyBySlug(updated.slug), updated);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companies });
     },
     onError: (err) => toastError(err),
   });

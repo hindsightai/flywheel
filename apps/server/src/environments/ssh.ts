@@ -35,7 +35,7 @@ export interface SshBackendInput {
  */
 const SSH_CLIENT_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "TMPDIR", "LANG", "LC_ALL", "TERM"] as const;
 
-function sshClientEnvironment(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function sshClientEnvironment(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of SSH_CLIENT_ENV) {
     const value = base[key];
@@ -47,6 +47,47 @@ function sshClientEnvironment(base: NodeJS.ProcessEnv = process.env): Record<str
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const secretKeyOf = (value: unknown): string | null =>
   typeof value === "object" && value !== null && typeof (value as { secretKey?: unknown }).secretKey === "string" ? (value as { secretKey: string }).secretKey : null;
+
+/**
+ * How every ssh this server starts begins, whether it runs one command or holds a browser's tunnel open. The
+ * reasons are in `createSshBackend`'s note; they are the same reasons for both.
+ */
+export const SSH_BASE_ARGS: readonly string[] = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10"];
+
+export interface SshTarget {
+  host: string;
+  user: string;
+  port: number;
+  remoteCwd: string | null;
+}
+
+/** The machine an `ssh` environment's config names, with the field's own default port where it names none. */
+export function readSshTarget(config: Record<string, unknown>): SshTarget {
+  return {
+    host: text(config.host) ?? "",
+    user: text(config.user) ?? "",
+    port: typeof config.port === "number" && Number.isFinite(config.port) ? config.port : SSH_DEFAULT_PORT,
+    remoteCwd: text(config.remoteCwd),
+  };
+}
+
+/** The private key behind the config's vault reference, or null when the config names none (ssh then uses an agent). */
+export function sshPrivateKeyOf(config: Record<string, unknown>, credentials: Record<string, string>): string | null {
+  const keyName = secretKeyOf(config.privateKey);
+  return keyName === null ? null : (credentials[keyName] ?? null);
+}
+
+/**
+ * The private key on disk for as long as the caller needs ssh to read it, and not a moment longer: a file inside
+ * a `mkdtemp` directory with owner-only permissions, named by `keyPath` for `-i`, gone when `remove` is called.
+ * ssh refuses a key file other users can read, and a key without its trailing newline is "invalid format".
+ */
+export async function stageSshKey(privateKey: string): Promise<{ keyPath: string; remove(): Promise<void> }> {
+  const directory = await mkdtemp(join(tmpdir(), "hos-ssh-"));
+  const keyPath = join(directory, "id");
+  await writeFile(keyPath, privateKey.endsWith("\n") ? privateKey : `${privateKey}\n`, { mode: 0o600 });
+  return { keyPath, remove: () => rm(directory, { recursive: true, force: true }) };
+}
 
 /**
  * A machine the operator already has. `ssh` itself is the transport, run through the same `spawnWithStreams` the
@@ -66,12 +107,8 @@ const secretKeyOf = (value: unknown): string | null =>
  */
 export function createSshBackend(input: SshBackendInput): ExecutionBackend {
   const spawn = input.spawn ?? spawnWithStreams;
-  const host = text(input.config.host) ?? "";
-  const user = text(input.config.user) ?? "";
-  const port = typeof input.config.port === "number" && Number.isFinite(input.config.port) ? input.config.port : SSH_DEFAULT_PORT;
-  const remoteCwd = text(input.config.remoteCwd);
-  const keyName = secretKeyOf(input.config.privateKey);
-  const privateKey = keyName === null ? null : (input.credentials[keyName] ?? null);
+  const { host, user, port, remoteCwd } = readSshTarget(input.config);
+  const privateKey = sshPrivateKeyOf(input.config, input.credentials);
 
   async function run(request: ExecRequest, args: string[]): Promise<SpawnResult> {
     const options = {
@@ -116,15 +153,10 @@ export function createSshBackend(input: SshBackendInput): ExecutionBackend {
     // which is what the "Working directory" field is for.
     cwd: remoteCwd,
     async exec(request) {
-      const directory = privateKey === null ? null : await mkdtemp(join(tmpdir(), "hos-ssh-"));
+      const staged = privateKey === null ? null : await stageSshKey(privateKey);
       try {
-        const args = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10"];
-        if (directory !== null && privateKey !== null) {
-          const keyPath = join(directory, "id");
-          // ssh refuses a key file other users can read, and a key without its trailing newline is "invalid format".
-          await writeFile(keyPath, privateKey.endsWith("\n") ? privateKey : `${privateKey}\n`, { mode: 0o600 });
-          args.push("-i", keyPath);
-        }
+        const args = [...SSH_BASE_ARGS];
+        if (staged !== null) args.push("-i", staged.keyPath);
         args.push(
           "-p",
           String(port),
@@ -141,7 +173,7 @@ export function createSshBackend(input: SshBackendInput): ExecutionBackend {
         );
         return await run(request, args);
       } finally {
-        if (directory !== null) await rm(directory, { recursive: true, force: true });
+        if (staged !== null) await staged.remove();
       }
     },
   };
