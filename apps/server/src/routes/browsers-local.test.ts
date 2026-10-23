@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
+import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../services/browser-local";
 import type { CdpConnect, CdpEvent } from "../services/cdp";
 import { aProfile, boundAgent, createCompany, createProject, createTask, hireAgent, startRun } from "../test/fixtures";
@@ -7,8 +8,8 @@ import { createTestContext, type TestContext } from "../test/harness";
 import { createLogger } from "../log";
 
 /**
- * Browsers, part 2: a Chromium this instance runs itself. The suite is Chromium: a launcher that answers a
- * socket address, and a CDP endpoint in memory that answers the handful of commands the host sends.
+ * Browsers, part 2: a Chromium this instance runs itself. The suite is Chromium: a launcher that answers an
+ * endpoint, and a CDP endpoint in memory that answers the handful of commands the host sends.
  */
 const AX_TREE = [
   { nodeId: "1", role: { value: "RootWebArea" }, name: { value: "Example Domain" }, childIds: ["2", "3", "4", "5"] },
@@ -21,7 +22,7 @@ const AX_TREE = [
 
 function fakeChromium() {
   const state = {
-    launches: [] as Array<{ userDataDir: string; width: number; height: number; proxyServer?: string | undefined }>,
+    launches: [] as BrowserLaunchOptions[],
     killed: 0,
     commands: [] as Array<{ method: string; params: Record<string, unknown> }>,
     url: "about:blank",
@@ -33,9 +34,12 @@ function fakeChromium() {
     /** When set, every navigation to the site lands on a sign-in page instead. */
     loginWall: false,
   };
-  const launch = async (options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined }) => {
-    state.launches.push(options);
-    return { wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", pid: 4242, kill: () => void state.killed++ };
+  const launcher: BrowserLauncher = {
+    kind: "local",
+    async launch(options) {
+      state.launches.push(options);
+      return { endpoint: { launcher: "local", wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", portable: false }, kill: async () => void state.killed++ };
+    },
   };
   const connect: CdpConnect = async () => {
     const handlers = new Map<string, Set<(e: CdpEvent) => void>>();
@@ -88,11 +92,10 @@ function fakeChromium() {
       close() {},
     };
   };
-  return { state, launch, connect };
+  return { state, launcher, connect };
 }
 
 const chromium = fakeChromium();
-const dataDir = `/private/tmp/claude-501/-Users-christopher-repos-hindsight-os/33add895-381a-49ee-9f94-65e351c6b8c4/scratchpad/hos-local-browser-${process.pid}`;
 let ctx: TestContext;
 let companyId: string;
 let connection: ToolConnection;
@@ -101,7 +104,7 @@ let task: { id: string };
 let key: Record<string, string>;
 
 beforeAll(async () => {
-  const host = createLocalBrowserHost({ log: createLogger("error"), launch: chromium.launch, connect: chromium.connect, dataDir });
+  const host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
   ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
 }, 120_000);
 afterAll(async () => {
@@ -179,8 +182,7 @@ describe("the agent drives it", () => {
     expect(started.result).toMatchObject({ status: "running", url: "https://example.com/", title: "Example Domain" });
     expect(started.result!.page).toContain('link "More information..." [ref=e1]');
     const sessionId = started.result!.sessionId as string;
-    expect(chromium.state.launches[0]).toMatchObject({ width: 1280, height: 800 });
-    expect(chromium.state.launches[0]!.userDataDir).toContain("/browsers/sessions/");
+    expect(chromium.state.launches[0]).toMatchObject({ sessionId, width: 1280, height: 800, profileId: undefined });
     expect(sent("Page.navigate")[0]!.params.url).toBe("https://example.com/");
 
     const clicked = await call("browser_click", { sessionId, ref: "e1" });

@@ -66,33 +66,42 @@ export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: str
   return null;
 }
 
+/**
+ * The flags every Chromium this product starts gets, wherever it starts: here, or on an SSH host through
+ * `environments/ssh-browser.ts`. One list, so a flag added for a reason reaches both. `userDataDir` is given
+ * verbatim: a remote script passes a shell variable here and quotes the rest itself.
+ */
+export function chromiumArgs(options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined; remoteDebuggingPort: number }): string[] {
+  return [
+    "--headless=new",
+    // The proxy's address only; its credentials are answered over CDP when the proxy challenges.
+    ...(options.proxyServer ? [`--proxy-server=${options.proxyServer}`] : []),
+    `--remote-debugging-port=${options.remoteDebuggingPort}`,
+    `--user-data-dir=${options.userDataDir}`,
+    `--window-size=${options.width},${options.height}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-breakpad",
+    "--disable-component-update",
+    "--disable-features=Translate,MediaRouter",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    "--mute-audio",
+    "--hide-crash-restore-bubble",
+    "about:blank",
+  ];
+}
+
+/** What Chromium prints on stderr once its socket is open; the id after `/devtools/browser/` is the session's. */
+export const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
+
 export function createChromiumLauncher(binary: string): ChromiumLauncher {
   return ({ userDataDir, width, height, proxyServer }) =>
     new Promise<ChromiumLaunch>((resolve, reject) => {
-      const child = spawn(
-        binary,
-        [
-          "--headless=new",
-          // The proxy's address only; its credentials are answered over CDP when the proxy challenges.
-          ...(proxyServer ? [`--proxy-server=${proxyServer}`] : []),
-          "--remote-debugging-port=0",
-          `--user-data-dir=${userDataDir}`,
-          `--window-size=${width},${height}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--disable-background-networking",
-          "--disable-sync",
-          "--disable-breakpad",
-          "--disable-component-update",
-          "--disable-features=Translate,MediaRouter",
-          "--password-store=basic",
-          "--use-mock-keychain",
-          "--mute-audio",
-          "--hide-crash-restore-bubble",
-          "about:blank",
-        ],
-        { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } },
-      );
+      // Port 0: an ephemeral loopback port, read back from the line below, that nothing but this server reaches.
+      const child = spawn(binary, chromiumArgs({ userDataDir, width, height, proxyServer, remoteDebuggingPort: 0 }), { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } });
       let stderr = "";
       let settled = false;
       const timer = setTimeout(() => {
@@ -104,7 +113,7 @@ export function createChromiumLauncher(binary: string): ChromiumLauncher {
       child.stderr?.on("data", (chunk: Buffer) => {
         if (settled) return;
         stderr += chunk.toString("utf8");
-        const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
+        const match = stderr.match(DEVTOOLS_LISTENING);
         if (match) {
           settled = true;
           clearTimeout(timer);

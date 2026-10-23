@@ -1,4 +1,5 @@
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import type { BrowserEndpoint, BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 
 /**
@@ -33,6 +34,8 @@ const FAKE_CAPABILITIES: SandboxProviderCapabilities = {
   templateCapture: false,
   templateDelete: false,
   loginTerminal: false,
+  // True, so the service's sandbox arm has a provider to be tested against; `launchBrowser` makes nothing.
+  browser: true,
 };
 
 /** Where a fake sandbox pretends its commands run. A remote path, so a caller that resolves it locally is caught. */
@@ -75,6 +78,8 @@ export interface FakeProviderState {
   destroyed: string[];
   destroyedWith: FakeDestroyRecord[];
   execs: FakeExecRecord[];
+  /** The browsers `launchBrowser` was asked for, so a test can see the session and size the service passed. */
+  browsers: BrowserLaunchOptions[];
   probeOk: boolean;
   probeMessage: string;
   /** Non-empty makes `validateConfig` refuse with exactly these strings, for the invalidConfig probe sentence. */
@@ -103,6 +108,7 @@ export function createFakeProviderState(): FakeProviderState {
     destroyed: [],
     destroyedWith: [],
     execs: [],
+    browsers: [],
     probeOk: true,
     probeMessage: "fake sandbox answered",
     validateErrors: [],
@@ -125,6 +131,7 @@ export function resetFakeProviderState(state: FakeProviderState): void {
   state.destroyed.length = 0;
   state.destroyedWith.length = 0;
   state.execs.length = 0;
+  state.browsers.length = 0;
   state.probeOk = fresh.probeOk;
   state.probeMessage = fresh.probeMessage;
   state.validateErrors.length = 0;
@@ -217,6 +224,18 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
     async exec(_ctx: ProviderContext, held: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
       state.execs.push({ leaseId: held.providerLeaseId, command: request.command, args: [...request.args], env: { ...request.env }, cwd: request.cwd });
       return { exitCode: state.answer.exitCode, stdout: state.answer.stdout, stderr: state.answer.stderr, timedOut: false, startFailure: null };
+    },
+    // Present because the fake declares `browser: true`; the lease it answers is destroyed through `destroy`
+    // like any other, which is what lets the service's sandbox arm be tested without a cluster.
+    async launchBrowser(_ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }> {
+      state.browsers.push({ ...input });
+      state.nextLease += 1;
+      const id = `fake-browser-${state.nextLease}`;
+      state.live.add(id);
+      return {
+        endpoint: { launcher: "sandbox", wsUrl: `ws://fake.invalid/devtools/browser/${id}`, portable: true },
+        lease: { providerLeaseId: id, metadata: { kind: "browser", fake: true, session: input.sessionId }, expiresAt: null, remoteCwd: "/" },
+      };
     },
   };
 

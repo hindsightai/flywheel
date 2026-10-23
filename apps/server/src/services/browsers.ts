@@ -8,7 +8,9 @@ import type { McpSession, McpToolDescriptor } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
+import type { BrowserLauncher } from "./browser-launcher";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
+import type { EnvironmentService } from "./environments";
 import type { TaskService } from "./tasks";
 import type { CostService } from "./costs";
 import type { SecretsService } from "./secrets";
@@ -46,8 +48,10 @@ export interface BrowserServiceDeps {
   /** A CDP command against a hosted browser, for resizing. Injected so a test need not open a socket. */
   cdp?: ((url: URL, method: string, params: Record<string, unknown>) => Promise<unknown>) | undefined;
   apiBaseUrl?: string | undefined;
-  /** Part 2: the Chromium this instance runs. Absent where no Chromium was found; the connection's health says so. */
+  /** Part 2: the host that drives a self-hosted browser over CDP. Absent only in tests that never open one. */
   local?: LocalBrowserHost | undefined;
+  /** Where a browser runs (D2): the agent's environment, or the company's default for a person's own flows. */
+  environments: Pick<EnvironmentService, "resolveEnvironment" | "browserLauncherFor">;
   /** Where the web reaches this server's API, for the self-hosted live view's address. */
   apiPrefix?: string | undefined;
 }
@@ -216,6 +220,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
     return deps.local;
   }
+  /**
+   * The launcher for whoever is opening a browser: an agent's environment, or — with no agent — the company's
+   * default, which is where a person's sign-in and an identity's check run (D2). The environment service's
+   * refusal names the environment, so there is nothing to add here.
+   */
+  const launcherFor = async (companyId: string, agentId: string | null): Promise<BrowserLauncher> => deps.environments.browserLauncherFor(await deps.environments.resolveEnvironment(companyId, agentId));
   /** Somebody used the self-hosted browser: the idle clock starts over. */
   async function touchLocal(s: SessionRow): Promise<void> {
     if (s.keepOpen) return;
@@ -291,7 +301,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
-    const handle = await local.open(id, { ...DEFAULT_VIEWPORT, identity: input.identity ? await identityInput(input.identity) : undefined });
+    const launcher = await launcherFor(connection.companyId, input.agentId);
+    const handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher, identity: input.identity ? await identityInput(input.identity) : undefined });
     const now = new Date();
     const [inserted] = await db.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "running", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + POLL_MS) }).returning();
     if (!inserted) {
@@ -815,8 +826,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async createIdentity(companyId: string, connectionId: string, input: BrowserIdentityCreate): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       const local = requireLocal();
-      // The device is the browser this instance has, so the user agent is a real one and not a guess.
-      const probe = await local.open(`device-${newId()}`, { ...DEFAULT_VIEWPORT });
+      // The device is the browser the company's default environment has, so the user agent is a real one and not a guess.
+      const probe = await local.open(`device-${newId()}`, { ...DEFAULT_VIEWPORT, launcher: await launcherFor(companyId, null) });
       let device: BrowserDevice;
       try {
         const base = await defaultDevice(probe);
@@ -865,7 +876,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
       const local = requireLocal();
-      const handle = await local.open(`check-${newId()}`, { ...DEFAULT_VIEWPORT, identity: await identityInput(row) });
+      const handle = await local.open(`check-${newId()}`, { ...DEFAULT_VIEWPORT, launcher: await launcherFor(companyId, null), identity: await identityInput(row) });
       let verdict: { status: "signed_in" | "needs_sign_in"; detail: string };
       try {
         const page = await handle.navigate(row.checkUrl);

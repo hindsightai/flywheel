@@ -1,8 +1,7 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir } from "node:fs/promises";
 import type { Logger } from "../log";
+import { localBrowserDirs, relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
 import type { CdpConnect, CdpConnection } from "./cdp";
-import type { ChromiumLauncher } from "./chromium";
 
 /**
  * A browser this instance runs itself: one Chromium per session, driven over CDP, with a live view the person
@@ -12,15 +11,21 @@ import type { ChromiumLauncher } from "./chromium";
  * a snapshot is the accessibility tree with a short ref on every element that can be acted on, and a click or
  * a type names that ref. What the person gets is the same browser, live, through the task's Browser tab.
  *
- * The debugging socket is loopback only and never leaves this process. Everything here is in memory; the
- * session row in the database is what survives, and a row whose process is gone is closed by the sweep.
+ * Where the process runs is the launcher's business: a Chromium on this machine, or one behind a relay. Everything
+ * here is in memory; the session row in the database is what survives, and a row whose process is gone is closed
+ * by the sweep. A replica that holds the row but not the handle attaches to the endpoint the row kept.
  */
 export interface LocalBrowserHostDeps {
   log: Logger;
-  launch: ChromiumLauncher;
+  /**
+   * This machine's own launcher: the Chromium found here, or the relay (D1). Absent where neither exists; the host
+   * still runs, because a browser in an ssh or sandbox environment is driven from here too, and every `open` then
+   * has to name the launcher it means (D2).
+   */
+  launcher?: BrowserLauncher | undefined;
   connect: CdpConnect;
-  /** Where user-data-dirs live: sessions under `sessions/`, kept profiles under `profiles/`. */
-  dataDir: string;
+  /** Where kept profiles live, under `browsers/profiles/`; only a launcher on this machine has any. */
+  dataDir?: string | undefined;
   /** Tests only: let the agent be sent to a loopback address, so a live check can serve its own page. */
   allowPrivateUrls?: boolean | undefined;
 }
@@ -172,26 +177,53 @@ export interface LocalBrowserSession {
   close(): Promise<void>;
 }
 
+export interface OpenOptions {
+  profileId?: string | undefined;
+  width: number;
+  height: number;
+  identity?: BrowserIdentityInput | undefined;
+  /** Where this session's browser starts: the environment's launcher (D2). Falls back to this machine's own. */
+  launcher?: BrowserLauncher | undefined;
+}
+
 export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   const sessions = new Map<string, LocalBrowserSession>();
-  const profilesDir = join(deps.dataDir, "browsers", "profiles");
-  const sessionsDir = join(deps.dataDir, "browsers", "sessions");
+  const endpoints = new Map<string, BrowserEndpoint>();
 
-  async function open(id: string, options: { profileId?: string | undefined; width: number; height: number; identity?: BrowserIdentityInput | undefined }): Promise<LocalBrowserSession> {
+  // A saved login's device is the browser's size: the site fingerprints it, and the window must match the login's.
+  const sized = (options: OpenOptions) => (options.identity ? { ...options, width: options.identity.device.width, height: options.identity.device.height } : options);
+  const proxyOf = (options: OpenOptions) => (options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null);
+
+  /** The launcher an open or an attach means, or a sentence when this machine has none and the caller named none. */
+  const launcherOf = (input: Pick<OpenOptions, "launcher">): BrowserLauncher => {
+    const launcher = input.launcher ?? deps.launcher;
+    if (!launcher) throw new Error("No browser launcher: this machine has no Chromium and no relay, and the environment named none");
+    return launcher;
+  };
+
+  async function open(id: string, input: OpenOptions): Promise<LocalBrowserSession> {
     if (sessions.has(id)) return sessions.get(id)!;
-    const userDataDir = options.profileId ? join(profilesDir, options.profileId.replace(/[^A-Za-z0-9_-]/g, "_")) : join(sessionsDir, id);
-    await mkdir(userDataDir, { recursive: true });
-    if (options.identity) {
-      options.width = options.identity.device.width;
-      options.height = options.identity.device.height;
-    }
-    const proxy = options.identity?.proxyUrl ? new URL(options.identity.proxyUrl) : null;
-    const launched = await deps.launch({ userDataDir, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined });
+    const options = sized(input);
+    const proxy = proxyOf(options);
+    const launched = await launcherOf(input).launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
+    return drive(id, launched, options);
+  }
+
+  /** The same session over a browser another replica launched: everything `open` does past the launch. */
+  async function attach(id: string, endpoint: BrowserEndpoint, input: OpenOptions): Promise<LocalBrowserSession> {
+    if (sessions.has(id)) return sessions.get(id)!;
+    const launcher = launcherOf(input);
+    if (!launcher.reattach) throw new Error(`A browser started by the ${launcher.kind} launcher is reachable only from the process that started it`);
+    return drive(id, launcher.reattach(endpoint), sized(input));
+  }
+
+  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions): Promise<LocalBrowserSession> {
+    const proxy = proxyOf(options);
     let cdp: CdpConnection;
     try {
-      cdp = await deps.connect(launched.wsUrl);
+      cdp = await deps.connect(relayWsUrl(launched.endpoint));
     } catch (err) {
-      launched.kill();
+      await launched.kill().catch(() => undefined);
       throw err;
     }
     const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
@@ -392,36 +424,45 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         if (closed) return;
         closed = true;
         sessions.delete(id);
+        endpoints.delete(id);
         try {
           await Promise.race([cdp.send("Browser.close"), settle(2000)]);
         } catch {
           // The process is killed below either way.
         }
         cdp.close();
-        launched.kill();
-        if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
+        await launched.kill();
       },
     };
     cdp.onClose(() => {
       if (closed) return;
       closed = true;
       sessions.delete(id);
-      launched.kill();
+      endpoints.delete(id);
+      void launched.kill().catch(() => undefined);
       deps.log.warn("the browser went away", { sessionId: id });
     });
     sessions.set(id, session);
+    endpoints.set(id, launched.endpoint);
     return session;
   }
 
   return {
     open,
+    attach,
+    /** This machine's own launcher, for the `Local` environment to be answered with; null where it has none. */
+    launcher: deps.launcher ?? null,
     get(id: string): LocalBrowserSession | null {
       return sessions.get(id) ?? null;
     },
+    /** Where the session's browser is reachable, for the row to keep; null once it is closed or never opened here. */
+    endpointOf(id: string): BrowserEndpoint | null {
+      return endpoints.get(id) ?? null;
+    },
     async profiles(): Promise<string[]> {
-      const { readdir } = await import("node:fs/promises");
+      if (!deps.dataDir) return [];
       try {
-        return (await readdir(profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+        return (await readdir(localBrowserDirs(deps.dataDir).profilesDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
       } catch {
         return [];
       }

@@ -31,6 +31,16 @@ describe("what this server can actually do, declared rather than assumed", () =>
     expect(modal.configFields.find((f) => f.key === "tokenId")).toMatchObject({ kind: "secret", required: true, derivedSecretKey: "MODAL_TOKEN_ID" });
   });
 
+  it("each provider says whether it runs a browser, so the agent page can warn before a session is tried", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const body = await capabilities(company.id);
+    const declared = Object.fromEntries(body.providers.map((p) => [p.key, p.capabilities.browser]));
+    // Kubernetes runs one pod from the browser image; Modal does not yet; the fake says yes so the service's arm is testable.
+    expect(declared).toEqual({ fake: true, kubernetes: true, modal: false });
+    // Nine booleans, every one of them spelled: the web reads the whole declaration and hides a surface per false.
+    for (const p of body.providers) expect(Object.keys(p.capabilities).sort()).toEqual(["browser", "interactiveSetup", "loginTerminal", "reusableLeases", "runExecution", "savedProbe", "templateCapture", "templateDelete", "unsavedProbe"]);
+  });
+
   it("no config field anywhere declares a default that is a credential", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const body = await capabilities(company.id);

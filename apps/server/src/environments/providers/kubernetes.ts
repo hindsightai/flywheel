@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
+import { createRelayLauncher, type BrowserEndpoint, type BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
 // Nothing the cluster says is printed, stored or returned without passing through `sanitize`. The token is never
@@ -22,6 +23,10 @@ export const KUBERNETES_TOKEN_KEY = "K8S_API_TOKEN";
 export const KUBERNETES_REMOTE_CWD = "/workspace";
 
 const DEFAULT_IMAGE = "node:24";
+/** The browser image `scripts/build-browser-image.sh` builds: Chromium and the relay (D1), nothing else. */
+const DEFAULT_BROWSER_IMAGE = "hindsight-browser:dev";
+/** Where the relay listens inside its pod. The image fixes it; the manifest, the probe and the launch all say it once. */
+export const KUBERNETES_BROWSER_PORT = 9222;
 const DEFAULT_CPU = "500m";
 const DEFAULT_MEMORY = "1Gi";
 const DEFAULT_JOB_TTL_SECONDS = 900;
@@ -41,6 +46,7 @@ const WATCH_GRACE_SECONDS = 30;
 
 /** The container's name inside the Job. One container, and its name is never shown to an operator. */
 const CONTAINER_NAME = "hos";
+const BROWSER_CONTAINER_NAME = "browser";
 
 /** A `state.waiting.reason` that means the work will never begin, whatever the Job's status still says. */
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
@@ -89,6 +95,14 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     hint: "Added to each command's own ceiling, because the cluster's deadline starts before the image is pulled.",
   },
   { key: "serviceAccountName", label: "Service account name", kind: "text", required: false, hint: "The pod's identity, if the namespace wants one." },
+  {
+    key: "browserImage",
+    label: "Browser image",
+    kind: "text",
+    required: false,
+    default: DEFAULT_BROWSER_IMAGE,
+    hint: "The image a browser session is started from, built by scripts/build-browser-image.sh and pushed where this cluster pulls from.",
+  },
 ];
 
 const KUBERNETES_CAPABILITIES: SandboxProviderCapabilities = {
@@ -102,12 +116,15 @@ const KUBERNETES_CAPABILITIES: SandboxProviderCapabilities = {
   templateCapture: false,
   templateDelete: false,
   loginTerminal: false,
+  // A browser is one pod from the browser image, reached through its relay at the pod's own address (D2).
+  browser: true,
 };
 
 interface Settings {
   baseUrl: string;
   namespace: string;
   image: string;
+  browserImage: string;
   cpu: string;
   memory: string;
   ttlSeconds: number;
@@ -122,6 +139,7 @@ function readSettings(config: Record<string, unknown>): Settings {
     baseUrl: (text(config.apiServerUrl) ?? "").replace(/\/+$/, ""),
     namespace: text(config.namespace) ?? "default",
     image: text(config.image) ?? DEFAULT_IMAGE,
+    browserImage: text(config.browserImage) ?? DEFAULT_BROWSER_IMAGE,
     cpu: text(config.cpu) ?? DEFAULT_CPU,
     memory: text(config.memory) ?? DEFAULT_MEMORY,
     ttlSeconds: positiveInt(config.jobTtlSeconds, DEFAULT_JOB_TTL_SECONDS),
@@ -149,14 +167,19 @@ interface PodView {
   waiting: { reason: string; message: string } | null;
   unschedulable: { reason: string; message: string } | null;
   exitCode: number | null;
+  /** `Pending`, `Running`, `Succeeded`, `Failed` or `Unknown`; a browser pod is waited on until `Running`. */
+  phase: string | null;
+  /** Set once the pod is scheduled and its network is up; what the relay is reached at. */
+  podIP: string | null;
 }
 
-function readPod(body: unknown): PodView | null {
-  const items = (body as { items?: unknown })?.items;
-  if (!Array.isArray(items) || items.length === 0) return null;
-  const pod = items[0] as {
+/** One pod object, as the API returns it alone or inside a list's `items`. */
+function readPodObject(value: unknown): PodView {
+  const pod = value as {
     metadata?: { name?: unknown };
     status?: {
+      phase?: unknown;
+      podIP?: unknown;
       containerStatuses?: Array<{ state?: { waiting?: { reason?: unknown; message?: unknown }; terminated?: { exitCode?: unknown } } }>;
       conditions?: Array<{ type?: unknown; status?: unknown; reason?: unknown; message?: unknown }>;
     };
@@ -170,7 +193,15 @@ function readPod(body: unknown): PodView | null {
     waiting: typeof waiting?.reason === "string" ? { reason: waiting.reason, message: typeof waiting.message === "string" ? waiting.message : "" } : null,
     unschedulable: scheduled ? { reason: typeof scheduled.reason === "string" ? scheduled.reason : "Unschedulable", message: typeof scheduled.message === "string" ? scheduled.message : "" } : null,
     exitCode: typeof terminated === "number" ? terminated : null,
+    phase: text(pod.status?.phase),
+    podIP: text(pod.status?.podIP),
   };
+}
+
+function readPod(body: unknown): PodView | null {
+  const items = (body as { items?: unknown })?.items;
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return readPodObject(items[0]);
 }
 
 /**
@@ -255,6 +286,25 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   }
 
   const jobPath = (ns: string, name: string): string => `/apis/batch/v1/namespaces/${encodeURIComponent(ns)}/jobs/${encodeURIComponent(name)}`;
+  const podPath = (ns: string, name: string): string => `/api/v1/namespaces/${encodeURIComponent(ns)}/pods/${encodeURIComponent(name)}`;
+
+  /**
+   * One DELETE, with the cluster's own words on anything but success or 404. Already gone is done, and saying so
+   * is what `destroyOnMissing: "resolves"` declares: the reaper marks the row released on the first attempt
+   * instead of spending five on a Job the TTL collected or a pod somebody deleted by hand.
+   */
+  async function deleteOrThrow(ctx: ProviderContext, settings: Settings, path: string): Promise<void> {
+    const res = await call(ctx, settings, "DELETE", path);
+    if (res.ok || res.status === 404) return;
+    const raw = await res.text();
+    let parsed: unknown = {};
+    try {
+      parsed = raw === "" ? {} : JSON.parse(raw);
+    } catch {
+      parsed = { message: raw };
+    }
+    throw new Error(phrase(readApiMessage(res.status, parsed, ctx.credentials)));
+  }
 
   /** Never throws: a teardown is a best effort and the `ttlSecondsAfterFinished` is the backstop. */
   async function deleteQuietly(ctx: ProviderContext, settings: Settings, name: string): Promise<void> {
@@ -414,22 +464,108 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     // acquire time, so a teardown that needed the row it came from would be unrunnable for exactly the leases
     // the reaper exists for.
     const namespace = text(lease.metadata.namespace) ?? text(ctx.config.namespace);
-    const jobName = text(lease.metadata.jobName);
-    if (namespace === null || jobName === null) return;
+    if (namespace === null) return;
     const settings = { ...readSettings(ctx.config), namespace };
     if (settings.baseUrl === "" || tokenOf(ctx) === null) return;
-    const res = await call(ctx, settings, "DELETE", `${jobPath(namespace, jobName)}?propagationPolicy=Background`);
-    // Already gone is done, and saying so is what `destroyOnMissing: "resolves"` declares: the reaper marks the
-    // row released on the first attempt instead of spending five on a Job the TTL collected.
-    if (res.ok || res.status === 404) return;
-    const raw = await res.text();
-    let parsed: unknown = {};
-    try {
-      parsed = raw === "" ? {} : JSON.parse(raw);
-    } catch {
-      parsed = { message: raw };
+    // A browser's lease names a pod, not a Job: there is no controller above it to collect, so the pod itself
+    // is what goes. Everything else a lease can name is a Job.
+    if (lease.metadata.kind === "browser") {
+      const podName = text(lease.metadata.podName) ?? lease.providerLeaseId;
+      await deleteOrThrow(ctx, settings, podPath(namespace, podName));
+      return;
     }
-    throw new Error(phrase(readApiMessage(res.status, parsed, ctx.credentials)));
+    const jobName = text(lease.metadata.jobName);
+    if (jobName === null) return;
+    await deleteOrThrow(ctx, settings, `${jobPath(namespace, jobName)}?propagationPolicy=Background`);
+  }
+
+  function browserManifest(ctx: ProviderContext, settings: Settings, name: string, relayToken: string, sessionId: string): Record<string, unknown> {
+    const labels: Record<string, string> = { "hindsight-os/company": ctx.companyId, "hindsight-os/browser-session": sessionId };
+    if (ctx.environmentId !== null) labels["hindsight-os/environment"] = ctx.environmentId;
+    return {
+      apiVersion: "v1",
+      kind: "Pod",
+      metadata: { name, labels },
+      spec: {
+        // A browser that died is a session that ended; a restarted Chromium would be an empty one under the
+        // same name, and the host attached to the old socket would never know.
+        restartPolicy: "Never",
+        ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
+        ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+        containers: [
+          {
+            name: BROWSER_CONTAINER_NAME,
+            image: settings.browserImage,
+            // Unlike a Job's, this env is not empty: the relay's bearer token is minted here per pod and has to
+            // reach the container somehow, and the manifest is the only channel a Pod create has. It guards one
+            // pod for the life of one session and nothing else; `kubectl describe pod` showing it is the cost
+            // accepted, and the alternative — a Secret per pod — is a second object to reap for the same exposure.
+            env: [{ name: "HOS_RELAY_TOKEN", value: relayToken }],
+            ports: [{ name: "relay", containerPort: KUBERNETES_BROWSER_PORT }],
+            readinessProbe: { httpGet: { path: "/healthz", port: KUBERNETES_BROWSER_PORT }, initialDelaySeconds: 1, periodSeconds: 2 },
+            resources: { requests: { cpu: settings.cpu, memory: settings.memory }, limits: { cpu: settings.cpu, memory: settings.memory } },
+          },
+        ],
+      },
+    };
+  }
+
+  /**
+   * One pod per browser, for now: the pool (D5) is Task 5, and a launch that always creates is the path the pool
+   * falls back to. The relay is reached at the pod's own address, which is cluster-internal — so this needs the
+   * API to run in the cluster, or to have a route to pod IPs (a VPN, a node-port in front of the pool); Task 5's
+   * warm pods are also where the reachable address is decided once rather than per launch.
+   */
+  async function launchBrowser(ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }> {
+    const settings = readSettings(ctx.config);
+    if (settings.baseUrl === "") throw new Error("No API server URL is configured for this cluster.");
+    if (tokenOf(ctx) === null) throw new Error("No Service Account token is available for this cluster.");
+    const requested = `hos-browser-${randomBytes(6).toString("hex")}`;
+    // Per pod, random, and never logged: it is the only thing between the relay and anything else in the namespace.
+    const relayToken = randomBytes(24).toString("hex");
+
+    const created = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods`, browserManifest(ctx, settings, requested, relayToken, input.sessionId));
+    if (!created.ok) throw new Error(phrase(readApiMessage(created.status, created.body, ctx.credentials)));
+    const podName = text((created.body as { metadata?: { name?: unknown } })?.metadata?.name) ?? requested;
+    const leaseOf = (relayUrl: string): ProviderLease => ({ providerLeaseId: podName, metadata: { kind: "browser", namespace: settings.namespace, podName, relayUrl }, expiresAt: null, remoteCwd: "/" });
+
+    // The same budget a Job gets, measured from the create: it covers scheduling, a node coming up and the pull.
+    const until = Date.now() + settings.startupBudgetSeconds * 1000;
+    try {
+      let podIP: string;
+      for (;;) {
+        const got = await readJson(ctx, settings, "GET", podPath(settings.namespace, podName));
+        if (!got.ok) throw new Error(phrase(readApiMessage(got.status, got.body, ctx.credentials)));
+        const pod = readPodObject(got.body);
+        // Read before waiting, for the reason the Job loop does: a pod whose image will not pull stays Pending
+        // for the whole budget, and the cluster's real reason is only ever here.
+        const blocked = startFailureOf(pod, ctx.credentials);
+        if (blocked !== null) throw new Error(blocked);
+        if (pod.phase === "Running" && pod.podIP !== null) {
+          podIP = pod.podIP;
+          break;
+        }
+        if (pod.phase === "Failed" || pod.phase === "Succeeded") throw new Error(`The browser pod exited${pod.exitCode === null ? "" : ` ${pod.exitCode}`} before it was ready.`);
+        if (Date.now() >= until) throw new Error(`The browser pod did not start inside ${settings.startupBudgetSeconds} seconds.`);
+        await sleep(pollMs);
+      }
+      const relayUrl = `http://${podIP}:${KUBERNETES_BROWSER_PORT}`;
+      // Running says the kubelet started the container; the relay says when it listens. Its health is asked
+      // through the same fetch the cluster is, so a test records both and nothing here opens a socket of its own.
+      for (;;) {
+        const healthy = await fetchImpl(`${relayUrl}/healthz`, { method: "GET" }).then((res) => res.ok, () => false);
+        if (healthy) break;
+        if (Date.now() >= until) throw new Error(`The browser relay in ${podName} did not answer inside ${settings.startupBudgetSeconds} seconds.`);
+        await sleep(pollMs);
+      }
+      const launched = await createRelayLauncher({ url: relayUrl, token: relayToken, fetchImpl }).launch(input);
+      // The pod is what ends the session, so the relay's own `kill` is not kept: `destroy` on the lease is.
+      return { endpoint: { ...launched.endpoint, launcher: "sandbox" }, lease: leaseOf(relayUrl) };
+    } catch (err) {
+      // Nothing above recorded the pod yet, so nothing but this line would ever delete it.
+      await deleteOrThrow(ctx, settings, podPath(settings.namespace, podName)).catch((cause: Error) => ctx.log.warn("a kubernetes browser pod could not be deleted", { namespace: settings.namespace, pod: podName, message: cause.message }));
+      throw err;
+    }
   }
 
   async function probe(ctx: ProviderContext): Promise<ProviderProbe> {
@@ -472,5 +608,6 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     release: (ctx, held) => destroy(ctx, { providerLeaseId: held.providerLeaseId, metadata: held.metadata }),
     destroy,
     exec,
+    launchBrowser,
   };
 }

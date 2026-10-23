@@ -142,6 +142,8 @@ const ProviderCapabilities = z
   .object({
     savedProbe: z.boolean(), unsavedProbe: z.boolean(), runExecution: z.boolean(), reusableLeases: z.boolean(),
     interactiveSetup: z.boolean(), templateCapture: z.boolean(), templateDelete: z.boolean(), loginTerminal: z.boolean(),
+    // The provider can run a browser pod for a session; see P4b.
+    browser: z.boolean(),
   })
   .meta({ id: "SandboxProviderCapabilities" });
 

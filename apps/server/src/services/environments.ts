@@ -21,9 +21,11 @@ import { createLocalBackend } from "../environments/local";
 import type { ProviderRegistry } from "../environments/registry";
 import { createSandboxBackend } from "../environments/sandbox";
 import { createSshBackend, SSH_CONFIG_FIELDS } from "../environments/ssh";
+import { createSshBrowserLauncher } from "../environments/ssh-browser";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
+import type { BrowserLauncher } from "./browser-launcher";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, listCompanyIds } from "../repos/companies";
 import * as leaseRepo from "../repos/environment-leases";
@@ -73,6 +75,12 @@ export interface EnvironmentServiceDeps {
     keys(companyId: string): Promise<string[]>;
     readValue(companyId: string, key: string): Promise<string | null>;
   };
+  /**
+   * Where a browser runs for the `Local` environment: the Chromium on this machine, or the relay at
+   * `HOS_BROWSER_RELAY_URL` (D1). Null where neither exists, and `browserLauncherFor` says so in the sentence the
+   * connection's health already uses.
+   */
+  localBrowserLauncher: BrowserLauncher | null;
 }
 
 /** What a driver or a provider calls itself while refusing a configuration, and the fields it accepts. */
@@ -446,6 +454,45 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     }
   }
 
+  /**
+   * Where a browser for this environment is started (D2): on this machine for `local`, on the ssh host with its
+   * DevTools port tunnelled for `ssh`, and through the provider's `launchBrowser` for a `sandbox` whose provider
+   * declares `browser`. A sandbox launch carries its `ProviderLease` on the result, so the caller can record it
+   * as the session's lease (D3) and the reaper can reach the pod with nothing but the row. The refusal names the
+   * environment and the provider, because the fix is on the agent's page and not on the connection's.
+   */
+  async function browserLauncherFor(environment: repo.EnvironmentRow): Promise<BrowserLauncher> {
+    if (environment.driver === "local") {
+      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+      return deps.localBrowserLauncher;
+    }
+    const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
+    if (environment.driver === "ssh") {
+      // The operator's own HOS_CHROMIUM_PATH for that machine, if they set one among the environment's variables.
+      return createSshBrowserLauncher({ config: environment.config, credentials, chromiumPath: environment.envVars.HOS_CHROMIUM_PATH });
+    }
+    const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
+    const launchBrowser = module?.capabilities.browser ? module.launchBrowser?.bind(module) : undefined;
+    if (!module || !launchBrowser) {
+      const providerName = module?.displayName ?? environment.provider ?? "sandbox";
+      throw new ConflictError(`Browsers cannot run in ${environment.name}: the ${providerName} provider does not run them yet. Move the agent to an environment that does, or use the local one.`);
+    }
+    const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: environment.config, credentials });
+    return {
+      kind: "sandbox",
+      async launch(options) {
+        const { endpoint, lease } = await launchBrowser(ctx, options);
+        return {
+          endpoint,
+          lease,
+          // The pod, not the relay session, is what ends this browser: `destroy` on the lease is one call and
+          // the same one the reaper makes for a session nobody closed.
+          kill: () => module.destroy(ctx, { providerLeaseId: lease.providerLeaseId, metadata: lease.metadata }),
+        };
+      },
+    };
+  }
+
   // ---- Leases: the record of a sandbox somebody is paying for ----
 
   /**
@@ -732,6 +779,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   return {
     ensureLocal,
     backendFor,
+    browserLauncherFor,
     resolveEnvironment,
     acquireForRun,
     releaseForRun,

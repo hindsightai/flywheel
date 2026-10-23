@@ -1,5 +1,6 @@
 import type { EnvironmentConfigField, SandboxProviderCapabilities, SandboxProviderKey } from "@hindsight-os/shared";
 import type { Logger } from "../log";
+import type { BrowserEndpoint, BrowserLaunchOptions } from "../services/browser-launcher";
 
 /**
  * What the service hands a provider for one call. `credentials` is already resolved from the vault — a provider
@@ -123,7 +124,18 @@ export interface SandboxProviderModule {
    * guess, and `cleanupAttempts` is the backstop — five cheap calls, then a `failed` row carrying the provider's
    * own words where the operator can read them. A provider that swallowed an error it could not classify would
    * be reporting a sandbox as torn down while it was still billing.
+   *
+   * A lease whose `metadata.kind === "browser"` came from `launchBrowser`, not `acquire`, and a provider that
+   * declares `browser` must tear that down here too: the reaper reaches a browser's pod through the same call
+   * it reaches a run's sandbox through, with nothing but the lease row to go on.
    */
   destroy(ctx: ProviderContext, lease: ProviderLeaseRef): Promise<void>;
   exec(ctx: ProviderContext, lease: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult>;
+  /**
+   * Present if and only if `capabilities.browser` (D2). Starts a browser where this provider runs things and
+   * answers where its DevTools socket is reachable from here, plus the lease that names what to destroy: the
+   * service records that lease so a browser nobody closed is reaped like a run's sandbox. The endpoint's
+   * `launcher` is `"sandbox"` whatever the provider did underneath.
+   */
+  launchBrowser?(ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }>;
 }

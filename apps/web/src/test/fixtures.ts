@@ -1077,7 +1077,7 @@ export const environmentCapabilities = (): EnvironmentCapabilities => ({
       key: "kubernetes",
       displayName: "Kubernetes",
       description: "Runs each command as a Job.",
-      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false },
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: true },
       configFields: [
         { key: "apiServerUrl", label: "API server", kind: "text", required: true },
         { key: "namespace", label: "Namespace", kind: "text", required: true },
@@ -1089,7 +1089,7 @@ export const environmentCapabilities = (): EnvironmentCapabilities => ({
       key: "modal",
       displayName: "Modal",
       description: "Starts a Modal sandbox.",
-      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false },
+      capabilities: { savedProbe: true, unsavedProbe: true, runExecution: true, reusableLeases: false, interactiveSetup: false, templateCapture: false, templateDelete: false, loginTerminal: false, browser: false },
       configFields: [
         { key: "appName", label: "App", kind: "text", required: true, default: "hindsight-os" },
         { key: "image", label: "Image", kind: "text", required: true, default: "node:24" },

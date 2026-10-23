@@ -28,8 +28,10 @@ export type SandboxProviderKey = (typeof SANDBOX_PROVIDER_KEYS)[number];
  * hides a surface rather than offering a button that 404s:
  *  - interactiveSetup / templateCapture / templateDelete: custom images and setup sessions (P4b)
  *  - loginTerminal: signing a CLI in inside a sandbox (P4b, with the agent-runtime images)
+ *  - browser: the provider can run a browser pod for a session; see P4b
  * `reusableLeases` is the one that changes behaviour today: false means a lease is torn down at the end of every
- * run and `resume` is never called.
+ * run and `resume` is never called. `browser` is the second: true means an agent in a sandbox environment on
+ * this provider gets its browser there rather than on the control plane.
  */
 export interface SandboxProviderCapabilities {
   savedProbe: boolean;
@@ -40,6 +42,8 @@ export interface SandboxProviderCapabilities {
   templateCapture: boolean;
   templateDelete: boolean;
   loginTerminal: boolean;
+  /** The provider can run a browser pod for a session; see P4b. */
+  browser: boolean;
 }
 
 export type EnvironmentSupport = "supported" | "unsupported";

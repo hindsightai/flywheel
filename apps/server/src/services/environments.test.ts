@@ -1,5 +1,5 @@
 import { findEnvironment, type EnvironmentRow } from "../repos/environments";
-import { anEnvironment, createCompany, theLocalEnvironment } from "../test/fixtures";
+import { anEnvironment, aSandboxEnvironment, createCompany, theLocalEnvironment } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -63,5 +63,70 @@ describe("the backend an environment becomes", () => {
     expect(failure).toMatchObject({ code: "environment_invalid_config", status: 422 });
     expect(failure?.message).toContain("BUILD_BOX_KEY");
     expect(failure?.message).not.toContain("BEGIN OPENSSH");
+  });
+});
+
+/** D2: a browser runs where the agent's environment runs, and the refusal names the place rather than the machine. */
+describe("the browser launcher an environment answers with", () => {
+  const rowOf = async (companyId: string, id: string): Promise<EnvironmentRow> => {
+    const row = await findEnvironment(ctx.db, companyId, id);
+    if (!row) throw new Error(`no environment ${id}`);
+    return row;
+  };
+
+  it("the Local row answers this machine's launcher, and says so in the connection's own sentence when it has none", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const local = await theLocalEnvironment(ctx, company.id);
+    // The harness builds its context with no browser host, which is the machine with no Chromium and no relay.
+    const failure = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, local.id)).then(() => null, (err: Error & { status?: number }) => err);
+    expect(failure).toMatchObject({ status: 409 });
+    expect(failure?.message).toBe("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+  });
+
+  it("an ssh row answers the tunnelling launcher over the resolved credentials", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    const env = await anEnvironment(ctx, company.id);
+    const launcher = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, env.id));
+    expect(launcher.kind).toBe("ssh");
+    expect(launcher.reattach).toBeUndefined(); // a tunnel's near end is this process; nothing else can attach
+  });
+
+  it("an ssh row whose key the vault no longer has is refused by name before anything is spawned", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    const env = await anEnvironment(ctx, company.id);
+    const row = await rowOf(company.id, env.id);
+    await ctx.services.secrets.remove(company.id, "BUILD_BOX_KEY");
+    const failure = await ctx.services.environments.browserLauncherFor(row).then(() => null, (err: Error & { code?: string }) => err);
+    expect(failure).toMatchObject({ code: "environment_invalid_config" });
+    expect(failure?.message).toContain("BUILD_BOX_KEY");
+    expect(failure?.message).not.toContain("BEGIN OPENSSH");
+  });
+
+  it("a sandbox row on a provider that declares a browser launches through the provider, carries the lease, and kills through destroy", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const env = await aSandboxEnvironment(ctx, company.id);
+    const launcher = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, env.id));
+    expect(launcher.kind).toBe("sandbox");
+    const launched = await launcher.launch({ sessionId: "sess-1", width: 1280, height: 800 });
+    expect(ctx.fakeProvider.browsers).toEqual([{ sessionId: "sess-1", width: 1280, height: 800 }]);
+    expect(launched.endpoint).toMatchObject({ launcher: "sandbox", portable: true });
+    // The lease is on the result so the session can record it (D3) and the reaper can reach the pod from the row.
+    expect(launched.lease).toMatchObject({ providerLeaseId: "fake-browser-1", metadata: { kind: "browser" } });
+    await launched.kill();
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1"]);
+    // Destroyed with the environment's own context: its name, its config, its resolved credential.
+    expect(ctx.fakeProvider.destroyedWith[0]).toMatchObject({ name: "Cloud", environmentId: env.id, credentials: { FAKE_TOKEN: "fake-token-value" } });
+  });
+
+  it("a sandbox row on a provider that declares no browser is refused with the environment and the provider named", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const env = await aSandboxEnvironment(ctx, company.id, { name: "Modal-ish" });
+    ctx.fakeProvider.capabilities.browser = false;
+    const failure = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, env.id)).then(() => null, (err: Error & { status?: number }) => err);
+    expect(failure).toMatchObject({ status: 409 });
+    expect(failure?.message).toBe("Browsers cannot run in Modal-ish: the Fake sandbox provider does not run them yet. Move the agent to an environment that does, or use the local one.");
+    expect(ctx.fakeProvider.browsers).toEqual([]);
   });
 });
