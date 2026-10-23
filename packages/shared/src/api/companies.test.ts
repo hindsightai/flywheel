@@ -1,9 +1,9 @@
-import { CompanyCreate, CompanyMemory, CompanyPatch, DEFAULT_DISPOSITION } from "./companies";
+import { CompanyCreate, CompanyMemory, CompanyPatch, CompanySettings, DEFAULT_DISPOSITION } from "./companies";
 
 describe("CompanyCreate", () => {
   it("applies defaults for description, mission, and settings", () => {
     const c = CompanyCreate.parse({ name: "Acme", slug: "acme" });
-    expect(c).toEqual({ name: "Acme", slug: "acme", description: "", mission: "", settings: { disposition: DEFAULT_DISPOSITION } });
+    expect(c).toEqual({ name: "Acme", slug: "acme", description: "", mission: "", settings: { disposition: DEFAULT_DISPOSITION, browsers: { maxOpen: 2 } } });
   });
 
   it("trims the name and accepts an explicit task key", () => {
@@ -18,6 +18,18 @@ describe("CompanyCreate", () => {
     expect(
       CompanyCreate.safeParse({ name: "Acme", slug: "acme", settings: { disposition: { skepticism: 0, literalism: 3, empathy: 3 } } }).success,
     ).toBe(false);
+  });
+});
+
+describe("CompanySettings", () => {
+  it("fills the browser cap in for a settings JSON written before browsers had one, so old rows parse like new ones", () => {
+    expect(CompanySettings.parse({ disposition: DEFAULT_DISPOSITION })).toEqual({ disposition: DEFAULT_DISPOSITION, browsers: { maxOpen: 2 } });
+    expect(CompanySettings.parse({ disposition: DEFAULT_DISPOSITION, browsers: {} }).browsers).toEqual({ maxOpen: 2 });
+    expect(CompanySettings.parse({ disposition: DEFAULT_DISPOSITION, browsers: { maxOpen: 0 } }).browsers).toEqual({ maxOpen: 0 });
+  });
+
+  it("keeps the cap a whole number from 0 to 50", () => {
+    for (const maxOpen of [-1, 51, 1.5]) expect(CompanySettings.safeParse({ disposition: DEFAULT_DISPOSITION, browsers: { maxOpen } }).success, String(maxOpen)).toBe(false);
   });
 });
 

@@ -130,3 +130,35 @@ describe("the browser launcher an environment answers with", () => {
     expect(ctx.fakeProvider.browsers).toEqual([]);
   });
 });
+
+/** D5: the `browser-pools` phase tops up every sandbox place that asked for a pool, and touches nothing else. */
+describe("the browser pool phase", () => {
+  it("calls ensureBrowserPool only for an enabled sandbox environment whose provider runs browsers and whose config asks for a pool", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const pooled = await aSandboxEnvironment(ctx, company.id, { name: "Pooled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 2 } });
+    await aSandboxEnvironment(ctx, company.id, { name: "No pool" });
+    await aSandboxEnvironment(ctx, company.id, { name: "Zero", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 0 } });
+    const disabled = await aSandboxEnvironment(ctx, company.id, { name: "Disabled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 2 } });
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/environments/${disabled.id}`, { status: "disabled" });
+    await ctx.services.secrets.put(company.id, "BUILD_BOX_KEY", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    await anEnvironment(ctx, company.id, { name: "Build box", config: { host: "build.internal", user: "hos", privateKey: { secretKey: "BUILD_BOX_KEY" }, browserPoolSize: 2 } });
+
+    ctx.fakeProvider.poolCreated = 2;
+    expect(await ctx.services.environments.ensureBrowserPools(new Date())).toEqual({ created: 2, failed: 0 });
+    expect(ctx.fakeProvider.pools).toEqual([{ environmentId: pooled.id, size: 2 }]);
+
+    // A provider that declares no browser keeps no pool, whatever the config says.
+    ctx.fakeProvider.pools.length = 0;
+    ctx.fakeProvider.capabilities.browser = false;
+    expect(await ctx.services.environments.ensureBrowserPools(new Date())).toEqual({ created: 0, failed: 0 });
+    expect(ctx.fakeProvider.pools).toEqual([]);
+  });
+
+  it("a pool the provider cannot fill is a count and a warning with the provider's sentence, and the other pools are still filled", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    await aSandboxEnvironment(ctx, company.id, { name: "Pooled", config: { token: { secretKey: "FAKE_TOKEN" }, browserPoolSize: 1 } });
+    ctx.fakeProvider.poolCreated = "Kubernetes answered 403: secrets is forbidden";
+    expect(await ctx.services.environments.ensureBrowserPools(new Date())).toEqual({ created: 0, failed: 1 });
+    expect(ctx.fakeProvider.pools).toHaveLength(1);
+  });
+});

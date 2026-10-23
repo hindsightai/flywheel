@@ -11,8 +11,23 @@ export type Disposition = z.infer<typeof Disposition>;
 
 export const DEFAULT_DISPOSITION: Readonly<Disposition> = Object.freeze({ skepticism: 3, literalism: 3, empathy: 3 });
 
-export const CompanySettings = z.object({ disposition: Disposition }).meta({ id: "CompanySettings" });
+/** The open-source build's cap on self-hosted browsers a company may have open at once; the cloud sets it per plan. */
+export const DEFAULT_BROWSER_MAX_OPEN = 2;
+
+/**
+ * P4b browsers (D5): how many self-hosted browsers a company may have open at once. `0` means none at all, not
+ * unlimited. Every field has a default and so does the object, so a settings JSON written before this existed
+ * parses to the same thing a new one does; Task 6 adds `pricePerMinuteCents` and `egress` beside `maxOpen`.
+ */
+export const CompanyBrowserSettings = z
+  .object({ maxOpen: z.number().int().min(0).max(50).default(DEFAULT_BROWSER_MAX_OPEN) })
+  .default(() => ({ maxOpen: DEFAULT_BROWSER_MAX_OPEN }));
+export type CompanyBrowserSettings = z.infer<typeof CompanyBrowserSettings>;
+
+export const CompanySettings = z.object({ disposition: Disposition, browsers: CompanyBrowserSettings }).meta({ id: "CompanySettings" });
 export type CompanySettings = z.infer<typeof CompanySettings>;
+/** What a caller may send: `browsers` and everything in it is optional, because the defaults fill it. */
+export type CompanySettingsInput = z.input<typeof CompanySettings>;
 
 const CompanyName = z.string().trim().min(1).max(120);
 const Description = z.string().max(2000);
@@ -45,7 +60,7 @@ export const CompanyCreate = z
     mission: Mission.default(""),
     /** Derived from the slug by the server when omitted (spec §5); the form shows the derived value and lets the operator override it. */
     taskKey: TaskKey.optional(),
-    settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION } })),
+    settings: CompanySettings.default(() => ({ disposition: { ...DEFAULT_DISPOSITION }, browsers: { maxOpen: DEFAULT_BROWSER_MAX_OPEN } })),
   })
   .meta({ id: "CompanyCreate" });
 export type CompanyCreate = z.infer<typeof CompanyCreate>;

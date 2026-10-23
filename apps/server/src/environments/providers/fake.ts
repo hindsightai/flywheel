@@ -23,6 +23,9 @@ export const FAKE_TOKEN_KEY = "FAKE_TOKEN";
 export const FAKE_CONFIG_FIELDS: EnvironmentConfigField[] = [
   { key: "token", label: "Token", kind: "secret", required: true, derivedSecretKey: FAKE_TOKEN_KEY, hint: "Any value will do; nothing here leaves this process." },
   { key: "reuseLease", label: "Keep the sandbox between commands", kind: "boolean", required: false, hint: "Hold one sandbox open instead of making a new one each time." },
+  // Load-bearing for the same reason as `reuseLease`: the `browser-pools` phase reads this key off the stored
+  // config, and `normalizeConfig` would drop it from a create that set it if no field declared it.
+  { key: "browserPoolSize", label: "Warm browsers", kind: "number", required: false, hint: "How many pretend browsers to keep ready; nothing is made." },
 ];
 
 const FAKE_CAPABILITIES: SandboxProviderCapabilities = {
@@ -82,6 +85,10 @@ export interface FakeProviderState {
   execs: FakeExecRecord[];
   /** The browsers `launchBrowser` was asked for, so a test can see the session and size the service passed. */
   browsers: BrowserLaunchOptions[];
+  /** Every `ensureBrowserPool` call, by environment, so a test can see which places the pool phase touched. */
+  pools: Array<{ environmentId: string | null; size: unknown }>;
+  /** What `ensureBrowserPool` answers as made; a string makes it throw with exactly that sentence instead. */
+  poolCreated: number | string;
   probeOk: boolean;
   probeMessage: string;
   /** Non-empty makes `validateConfig` refuse with exactly these strings, for the invalidConfig probe sentence. */
@@ -111,6 +118,8 @@ export function createFakeProviderState(): FakeProviderState {
     destroyedWith: [],
     execs: [],
     browsers: [],
+    pools: [],
+    poolCreated: 0,
     probeOk: true,
     probeMessage: "fake sandbox answered",
     validateErrors: [],
@@ -134,6 +143,8 @@ export function resetFakeProviderState(state: FakeProviderState): void {
   state.destroyedWith.length = 0;
   state.execs.length = 0;
   state.browsers.length = 0;
+  state.pools.length = 0;
+  state.poolCreated = fresh.poolCreated;
   state.probeOk = fresh.probeOk;
   state.probeMessage = fresh.probeMessage;
   state.validateErrors.length = 0;
@@ -239,6 +250,12 @@ export function buildFakeProviderModule(state: FakeProviderState, options: FakeP
         endpoint: { launcher: "sandbox", wsUrl: `ws://fake.invalid/devtools/browser/${id}`, portable: true },
         lease: { providerLeaseId: id, metadata: { kind: "browser", fake: true, session: input.sessionId }, expiresAt: null, remoteCwd: "/" },
       };
+    },
+    // Present so the `browser-pools` phase has a provider to be tested against; it keeps nothing warm.
+    async ensureBrowserPool(ctx: ProviderContext): Promise<{ created: number }> {
+      state.pools.push({ environmentId: ctx.environmentId, size: ctx.config.browserPoolSize });
+      if (typeof state.poolCreated === "string") throw new Error(state.poolCreated);
+      return { created: state.poolCreated };
     },
   };
 

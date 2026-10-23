@@ -269,6 +269,58 @@ describe("the agent drives it", () => {
   });
 });
 
+/** D5: the company's cap on open self-hosted browsers, one sentence for the agent and the person alike. */
+describe("the company's cap on open browsers", () => {
+  const settings = (maxOpen: number) => ({ disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen } });
+  const setCap = async (maxOpen: number) => {
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}`, { settings: settings(maxOpen) });
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+
+  it("refuses the agent at the cap with the sentence, and raising the cap in Settings lets the next one start", async () => {
+    // A company made before the cap existed carries the default, filled in on read rather than migrated.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).settings.browsers).toEqual({ maxOpen: 2 });
+    await setCap(1);
+    const first = await call("browser_start", { url: "https://example.com/" });
+    expect(first.status, first.message).toBe("ok");
+    const refused = await call("browser_start", { url: "https://example.com/" });
+    expect(refused.status).toBe("failed");
+    expect(refused.message).toContain("Acme already has 1 browser open, which is its limit; close one or raise the limit in Settings.");
+    // Nothing was launched or recorded for the refusal.
+    expect(chromium.state.launches).toHaveLength(1);
+    expect(await list()).toHaveLength(1);
+
+    await setCap(2);
+    const second = await call("browser_start", { url: "https://example.com/" });
+    expect(second.status, second.message).toBe("ok");
+    const third = await call("browser_start", { url: "https://example.com/" });
+    expect(third.status).toBe("failed");
+    expect(third.message).toContain("already has 2 browsers open");
+    // Closing one makes room again.
+    await call("browser_end", { sessionId: first.result!.sessionId as string });
+    expect((await call("browser_start")).status).toBe("ok");
+  });
+
+  it("a cap of zero means no self-hosted browsers at all, for the person's sign-in as much as the agent, while a check browser is not counted", async () => {
+    await setCap(0);
+    const refused = await call("browser_start");
+    expect(refused.status).toBe("failed");
+    expect(refused.message).toContain("Acme does not allow self-hosted browsers; raise the limit in Settings.");
+    const created = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://www.youtube.com"] })).json();
+    const signIn = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/sign-in`);
+    expect(signIn.status).toBe(409);
+    expect((await signIn.json()).error.message).toBe("Acme does not allow self-hosted browsers; raise the limit in Settings.");
+    // The one launch so far is the device probe the identity's creation opened: a throwaway, with no row, which
+    // the cap neither counts nor refuses. The check opens another and closes it again.
+    expect(chromium.state.launches).toHaveLength(1);
+    const checked = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${created.id}/check`);
+    expect(checked.status, await checked.clone().text()).toBe(200);
+    expect(chromium.state.launches).toHaveLength(2);
+    expect(chromium.state.killed).toBe(2);
+    expect(await list()).toHaveLength(0);
+  });
+});
+
 describe("saved logins", () => {
   const identities = () => ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`).then((r) => r.json()).then((b) => b.items as Array<Record<string, unknown>>);
   const vaultKey = (id: string, kind: "STATE" | "PROXY") => `BROWSER_IDENTITY_${id.replace(/-/g, "").toUpperCase()}_${kind}`;

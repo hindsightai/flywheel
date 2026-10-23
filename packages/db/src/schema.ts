@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettings, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -255,7 +255,12 @@ export const companies = hos.table(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     mission: text("mission").notNull().default(""),
-    settings: jsonb("settings").$type<CompanySettings>().notNull(),
+    /**
+     * The input shape, not the parsed one: a key added to the settings after a row was written is absent from
+     * that row's JSON until its next write, and the server fills the default on read (`settingsOf`). Typing the
+     * column as the parsed shape would promise a key the column does not hold.
+     */
+    settings: jsonb("settings").$type<CompanySettingsInput>().notNull(),
     taskKey: text("task_key").notNull(),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     /**

@@ -261,6 +261,8 @@ describe("the kubernetes provider's browser pod", () => {
       "hindsight-os/company": "11111111-1111-7111-8111-111111111111",
       "hindsight-os/environment": "22222222-2222-7222-8222-222222222222",
       "hindsight-os/browser-session": "sess-1",
+      // Made for a session, never offered to one: a pod a browser has run in is not clean.
+      "hindsight-os/browser-pool": "claimed",
     });
     expect(manifest.spec).toMatchObject({ restartPolicy: "Never", serviceAccountName: "hos-browser", imagePullSecrets: [{ name: "ghcr" }] });
     const container = manifest.spec.containers[0]!;
@@ -362,5 +364,159 @@ describe("the kubernetes provider's browser pod", () => {
   it("destroy of a browser lease the cluster refuses is the cluster's own sentence, so the reaper keeps the row", async () => {
     const k = recordedKube({ "DELETE /api/v1/namespaces/hos/pods/hos-browser-x": [{ status: 500, body: { message: "etcd is unhappy" } }] });
     await expect(createKubernetesProvider({ fetchImpl: k.fetchImpl }).destroy(ctx(), { providerLeaseId: "hos-browser-x", metadata: { kind: "browser", namespace: "hos", podName: "hos-browser-x" } })).rejects.toThrow("Kubernetes answered 500: etcd is unhappy");
+  });
+});
+
+/**
+ * The pool (D5): warm pods labelled `free`, claimed with a merge patch, their relay token in one Secret per
+ * environment that `ensureBrowserPool` makes and a claim reads back. The recording answers both the cluster
+ * and the relay, as above.
+ */
+describe("the kubernetes provider's browser pool", () => {
+  const envId = "22222222-2222-7222-8222-222222222222";
+  const secretName = `hindsight-browser-pool-${envId}`;
+  const POOL_TOKEN = "pool-relay-token-secret";
+  const launch = { sessionId: "sess-1", width: 1280, height: 800 };
+  const warm = (name: string, ip: string, over: Record<string, unknown> = {}) => ({
+    metadata: { name, labels: { "hindsight-os/browser-pool": "free", "hindsight-os/environment": envId } },
+    status: { phase: "Running", podIP: ip, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, state: { running: {} } }], ...over },
+  });
+  const secret = { body: { metadata: { name: secretName }, data: { token: Buffer.from(POOL_TOKEN, "utf8").toString("base64") } } };
+  const session = { status: 201, body: { id: "sess-1", wsUrl: "ws://10.1.2.9:9222/sessions/sess-1/devtools", token: "per-session-token" } };
+  const pooled = (over: Record<string, unknown> = {}) => ctx({ browserPoolSize: 2, ...over });
+  /** Every line the provider logs, so a test can read them for the token. */
+  const recordingLog = () => {
+    const lines: string[] = [];
+    const log: Logger = { debug: (m, meta) => void lines.push(JSON.stringify({ m, meta })), info: (m, meta) => void lines.push(JSON.stringify({ m, meta })), warn: (m, meta) => void lines.push(JSON.stringify({ m, meta })), error: (m, meta) => void lines.push(JSON.stringify({ m, meta })) };
+    return { lines, log };
+  };
+
+  it("claims a warm pod from this environment's pool: list, the pool Secret, one merge patch, the relay — and no pod is created", async () => {
+    const k = recordedKube({
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [warm("hos-browser-warm1", "10.1.2.9")] } }],
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "PATCH /api/v1/namespaces/hos/pods/hos-browser-warm1": [{ body: {} }],
+      "POST /sessions": [session],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    const { endpoint, lease } = await provider.launchBrowser!(pooled(), launch);
+    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).host}${new URL(c.url).pathname}`)).toEqual([
+      "GET k8s.test/api/v1/namespaces/hos/pods",
+      `GET k8s.test/api/v1/namespaces/hos/secrets/${secretName}`,
+      "PATCH k8s.test/api/v1/namespaces/hos/pods/hos-browser-warm1",
+      "POST 10.1.2.9:9222/sessions",
+    ]);
+    // Scoped to the environment: one environment's pool is not another's.
+    expect(new URL(k.calls[0]!.url).searchParams.get("labelSelector")).toBe(`hindsight-os/browser-pool=free,hindsight-os/environment=${envId}`);
+    const patch = k.calls[2]!;
+    expect(patch.headers["content-type"]).toBe("application/merge-patch+json");
+    expect(patch.body).toEqual({ metadata: { labels: { "hindsight-os/browser-pool": "claimed", "hindsight-os/browser-session": "sess-1" } } });
+    // The relay is reached with the pool's token, read from the Secret and nowhere else.
+    expect(k.calls[3]!.headers.authorization).toBe(`Bearer ${POOL_TOKEN}`);
+    expect(endpoint).toMatchObject({ launcher: "sandbox", relayUrl: "http://10.1.2.9:9222", relayToken: POOL_TOKEN, portable: true });
+    expect(lease).toEqual({ providerLeaseId: "hos-browser-warm1", metadata: { kind: "browser", namespace: "hos", podName: "hos-browser-warm1", relayUrl: "http://10.1.2.9:9222" }, expiresAt: null, remoteCwd: "/" });
+    expect(JSON.stringify(lease)).not.toContain(POOL_TOKEN);
+  });
+
+  it("a pod whose claim answers 409 was somebody else's; the next one is tried, and a pod that is not Ready is never a candidate", async () => {
+    const k = recordedKube({
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [warm("hos-browser-taken", "10.1.2.1"), warm("hos-browser-pending", "10.1.2.2", { conditions: [{ type: "Ready", status: "False" }] }), warm("hos-browser-mine", "10.1.2.3")] } }],
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "PATCH /api/v1/namespaces/hos/pods/hos-browser-taken": [{ status: 409, body: { message: "the object has been modified" } }],
+      "PATCH /api/v1/namespaces/hos/pods/hos-browser-mine": [{ body: {} }],
+      "POST /sessions": [session],
+    });
+    const { lease } = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!(pooled(), launch);
+    expect(lease.providerLeaseId).toBe("hos-browser-mine");
+    expect(k.calls.filter((c) => c.method === "PATCH").map((c) => new URL(c.url).pathname.split("/").at(-1))).toEqual(["hos-browser-taken", "hos-browser-mine"]);
+    expect(k.calls.some((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods"))).toBe(false);
+  });
+
+  it("an empty pool falls back to creating a pod, labelled claimed, exactly as a cluster with no pool does", async () => {
+    const running = { metadata: { name: "hos-browser-abc" }, status: { phase: "Running", podIP: "10.1.2.3" } };
+    const k = recordedKube({
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [] } }],
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: { metadata: { name: "hos-browser-abc" } } }],
+      "GET /api/v1/namespaces/hos/pods/hos-browser-abc": [{ body: running }],
+      "GET /healthz": [{ body: { ok: true } }],
+      "POST /sessions": [{ status: 201, body: { id: "sess-1", wsUrl: "ws://10.1.2.3:9222/sessions/sess-1/devtools", token: "per-session-token" } }],
+    });
+    const { lease } = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!(pooled(), launch);
+    expect(lease.providerLeaseId).toBe("hos-browser-abc");
+    const created = k.calls.find((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods"))!;
+    expect((created.body as { metadata: { labels: Record<string, string> } }).metadata.labels["hindsight-os/browser-pool"]).toBe("claimed");
+    // No Secret was read: a created pod carries its own token by value.
+    expect(k.calls.some((c) => new URL(c.url).pathname.includes("/secrets/"))).toBe(false);
+  });
+
+  it("ensureBrowserPool makes the Secret once, deletes a free pod that died, and makes the missing pods from the Secret, labelled free", async () => {
+    const k = recordedKube({
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [{ status: 404, body: { message: "not found" } }, secret],
+      "POST /api/v1/namespaces/hos/secrets": [{ status: 201, body: {} }],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [warm("hos-browser-warm1", "10.1.2.9"), warm("hos-browser-dead", "10.1.2.8", { phase: "Failed" })] } }, { body: { items: [warm("a", "1"), warm("b", "2"), warm("c", "3")] } }],
+      "DELETE /api/v1/namespaces/hos/pods/hos-browser-dead": [{ body: {} }],
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: {} }],
+    });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 3 }))).toEqual({ created: 2 });
+    const made = k.calls.find((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/secrets"))!;
+    const secretBody = made.body as { kind: string; type: string; metadata: { name: string; labels: Record<string, string> }; data: { token: string } };
+    expect(secretBody).toMatchObject({ kind: "Secret", type: "Opaque", metadata: { name: secretName, labels: { "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/environment": envId } } });
+    // A random token, base64 as the API wants it, and not the cluster token.
+    expect(Buffer.from(secretBody.data.token, "base64").toString("utf8")).toMatch(/^[0-9a-f]{48}$/);
+    expect(JSON.stringify(secretBody)).not.toContain("sa-token-value");
+    expect(k.calls.filter((c) => c.method === "DELETE").map((c) => new URL(c.url).pathname.split("/").at(-1))).toEqual(["hos-browser-dead"]);
+    const pods = k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods")).map((c) => c.body as { metadata: { name: string; labels: Record<string, string> }; spec: { containers: Array<{ env: unknown[] }> } });
+    expect(pods).toHaveLength(2);
+    for (const pod of pods) {
+      expect(pod.metadata.name).toMatch(/^hos-browser-[0-9a-f]{12}$/);
+      expect(pod.metadata.labels).toEqual({ "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/environment": envId, "hindsight-os/browser-pool": "free" });
+      // From the Secret, not by value: the token must be findable by whichever replica claims the pod.
+      expect(pod.spec.containers[0]!.env).toEqual([{ name: "HOS_RELAY_TOKEN", valueFrom: { secretKeyRef: { name: secretName, key: "token" } } }]);
+    }
+    // The next sweep finds the Secret and a full pool, and makes nothing.
+    expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 3 }))).toEqual({ created: 0 });
+    expect(k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/secrets"))).toHaveLength(1);
+    expect(k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods"))).toHaveLength(2);
+  });
+
+  it("ensureBrowserPool makes nothing for a size of zero or a context with no environment, and does not read the cluster for either", async () => {
+    const k = recordedKube({});
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    expect(await provider.ensureBrowserPool!(ctx())).toEqual({ created: 0 });
+    expect(await provider.ensureBrowserPool!({ ...ctx({ browserPoolSize: 2 }), environmentId: null })).toEqual({ created: 0 });
+    expect(k.calls).toHaveLength(0);
+  });
+
+  it("the pool's token is read from the Secret and is in no log line and no error, even when the relay refuses the session", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [warm("hos-browser-warm1", "10.1.2.9")] } }],
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "PATCH /api/v1/namespaces/hos/pods/hos-browser-warm1": [{ body: {} }],
+      "POST /sessions": [{ status: 503, text: `no browser slots free; you sent ${POOL_TOKEN}` }],
+      "DELETE /api/v1/namespaces/hos/pods/hos-browser-warm1": [{ status: 500, body: { message: "etcd is unhappy" } }],
+    });
+    const failure = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!({ ...pooled(), log }, launch).then(() => null, (err: Error) => err);
+    expect(failure?.message).toContain("503");
+    expect(failure?.message).not.toContain(POOL_TOKEN);
+    expect(failure?.message).not.toContain("sa-token-value");
+    // A claimed pod nothing will use is deleted, and a delete the cluster refuses is a warning, not a leak.
+    expect(k.calls.at(-1)).toMatchObject({ method: "DELETE", url: "https://k8s.test/api/v1/namespaces/hos/pods/hos-browser-warm1" });
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join("\n")).not.toContain(POOL_TOKEN);
+  });
+
+  it("validateConfig keeps the pool a whole number from 0 to 20", () => {
+    const base = { apiServerUrl: "https://k8s.test", namespace: "hos", image: "node:24", token: { secretKey: "K8S_API_TOKEN" } };
+    const provider = createKubernetesProvider();
+    expect(provider.validateConfig({ ...base, browserPoolSize: 0 })).toEqual({ ok: true });
+    expect(provider.validateConfig({ ...base, browserPoolSize: 20 })).toEqual({ ok: true });
+    for (const bad of [21, -1, 1.5, "3"]) {
+      const r = provider.validateConfig({ ...base, browserPoolSize: bad });
+      expect(r.ok, String(bad)).toBe(false);
+      expect((r as { errors: string[] }).errors).toEqual(["Browser pool size must be a whole number from 0 to 20."]);
+    }
+    expect(provider.configFields.find((f) => f.key === "browserPoolSize")).toMatchObject({ kind: "number", required: false, default: 0 });
   });
 });

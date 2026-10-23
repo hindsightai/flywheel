@@ -95,7 +95,9 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       if (patch.mission !== undefined) changes.mission = patch.mission;
       if (patch.settings !== undefined) changes.settings = patch.settings;
       // Spec §7: a mission or disposition edit resyncs the bank. Hindsight first, so a failure changes nothing.
-      if (changes.mission !== undefined || changes.settings !== undefined) {
+      // The browser cap lives in the same JSON and means nothing to the bank, so a change to it alone stays here.
+      const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
+      if (changes.mission !== undefined || dispositionChanged) {
         await hindsight.ensureBank({
           bankId: current.hindsightBankId ?? bankIdFor(current.slug),
           reflectMission: changes.mission ?? current.mission,

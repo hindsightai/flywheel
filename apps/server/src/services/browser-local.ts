@@ -154,6 +154,11 @@ async function importState(call: <T = Record<string, unknown>>(method: string, p
 
 export interface LocalBrowserSession {
   id: string;
+  /**
+   * Whether this process launched the browser or attached to one another replica launched (D4). An attached
+   * handle does not own the browser's life: letting go of it is a detach, and only `end` is a close.
+   */
+  mode: "open" | "attach";
   navigate(url: string): Promise<PageSnapshot>;
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
@@ -172,7 +177,13 @@ export interface LocalBrowserSession {
   /** Frames for as long as the subscriber stays; the screencast runs while anybody watches. */
   watch(onFrame: (frame: ScreencastFrame) => void): () => void;
   input(events: InputEvent[]): Promise<void>;
+  /**
+   * Let go of the handle. For a browser this process launched that is the browser's end; for one it attached to
+   * it is a detach — the socket closes and the browser, which another replica may be driving, stays.
+   */
   close(): Promise<void>;
+  /** The browser's end, whichever process launched it: the deliberate close path and nothing else calls this. */
+  end(): Promise<void>;
 }
 
 export interface OpenOptions {
@@ -217,11 +228,28 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     try {
       cdp = await deps.connect(relayWsUrl(launched.endpoint));
     } catch (err) {
-      await launched.kill().catch(() => undefined);
+      // A browser this process launched and cannot reach is ended here, because nothing else knows it exists
+      // yet. One it was only attaching to is left alone: it is somebody's, and the caller decides what to do.
+      if (mode === "open") await launched.kill().catch(() => undefined);
       throw err;
     }
-    const targetId = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : await existingPage(cdp);
-    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    // The page: made here on an open, named by the endpoint on an attach. Never "the first page target": Chromium
+    // starts with an about:blank tab beside the one `open` made, and a guess lands on either.
+    const targetId = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
+    if (!targetId) {
+      cdp.close();
+      throw new Error("The browser's endpoint names no page to attach to");
+    }
+    let sessionId: string;
+    try {
+      ({ sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }));
+    } catch (err) {
+      if (mode === "open") throw err;
+      // The page this session was on is gone (closed by the person, or the browser restarted under the same
+      // address). Said plainly, with no attempt to pick another page out from under whoever is driving it.
+      cdp.close();
+      throw new Error(`The browser no longer has the page this session was on: ${err instanceof Error ? err.message : String(err)}`);
+    }
     const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
     await call("Page.enable");
     await call("Runtime.enable");
@@ -311,8 +339,32 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Input.dispatchKeyEvent", { type, key, code, modifiers, ...(VIRTUAL_KEYS[key] !== undefined ? { windowsVirtualKeyCode: VIRTUAL_KEYS[key], nativeVirtualKeyCode: VIRTUAL_KEYS[key] } : {}), ...(text ? { text, unmodifiedText: text } : {}) });
     };
 
+    /** Drop the handle without touching the browser: the socket closes, the maps forget, nothing is killed. */
+    const detach = (): void => {
+      if (closed) return;
+      closed = true;
+      sessions.delete(id);
+      endpoints.delete(id);
+      cdp.close();
+    };
+    /** The browser's end: ask it to close, drop the socket, and kill what launched it (a process, or a relay session). */
+    const end = async (): Promise<void> => {
+      if (closed) return;
+      closed = true;
+      sessions.delete(id);
+      endpoints.delete(id);
+      try {
+        await Promise.race([cdp.send("Browser.close"), settle(2000)]);
+      } catch {
+        // The process is killed below either way.
+      }
+      cdp.close();
+      await launched.kill();
+    };
+
     const session: LocalBrowserSession = {
       id,
+      mode,
       async navigate(url) {
         const target = deps.allowPrivateUrls ? new URL(url) : assertPublicHttpUrl(url);
         const done = loaded();
@@ -414,39 +466,27 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           else if (e.type === "text") await call("Input.insertText", { text: e.text });
         }
       },
-      async close() {
-        if (closed) return;
-        closed = true;
-        sessions.delete(id);
-        endpoints.delete(id);
-        try {
-          await Promise.race([cdp.send("Browser.close"), settle(2000)]);
-        } catch {
-          // The process is killed below either way.
-        }
-        cdp.close();
-        await launched.kill();
-      },
+      // An attached handle lets go; only the one that launched the browser ends it by letting go.
+      close: mode === "open" ? end : async () => detach(),
+      end,
     };
     cdp.onClose(() => {
       if (closed) return;
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
+      if (mode === "attach") {
+        // This replica's socket, not the browser: whoever launched it, or the row and the vault, still has it.
+        deps.log.info("the socket to a browser this process attached to closed; the browser stays", { sessionId: id });
+        return;
+      }
       void launched.kill().catch(() => undefined);
       deps.log.warn("the browser went away", { sessionId: id });
     });
     sessions.set(id, session);
-    endpoints.set(id, launched.endpoint);
+    // The page's id rides the endpoint (D4), so a replica attaches to this page and not to a guess.
+    endpoints.set(id, { ...launched.endpoint, targetId });
     return session;
-  }
-
-  /** The page the session's browser already shows: `open` made exactly one, and it is the one everybody is looking at. */
-  async function existingPage(cdp: CdpConnection): Promise<string> {
-    const { targetInfos } = await cdp.send<{ targetInfos: Array<{ targetId: string; type: string }> }>("Target.getTargets");
-    const page = targetInfos.find((t) => t.type === "page");
-    if (!page) throw new Error("The browser has no page to attach to");
-    return page.targetId;
   }
 
   return {
@@ -465,8 +505,9 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     async profiles(): Promise<string[]> {
       return deps.launcher?.profiles ? deps.launcher.profiles() : [];
     },
+    /** Shutdown: what this process launched is ended; what it merely attached to is let go of and keeps running. */
     async closeAll(): Promise<void> {
-      await Promise.all([...sessions.values()].map((s) => s.close().catch(() => undefined)));
+      await Promise.all([...sessions.values()].map((s) => (s.mode === "open" ? s.end() : s.close()).catch(() => undefined)));
     },
   };
 }

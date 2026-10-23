@@ -580,6 +580,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // left by a provider that threw after creating something — including rows whose environment has been deleted,
   // which is the only reason those rows are kept.
   runtime.registerPhase("environment-lease-reaper", { everyMs: 60_000, run: (now) => environments.reapLeases(now).then(() => undefined) });
+  // Warm browsers (D5): every sandbox environment that asked for a pool is topped up, so a browser start on it
+  // is a claim rather than a schedule-and-pull. Once a minute, because a claimed pod is never returned and the
+  // gap a start leaves is filled by the next sweep rather than by the start itself.
+  runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   // P7 slice two: built after the runtime, because it needs the recovery pass, the executor's in-flight map, and the
   // run service all at once; attached back onto the runtime handle so a sweep can be driven without a request.
   const supervision = createSupervisionService({ db: deps.db, log: deps.log, agents, runs, agentApi, budgets, wakes, blockers, memory });

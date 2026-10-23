@@ -2206,6 +2206,14 @@
       "saving": "Saving…",
       "saved": "Company saved"
     },
+    "browsers": {
+      "heading": "Browsers",
+      "maxOpen": "Open browsers at most",
+      "maxOpenHint": "How many self-hosted browsers this company may have open at once. The cloud sets this per plan.",
+      "save": "Save limit",
+      "saving": "Saving…",
+      "saved": "Browser limit saved"
+    },
     "danger": {
       "heading": "Delete company",
       "description": "Deletes every agent, task, and document in {name}. This cannot be undone.",

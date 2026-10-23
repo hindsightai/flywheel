@@ -96,6 +96,21 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 
+  it("shows the company's browser cap and saves a change as a patch of settings.browsers.maxOpen with the rest carried along", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([{ method: "PATCH", path: companyPath, body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
+    renderWithProviders(<SettingsPage />, { company: company() });
+    const field = screen.getByLabelText("Open browsers at most");
+    expect(field).toHaveValue(2);
+    expect(field).toHaveAccessibleDescription("How many self-hosted browsers this company may have open at once. The cloud sets this per plan.");
+    expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled();
+    await user.clear(field);
+    await user.type(field, "5");
+    await user.click(screen.getByRole("button", { name: "Save limit" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Browser limit saved"));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 5 } } });
+  });
+
   it("mounts the company's documents panel", async () => {
     mockFetch([{ path: `${companyPath}/documents?ownerKind=company&ownerId=${ids.company}`, body: { items: [] } }, { path: api("/me"), body: me() }, { path: `${companyPath}/agents`, body: { items: [] } }]);
     renderWithProviders(<SettingsPage />, { company: company() });

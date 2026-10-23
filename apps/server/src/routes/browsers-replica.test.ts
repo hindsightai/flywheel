@@ -25,21 +25,39 @@ const AX_TREE = [
 
 /** A CDP endpoint that records what it was asked and where it was asked for. */
 function fakeChromium(name: string) {
-  const state = { name, connectedTo: [] as string[], commands: [] as Array<{ method: string; params: Record<string, unknown> }>, emit: (_event: CdpEvent) => {}, closed: 0 };
+  const state = {
+    name,
+    connectedTo: [] as string[],
+    commands: [] as Array<{ method: string; params: Record<string, unknown> }>,
+    emit: (_event: CdpEvent) => {},
+    closed: 0,
+    /** Drops the most recent socket the way a network would: the host's `onClose` fires, nothing is sent. */
+    dropSocket: () => {},
+    /** When set, the socket cannot be opened at all: a relay this replica cannot reach. */
+    refuse: false,
+  };
   const connect: CdpConnect = async (wsUrl) => {
+    if (state.refuse) throw new Error("connect ECONNREFUSED browser.internal:9000");
     state.connectedTo.push(wsUrl);
     const handlers = new Map<string, Set<(e: CdpEvent) => void>>();
     state.emit = (event) => {
       for (const h of handlers.get(event.method) ?? []) h(event);
     };
+    let onClosed = () => {};
+    state.dropSocket = () => onClosed();
     return {
       async send<T>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
         state.commands.push({ method, params });
         const answer = (v: unknown) => v as T;
         switch (method) {
           case "Target.createTarget": return answer({ targetId: "t1" });
-          case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t1", type: "page", url: "https://example.com/" }] });
-          case "Target.attachToTarget": return answer({ sessionId: "s1" });
+          // Two pages, as a real Chromium has: the about:blank tab it started with and the one `open` made. A
+          // replica that attached to "the first page" would land on t0.
+          case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t0", type: "page", url: "about:blank" }, { targetId: "t1", type: "page", url: "https://example.com/" }] });
+          case "Target.attachToTarget": {
+            if (params.targetId === "t-gone") throw new Error("No target with given id found");
+            return answer({ sessionId: "s1" });
+          }
           case "Accessibility.getFullAXTree": return answer({ nodes: AX_TREE });
           case "Runtime.evaluate": return answer({ result: { value: JSON.stringify({ url: "https://example.com/", title: "Example Domain" }) } });
           case "Page.navigate": {
@@ -59,7 +77,8 @@ function fakeChromium(name: string) {
         handlers.get(method)!.add(handler);
         return () => handlers.get(method)?.delete(handler);
       },
-      onClose() {
+      onClose(handler) {
+        onClosed = handler;
         return () => undefined;
       },
       close() {},
@@ -120,6 +139,9 @@ beforeEach(async () => {
   second.state.connectedTo.length = 0;
   relayCalls.length = 0;
   logLines.length = 0;
+  first.state.closed = 0;
+  second.state.closed = 0;
+  second.state.refuse = false;
   launches.count = 0;
   launches.killed = 0;
   companyId = (await createCompany(one)).id;
@@ -152,7 +174,7 @@ describe("a browser one replica launched", () => {
     const row = await sessionRow(sessionId);
     expect(row).toMatchObject({ status: "running", launcher: "relay", portable: true, endpointRef: endpointKey(sessionId) });
     const stored = JSON.parse((await one.services.secrets.readValue(companyId, endpointKey(sessionId)))!);
-    expect(stored).toEqual({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1/devtools", token: SESSION_TOKEN, relayUrl: RELAY_URL, relaySessionId: "s-1", relayToken: RELAY_TOKEN });
+    expect(stored).toEqual({ launcher: "relay", wsUrl: "ws://browser.internal:9000/sessions/s-1/devtools", token: SESSION_TOKEN, relayUrl: RELAY_URL, relaySessionId: "s-1", relayToken: RELAY_TOKEN, targetId: "t1" });
     // The tokens are in the vault and nowhere else: not on the row, not in the listing, not in a log line.
     for (const text of [JSON.stringify(row), JSON.stringify(await listThrough(one)), JSON.stringify(await listThrough(two)), logLines.join("\n")]) {
       expect(text).not.toContain(SESSION_TOKEN);
@@ -174,9 +196,11 @@ describe("a browser one replica launched", () => {
     expect(text).toContain('"data":"/9j/second"');
     await reader.cancel();
     expect(second.state.connectedTo).toEqual([`ws://browser.internal:9000/sessions/s-1/devtools/${SESSION_TOKEN}`]);
-    expect(second.state.commands.map((c) => c.method)).toContain("Target.getTargets");
+    // To the page `open` made, by the id the endpoint carries — not to the first page the browser lists, which
+    // is its about:blank tab, and not to a new one.
     expect(second.state.commands.map((c) => c.method)).not.toContain("Target.createTarget");
-    expect(second.state.commands.some((c) => c.method === "Target.attachToTarget" && c.params.targetId === "t1")).toBe(true);
+    expect(second.state.commands.map((c) => c.method)).not.toContain("Target.getTargets");
+    expect(second.state.commands.filter((c) => c.method === "Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["t1"]);
     expect(second.state.commands.filter((c) => c.method === "Page.startScreencast")).toHaveLength(1);
     expect(relayCalls).toEqual([]);
 
@@ -230,5 +254,60 @@ describe("a browser one replica launched", () => {
     expect(await one.services.secrets.readValue(companyId, endpointKey(sessionId))).toBeNull();
     expect(second.state.connectedTo).toEqual([]);
     expect(relayCalls).toEqual([]);
+  });
+});
+
+/** An attached handle does not own the browser's life: only a deliberate end reaches the relay. */
+describe("a replica that attached", () => {
+  it("leaves the browser running when its socket drops or it shuts down, and ends it exactly once on browser_end", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    const status = await callThrough(two, "browser_status", { sessionId });
+    expect(status.status, status.message).toBe("ok");
+    expect(second.state.connectedTo).toHaveLength(1);
+    // The network drops the second instance's socket: the browser is not killed and the relay is not told.
+    second.state.dropSocket();
+    expect(relayCalls).toEqual([]);
+    expect(launches.killed).toBe(0);
+    expect((await sessionRow(sessionId)).status).toBe("running");
+    // The next call attaches again, as if nothing happened.
+    const again = await callThrough(two, "browser_status", { sessionId });
+    expect(again.status, again.message).toBe("ok");
+    expect(second.state.connectedTo).toHaveLength(2);
+    // Shutdown of the second instance lets go of what it only attached to; the row and the relay are untouched.
+    await two.services.browsers.closeAll();
+    expect(relayCalls).toEqual([]);
+    expect(second.state.closed).toBe(0);
+    expect((await sessionRow(sessionId)).status).toBe("running");
+    // The deliberate end from the attaching replica ends the relay session, once.
+    const ended = await callThrough(two, "browser_end", { sessionId });
+    expect(ended.status, ended.message).toBe("ok");
+    expect(relayCalls).toEqual([{ method: "DELETE", url: `${RELAY_URL}/sessions/s-1`, authorization: `Bearer ${RELAY_TOKEN}` }]);
+    expect((await sessionRow(sessionId)).status).toBe("closed");
+  });
+
+  it("still ends the browser at the relay when it cannot open a socket to it, and releases the lease", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    second.state.refuse = true;
+    const ended = await callThrough(two, "browser_end", { sessionId });
+    expect(ended.status, ended.message).toBe("ok");
+    expect(ended.result).toMatchObject({ status: "closed" });
+    expect(second.state.connectedTo).toEqual([]);
+    expect(relayCalls).toEqual([{ method: "DELETE", url: `${RELAY_URL}/sessions/s-1`, authorization: `Bearer ${RELAY_TOKEN}` }]);
+    const closed = await sessionRow(sessionId);
+    expect(closed).toMatchObject({ status: "closed", endpointRef: null });
+    const [lease] = await one.db.select().from(environmentLeases).where(eq(environmentLeases.id, closed.environmentLeaseId!));
+    expect(lease!.status).toBe("released");
+    expect(logLines.join("\n")).not.toContain(RELAY_TOKEN);
+  });
+
+  it("says plainly when the page the session was on is gone, rather than attaching to another", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    const stored = JSON.parse((await one.services.secrets.readValue(companyId, endpointKey(sessionId)))!) as Record<string, unknown>;
+    await one.services.secrets.put(companyId, endpointKey(sessionId), JSON.stringify({ ...stored, targetId: "t-gone" }));
+    const status = await callThrough(two, "browser_status", { sessionId });
+    expect(status.status).toBe("failed");
+    expect(status.message).toContain("That browser could not be reached: The browser no longer has the page this session was on");
+    expect(second.state.commands.filter((c) => c.method === "Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["t-gone"]);
+    expect(second.state.commands.map((c) => c.method)).not.toContain("Target.getTargets");
   });
 });

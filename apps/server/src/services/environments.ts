@@ -3,6 +3,7 @@ import {
   getEnvironmentCapabilities,
   type Environment,
   type EnvironmentLease,
+  type EnvironmentLeaseStatus,
   type EnvironmentCapabilities,
   type EnvironmentConfig,
   type EnvironmentConfigField,
@@ -846,6 +847,24 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     await releaseForRun(claimed);
   }
 
+  /** The lease's status as the row has it, for the browser sweep; null when the row is gone. */
+  async function browserLeaseStatus(leaseId: string): Promise<EnvironmentLeaseStatus | null> {
+    const row = await leaseRepo.findLeaseById(db, leaseId);
+    return row ? (row.status as EnvironmentLeaseStatus) : null;
+  }
+
+  /**
+   * The six-hour expiry is a backstop for a browser nobody closes, not a ceiling on one somebody is using: the
+   * sweep pushes it forward each time it reaches the browser, so a kept-open session the person is still
+   * watching is not cut at hour six, and a session whose process died stops being renewed and is reaped. Only
+   * while `active`, in one statement, so a lease a close path has already claimed is never made active again.
+   * A throwaway's lease has no session row, is never renewed, and expires as the insert said.
+   */
+  async function renewBrowserLease(leaseId: string, now: Date): Promise<boolean> {
+    const renewed = await leaseRepo.updateLeaseIf(db, leaseId, ["active"], { expiresAt: new Date(now.getTime() + BROWSER_LEASE_MAX_MS), lastUsedAt: now });
+    return renewed !== null;
+  }
+
   /**
    * A hold nobody is holding becomes a teardown instruction. No sentence is composed onto `failureReason`: that
    * field is the provider's own words, and the row's status, `runId` and `expiresAt` already say what happened.
@@ -903,6 +922,33 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     return counts;
   }
 
+  /**
+   * The `browser-pools` phase (D5). Every enabled sandbox environment whose provider runs browsers and keeps a
+   * pool, and whose config asks for one, is topped up; the rest are not touched. A pool that cannot be filled
+   * is a warning carrying the provider's own sentence, never a thrown phase: one cluster that is down must not
+   * stop another's pool from being kept warm.
+   */
+  async function ensureBrowserPools(_now: Date): Promise<{ created: number; failed: number }> {
+    const counts = { created: 0, failed: 0 };
+    for (const environment of await repo.listEnabledSandboxEnvironments(db)) {
+      const module = environment.provider === null ? null : deps.providers.get(environment.provider as SandboxProviderKey);
+      if (!module?.capabilities.browser || !module.ensureBrowserPool) continue;
+      const size = environment.config.browserPoolSize;
+      if (typeof size !== "number" || !(size > 0)) continue;
+      try {
+        const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);
+        const ctx = providerContext({ companyId: environment.companyId, environmentId: environment.id, name: environment.name, config: environment.config, credentials });
+        const { created } = await module.ensureBrowserPool(ctx);
+        counts.created += created;
+        if (created > 0) log.info("browser pool topped up", { companyId: environment.companyId, environmentId: environment.id, provider: module.key, created, size });
+      } catch (err) {
+        counts.failed += 1;
+        log.warn("a browser pool could not be topped up", { companyId: environment.companyId, environmentId: environment.id, provider: module.key, message: messageOf(err) });
+      }
+    }
+    return counts;
+  }
+
   async function loadLease(companyId: string, id: string): Promise<leaseRepo.LeaseRow> {
     const row = await leaseRepo.findLease(db, companyId, id);
     if (!row) throw new NotFoundError("Environment lease not found", { companyId, leaseId: id });
@@ -941,7 +987,10 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     releaseForRun,
     acquireForBrowser,
     releaseForBrowser,
+    browserLeaseStatus,
+    renewBrowserLease,
     reapLeases,
+    ensureBrowserPools,
     releaseLease,
 
     /** Every lease ever taken on one environment, newest first. The operator's "what is open, and what failed". */

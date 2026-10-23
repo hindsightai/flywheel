@@ -37,6 +37,11 @@ export interface BrowserEndpoint {
    * in the vault with the rest of the endpoint and is never logged, never on a row, never in a sentence.
    */
   relayToken?: string | undefined;
+  /**
+   * The DevTools target of the page `open` made. Chromium starts with an `about:blank` tab beside it, so a replica
+   * that attached to "the first page" could land on the wrong one; the id names the page everybody is looking at.
+   */
+  targetId?: string | undefined;
   /** true when another API replica could attach to wsUrl */
   portable: boolean;
 }

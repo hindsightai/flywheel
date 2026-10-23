@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { companies, companyMembers, type Executor } from "@hindsight-os/db";
-import type { Company, CompanySettings, MemberRole } from "@hindsight-os/shared";
+import { CompanySettings, type Company, type MemberRole } from "@hindsight-os/shared";
 
 export type CompanyRow = typeof companies.$inferSelect;
 export type NewCompanyRow = typeof companies.$inferInsert;
@@ -13,6 +13,13 @@ export interface CompanyChanges {
   settings?: CompanySettings;
 }
 
+/**
+ * The row's JSON as the current shape. A company made before a settings key existed holds JSON without it, and
+ * the column's type says otherwise; parsing on the way out is what makes the defaults true of every row rather
+ * than only of rows written after the key was added. Nothing is migrated: the next write stores the filled shape.
+ */
+export const settingsOf = (row: Pick<CompanyRow, "settings">): CompanySettings => CompanySettings.parse(row.settings);
+
 export function toCompany(row: CompanyRow): Company {
   return {
     id: row.id,
@@ -20,7 +27,7 @@ export function toCompany(row: CompanyRow): Company {
     name: row.name,
     description: row.description,
     mission: row.mission,
-    settings: row.settings,
+    settings: settingsOf(row),
     taskKey: row.taskKey,
     nextTaskNumber: row.nextTaskNumber,
     pauseReason: row.pauseReason,

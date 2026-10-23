@@ -138,4 +138,12 @@ export interface SandboxProviderModule {
    * `launcher` is `"sandbox"` whatever the provider did underneath.
    */
   launchBrowser?(ctx: ProviderContext, input: BrowserLaunchOptions): Promise<{ endpoint: BrowserEndpoint; lease: ProviderLease }>;
+  /**
+   * Optional, and only meaningful with `capabilities.browser` (D5): keep warm browsers ready for this environment
+   * so a launch takes a second rather than a scheduling round and an image pull. Called on the `browser-pools`
+   * phase for every enabled sandbox environment whose config asks for a pool; it tops the pool up to the size
+   * asked for and answers how many it made. What a "warm browser" is — a pod, a container, a VM — is the
+   * provider's business; `launchBrowser` is what claims one, and falls back to making one when none is free.
+   */
+  ensureBrowserPool?(ctx: ProviderContext): Promise<{ created: number }>;
 }

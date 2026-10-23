@@ -291,6 +291,49 @@ describe("a browser session is a lease", () => {
     expect(await browserLease(company.id, sessionId)).toMatchObject({ status: "released" });
   });
 
+  /**
+   * The other direction: the lease ended first — the reaper at the backstop, the operator's "stop paying for
+   * that" — and the row still said `running`. The sweep reads the lease before it attaches, and closes the row
+   * instead of reattaching to a pod that is gone.
+   */
+  it("a lease reaped underneath a running row closes the row on the next sweep, with no attach", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    const lease = (await browserLease(company.id, sessionId))!;
+    await ctx.services.environments.releaseLease(company.id, lease.id);
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1"]);
+    await ctx.services.browsers.sweep(new Date(Date.now() + 10_000));
+    const [session] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId));
+    expect(session).toMatchObject({ status: "closed", error: "The browser's lease ended", endpointRef: null });
+    expect(await ctx.services.secrets.readValue(company.id, `BROWSER_SESSION_${sessionId.replace(/-/g, "").toUpperCase()}_ENDPOINT`)).toBeNull();
+    // Torn down by the operator's release, and again by the host ending the handle it launched the browser with
+    // (a delete on a pod that is gone resolves, by the provider's own declaration); the sweep's own release found
+    // nothing left to claim, so the provider was never told a third time.
+    expect(ctx.fakeProvider.destroyed).toEqual(["fake-browser-1", "fake-browser-1"]);
+    expect(ctx.fakeProvider.released).toEqual([]);
+  });
+
+  /**
+   * The six-hour expiry is a backstop for a browser nobody closes, not a ceiling: a kept-open browser the person
+   * is still watching is reached by every sweep, and each one pushes the expiry forward.
+   */
+  it("a live session's lease expiry moves forward across sweeps, so a kept-open browser is not cut at hour six", async () => {
+    const { company, tool } = await aBrowsingAgent();
+    const { sessionId } = await tool("browser_start");
+    await ctx.db.update(browserSessions).set({ keepOpen: true, idleDeadline: null }).where(eq(browserSessions.id, sessionId));
+    const before = (await browserLease(company.id, sessionId))!;
+    const later = new Date(Date.now() + 5 * 60 * 60_000);
+    await ctx.services.browsers.sweep(later);
+    const after = (await browserLease(company.id, sessionId))!;
+    expect(after.status).toBe("active");
+    expect(after.expiresAt!.getTime()).toBeGreaterThan(before.expiresAt!.getTime());
+    expect(after.expiresAt!.getTime()).toBeGreaterThanOrEqual(later.getTime() + BROWSER_LEASE_MAX_MS - 1000);
+    // What would have been hour six is now well inside the lease, and the reaper leaves it alone.
+    await ctx.services.environments.reapLeases(new Date(Date.now() + BROWSER_LEASE_MAX_MS + 60_000));
+    expect(ctx.fakeProvider.destroyed).toEqual([]);
+    expect((await browserLease(company.id, sessionId))!.status).toBe("active");
+  });
+
   it("a browser's lease the provider will not tear down ends failed with the provider's own words, like a run's", async () => {
     const { company, tool } = await aBrowsingAgent();
     const { sessionId } = await tool("browser_start");
