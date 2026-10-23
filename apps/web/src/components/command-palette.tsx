@@ -149,7 +149,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
                 {c.name}
               </CommandItem>
             ))}
-            <CommandItem value="create company" onSelect={() => go("/companies/new")}>
+            <CommandItem value="create company" onSelect={() => go("/onboarding")}>
               <Plus />
               {t("createCompany")}
             </CommandItem>

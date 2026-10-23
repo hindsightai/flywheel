@@ -117,35 +117,28 @@
   "companies": {
     "notCreated": "The company was not created because the memory service is unreachable.",
     "create": {
-      "title": "Create company",
-      "subtitle": "Name your company. You can hire agents next.",
       "name": "Name",
       "nameTaken": "A company with this name already exists; choose a different name.",
-      "nameTooShort": "Use at least two letters or digits.",
-      "description": "Description",
-      "more": "More",
-      "submit": "Create company",
-      "submitting": "Creating…",
-      "created": "{name} created"
+      "nameTooShort": "Use at least two letters or digits."
     }
   },
   "onboarding": {
     "title": "Set up your company",
     "steps": {
-      "organization": "Name your organization",
-      "connect": "Connect a model",
+      "organization": "Name",
+      "connect": "Model",
       "review": "Review"
     },
     "stepOf": "Step {n} of 3",
     "organization": {
-      "heading": "Name your organization",
-      "hint": "You can change this later in Settings.",
+      "heading": "What is your organization called?",
+      "hint": "You can change the name later in Settings.",
       "name": "Organization name",
       "continue": "Continue",
       "creating": "Creating…"
     },
     "connect": {
-      "heading": "Connect a model",
+      "heading": "What should your CEO run on?",
       "hint": "Your CEO runs on a coding agent already installed on this computer.",
       "detecting": "Looking for the coding agents installed on this computer…",
       "status": {
@@ -178,8 +171,8 @@
       "back": "Back"
     },
     "review": {
-      "heading": "Review",
-      "hint": "Here is what will be created.",
+      "heading": "Ready to start?",
+      "hint": "Finish creates these, then opens the first task so you can reply to your CEO.",
       "company": "Company",
       "ceo": "CEO",
       "runsOn": "Runs on {harness}",
@@ -187,8 +180,13 @@
       "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
       "finish": "Finish",
       "finishing": "Finishing…",
-      "back": "Back"
-    }
+      "back": "Back",
+      "goal": "Goal",
+      "goalValue": "Get {company} running",
+      "ceoValue": "Hired now, on {harness}"
+    },
+    "back": "Back to {company}",
+    "backHome": "Back"
   },
   "overview": {
     "title": "Overview",

@@ -20,12 +20,12 @@ describe("HomePage", () => {
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme/overview", locale: "en" });
   });
 
-  it("sends a first run to onboarding, and an unreachable API to the create form", async () => {
+  it("sends a first run to onboarding, and an unreachable API there too", async () => {
     mockFetch([{ path: api("/companies"), body: { items: [] } }]);
     await HomePage({ params });
     expect(redirect).toHaveBeenLastCalledWith({ href: "/onboarding", locale: "en" });
     failingFetch();
     await HomePage({ params });
-    expect(redirect).toHaveBeenLastCalledWith({ href: "/companies/new", locale: "en" });
+    expect(redirect).toHaveBeenLastCalledWith({ href: "/onboarding", locale: "en" });
   });
 });
