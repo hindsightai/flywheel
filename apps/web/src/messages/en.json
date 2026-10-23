@@ -1937,6 +1937,57 @@
     "title": "Agents",
     "subtitle": "Everyone hired into this company.",
     "hire": "Hire agent",
+    "count": "{count, plural, one {1 agent} other {# agents}}",
+    "view": "View",
+    "viewList": "List",
+    "viewChart": "Org chart",
+    "filters": {
+      "label": "Agents by state",
+      "all": "All",
+      "active": "Active",
+      "paused": "Paused",
+      "error": "Error",
+      "none": "Nobody here",
+      "noneHint": "No agent is in this state right now."
+    },
+    "rows": {
+      "reportsTo": "reports to {name}",
+      "noHarness": "no harness"
+    },
+    "hero": {
+      "assignTask": "Assign task"
+    },
+    "sections": {
+      "groups": {
+        "agent": "Agent",
+        "runtime": "Runtime",
+        "history": "History"
+      },
+      "overview": "Overview",
+      "charter": "Charter",
+      "harness": "Harness",
+      "tools": "Tools",
+      "trust": "Trust",
+      "keys": "API keys",
+      "tasks": "Tasks",
+      "runs": "Runs",
+      "documents": "Documents",
+      "budget": "Budget"
+    },
+    "overview": {
+      "latestRun": "Latest run",
+      "allRuns": "All runs",
+      "noRuns": "{name} has not run yet.",
+      "noSummary": "The run left no summary.",
+      "identity": "Identity",
+      "runtime": "Runtime",
+      "harness": "Harness",
+      "noHarness": "None chosen",
+      "model": "Model",
+      "environment": "Runs in",
+      "lastRun": "Last run",
+      "never": "Never"
+    },
     "empty": "No agents yet",
     "emptyHint": "Hire your first agent. Pick a role; the rest is filled in.",
     "columns": {

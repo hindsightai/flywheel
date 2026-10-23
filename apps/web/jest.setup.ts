@@ -125,6 +125,7 @@ jest.mock("sonner", () => ({
 // Route-handler tests run under `@jest-environment node`, where there is no document or window.
 beforeEach(() => {
   globalThis.__hosTestPathname = undefined;
+  globalThis.__hosTestSearch = undefined;
   globalThis.__hosTestCookies = undefined;
   if (typeof document === "undefined") return;
   document.cookie = "hos-last-company=; path=/; max-age=0";

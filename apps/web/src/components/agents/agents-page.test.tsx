@@ -1,15 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agent, api, blocked, cmo, company, hired, ids, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, company, harnessList, hired, ids, orgChart, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentsPage } from "./agents-page";
 
 const agentsPath = api(`/companies/${ids.company}/agents`);
+const harnesses = { path: new RegExp(`^${api("/instance/harnesses")}`), body: harnessList() };
 
 describe("AgentsPage", () => {
-  it("shows a table skeleton while loading", () => {
+  it("shows a skeleton while loading", () => {
     pendingFetch();
     renderWithProviders(<AgentsPage />, { company: company() });
     expect(screen.getByTestId("table-skeleton")).toBeInTheDocument();
@@ -17,35 +18,61 @@ describe("AgentsPage", () => {
   });
 
   it("says what to do first when nobody is hired", async () => {
-    mockFetch([{ path: agentsPath, body: { items: [] } }]);
+    mockFetch([{ path: agentsPath, body: { items: [] } }, harnesses]);
     renderWithProviders(<AgentsPage />, { company: company() });
     expect(await screen.findByText("No agents yet")).toBeInTheDocument();
     expect(screen.getByText("Hire your first agent. Pick a role; the rest is filled in.")).toBeInTheDocument();
   });
 
-  it("lists name, role, title, status, and manager", async () => {
-    mockFetch([{ path: agentsPath, body: { items: [cmo(), writer()] } }]);
+  /** P9 W5: one row per agent — mark, name with role and title, what runs it, when it last ran, its status. The row is the link. */
+  it("lists each agent as one row: mark, name, role and title, harness and model, last run, status, manager", async () => {
+    const ran = writer({ harness: { kind: "claude_local", config: { model: "claude-opus-5" } }, runtime: { ...writer().runtime, lastRunAt: new Date(Date.now() - 3 * 3600_000).toISOString() } });
+    mockFetch([{ path: agentsPath, body: { items: [cmo(), ran] } }, harnesses]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    const row = (await screen.findByRole("link", { name: "Wren Ito" })).closest("tr");
-    expect(row).not.toBeNull();
-    const cells = within(row as HTMLTableRowElement);
-    expect(cells.getByText("Engineer")).toBeInTheDocument();
-    expect(cells.getByText("Staff writer")).toBeInTheDocument();
-    expect(cells.getByText("Active")).toBeInTheDocument();
-    expect(cells.getByText("Casey Morgan")).toBeInTheDocument();
-    expect(cells.queryByText("—")).toBeNull();
-    expect(screen.getByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
-    expect(within(screen.getByRole("link", { name: "Casey Morgan" }).closest("tr") as HTMLTableRowElement).getByText("No manager")).toBeInTheDocument();
+    const row = await screen.findByRole("link", { name: /Wren Ito/ });
+    expect(row).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    expect(within(row).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
+    expect(row).toHaveTextContent("Engineer · Staff writer · reports to Casey Morgan");
+    expect(await within(row).findByText("claude-opus-5 · Claude Code")).toBeInTheDocument();
+    expect(within(row).getByText("3h")).toBeInTheDocument();
+    expect(within(row).getByText("Active")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("2 agents")).toBeInTheDocument();
+  });
+
+  it("filters by state from the address and offers the org chart as a view", async () => {
+    mockFetch([{ path: agentsPath, body: { items: [cmo(), writer({ status: "paused" })] } }, harnesses, { path: api(`/companies/${ids.company}/org-chart`), body: orgChart() }]);
+    globalThis.__hosTestSearch = "status=paused";
+    renderWithProviders(<AgentsPage />, { company: company() });
+    expect(await screen.findByRole("link", { name: /Wren Ito/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Casey Morgan/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Paused" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Error" })).toHaveAttribute("href", "/?status=error");
+    expect(screen.getByRole("link", { name: "Org chart" })).toHaveAttribute("href", "/?status=paused&view=chart");
+  });
+
+  it("draws the org chart as a tree of marks when asked for the chart view", async () => {
+    mockFetch([{ path: agentsPath, body: { items: [cmo(), writer()] } }, harnesses, { path: api(`/companies/${ids.company}/org-chart`), body: orgChart() }]);
+    globalThis.__hosTestSearch = "view=chart";
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const tree = await screen.findByRole("tree");
+    const items = within(tree).getAllByRole("treeitem");
+    expect(items).toHaveLength(2);
+    const root = items[0] as HTMLElement;
+    expect(within(root).getByRole("link", { name: /Casey Morgan/ })).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
+    expect(within(within(root).getByRole("group")).getByRole("link", { name: /Wren Ito/ })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    expect(within(root).getByRole("img", { name: "Casey Morgan" })).toHaveAttribute("data-identity-palette");
   });
 
   it("hires from the role alone: no title field, nothing but the role in the request", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
+      harnesses,
       { method: "POST", path: agentsPath, body: hired(writer({ name: "Engineer", slug: "engineer", title: "Software Engineer", reportsToAgentId: null })) },
     ]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    await screen.findByRole("link", { name: "Casey Morgan" });
+    await screen.findByRole("link", { name: /Casey Morgan/ });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     expect(within(dialog).queryByLabelText("Title")).toBeNull();
@@ -64,10 +91,11 @@ describe("AgentsPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
+      harnesses,
       { method: "POST", path: agentsPath, body: hired() },
     ]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    await screen.findByRole("link", { name: "Casey Morgan" });
+    await screen.findByRole("link", { name: /Casey Morgan/ });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     await user.click(within(dialog).getByRole("radio", { name: "Engineer" }));
@@ -82,7 +110,7 @@ describe("AgentsPage", () => {
 
   it("defaults the role to CEO until the company has one, then to Generalist reporting to the CEO", async () => {
     const user = userEvent.setup();
-    mockFetch([{ path: agentsPath, body: { items: [] } }]);
+    mockFetch([{ path: agentsPath, body: { items: [] } }, harnesses]);
     const first = renderWithProviders(<AgentsPage />, { company: company() });
     await screen.findByText("No agents yet");
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
@@ -91,9 +119,9 @@ describe("AgentsPage", () => {
     expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "CEO");
     first.unmount();
 
-    mockFetch([{ path: agentsPath, body: { items: [agent({ role: "ceo", name: "CEO", slug: "ceo", title: "Chief Executive Officer" })] } }]);
+    mockFetch([{ path: agentsPath, body: { items: [agent({ role: "ceo", name: "CEO", slug: "ceo", title: "Chief Executive Officer" })] } }, harnesses]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    await screen.findByRole("link", { name: "CEO" });
+    await screen.findByRole("link", { name: /CEO/ });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     expect(within(dialog).getByRole("radio", { name: "Generalist" })).toBeChecked();
@@ -105,6 +133,7 @@ describe("AgentsPage", () => {
     const user = userEvent.setup();
     mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
+      harnesses,
       {
         method: "POST",
         path: agentsPath,
@@ -113,7 +142,7 @@ describe("AgentsPage", () => {
       },
     ]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    await screen.findByRole("link", { name: "Casey Morgan" });
+    await screen.findByRole("link", { name: /Casey Morgan/ });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     await user.type(within(dialog).getByLabelText("Name"), "!");
@@ -127,14 +156,16 @@ describe("AgentsPage", () => {
     expect(screen.getByRole("dialog", { name: "Hire agent" })).toBeInTheDocument();
   });
 
-  it("puts the agent's reason sentence under its status badge", async () => {
+  /** P9 rule 4: a stop is a pill in a list; the sentence is the row's title and lives on the agent. */
+  it("marks a stopped agent with the kind of stop and keeps the sentence for its page", async () => {
     const stuck = writer({ status: "paused", runtime: { ...writer().runtime, pausedAt: "2026-10-19T10:00:00.000Z", blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) } });
-    mockFetch([{ path: agentsPath, body: { items: [cmo(), stuck] } }]);
+    mockFetch([{ path: agentsPath, body: { items: [cmo(), stuck] } }, harnesses]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    const row = (await screen.findByRole("link", { name: "Wren Ito" })).closest("tr") as HTMLTableRowElement;
+    const row = await screen.findByRole("link", { name: /Wren Ito/ });
     expect(within(row).getByText("Paused")).toBeInTheDocument();
-    expect(within(row).getByRole("status")).toHaveTextContent("Wren Ito is paused. Resume the agent to continue.");
-    expect(within(screen.getByRole("link", { name: "Casey Morgan" }).closest("tr") as HTMLTableRowElement).queryByRole("status")).toBeNull();
+    expect(within(row).getByText("Agent stopped")).toBeInTheDocument();
+    expect(row).toHaveAttribute("title", "Wren Ito is paused. Resume the agent to continue.");
+    expect(within(row).queryByRole("status")).toBeNull();
   });
 
   it("hires with no key screen: the key issued at hire is returned to API clients and never shown here", async () => {
@@ -142,10 +173,11 @@ describe("AgentsPage", () => {
     const hire = hired();
     mockFetch([
       { path: agentsPath, body: { items: [cmo()] } },
+      harnesses,
       { method: "POST", path: agentsPath, body: hire },
     ]);
     renderWithProviders(<AgentsPage />, { company: company() });
-    await screen.findByRole("link", { name: "Casey Morgan" });
+    await screen.findByRole("link", { name: /Casey Morgan/ });
     await user.click(screen.getByRole("button", { name: "Hire agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Hire agent" });
     expect(within(dialog).getAllByRole("textbox")).toHaveLength(1); // the optional name; nothing about how the agent runs

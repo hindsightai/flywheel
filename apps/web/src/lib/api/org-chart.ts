@@ -7,6 +7,6 @@ export function fetchOrgChart(companyId: string, signal?: AbortSignal): Promise<
   return apiFetch(`/companies/${companyId}/org-chart`, { schema: OrgChart, signal });
 }
 
-export function useOrgChart(companyId: string) {
-  return useQuery({ queryKey: queryKeys.orgChart(companyId), queryFn: ({ signal }) => fetchOrgChart(companyId, signal) });
+export function useOrgChart(companyId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.orgChart(companyId), queryFn: ({ signal }) => fetchOrgChart(companyId, signal), enabled: options.enabled ?? true });
 }
