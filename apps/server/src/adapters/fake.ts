@@ -13,6 +13,12 @@ export interface FakeBehaviour {
   noComment?: boolean;
   /** Reply with a session id so resume paths are exercised. */
   sessionId?: string;
+  /**
+   * P7: a scripted run. Instead of the echo comment, perform these calls against the agent API with the run's own
+   * key, in order, recording each as a `tool_use` event with the status it got. Not a model: the way the drill proves
+   * that a supervisor run can see the company, act within limits, and record a finding through the real door.
+   */
+  script?: Array<{ method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown }>;
 }
 
 export interface FakeCall {
@@ -110,6 +116,17 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       }
       if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
+      if (b.script) {
+        for (const step of b.script) {
+          const res = await fetchImpl(`${ctx.env.HOS_API_URL}${step.path}`, { method: step.method, headers, ...(step.body === undefined ? {} : { body: JSON.stringify(step.body) }) });
+          const text = await res.text();
+          await ctx.onEvent("tool_use", { tool: "api_request", method: step.method, path: step.path, status: res.status });
+          await ctx.onEvent("tool_result", { status: res.status, text: text.slice(0, 2000) });
+        }
+        await ctx.onEvent("assistant", { text: "Scripted run finished." });
+        await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
+        return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Scripted run finished.", sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { scripted: b.script.length, resumeAttempted } };
+      }
       if (ctx.task && !b.noComment) {
         const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received:\n\n${ctx.prompt.slice(0, 500)}` }) });
         if (!res.ok) return failed("adapter_failed", `comment failed: HTTP ${res.status}`);

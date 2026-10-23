@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentReasonBody, CompanySupervisionView, PlanTree, RaiseBudgetBody, ReassignBody, RecordFinding, RunTranscript, SupervisionAct, SupervisionLog, SupervisorFinding, SupervisorFindingList, SupervisorLimits, TaskHistory, WakeAgentBody } from "@hindsight-os/shared";
+import { AgentReasonBody, CompanySupervisionView, LearningEventList, PlanTree, RaiseBudgetBody, ReassignBody, RecordFinding, RunTranscript, SupervisionAct, SupervisionLog, SupervisorFinding, SupervisorFindingList, SupervisorLimits, TaskHistory, TaskMonitor, WakeAgentBody } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import { CompanyIdParam } from "./params";
 import type { AppEnv } from "../env";
@@ -43,6 +43,9 @@ const r = {
   // The operator's side.
   limits: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/supervisor-limits", tags, summary: "What the supervisor may do on its own", request: { params: CompanyIdParam }, responses: { 200: json("Limits", SupervisorLimits), 404: errorResponse("Not found") } }),
   saveLimits: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/supervisor-limits", tags, summary: "Set them", request: { params: CompanyIdParam, ...body(SupervisorLimits) }, responses: { 200: json("Limits", SupervisorLimits), 404: errorResponse("Not found") } }),
+  monitor: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/monitor", tags, summary: "What the system last concluded about this task, when, and after how many acts", request: { params: z.object({ companyId: z.uuid(), id: z.uuid() }) }, responses: { 200: json("Monitor", TaskMonitor), 404: errorResponse("Not found") } }),
+  checkNow: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/monitor/check", tags, summary: "Ask the supervisor to look at this task now, within the hourly bound", request: { params: z.object({ companyId: z.uuid(), id: z.uuid() }) }, responses: { 200: json("Monitor", TaskMonitor), 404: errorResponse("Not found"), 409: errorResponse("No supervisor, or the hourly bound is spent") } }),
+  learnings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/learnings", tags, summary: "What the company learned, newest first: findings, acts, answered decisions, case moves by a person", request: { params: CompanyIdParam, query: z.object({ before: z.iso.datetime().optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }) }, responses: { 200: json("Learnings", LearningEventList), 404: errorResponse("Not found") } }),
   findings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/supervisor-findings", tags, summary: "What the supervisor found, newest first", request: { params: CompanyIdParam, query: z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) }) }, responses: { 200: json("Findings", SupervisorFindingList), 404: errorResponse("Not found") } }),
   log: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/log", tags, summary: "What the system and the supervisor did, newest first", request: { query: z.object({ limit: z.coerce.number().int().min(1).max(200).default(100) }) }, responses: { 200: json("Log", SupervisionLog), ...refused } }),
 };
@@ -99,5 +102,17 @@ export function supervisionRoutes(deps: SupervisionRouteDeps) {
   app.openapi(r.limits, async (c) => c.json(await deps.supervision.limits(c.req.valid("param").companyId), 200));
   app.openapi(r.saveLimits, async (c) => c.json(await deps.supervision.saveLimits(c.req.valid("param").companyId, c.req.valid("json")), 200));
   app.openapi(r.findings, async (c) => c.json({ items: await deps.supervision.listFindings(c.req.valid("param").companyId, c.req.valid("query").limit) }, 200));
+  app.openapi(r.monitor, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.supervision.monitor(companyId, id), 200);
+  });
+  app.openapi(r.checkNow, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.supervision.checkNow(companyId, id), 200);
+  });
+  app.openapi(r.learnings, async (c) => {
+    const { before, limit } = c.req.valid("query");
+    return c.json(await deps.supervision.learnings(c.req.valid("param").companyId, before ? new Date(before) : null, limit), 200);
+  });
   return app;
 }

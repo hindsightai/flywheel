@@ -48,7 +48,8 @@
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
-    "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}"
+    "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}",
+    "learnings": "Learnings"
   },
   "palette": {
     "open": "Search",
@@ -424,7 +425,7 @@
     "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}.",
     "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again.",
-    "supervisor_finding": "{agent} looked at this: {summary}",
+    "supervisor_finding": "{agent} looked at this: {summary}.",
     "supervisor_paged": "The supervisor is looking at this."
   },
   "blockedFallback": {
@@ -714,15 +715,18 @@
       "working": "Working…",
       "action": {
         "resume_agent": "Resume agent",
-        "clear_error": "Clear the error"
+        "clear_error": "Clear the error",
+        "check_now": "Ask the supervisor to look again"
       },
       "consequence": {
         "resume_agent": "No new runs will start on this task until the agent is resumed.",
-        "clear_error": "No new runs will start until the error is cleared."
+        "clear_error": "No new runs will start until the error is cleared.",
+        "check_now": "The supervisor wrote this sentence after looking at the task. Asking again pages it once more, within the hourly limit."
       },
       "done": {
         "resume_agent": "Agent resumed",
-        "clear_error": "Error cleared"
+        "clear_error": "Error cleared",
+        "check_now": "The supervisor has been asked"
       }
     },
     "tabBrowser": "Browser"
@@ -787,7 +791,28 @@
     "deleted": "{identifier} deleted",
     "notFound": "Task not found",
     "notFoundHint": "There is no task {identifier} in this company.",
-    "backToTasks": "Back to tasks"
+    "backToTasks": "Back to tasks",
+    "monitor": {
+      "label": "Monitor",
+      "verdict": {
+        "clear": "Clear",
+        "watching": "Watching",
+        "needs_you": "Needs you",
+        "supervisor": "Supervisor",
+        "paged": "Supervisor paged"
+      },
+      "checked": "checked {when} by {by}",
+      "by": {
+        "rules": "the rules",
+        "supervisor": "the supervisor"
+      },
+      "neverChecked": "not checked yet",
+      "afterAttempt": "after attempt {count}",
+      "checkNow": "Check now",
+      "checking": "Asking…",
+      "paged": "The supervisor has been asked to look at this task.",
+      "cannotPage": "No supervisor, or the hourly limit is spent."
+    }
   },
   "projects": {
     "title": "Projects",
@@ -1988,7 +2013,8 @@
     },
     "plugins": "Plugins",
     "export": "Export",
-    "import": "Import"
+    "import": "Import",
+    "supervisor": "Supervisor"
   },
   "auth": {
     "title": "Sign in",
@@ -2965,6 +2991,90 @@
       "proxyHint": "Sites tie a login to the address it came from. Give this login a proxy of its own and it is used every time, so the site sees one device.",
       "newHint": "After adding, press Sign in: a browser opens at the site where you sign in yourself and press Save login.",
       "created": "{name} added."
+    }
+  },
+  "learnings": {
+    "title": "Learnings",
+    "subtitle": "What the company learned, by day: what the supervisor found and did, what the rules did, what you decided, and the cases a person moved.",
+    "emptyTitle": "Nothing learned yet",
+    "emptyDescription": "Findings, the supervisor's acts, answered decisions and case moves will show up here as they happen.",
+    "older": "Older",
+    "open": "Open",
+    "kind": {
+      "finding": "Finding",
+      "supervisor_action": "Supervisor acted",
+      "system_action": "Rules acted",
+      "decision_answered": "Decision",
+      "case_transition": "Case moved",
+      "case_resolved": "Case resolved"
+    },
+    "sentence": {
+      "finding": "{agent} on {task}: {severity}",
+      "supervisor_action": "{supervisor}: {action} on {task}",
+      "system_action": "The rules: {action} for {cause} on {task}",
+      "decision_answered": "Raised by {raisedBy} on {task}, answered",
+      "case_transition": "Moved by a person to {to}",
+      "case_resolved": "Resolved by a person"
+    }
+  },
+  "supervisorPage": {
+    "title": "Supervisor",
+    "subtitle": "Who keeps the company's work moving, what it may do on its own, what it found, and what the system did.",
+    "back": "Settings",
+    "who": {
+      "heading": "Who",
+      "none": "This company has no supervisor. Hire one with the supervisor role and it starts looking every fifteen minutes.",
+      "hire": "Hire a supervisor"
+    },
+    "limits": {
+      "heading": "What it may do on its own",
+      "subtitle": "Everything else it proposes with a decision. Your own choices always stand.",
+      "mayReassign": "Reassign a task",
+      "mayWakeWithInstructions": "Wake an agent with instructions",
+      "mayPauseAgents": "Pause and resume agents",
+      "mayCancelRuns": "Cancel and retry runs",
+      "mayForceRelease": "Force-release a task",
+      "maxBudgetRaisePercent": "Raise a budget by at most (%)",
+      "maxBudgetRaisePercentHint": "0 means never. Once per budget window.",
+      "maxRunsPerHour": "Supervisor runs per hour",
+      "maxRunsPerHourHint": "Pages from the rules and Check now count against this.",
+      "pageAfterMinutes": "Page after (minutes)",
+      "pageAfterMinutesHint": "A stall that needs you and that you have not touched for this long pages the supervisor.",
+      "save": "Save",
+      "saved": "Supervisor limits saved."
+    },
+    "findings": {
+      "heading": "What it found",
+      "none": "No findings yet.",
+      "severity": {
+        "info": "Note",
+        "stuck": "Stuck",
+        "wrong": "Wrong"
+      },
+      "resolution": "Done: {resolution}"
+    },
+    "actions": {
+      "heading": "What was done",
+      "none": "Nothing yet.",
+      "bySupervisor": "by the supervisor",
+      "byRules": "by the rules, for {cause}",
+      "kind": {
+        "retried": "Retried",
+        "reconciled": "Reconciled",
+        "released_and_rewoke": "Released and woke",
+        "waited_and_rewoke": "Waited and woke",
+        "paged": "Paged the supervisor",
+        "woke_with_instructions": "Woke with instructions",
+        "paused": "Paused",
+        "resumed": "Resumed",
+        "cleared_error": "Cleared error",
+        "cancelled_run": "Cancelled run",
+        "retried_run": "Retried run",
+        "force_released": "Force-released",
+        "raised_budget": "Raised budget",
+        "reassigned": "Reassigned",
+        "finding": "Finding"
+      }
     }
   }
 }

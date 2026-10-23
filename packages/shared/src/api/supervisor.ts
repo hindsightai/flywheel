@@ -120,9 +120,10 @@ export interface PlanNode {
   blockedReason: BlockedReason | null;
   children: PlanNode[];
 }
-const PlanNodeSchema: z.ZodType<PlanNode> = z.lazy(() =>
-  z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, assigneeName: z.string().nullable(), asked: z.string(), produced: z.string().nullable(), documents: z.array(z.string()), blockedReason: BlockedReason.nullable(), children: z.array(PlanNodeSchema) }),
-);
+/** Recursive, so it is registered by id: the document refers to `PlanNode` from inside itself rather than inlining forever. */
+const PlanNodeSchema: z.ZodType<PlanNode> = z
+  .lazy(() => z.object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, assigneeName: z.string().nullable(), asked: z.string(), produced: z.string().nullable(), documents: z.array(z.string()), blockedReason: BlockedReason.nullable(), children: z.array(PlanNodeSchema) }))
+  .meta({ id: "PlanNode" });
 /** What each part of a plan was asked and what it produced, down from a task or a goal. */
 export const PlanTree = z.object({ root: PlanNodeSchema.nullable(), goal: z.object({ id: Id, title: z.string() }).nullable(), nodes: z.number().int(), truncated: z.boolean() }).meta({ id: "PlanTree" });
 export type PlanTree = z.infer<typeof PlanTree>;
@@ -197,3 +198,35 @@ export const RaiseBudgetBody = z.object({ percent: z.number().int().min(1).max(5
 export const ReassignBody = z.object({ agentId: Id, reason: z.string().trim().min(1).max(500) }).meta({ id: "SupervisionReassignBody" });
 /** What an act answers: the row that records it. */
 export const SupervisionAct = z.object({ action: SupervisorAction }).meta({ id: "SupervisionAct" });
+
+// ---- P7: the task monitor and the learnings feed ----
+
+export const MONITOR_VERDICTS = ["clear", "watching", "needs_you", "supervisor", "paged"] as const;
+export const MonitorVerdict = z.enum(MONITOR_VERDICTS);
+export type MonitorVerdict = z.infer<typeof MonitorVerdict>;
+/** One sentence in the task's properties rail: what the system last concluded about this task, when, and after how many acts. */
+export const TaskMonitor = z
+  .object({
+    taskId: Id,
+    verdict: MonitorVerdict,
+    /** The finding's words when the verdict is `supervisor`; the stall's code otherwise; null when clear. */
+    detail: z.string().nullable(),
+    lastCheckedAt: z.iso.datetime().nullable(),
+    lastCheckedBy: z.enum(["rules", "supervisor"]).nullable(),
+    attempt: z.number().int(),
+    /** Whether Check now may page the supervisor right now (a supervisor exists and the hourly bound has room). */
+    canPage: z.boolean(),
+  })
+  .meta({ id: "TaskMonitor" });
+export type TaskMonitor = z.infer<typeof TaskMonitor>;
+
+export const LEARNING_KINDS = ["finding", "supervisor_action", "system_action", "decision_answered", "case_transition", "case_resolved"] as const;
+export const LearningKind = z.enum(LEARNING_KINDS);
+export type LearningKind = z.infer<typeof LearningKind>;
+/** One thing the company learned, rendered by kind; `text` is the words where there are words (a finding, a decision's answer). */
+export const LearningEvent = z
+  .object({ id: Id, at: z.iso.datetime(), kind: LearningKind, params: z.record(z.string(), z.union([z.string(), z.number()])), text: z.string().nullable(), taskId: Id.nullable(), agentId: Id.nullable(), href: z.string().nullable() })
+  .meta({ id: "LearningEvent" });
+export type LearningEvent = z.infer<typeof LearningEvent>;
+export const LearningEventList = z.object({ items: z.array(LearningEvent), nextBefore: z.iso.datetime().nullable() }).meta({ id: "LearningEventList" });
+export type LearningEventList = z.infer<typeof LearningEventList>;

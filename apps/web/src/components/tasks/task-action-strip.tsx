@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useCheckNow } from "@/lib/api/supervision";
 import { toast } from "sonner";
 import type { BlockedReason, Task } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
@@ -26,11 +27,13 @@ import { BlockedReasonLine } from "@/components/blocked-reason";
  */
 
 /** A stop this strip can offer a button for, and what the button does. Everything else gets the sentence alone. */
-type Remedy = "resume_agent" | "clear_error";
+type Remedy = "resume_agent" | "clear_error" | "check_now";
 
 const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
   agent_paused: "resume_agent",
   agent_error: "clear_error",
+  // P7: the supervisor wrote its sentence; the one press is to ask it to look again (Check now, bounded per hour).
+  supervisor_finding: "check_now",
   // `setup_invalid`, `no_harness` and the budget caps are stops an operator fixes by *changing something*, not by
   // pressing one button, so they keep the sentence and no control. A button that opened a settings page would be
   // a link pretending to be a remedy.
@@ -51,9 +54,9 @@ export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task;
       */
       className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 empty:hidden"
     >
-      {reason && remedy && agentId ? <RemedyBanner reason={reason} remedy={remedy} companyId={companyId} agentId={agentId} /> : null}
+      {reason && remedy && (agentId || remedy === "check_now") ? <RemedyBanner reason={reason} remedy={remedy} companyId={companyId} agentId={agentId ?? ""} taskId={taskId} /> : null}
       {/* The sentence on its own, for a stop with no one-press fix. Pinned because reading it is the point. */}
-      {reason && !(remedy && agentId) ? <BlockedReasonLine reason={reason} /> : null}
+      {reason && !(remedy && (agentId || remedy === "check_now")) ? <BlockedReasonLine reason={reason} /> : null}
       <TaskDecisions companyId={companyId} taskId={taskId} slug={slug} />
     </div>
   );
@@ -65,11 +68,12 @@ export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task;
  * The second line matters as much as the first. "CMO is paused" tells an operator a fact; "new runs will not
  * start until the agent is resumed" tells them the consequence, which is what makes the button worth pressing.
  */
-function RemedyBanner({ reason, remedy, companyId, agentId }: { reason: BlockedReason; remedy: Remedy; companyId: string; agentId: string }) {
+function RemedyBanner({ reason, remedy, companyId, agentId, taskId }: { reason: BlockedReason; remedy: Remedy; companyId: string; agentId: string; taskId: string }) {
   const t = useTranslations("tasks.strip");
   const resume = useResumeAgent(companyId, agentId);
   const clearError = useClearAgentError(companyId, agentId);
-  const control = remedy === "resume_agent" ? resume : clearError;
+  const checkNow = useCheckNow(companyId, taskId);
+  const control = remedy === "resume_agent" ? resume : remedy === "clear_error" ? clearError : checkNow;
 
   return (
     /*

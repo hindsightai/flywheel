@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { agentWakeupRequests, decisions, goals, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
-import type { BlockedReason, CompanySupervisionView, PlanNode, PlanTree, RecordFinding, RunOutcome, RunStatus, RunTranscript, SupervisionLog, SupervisorAction, SupervisorActionKind, SupervisorFinding, SupervisorLimits, TaskHistory, TaskStatus, WakeAgentBody } from "@hindsight-os/shared";
+import { agentWakeupRequests, agents, caseEvents, decisions, goals, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
+import { NEEDS_YOU_CODES, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -143,7 +143,8 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
   }
   /** The supervisor's own recorder: a row in the log with the supervisor as actor, and no blocker touched (`supervisor.record()` always re-blocks the task). */
   async function record(p: AgentPrincipal, input: { taskId?: string | null | undefined; runId?: string | null | undefined; agentId?: string | null | undefined; action: SupervisorActionKind; params: Record<string, string | number>; findingId?: string | null | undefined }): Promise<SupervisorAction> {
-    const row = await insertAction(db, { id: newId(), companyId: p.companyId, taskId: input.taskId ?? null, runId: input.runId ?? null, agentId: input.agentId ?? p.agentId, cause: "supervisor_judgement", action: input.action, code: input.action, params: input.params, findingId: input.findingId ?? null });
+    // `agentId` is the subject of the act; the supervisor who acted rides in the params, so the feed can name both.
+    const row = await insertAction(db, { id: newId(), companyId: p.companyId, taskId: input.taskId ?? null, runId: input.runId ?? null, agentId: input.agentId ?? p.agentId, cause: "supervisor_judgement", action: input.action, code: input.action, params: { ...input.params, supervisorId: p.agentId }, findingId: input.findingId ?? null });
     deps.log.info("supervisor acted", { companyId: p.companyId, supervisor: p.agentId, action: input.action, taskId: input.taskId ?? null });
     return toSupervisorAction(row);
   }
@@ -435,12 +436,13 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       const supervisorName = (await findAgent(db, p.companyId, p.agentId))?.name ?? "The supervisor";
       const id = newId();
       const [row] = await db.insert(supervisorFindings).values({ id, companyId: p.companyId, supervisorAgentId: p.agentId, runId: p.runId, taskId: task?.id ?? null, subjectAgentId: subject?.id ?? (task?.assigneeKind === "agent" ? task.assigneeId : null), summary: input.summary, cause: input.cause ?? null, severity: input.severity, resolution: input.resolution ?? null, resolvedByActionId: input.resolvedByActionId ?? null }).returning();
-      await insertAction(db, { id: newId(), companyId: p.companyId, taskId: task?.id ?? null, runId: p.runId, agentId: p.agentId, cause: input.cause ?? "supervisor_judgement", action: "finding", code: "supervisor_finding", params: { agent: supervisorName, summary: input.summary }, findingId: id });
+      await insertAction(db, { id: newId(), companyId: p.companyId, taskId: task?.id ?? null, runId: p.runId, agentId: p.agentId, cause: input.cause ?? "supervisor_judgement", action: "finding", code: "supervisor_finding", params: { agent: supervisorName, summary: input.summary.replace(/[.!?]+$/, "") }, findingId: id });
       if (task && deps.blockers) {
         if (input.resolvedByActionId) {
           await deps.blockers.clear(null, { companyId: p.companyId, taskId: task.id, resolvedBy: "supervisor" });
         } else if (input.severity !== "info") {
-          await deps.blockers.block(null, { companyId: p.companyId, taskId: task.id, cause: "supervisor_finding", params: { agent: supervisorName, summary: input.summary } });
+          // The sentence template closes with a period of its own, so the summary's is dropped: "…looked at this: {summary}."
+          await deps.blockers.block(null, { companyId: p.companyId, taskId: task.id, cause: "supervisor_finding", params: { agent: supervisorName, summary: input.summary.replace(/[.!?]+$/, "") } });
         }
       }
       deps.log.info("supervisor finding", { companyId: p.companyId, taskId: task?.id ?? null, severity: input.severity });
@@ -453,6 +455,96 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
     },
     async listFindings(companyId: string, limit = 100): Promise<SupervisorFinding[]> {
       return (await db.select().from(supervisorFindings).where(eq(supervisorFindings.companyId, companyId)).orderBy(desc(supervisorFindings.createdAt)).limit(Math.min(limit, 200))).map(findingView);
+    },
+
+
+    // ---- the task monitor: one sentence in the rail, computed from rows, and Check now ----
+
+    /** The supervisor-preset agent that would be paged for this company, if one is active. */
+    async supervisorFor(companyId: string): Promise<AgentRow | null> {
+      const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), sql`${agents.permissions}->>'preset' = 'supervisor'`)).orderBy(agents.createdAt).limit(1);
+      return row ?? null;
+    },
+    /** Whether the hourly bound leaves room for one more page right now. */
+    async canPage(companyId: string, now = new Date()): Promise<boolean> {
+      if (!(await this.supervisorFor(companyId))) return false;
+      const limits = await this.limits(companyId);
+      const [recent] = await db.select({ n: sql<number>`count(*)` }).from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))));
+      return Number(recent?.n ?? 0) < limits.maxRunsPerHour;
+    },
+    async monitor(companyId: string, taskId: string, now = new Date()): Promise<TaskMonitor> {
+      const task = await findTask(db, companyId, taskId);
+      if (!task) throw new NotFoundError("Task not found", { taskId });
+      const [actions, findings, pendingPage] = await Promise.all([
+        db.select().from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.taskId, taskId))).orderBy(desc(supervisorActions.createdAt)),
+        db.select().from(supervisorFindings).where(and(eq(supervisorFindings.companyId, companyId), eq(supervisorFindings.taskId, taskId))).orderBy(desc(supervisorFindings.createdAt)).limit(1),
+        db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.reason, "supervision"), inArray(agentWakeupRequests.status, ["pending", "claimed"]), sql`${agentWakeupRequests.payload}->'stalls' @> ${JSON.stringify([{ taskIdentifier: task.identifier }])}::jsonb`)).limit(1),
+      ]);
+      const latestAction = actions[0] ?? null;
+      const finding = findings[0] ?? null;
+      const code = task.blockedReasonCode;
+      let verdict: TaskMonitor["verdict"] = "clear";
+      let detail: string | null = null;
+      if (pendingPage.length > 0 || code === "supervisor_paged") verdict = "paged";
+      else if (code === "supervisor_finding" || (latestAction && latestAction.agentId && code?.startsWith("supervisor_") === false && finding && finding.createdAt >= (task.blockedSince ?? new Date(0)))) {
+        verdict = "supervisor";
+        detail = finding?.summary ?? null;
+      } else if (code && NEEDS_YOU_CODES.includes(code as (typeof NEEDS_YOU_CODES)[number])) {
+        verdict = "needs_you";
+        detail = code;
+      } else if (code) {
+        verdict = code.startsWith("supervisor_") ? "supervisor" : "watching";
+        detail = code;
+      }
+      if (verdict === "supervisor" && finding && !detail) detail = finding.summary;
+      // Clear, but the supervisor's last word is still worth a line in the rail: what it said when it last looked.
+      if (verdict === "clear" && finding) detail = finding.summary;
+      const lastAt = [latestAction?.createdAt ?? null, finding?.createdAt ?? null].filter((d): d is Date => d !== null).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+      const lastBy: TaskMonitor["lastCheckedBy"] = lastAt ? (finding && finding.createdAt.getTime() === lastAt.getTime() ? "supervisor" : latestAction?.agentId && latestAction.cause === "supervisor_judgement" ? "supervisor" : "rules") : null;
+      return { taskId, verdict, detail, lastCheckedAt: iso(lastAt), lastCheckedBy: lastBy, attempt: actions.length + (finding ? 1 : 0), canPage: await this.canPage(companyId, now) };
+    },
+    /** Check now: page the supervisor for this one task, within the hourly bound, and say so on the task. */
+    async checkNow(companyId: string, taskId: string, now = new Date()): Promise<TaskMonitor> {
+      const task = await findTask(db, companyId, taskId);
+      if (!task) throw new NotFoundError("Task not found", { taskId });
+      const supervisor = await this.supervisorFor(companyId);
+      if (!supervisor) throw new ConflictError("This company has no supervisor to ask. Hire one with the supervisor role.", { code: "no_supervisor" });
+      if (!(await this.canPage(companyId, now))) throw new ConflictError("The supervisor has been asked as often as the hourly limit allows; try again later or raise the limit.", { code: "supervisor_page_bound" });
+      const stall = { taskIdentifier: task.identifier, cause: task.blockedReasonCode ?? "check_now", stoppedForMinutes: task.blockedSince ? Math.floor((now.getTime() - task.blockedSince.getTime()) / 60_000) : 0 };
+      const outcome = await needs(deps.wakes, "wakes").enqueue(null, { companyId, agentId: supervisor.id, taskId: null, reason: "supervision", detail: `check-now:${taskId}`, requestedBy: null, payload: { stalls: [stall], supervisorAgentId: supervisor.id, checkNow: true } });
+      if (outcome.kind === "refused") throw new ConflictError(`The supervisor cannot be woken right now: ${outcome.code}`, { code: outcome.code });
+      if (!task.blockedReasonCode || !NEEDS_YOU_CODES.includes(task.blockedReasonCode as (typeof NEEDS_YOU_CODES)[number])) await deps.blockers?.block(null, { companyId, taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
+      await insertAction(db, { id: newId(), companyId, taskId, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: 1, taskIds: taskId, checkNow: 1 } });
+      return this.monitor(companyId, taskId, now);
+    },
+
+    // ---- the learnings feed: what the company learned, by day ----
+
+    async learnings(companyId: string, before: Date | null, limit = 50): Promise<LearningEventList> {
+      const take = Math.min(Math.max(1, limit), 200);
+      // No sentinel date: Postgres refuses the far future, so a missing `before` simply adds no condition.
+      const beforeIso = before ? before.toISOString() : null;
+      const olderThan = (column: unknown) => (beforeIso ? sql`${column} < ${beforeIso}::timestamptz` : sql`true`);
+      const agentRows = await listAgents(db, companyId);
+      const byId = new Map(agentRows.map((a) => [a.id, a]));
+      const [findingRows, actionRows, decisionRows, caseRows, taskRows] = await Promise.all([
+        db.select().from(supervisorFindings).where(and(eq(supervisorFindings.companyId, companyId), olderThan(supervisorFindings.createdAt))).orderBy(desc(supervisorFindings.createdAt)).limit(take),
+        db.select().from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), sql`${supervisorActions.action} not in ('finding', 'paged')`, olderThan(supervisorActions.createdAt))).orderBy(desc(supervisorActions.createdAt)).limit(take),
+        db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.status, "decided"), olderThan(decisions.decidedAt))).orderBy(desc(decisions.decidedAt)).limit(take),
+        db.select().from(caseEvents).where(and(eq(caseEvents.companyId, companyId), inArray(caseEvents.kind, ["transitioned", "resolved"]), eq(caseEvents.actorKind, "user"), olderThan(caseEvents.createdAt))).orderBy(desc(caseEvents.createdAt)).limit(take),
+        db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(eq(tasks.companyId, companyId)),
+      ]);
+      const identifiers = new Map(taskRows.map((t) => [t.id, t.identifier]));
+      const taskHref = (id: string | null) => (id && identifiers.get(id) ? `tasks/${identifiers.get(id)}` : null);
+      const supervisorNamed = (id: string | null) => (id ? (byId.get(id)?.name ?? "The supervisor") : "The system");
+      const items: LearningEvent[] = [
+        ...findingRows.map((f) => ({ id: f.id, at: f.createdAt.toISOString(), kind: "finding" as const, params: { agent: supervisorNamed(f.supervisorAgentId), severity: f.severity, ...(f.taskId && identifiers.get(f.taskId) ? { task: identifiers.get(f.taskId)! } : {}), ...(f.resolution ? { resolution: f.resolution } : {}) }, text: f.summary, taskId: f.taskId, agentId: f.subjectAgentId, href: taskHref(f.taskId) })),
+        ...actionRows.map((a) => ({ id: a.id, at: a.createdAt.toISOString(), kind: a.cause === "supervisor_judgement" ? ("supervisor_action" as const) : ("system_action" as const), params: { supervisor: supervisorNamed(a.cause === "supervisor_judgement" ? String(a.params.supervisorId ?? a.agentId ?? "") || null : null), action: a.action, cause: a.cause, ...(a.taskId && identifiers.get(a.taskId) ? { task: identifiers.get(a.taskId)! } : {}), ...a.params }, text: null, taskId: a.taskId, agentId: a.agentId, href: taskHref(a.taskId) })),
+        ...decisionRows.map((d) => ({ id: d.id, at: (d.decidedAt ?? d.createdAt).toISOString(), kind: "decision_answered" as const, params: { raisedBy: d.raisedByKind === "agent" ? supervisorNamed(d.raisedById) : "operator", ...(d.taskId && identifiers.get(d.taskId) ? { task: identifiers.get(d.taskId)! } : {}) }, text: d.title, taskId: d.taskId, agentId: d.raisedByKind === "agent" ? d.raisedById : null, href: `decisions` })),
+        ...caseRows.map((c) => ({ id: c.id, at: c.createdAt.toISOString(), kind: c.kind === "resolved" ? ("case_resolved" as const) : ("case_transition" as const), params: { ...(typeof c.data.to === "string" ? { to: c.data.to } : {}), ...(typeof c.data.from === "string" ? { from: c.data.from } : {}) }, text: typeof c.data.note === "string" ? c.data.note : null, taskId: null, agentId: null, href: `cases/${c.caseId}` })),
+      ].sort((a, b) => b.at.localeCompare(a.at));
+      const page = items.slice(0, take);
+      return { items: page, nextBefore: items.length > take ? page.at(-1)!.at : null };
     },
 
     /** What the system did, newest first: the rules' acts and, from Task 2.3, the supervisor's own. */

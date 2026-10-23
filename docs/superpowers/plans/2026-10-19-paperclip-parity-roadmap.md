@@ -1,6 +1,6 @@
 # Paperclip parity roadmap
 
-**Status:** P0, P1, P2, P3, P4a, P5a, **P5b (closed 2026-10-22; iMessage and voice deferred)**, P6a and **P6b (2026-10-22)** are shipped. **P5b was substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). P4b, the rest of P5b, P6a, P6b and P7 are the remaining path to parity. P8 follows parity and is deliberately not designed yet.
+**Status:** P0, P1, P2, P3, P4a, P5a, **P5b (closed 2026-10-22; iMessage and voice deferred)**, P6a and **P6b (2026-10-22)** are shipped. **P5b was substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). **P7 (2026-10-22) is built as a supervisor agent on the operator's harness; its live drill is opt-in and not yet run.** P4b is the remaining path to parity. P8 follows parity and is deliberately not designed yet.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.
 
@@ -262,7 +262,7 @@ Order: the answer-to-wake handoff first — it is the smallest and it closes the
 
 ## P7: the supervisor
 
-The enhancement, grown across P2–P6b and completed here. **Plan: `docs/superpowers/plans/2026-10-22-p7-supervisor.md` (written 2026-10-22; five workstreams: detect, resolve, remember, surfaces, the stall drill).**
+The enhancement, grown across P2–P6b and completed here. **Plan: `docs/superpowers/plans/2026-10-22-p7-supervisor.md` (third draft; built 2026-10-22). The supervisor is a company agent hired with the `supervisor` role on the operator's harness, with wide read tools, bounded acts, a shipped skill, paging by the rules, memory, the task monitor, `/learnings` and a scripted drill; the opt-in live drill on a real harness is written and not yet run.**
 
 - **Detect:** every stall cause in the comparison table, plus the ones only visible across runs (an agent that keeps producing empty turns, a task bouncing between two agents, a question nobody answered).
 - **Explain:** one sentence per stall, in the user's words, on the task, the board, the agent, and the inbox. Never a code, never a transcript.

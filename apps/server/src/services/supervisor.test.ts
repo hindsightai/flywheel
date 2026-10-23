@@ -184,7 +184,9 @@ describe("P7: the rules page the supervisor agent", () => {
     await ctx.runtime.blockers.block(null, { companyId: third.companyId, taskId: third.taskId, cause: "approval_pending", params: { agent: "Writer" } });
     await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 60 * 60_000).toISOString()}::timestamptz where task_id = ${third.taskId} and resolved_at is null`);
     await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 90 * 60_000).toISOString()}::timestamptz where task_id = ${third.taskId}`);
-    await ctx.request("POST", `/api/v1/companies/${third.companyId}/tasks/${third.taskId}/comments`, { body: "I know, approving tomorrow." });
+    // The operator touched the task (a priority change: an activity row of theirs, and no wake that could rewrite the stall).
+    await ctx.request("PATCH", `/api/v1/companies/${third.companyId}/tasks/${third.taskId}`, { priority: 2 });
+    expect((await blocked(third.companyId, third.taskId)).code).toBe("approval_pending");
     await ctx.runtime.supervisor.sweep(now);
     expect(await page(third.companyId, sup3.id)).toHaveLength(0);
     // No supervisor: nothing new.

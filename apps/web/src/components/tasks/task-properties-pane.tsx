@@ -16,6 +16,7 @@ import { ActorSelect } from "@/components/actor-select";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { PRIORITY_KEYS, TaskStatusBadge } from "@/components/task-status-badge";
 import { RelationsSection } from "@/components/tasks/relations-section";
+import { TaskMonitorRow } from "@/components/tasks/task-monitor";
 import { TaskPicker } from "@/components/tasks/task-picker";
 
 const NONE = "none";
@@ -134,6 +135,7 @@ export function TaskPropertiesPane({ task, companyId, slug }: { task: TaskDetail
           <Input type="date" aria-label={t("dueDate")} value={task.dueDate ?? ""} onChange={(event) => update({ dueDate: event.target.value || null })} disabled={busy} />
         </PropertyRow>
         <TaskCostRow companyId={companyId} taskId={task.id} />
+        <TaskMonitorRow companyId={companyId} taskId={task.id} />
       </ContextPaneSection>
 
       <RelationsSection task={task} companyId={companyId} slug={slug} />

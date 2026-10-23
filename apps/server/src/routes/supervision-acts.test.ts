@@ -176,7 +176,7 @@ describe("the acts", () => {
     expect(wrong.status, await wrong.clone().text()).toBe(201);
     const finding = await wrong.json();
     expect(finding).toMatchObject({ taskId: task.id, subjectAgentId: writer.id, supervisorAgentId: supervisor.id, runId: run.id, severity: "wrong", resolution: null });
-    expect(await blocked(companyId, task.id)).toMatchObject({ code: "supervisor_finding", params: { agent: "Supervisor", summary: "Writer answered last week's brief, not this one." } });
+    expect(await blocked(companyId, task.id)).toMatchObject({ code: "supervisor_finding", params: { agent: "Supervisor", summary: "Writer answered last week's brief, not this one" } });
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
     expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === task.id)?.task.blockedReason.code).toBe("supervisor_finding");
     // The supervisor fixes it (a wake with instructions) and records that the finding is resolved by that act.
