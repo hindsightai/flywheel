@@ -1521,6 +1521,12 @@
       "loadingMore": "Loading…"
     },
     "connect": "Connect a tool",
+    "sections": {
+      "connections": "Connections",
+      "browse": "Browse",
+      "channels": "Channels",
+      "assistants": "Assistants"
+    },
     "setup": {
       "connect": "Connect",
       "connecting": "Connecting…",
@@ -2504,6 +2510,7 @@
     },
     "search": "Search artifacts",
     "searchPlaceholder": "Search",
+    "arrange": "Arrange",
     "group": "Group by task",
     "ungroup": "Show as one list",
     "noTask": "Not from a task",
@@ -2594,6 +2601,15 @@
     "saved": "Saved.",
     "back": "All routines",
     "viewAllRuns": "All runs",
+    "cancel": "Cancel",
+    "tiles": {
+      "state": "State",
+      "skipsWhenOpen": "Skips while the last task is open",
+      "runsRegardless": "Runs even while the last task is open",
+      "triggers": "Triggers",
+      "nextRun": "Next run",
+      "scheduled": "Scheduled"
+    },
     "outcome": {
       "materialised": "Made a task",
       "skipped": "Did nothing",
@@ -2606,6 +2622,10 @@
       "test": "Test"
     },
     "sections": {
+      "groups": {
+        "routine": "Routine",
+        "operate": "Operate"
+      },
       "overview": "Overview",
       "triggers": "Triggers",
       "runs": "Runs",
@@ -2827,6 +2847,7 @@
     "unstar": "Unstar",
     "stars": "{count, plural, one {1 star} other {# stars}}",
     "studio": "Open in the studio",
+    "sortLabel": "Sort",
     "sortAgents": "Most agents",
     "sortStars": "Most starred",
     "sortName": "Name",
