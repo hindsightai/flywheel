@@ -198,3 +198,22 @@ describe("the acts", () => {
     expect((await ctx.request("POST", `${base}/findings`, { taskId: task.id, summary: "x".repeat(501) }, bound)).status).toBe(400);
   });
 });
+
+describe("memory", () => {
+  it("a finding is retained for the supervisor and the agent it is about, and the next supervision recalls it", async () => {
+    const { companyId, supervisor, writer } = await company();
+    const task = (await createTask(ctx, companyId, { title: "Trailer", assignee: { kind: "agent", id: writer.id } })) as { id: string; identifier: string };
+    const run = await startRun(ctx, companyId, supervisor.id, null);
+    const recorded = await ctx.request("POST", `${base}/findings`, { taskId: task.id, summary: "Writer kept re-rendering the same cut.", severity: "stuck", cause: "stranded", resolution: "woke with instructions" }, boundAgent(supervisor.apiKey.token, run.id));
+    expect(recorded.status, await recorded.clone().text()).toBe(201);
+    const bank = ctx.hindsight.retained("hos-acme");
+    const item = bank.find((i) => i.tags.includes("kind:supervisor"));
+    expect(item).toBeTruthy();
+    expect(item!.content).toContain("Writer kept re-rendering the same cut.");
+    expect(item!.content).toContain(`task=${task.identifier} | agent=writer | cause=stranded | severity=stuck | resolution=woke with instructions`);
+    expect(item!.tags).toEqual(expect.arrayContaining(["agent:writer", "agent:supervisor", `task:${task.identifier}`]));
+    const recalled = await ctx.services.memory.recallForSupervision({ company: (await ctx.db.query.companies.findFirst({ where: (t, { eq }) => eq(t.id, companyId) }))!, supervisor: (await ctx.db.query.agents.findFirst({ where: (t, { eq }) => eq(t.id, supervisor.id) }))!, stalls: [{ taskIdentifier: task.identifier, cause: "stranded" }] });
+    expect(recalled.some((t) => t.includes("Writer kept re-rendering"))).toBe(true);
+  });
+});
+

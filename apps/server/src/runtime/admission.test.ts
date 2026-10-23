@@ -56,6 +56,12 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });
     expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_reassigned" });
   });
+  it("P7: a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
+    // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the supervisor.
+    expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: null }, task: null, actionableTasks: 0 })).toEqual({ kind: "admit" });
+    expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toEqual({ kind: "admit" });
+  });
+
   it("skips an idle timer when the policy says so and reports nothing_actionable on the agent", () => {
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 0 })).toMatchObject({ kind: "refuse", code: "nothing_actionable", keep: false, agentLevel: true });
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 1 })).toEqual({ kind: "admit" });

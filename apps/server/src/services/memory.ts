@@ -52,6 +52,33 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       }
     },
 
+    /**
+     * P7: what the supervisor found and did, kept twice over: in the subject agent's scope (so the agent that was
+     * corrected recalls it on its next run) and in the supervisor's (so the next supervision starts from the answer).
+     * The content is the finding's own sentence plus a structured trailer a reader or a test can parse; the task is
+     * nullable because a finding may be about an agent alone.
+     */
+    async retainFinding(input: { company: CompanyRow; supervisor: AgentRow; subject: AgentRow | null; task: TaskRow | null; finding: { summary: string; cause: string | null; severity: string; resolution: string | null; createdAt: Date } }): Promise<void> {
+      const supervisorScope = await scopeFor(input.company.id, input.supervisor.id);
+      const subjectScope = input.subject ? await scopeFor(input.company.id, input.subject.id) : null;
+      const tags = [...new Set([...supervisorScope.readTags, ...(subjectScope?.readTags ?? []), ...(input.task ? [`task:${input.task.identifier}`] : []), "kind:supervisor"])];
+      const trailer = [`task=${input.task?.identifier ?? "-"}`, `agent=${input.subject?.slug ?? "-"}`, `cause=${input.finding.cause ?? "-"}`, `severity=${input.finding.severity}`, `resolution=${input.finding.resolution ?? "-"}`, `at=${input.finding.createdAt.toISOString()}`].join(" | ");
+      const item: RetainItem = { content: `${input.finding.summary}\nsupervisor | ${trailer}`, tags, scopes: [...new Set([...supervisorScope.readTags, ...(subjectScope?.readTags ?? [])])].map((t) => [t]), context: `supervisor finding${input.task ? ` on ${input.task.identifier}` : ""}`, documentId: null };
+      try {
+        await hindsight.retain(bank(input.company), [item]);
+      } catch (err) {
+        log.warn("retain finding failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
+    /** P7: what the supervisor found before, for its next supervision run. An explicit query: a company-scope run has no task title to build one from. */
+    async recallForSupervision(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]> {
+      const scope = await scopeFor(input.company.id, input.supervisor.id);
+      const query = ["what the supervisor found and fixed before", ...input.stalls.map((s) => `${s.taskIdentifier} ${s.cause}`)].join("\n");
+      const hits = await hindsight.recall(bank(input.company), { query, tagGroups: [{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: scope.readTags, match: "any_strict" }], maxTokens: 1500 });
+      return hits.map((h) => h.text);
+    },
+
     /** Goal close (achieved or abandoned): one document item per current revision, async, ids per spec §7a. */
     async retainGoalDocuments(input: { company: CompanyRow; goal: GoalRow }): Promise<number> {
       const items: RetainItem[] = [];

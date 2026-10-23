@@ -17,7 +17,9 @@ import type { AgentApiService } from "./agent-api";
 import type { AgentService } from "./agents";
 import type { BlockerService } from "./blockers";
 import type { BudgetService } from "./budgets";
+import type { MemoryService } from "./memory";
 import type { WakeService } from "./wakes";
+import { findCompanyById } from "../repos/companies";
 
 /**
  * P7: what the supervisor agent sees.
@@ -38,6 +40,7 @@ export interface SupervisionServiceDeps {
   budgets?: Pick<BudgetService, "resolveIncident"> | undefined;
   wakes?: Pick<WakeService, "enqueue"> | undefined;
   blockers?: Pick<BlockerService, "block" | "clear"> | undefined;
+  memory?: Pick<MemoryService, "retainFinding"> | undefined;
 }
 
 /** Everything the operator chose by hand holds for this long; the supervisor does not redo it. */
@@ -441,6 +444,11 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
         }
       }
       deps.log.info("supervisor finding", { companyId: p.companyId, taskId: task?.id ?? null, severity: input.severity });
+      if (deps.memory) {
+        const [company, supervisor] = await Promise.all([findCompanyById(db, p.companyId), findAgent(db, p.companyId, p.agentId)]);
+        const subjectRow = row!.subjectAgentId ? await findAgent(db, p.companyId, row!.subjectAgentId) : null;
+        if (company && supervisor) await deps.memory.retainFinding({ company, supervisor, subject: subjectRow, task, finding: { summary: input.summary, cause: input.cause ?? null, severity: input.severity, resolution: input.resolution ?? null, createdAt: row!.createdAt } });
+      }
       return findingView(row!);
     },
     async listFindings(companyId: string, limit = 100): Promise<SupervisorFinding[]> {

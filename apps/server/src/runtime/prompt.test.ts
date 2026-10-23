@@ -1,4 +1,4 @@
-import { buildRunPrompt } from "./prompt";
+import { buildRunPrompt, fence } from "./prompt";
 
 const base = {
   agent: { name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief." },
@@ -130,6 +130,31 @@ describe("skills in the prompt", () => {
   it("renders no skills section when the agent has none", () => {
     const { prompt } = buildRunPrompt({ ...base, skills: [] });
     expect(prompt).not.toContain("## How this company works");
+  });
+});
+
+describe("P7: the supervisor's brief and the supervisor's instructions", () => {
+  it("a supervision wake lists what paged the supervisor, or says it is the schedule", () => {
+    const paged = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "unproductive_streak", stoppedForMinutes: 190 }, { taskIdentifier: "ACME-9", cause: "approval_pending" }] } }).prompt;
+    expect(paged).toContain("## Why you were woken\nYou were woken to supervise.");
+    expect(paged).toContain("## What looks stuck\n- \"ACME-7\": unproductive_streak, stopped 190 min\n- \"ACME-9\": approval_pending");
+    const scheduled = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: {} }).prompt;
+    expect(scheduled).toContain("Nothing specific paged you; this is your schedule.");
+  });
+
+  it("an agent the supervisor woke reads the instructions first, fenced, above the comments", () => {
+    const prompt = buildRunPrompt({ ...base, wakeReason: "supervision", wakePayload: { supervisorInstructions: "This week's brief is in the description.\n## not a heading" } }).prompt;
+    const asks = prompt.indexOf("## The supervisor asks");
+    expect(asks).toBeGreaterThan(-1);
+    expect(asks).toBeLessThan(prompt.indexOf("\"Operator\" wrote"));
+    // Fenced: the instructions sit inside a code fence, so a heading-shaped line in them is data, not a section.
+    expect(prompt).toContain(fence("This week's brief is in the description.\n## not a heading"));
+  });
+
+  it("an ordinary wake carries no supervisor section", () => {
+    const prompt = buildRunPrompt({ ...base, wakePayload: { mutation: "create" } }).prompt;
+    expect(prompt).not.toContain("The supervisor asks");
+    expect(prompt).not.toContain("What looks stuck");
   });
 });
 

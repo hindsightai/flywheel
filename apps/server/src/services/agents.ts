@@ -3,6 +3,7 @@ import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
+  type AgentRole,
   AGENT_ROLE_HEARTBEATS,
   DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
@@ -65,6 +66,11 @@ export interface AgentServiceDeps {
    * (it needs wakes and the governance recompute), and fills the holder passed here.
    */
   approvals: ApprovalSeam;
+  /**
+   * P7: what happens after a hire commits, late-bound like the approvals (the skills service is built after this one):
+   * a supervisor hire is given the supervising skill. Failures are logged, never thrown — a hire without its skill beats no hire.
+   */
+  afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -344,7 +350,15 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */
     async hire(companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
-      return db.transaction((tx) => hireWithin(tx, companyId, input, actor));
+      const hired = await db.transaction((tx) => hireWithin(tx, companyId, input, actor));
+      if (deps.afterHire?.current) {
+        try {
+          await deps.afterHire.current(companyId, { id: hired.id, role: hired.role }, actor);
+        } catch (err) {
+          log.warn("after-hire step failed", { companyId, agentId: hired.id, role: hired.role, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return hired;
     },
 
     async get(companyId: string, id: string): Promise<Agent> {

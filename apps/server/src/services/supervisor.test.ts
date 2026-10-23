@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -8,8 +9,8 @@ beforeAll(async () => {
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
-async function scene(title = "Stuck") {
-  const company = (await createCompany(ctx)) as { id: string };
+async function scene(title = "Stuck", slug = "acme") {
+  const company = (await createCompany(ctx, { name: slug, slug })) as { id: string };
   const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
   const task = (await createTask(ctx, company.id, { title, assignee: { kind: "agent", id: agent.id } })) as { id: string };
   return { companyId: company.id, agentId: agent.id, taskId: task.id };
@@ -147,3 +148,68 @@ describe("the supervisor", () => {
     for (const row of rows) expect(Object.values(row.params).some((v) => typeof v === "string" && String(v).includes(" is "))).toBe(false);
   });
 });
+
+describe("P7: the rules page the supervisor agent", () => {
+  const page = async (companyId: string, supervisorId: string) => (await wakesFor(ctx, companyId, supervisorId)).filter((w) => w.reason === "supervision");
+
+  it("wakes the supervisor once with the Needs-you stalls the operator left alone, bounded, and leaves a company without one as P3 left it", async () => {
+    const { companyId, agentId, taskId } = await scene("Renew the domain");
+    const supervisor = (await hireAgent(ctx, companyId, { role: "supervisor" })) as { id: string };
+    const other = (await createTask(ctx, companyId, { title: "Newsletter", assignee: { kind: "agent", id: agentId } })) as { id: string };
+    const now = new Date();
+    // A stall 31 minutes old on one task; a fresh one on the other.
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "approval_pending", params: { agent: "Writer" } });
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${taskId} and resolved_at is null`);
+    // Backdating the stall must backdate the operator's own creation activity too, or the task reads as touched since the stall.
+    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id in (${taskId}, ${other.id})`);
+    await ctx.runtime.blockers.block(null, { companyId, taskId: other.id, cause: "question_pending", params: { agent: "Writer" } });
+    await ctx.runtime.supervisor.sweep(now);
+    const first = await page(companyId, supervisor.id);
+    expect(first).toHaveLength(1);
+    expect(first[0]!.payload).toMatchObject({ supervisorAgentId: supervisor.id, stalls: [{ cause: "approval_pending", stoppedForMinutes: 31 }] });
+    expect((first[0]!.payload as { stalls: Array<{ taskIdentifier: string }> }).stalls[0]!.taskIdentifier).toMatch(/-\d+$/);
+    expect(await actions(companyId)).toEqual([expect.objectContaining({ action: "paged", code: "supervisor_paged", params: expect.objectContaining({ count: 1 }) })]);
+    // Five minutes on, the second stall has aged too, but one page per quarter hour (4/h) is the bound.
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 40 * 60_000).toISOString()}::timestamptz where task_id = ${other.id} and resolved_at is null`);
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 5 * 60_000));
+    expect(await page(companyId, supervisor.id)).toHaveLength(1);
+    // Past the bound: the second stall is listed, the first is not listed twice within the hour.
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 16 * 60_000));
+    const second = await page(companyId, supervisor.id);
+    expect(second).toHaveLength(2);
+    expect((second.find((w) => w.id !== first[0]!.id)!.payload as { stalls: Array<{ cause: string }> }).stalls.map((s) => s.cause)).toEqual(["question_pending"]);
+    // The operator spoke on a stalled task: it is theirs, not paged.
+    const third = await scene("Third", "third");
+    const sup3 = (await hireAgent(ctx, third.companyId, { role: "supervisor" })) as { id: string };
+    await ctx.runtime.blockers.block(null, { companyId: third.companyId, taskId: third.taskId, cause: "approval_pending", params: { agent: "Writer" } });
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 60 * 60_000).toISOString()}::timestamptz where task_id = ${third.taskId} and resolved_at is null`);
+    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 90 * 60_000).toISOString()}::timestamptz where task_id = ${third.taskId}`);
+    await ctx.request("POST", `/api/v1/companies/${third.companyId}/tasks/${third.taskId}/comments`, { body: "I know, approving tomorrow." });
+    await ctx.runtime.supervisor.sweep(now);
+    expect(await page(third.companyId, sup3.id)).toHaveLength(0);
+    // No supervisor: nothing new.
+    const plain = await scene("Plain", "plain");
+    await ctx.runtime.blockers.block(null, { companyId: plain.companyId, taskId: plain.taskId, cause: "approval_pending", params: { agent: "Writer" } });
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 60 * 60_000).toISOString()}::timestamptz where task_id = ${plain.taskId} and resolved_at is null`);
+    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 90 * 60_000).toISOString()}::timestamptz where task_id = ${plain.taskId}`);
+    await ctx.runtime.supervisor.sweep(now);
+    expect((await actions(plain.companyId)).filter((a) => a.action === "paged")).toHaveLength(0);
+  });
+
+  it("pages for three no-progress runs in a row and marks the task as being looked at, where nothing stronger is said", async () => {
+    const { companyId, agentId, taskId } = await scene("Loops");
+    const supervisor = (await hireAgent(ctx, companyId, { role: "supervisor" })) as { id: string };
+    for (let i = 0; i < 3; i += 1) {
+      const run = await startRun(ctx, companyId, agentId, taskId);
+      await ctx.runtime.runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: null, outcome: "no_progress", effects: null, failureCode: null, failureMessage: null, result: {} });
+    }
+    await ctx.db.execute(sql`update hindsight_os.tasks set blocked_reason_code = null, blocked_reason_params = null, blocked_since = null where id = ${taskId}`);
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${taskId} and resolved_at is null`);
+    await ctx.runtime.supervisor.sweep(new Date());
+    const pages = await page(companyId, supervisor.id);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.payload).toMatchObject({ stalls: [{ cause: "unproductive_streak" }] });
+    expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_paged" });
+  });
+});
+
