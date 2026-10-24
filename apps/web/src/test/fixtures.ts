@@ -35,7 +35,7 @@ import type {
   Inbox,
   LiveRun,
   MeResponse,
-  OnboardingResult,
+  ChiefOnboardingResult,
   OrgChart,
   Overview,
   OverviewSeries,
@@ -606,14 +606,12 @@ export function harnessList(items: DetectedHarness[] = [harness(), detectedHarne
   return { items, recommended };
 }
 
-/** What Finish answers with: the CEO, the goal, the Onboarding project, and ONB-1. */
-export function onboardingResult(overrides: Partial<OnboardingResult> = {}): OnboardingResult {
+/** What Finish answers with (P10a): the Chief of Staff and the conversation she is waiting in. */
+export function onboardingResult(overrides: Partial<ChiefOnboardingResult> = {}): ChiefOnboardingResult {
   return {
     changed: true,
-    ceo: agent({ id: ids.ceo, slug: "ceo", name: "CEO", role: "ceo", title: "Chief Executive Officer", charter: "You are the CEO of Acme Video." }),
-    goal: goal({ title: "Get Acme Video running", owner: { kind: "agent", id: ids.ceo } }),
-    project: project({ key: "ONB", name: "Onboarding", summary: "", startDate: null, lead: { kind: "agent", id: ids.ceo } }),
-    task: task({ identifier: "ONB-1", title: "Getting started", projectId: ids.project, assignee: { kind: "agent", id: ids.ceo }, dueDate: null }),
+    chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
+    conversationTaskId: ids.task1,
     ...overrides,
   };
 }

@@ -12,7 +12,7 @@ const companiesRoute = (items: ReturnType<typeof company>[] = []): MockRoute => 
 beforeEach(() => window.sessionStorage.clear());
 
 describe("OnboardingWizard", () => {
-  it("walks name → connect (Claude Code already selected) → review → the first task", async () => {
+  it("walks name → connect (Claude Code already selected) → review → the company", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       companiesRoute(),
@@ -38,7 +38,7 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText("Hired now, on Claude Code")).toBeInTheDocument();
     expect(screen.getByText("Get Acme Video running")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ONB-1"));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/overview"));
     expect(calls.find((c) => c.url.endsWith("/onboarding"))?.body).toEqual({ harness: { kind: "claude_local" } });
   });
 

@@ -524,11 +524,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
   const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
   /**
-   * P7: a supervisor hire is given the supervising skill. `install` is the call that both installs the catalogue
-   * entry (idempotent) and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.
+   * P7: a supervisor hire is given the supervising skill; P10a: so is the Chief of Staff, who runs the company the same
+   * way. `install` is the call that both installs the catalogue entry (idempotent) and sets its agents; `putAgents`
+   * would drop every other holder, so the current holders ride along.
    */
   afterHireRef.current = async (companyId, agent, actor) => {
-    if (agent.role !== "supervisor") return;
+    if (agent.role !== "supervisor" && agent.role !== "chief_of_staff") return;
     const slug = "supervising-the-company";
     const have = (await skillsService.list(companyId, null)).find((skill) => skill.slug === slug);
     const current = have ? (await skillsService.get(companyId, have.id, null)).agentIds : [];
@@ -564,7 +565,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const overview = createOverviewService({ db: deps.db, inbox, runs, costs, approvals, budgets });
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
-  const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, goals, projects, tasks, registry });
+  // P10a: Finish hires the Chief of Staff and opens her conversation; the after-hire step gives her the supervising skill.
+  const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, tasks, orientation, registry, afterHire: afterHireRef });
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService, orientation }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;

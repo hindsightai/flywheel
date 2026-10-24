@@ -75,13 +75,10 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   if (chosen.status !== "ready") {
     throw new Error(`${chosen.label ?? picked.harness} is ${chosen.status === "needs_login" ? "not signed in" : "installed, but did not answer the sign-in check"}. Run \`hindsight-os doctor\` for the one thing it needs.`);
   }
-  const result = (await deps.api("POST", `/api/v1/companies/${company.id}/onboarding`, {
-    harness: { kind: picked.harness },
-    // Blank means "CEO", which is what the server would have used anyway; the flag exists only to override it.
-    ceoName: picked.ceoName === "CEO" ? "" : picked.ceoName,
-  })) as { task: { identifier: string }; ceo: { name: string } };
-  deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(result.ceo.name)} on ${pc.cyan(picked.harness)}; first task ${pc.cyan(result.task.identifier)}.`);
-  const url = `${webUrl}/c/${company.slug}/tasks/${result.task.identifier}`;
+  // P10a: Finish hires the Chief of Staff and opens her conversation; the server no longer takes a name.
+  const result = (await deps.api("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: picked.harness } })) as { chief: { name: string } };
+  deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(result.chief.name)} on ${pc.cyan(picked.harness)}.`);
+  const url = `${webUrl}/c/${company.slug}/overview`;
   if (o.browser === false) deps.say(`Ready at ${pc.cyan(url)}`);
   else if (await deps.openBrowser(url)) deps.say(`Opened ${pc.cyan(url)}`);
   else deps.say(`Open ${pc.cyan(url)}`);

@@ -312,8 +312,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Passed in rather than written by a follow-up update, because the task and the stamp have to land in one
    * transaction: a task that exists without saying which routine made it would show up in a list that was
    * filtering routine output out, which is the one thing the stamp exists to prevent.
+   *
+   * `extra.silentAssign` skips only the `assigned` wake: P10a's onboarding assigns the Chief of Staff her conversation
+   * with the Boss, and the Boss speaks first (plan D1). The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string } = {}): Promise<Task> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean } = {}): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
@@ -344,7 +347,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
     });
-    if (input.assignee?.kind === "agent" && !isClosed(input.status)) {
+    if (input.assignee?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
       await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
     }
     log.info("task created", { companyId, taskId: inserted.id, identifier: inserted.identifier });

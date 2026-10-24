@@ -9,8 +9,8 @@ export function finishOnboarding(companyId: string, body: OnboardingRequest): Pr
 }
 
 /**
- * Finish: one call that hires the CEO, opens the first task, and assigns it. Idempotent per company, so a second click
- * answers with the same records. Everything in the company changes, and so does the company list.
+ * Finish: one call that hires the Chief of Staff and opens her conversation with the Boss (P10a). Idempotent per
+ * company, so a second click answers with the same records. Everything in the company changes, and so does the company list.
  */
 export function useFinishOnboarding(companyId: string) {
   const queryClient = useQueryClient();

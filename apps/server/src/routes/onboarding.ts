@@ -10,7 +10,7 @@ const route = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/onboarding",
   tags: ["Onboarding"],
-  summary: "Finish onboarding: hire the CEO, create the goal, the Onboarding project, and the first task. Idempotent per company.",
+  summary: "Finish onboarding: hire the Chief of Staff and open her conversation with the Boss. Idempotent per company.",
   request: {
     params: CompanyIdParam,
     // Not required: onboarding runs on defaults, so an empty POST is the whole call. The wizard sends what it connected.

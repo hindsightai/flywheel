@@ -18,14 +18,14 @@ test("resolveTestDrive fails clearly with no harness and no explicit choice", ()
   assert.throws(() => resolveTestDrive({ companyName: undefined, ceoName: undefined, harness: undefined, dataDir: undefined }, { recommended: null }), /No coding agent/);
 });
 
-test("runTestDrive onboards with defaults, creates the company and the first task through the API, and opens the task", async () => {
+test("runTestDrive onboards with defaults, creates the company and its Chief of Staff through the API, and opens the company", async () => {
   const calls: string[] = [];
   const api = async (method: string, path: string, body?: unknown) => {
     calls.push(`${method} ${path}`);
     if (path === "/api/v1/companies" && method === "GET") return { items: [] };
     if (path === "/api/v1/companies") return { id: "c1", slug: "test-company", name: (body as { name: string }).name };
     if (path === "/api/v1/instance/harnesses?companyId=c1") return { items: [{ kind: "fake", status: "ready", adapter: true }], recommended: "fake" };
-    if (path === "/api/v1/companies/c1/onboarding") return { changed: true, task: { identifier: "ONB-1" }, ceo: { name: "CEO" } };
+    if (path === "/api/v1/companies/c1/onboarding") return { changed: true, chief: { name: "Chief" }, conversationTaskId: "t1" };
     throw new Error(`unexpected ${method} ${path}`);
   };
   const opened: string[] = [];
@@ -43,7 +43,7 @@ test("runTestDrive onboards with defaults, creates the company and the first tas
     },
   );
   assert.deepEqual(calls, ["GET /api/v1/companies", "POST /api/v1/companies", "GET /api/v1/instance/harnesses?companyId=c1", "POST /api/v1/companies/c1/onboarding"]);
-  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company/tasks/ONB-1"]);
+  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company/overview"]);
 });
 
 test("runTestDrive reuses the company a repeated run already made and opens it", async () => {

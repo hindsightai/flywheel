@@ -65,10 +65,11 @@ export function OnboardingWizard() {
     finish.mutate(
       { harness: { kind: selection.kind } },
       {
-        onSuccess: (result) => {
+        onSuccess: () => {
           rememberLastCompany(company.slug);
           clearDraft();
-          router.push(`/c/${company.slug}/tasks/${result.task.identifier}`);
+          // P10a: the company starts with its Chief of Staff; the landing becomes her conversation when the home page carries it.
+          router.push(`/c/${company.slug}/overview`);
         },
       },
     );

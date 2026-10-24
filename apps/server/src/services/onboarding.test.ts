@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests } from "@hindsight-os/db";
-import { createCompany } from "../test/fixtures";
+import { agentApiKeys, companyOnboarding } from "@hindsight-os/db";
+import { createCompany, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -16,88 +16,120 @@ afterAll(() => ctx.close());
 
 /** The operator's Finish, as the wizard and `test-drive` send it: no body at all. */
 const onboard = (body?: Record<string, unknown>) => ctx.request("POST", `/api/v1/companies/${companyId}/onboarding`, body);
-const thread = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/thread`)).json()) as { items: { type: string; comment?: { body: string; author: { kind: string; id: string } }; activity?: { kind: string } }[] };
+const items = async (path: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}${path}`)).json()) as { items: Record<string, unknown>[] }).items;
+const thread = async (taskId: string) =>
+  (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/thread`)).json()) as {
+    items: { type: string; comment?: { body: string; author: { kind: string; id: string } }; activity?: { kind: string } }[];
+  };
 
 describe("POST /companies/{id}/onboarding", () => {
-  it("asks for nothing: an empty request hires the CEO, creates the goal, the Onboarding project and the first task, and greets", async () => {
-    const res = await onboard();
+  it("hires a Chief of Staff, opens her conversation, posts the greeting, and creates no CEO, goal, project or task of work", async () => {
+    const res = await onboard({ harness: { kind: "fake" } });
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.changed).toBe(true);
-    // No name to invent, no harness to pick: the CEO is called CEO and lands on what the instance recommends.
-    expect(body.ceo).toMatchObject({ name: "CEO", role: "ceo", title: "Chief Executive Officer", status: "active", harness: { kind: "fake" } });
-    expect(body.ceo.charter).toContain("# You are CEO, the CEO of Acme Video");
-    expect(body.ceo.charter).toContain("Short videos.");
-    expect(body.goal).toMatchObject({ title: "Get Acme Video running", status: "active" });
-    expect(body.project).toMatchObject({ name: "Onboarding", key: "ONB", status: "active", goalId: body.goal.id });
-    expect(body.task).toMatchObject({
-      title: "Getting started",
-      status: "todo",
-      identifier: "ONB-1",
-      projectId: body.project.id,
-      goalId: body.goal.id,
-      assignee: { kind: "agent", id: body.ceo.id },
-    });
-    expect(body.task.description).toContain("This is the first task in Acme Video");
-    const items = (await thread(body.task.id)).items;
-    const comments = items.filter((i) => i.type === "comment");
-    expect(comments).toHaveLength(1);
-    expect(comments[0]?.comment).toMatchObject({ author: { kind: "agent", id: body.ceo.id } });
-    expect(comments[0]?.comment?.body).toContain("I'm CEO, the CEO of Acme Video");
-    expect(items.filter((i) => i.type === "activity").map((i) => i.activity?.kind)).toEqual(["created"]);
+    expect(body.chief).toMatchObject({ name: "Chief", role: "chief_of_staff", title: "Chief of Staff", status: "active", reportsToAgentId: null, harness: { kind: "fake" } });
+    expect(body.chief.charter).toContain("# Chief of Staff of Acme Video");
+    // The 201 carries her standing key, this once, as a hire's 201 does.
+    expect(typeof body.chief.apiKey.token).toBe("string");
+    expect(body.chief.apiKey.token).toMatch(/^hos_ak_/);
+    // D11: no timer during the orientation; the role's heartbeat is turned on when the team is approved.
+    expect(body.chief.heartbeat).toMatchObject({ intervalSec: 0, enabled: true });
+    // Her own preset, the way a supervisor hire gets its own.
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${body.chief.id}/trust`)).json()).toMatchObject({ preset: "chief_of_staff" });
+
+    // The company is her and the conversation, nothing else.
+    expect((await items("/agents")).map((a) => a.role)).toEqual(["chief_of_staff"]);
+    expect(await items("/goals")).toHaveLength(0);
+    expect(await items("/projects")).toHaveLength(0);
+    const tasks = await items("/tasks");
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ id: body.conversationTaskId, title: "Chief of Staff", status: "in_review", projectId: null, goalId: null, assignee: { kind: "agent", id: body.chief.id } });
+
+    // Her greeting, three paragraphs as three comments, in order, and the thread's `created` row beside them.
+    const { items: threadItems } = await thread(body.conversationTaskId);
+    const comments = threadItems.filter((i) => i.type === "comment");
+    expect(comments).toHaveLength(3);
+    expect(comments[0]?.comment?.body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
+    expect(comments[2]?.comment?.body).toContain("Use LinkedIn to advance my career");
+    for (const c of comments) expect(c.comment?.author).toEqual({ kind: "agent", id: body.chief.id });
+    expect(threadItems.filter((i) => i.type === "activity").map((i) => i.activity?.kind)).toEqual(["created"]);
+
+    // D1: the Boss speaks first, so nothing woke her.
+    expect(await wakesFor(ctx, companyId, body.chief.id)).toHaveLength(0);
+    // The orientation starts at `objective`, on her and the conversation.
+    expect(await ctx.services.orientation.find(companyId)).toMatchObject({ stage: "objective", chiefAgentId: body.chief.id, conversationTaskId: body.conversationTaskId });
+    // And the conversation is hers with the operator, waiting on them.
+    const [row] = await ctx.db.select().from(companyOnboarding).where(eq(companyOnboarding.companyId, companyId));
+    expect(row).toMatchObject({ chiefAgentId: body.chief.id, conversationTaskId: body.conversationTaskId, ceoAgentId: null, goalId: null, projectId: null, taskId: null, harnessKind: "fake" });
   });
 
-  it("leaves the CEO already working: the assignment enqueues the wake a run starts from", async () => {
-    const body = await (await onboard()).json();
-    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, body.ceo.id));
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toMatchObject({ reason: "assigned", status: "pending", taskId: body.task.id });
-    // Nothing for the operator to trigger: the scheduler's next tick turns that wake into a run on the first task.
-    await ctx.runtime.tick();
-    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
-    expect(runs.items).toHaveLength(1);
-    expect(runs.items[0]).toMatchObject({ agentId: body.ceo.id, taskId: body.task.id });
+  it("asks for nothing: an empty request lands the Chief on the harness the instance recommends", async () => {
+    const res = await onboard();
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.chief).toMatchObject({ name: "Chief", harness: { kind: "fake" } });
+    const keys = await ctx.db.select().from(agentApiKeys).where(eq(agentApiKeys.agentId, body.chief.id));
+    expect(keys).toHaveLength(1);
   });
 
-  it("uses the harness the wizard connected and a name when it is given one", async () => {
-    const body = await (await onboard({ harness: { kind: "fake", model: "fast" }, ceoName: "Ada" })).json();
-    expect(body.ceo).toMatchObject({ name: "Ada", title: "Chief Executive Officer", harness: { kind: "fake", config: { model: "fast" } } });
-    expect(body.ceo.charter).toContain("# You are Ada, the CEO of Acme Video");
-    expect((await thread(body.task.id)).items.find((i) => i.type === "comment")?.comment?.body).toContain("I'm Ada, the CEO of Acme Video");
+  it("uses the model the wizard connected", async () => {
+    const body = await (await onboard({ harness: { kind: "fake", model: "fast" } })).json();
+    expect(body.chief.harness).toMatchObject({ kind: "fake", config: { model: "fast" } });
   });
 
-  it("is idempotent: a second Finish returns the same ids with changed=false and creates nothing", async () => {
+  it("repeats idempotently: a second Finish is 200 with the same ids, no key, and nothing new", async () => {
     const first = await (await onboard()).json();
-    const res = await onboard({ ceoName: "Someone Else" });
+    const res = await onboard();
     expect(res.status).toBe(200);
     const second = await res.json();
     expect(second.changed).toBe(false);
-    expect(second.ceo.id).toBe(first.ceo.id);
-    expect(second.ceo.name).toBe("CEO");
-    expect(second.goal.id).toBe(first.goal.id);
-    expect(second.project.id).toBe(first.project.id);
-    expect(second.task.id).toBe(first.task.id);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items).toHaveLength(1);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items).toHaveLength(1);
-    expect((await thread(first.task.id)).items.filter((i) => i.type === "comment")).toHaveLength(1);
+    expect(second.chief.id).toBe(first.chief.id);
+    expect(second.chief.apiKey).toBeUndefined();
+    expect(second.conversationTaskId).toBe(first.conversationTaskId);
+    expect(second.ceo).toBeUndefined();
+    expect(await items("/agents")).toHaveLength(1);
+    expect(await items("/tasks")).toHaveLength(1);
+    expect((await thread(first.conversationTaskId)).items.filter((i) => i.type === "comment")).toHaveLength(3);
   });
 
   it("two Finish clicks at once onboard the company once", async () => {
     const [a, b] = await Promise.all([onboard(), onboard()]);
     const bodies = await Promise.all([a.json(), b.json()]);
     expect(bodies.map((x: { changed: boolean }) => x.changed).sort()).toEqual([false, true]);
-    expect(new Set(bodies.map((x: { ceo: { id: string } }) => x.ceo.id)).size).toBe(1);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items).toHaveLength(1);
+    expect(new Set(bodies.map((x: { chief: { id: string } }) => x.chief.id)).size).toBe(1);
+    expect(await items("/agents")).toHaveLength(1);
   });
 
-  it("keeps the API key issued at hire out of the response", async () => {
+  it("grants the Chief the supervising skill, as a supervisor hire is granted it", async () => {
+    const body = await (await onboard()).json();
+    const skills = await items(`/agents/${body.chief.id}/skills`);
+    expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
+  });
+
+  it("a comment from the operator on the conversation wakes the Chief with reason commented", async () => {
+    const body = await (await onboard()).json();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${body.conversationTaskId}/comments`, { body: "Use LinkedIn to advance my career" });
+    expect(res.status).toBe(201);
+    const wakes = await wakesFor(ctx, companyId, body.chief.id);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ reason: "commented", taskId: body.conversationTaskId });
+  });
+
+  /** D8: a company onboarded before P10a has a CEO, a goal, the Onboarding project and ONB-1; its repeat still answers with them. */
+  it("repeats a company onboarded before the Chief with what it was given then", async () => {
+    const ceo = (await hireAgent(ctx, companyId, { role: "ceo", name: "CEO" })) as { id: string };
+    const goal = (await createGoal(ctx, companyId, { title: "Get Acme Video running", owner: { kind: "agent", id: ceo.id } })) as { id: string };
+    const project = (await createProject(ctx, companyId, { key: "ONB", name: "Onboarding", goalId: goal.id })) as { id: string };
+    const task = (await createTask(ctx, companyId, { title: "Getting started", status: "todo", projectId: project.id, assignee: { kind: "agent", id: ceo.id } })) as { id: string };
+    await ctx.db.insert(companyOnboarding).values({ companyId, ceoAgentId: ceo.id, goalId: goal.id, projectId: project.id, taskId: task.id, harnessKind: "fake" });
     const res = await onboard();
-    const text = await res.text();
-    expect(text).not.toContain("apiKey");
-    expect(text).not.toContain("hos_ak_");
-    const body = JSON.parse(text);
-    const keys = await ctx.db.select().from(agentApiKeys).where(eq(agentApiKeys.agentId, body.ceo.id));
-    expect(keys).toHaveLength(1);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ changed: false, ceo: { id: ceo.id }, goal: { id: goal.id }, project: { id: project.id }, task: { id: task.id } });
+    expect(body.chief).toBeUndefined();
+    // Nothing was hired for it.
+    expect((await items("/agents")).map((a) => a.role)).toEqual(["ceo"]);
   });
 
   it("rejects a harness no adapter on this instance can run, and an unknown company is 404", async () => {
@@ -105,7 +137,8 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error.details.fields[0].path).toBe("harness.kind");
     // Nothing was created by the rejected call.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items).toHaveLength(0);
+    expect(await items("/agents")).toHaveLength(0);
+    expect(await ctx.services.orientation.find(companyId)).toBeNull();
     expect((await ctx.request("POST", `/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50/onboarding`)).status).toBe(404);
   });
 });
