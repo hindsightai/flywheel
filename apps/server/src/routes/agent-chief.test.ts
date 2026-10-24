@@ -58,17 +58,24 @@ async function aChiefWithFindings() {
 }
 
 
-/** What the Boss answered when she asked, which is where the project's name and the research task's title come from. */
+/** The first thing the Boss says, which is his objective and so the project's name and the research task's title. */
+const BOSS_OBJECTIVE = "Create a YouTube channel to make money";
+/** What he answered when she asked him for the detail. It is not the objective, and must not name anything. */
 const BOSS_ANSWER = "Trail running videos for runners training for their first ultra.";
 
 /** The sentence she says at the handoff, pinned here: the Boss hears the same words every time. */
 const HANDOFF_LINE =
   "That's your objective, Boss. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it. I'll post what I find as I find it.";
 
-/** A chief company at `details`: she asked what the Boss wants (her question moves the stage), and he answered. */
+/**
+ * A chief company at `details`, in the order a real conversation runs: the Boss says what he wants, she asks what
+ * it is about (her question is what moves the stage), and he answers. Both of his messages are on the thread, which
+ * is the whole point — the project is named after the first, never the last.
+ */
 async function aChiefAtDetails() {
   const base = await aChiefCompany(ctx);
   const comment = (body: string, token?: string) => ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body }, token ? asAgent(token) : undefined);
+  expect((await comment(BOSS_OBJECTIVE)).status).toBe(201);
   expect((await comment("What is the channel about, Boss, and who is it for?", base.token)).status).toBe(201);
   expect((await comment(BOSS_ANSWER)).status).toBe(201);
   expect(await ctx.services.orientation.find(base.company.id)).toMatchObject({ stage: "details" });
@@ -90,14 +97,16 @@ describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as DecompositionStarted;
 
-    // The project is the objective in the Boss's own words, hers to lead, with a letter key derived from them.
-    expect(body.project).toMatchObject({ name: BOSS_ANSWER, status: "active", lead: { kind: "agent", id: chief.id }, goalId: null, keyResultId: null });
+    // The project is the objective in the Boss's own words — the FIRST thing he said, not the discovery he answered
+    // afterwards — hers to lead, with a letter key derived from them.
+    expect(body.project).toMatchObject({ name: BOSS_OBJECTIVE, status: "active", lead: { kind: "agent", id: chief.id }, goalId: null, keyResultId: null });
+    expect(body.project.name).not.toContain("Trail running");
     expect(body.project.key).toMatch(/^[A-Z]{2,6}$/);
 
     // Two tasks of her own, both in that project, the research first and the drafting behind it, each with its
     // deliverable and the tool that hands it over in the description.
     expect(body.tasks).toHaveLength(2);
-    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what it takes to ${BOSS_ANSWER}`, "Draft the objective tree"]);
+    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what it takes to ${BOSS_OBJECTIVE}`, "Draft the objective tree"]);
     for (const task of body.tasks) expect(task).toMatchObject({ projectId: body.project.id, assignee: { kind: "agent", id: chief.id }, status: "todo" });
     expect(body.tasks[0]?.description).toBe("Record each fact with `record_fact` and each guess with `record_assumption`.");
     expect(body.tasks[1]?.description).toBe("Draft the objective tree with `draft_okr_tree`; every key result needs a basis.");

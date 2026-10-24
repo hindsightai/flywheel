@@ -195,8 +195,11 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     const { project, tasks } = await deps.db.transaction(async (tx) => {
       const company = await lockCompany(tx, p.companyId);
       if (!company) throw new NotFoundError("Company not found", { companyId: p.companyId });
-      const latest = (await listCommentsForTask(tx, p.companyId, orientation.conversationTaskId)).filter((comment) => comment.authorKind === "user").at(-1);
-      const objective = objectiveWords(company.name, latest?.body ?? null);
+      // His **first** message, not his latest: the first thing the Boss says on this conversation is his objective,
+      // and everything after it is the discovery he answered. Naming the project from the latest message called it
+      // after "Starting from scratch, nothing exists yet" in the first walk — his answer, not the thing he wants.
+      const said = (await listCommentsForTask(tx, p.companyId, orientation.conversationTaskId)).filter((comment) => comment.authorKind === "user");
+      const objective = objectiveWords(company.name, said[0]?.body ?? null);
       const taken = new Set((await listProjects(tx, p.companyId)).map((row) => row.key));
       const opened = await deps.projects.createWithin(tx, p.companyId, {
         key: deriveProjectKey(objective, taken, company.taskKey),
