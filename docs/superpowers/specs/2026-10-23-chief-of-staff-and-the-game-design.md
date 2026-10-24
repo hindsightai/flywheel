@@ -6,6 +6,8 @@
 
 The product today drops a new person into the machinery: a wizard that asks only for a name, then a task page whose first card is an instruction block written to the CEO, then a wait with no signal, then two multiple-choice questions recovering what the person already knew, then three approval cards whose headline is a role template and whose actual reasoning is folded under "Details", then agents whose charters never receive the mission the CEO argued for. The supervisor, the one thing meant to watch over all of this, is a settings page that says "This company has no supervisor".
 
+**The differentiator.** Hotsauce is not a place where you assign tasks to agents. You set objectives, and the Chief of Staff drives them: she turns each objective into key results, builds the team that owns those numbers, watches the numbers move, acts within her limits when they stall, and comes back to the Boss only for decisions a boss should make. Everything in this spec serves that one idea, and the orientation exists to teach it in the first five minutes.
+
 The fix is a frame, not a set of screens. The person is **the Boss**. Their single counterpart is **the Chief of Staff**, an agent that introduces itself, runs an orientation, proposes the first team and what it will own, hires against an agreed objective, watches the company, and reports back in one voice. The task board, inbox, agents and audit pages remain as the back office you can walk into; the Chief of Staff is the front door. The whole thing should feel like a business game where the numbers are real.
 
 ## The cast
