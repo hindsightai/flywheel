@@ -1,6 +1,6 @@
 import { newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, ChiefState, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefCompany, asAgent, wakesFor } from "../test/fixtures";
+import { aChiefCompany, asAgent, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -10,12 +10,9 @@ beforeAll(async () => {
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-/** The Chief, with the one claim asking a person for something needs. It is per agent, exactly as `request_credential`'s is. */
+/** P10b: the Chief carries `tools:request` in her preset — asking the Boss to connect an account is her job. */
 async function aChiefWhoMayAsk() {
-  const base = await aChiefCompany(ctx);
-  const patch = await ctx.request("PATCH", `/api/v1/companies/${base.company.id}/agents/${base.chief.id}/trust`, { extraClaims: ["tools:request"] });
-  if (patch.status !== 200) throw new Error(`trust patch answered ${patch.status}: ${await patch.text()}`);
-  return base;
+  return aChiefCompany(ctx);
 }
 
 const STUDIO = { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured", origins: ["https://studio.youtube.com"] };
@@ -96,9 +93,10 @@ describe("the Chief asks for an account", () => {
     expect(((await (await view(company.id)).json()) as AccessRequestView).items).toHaveLength(1);
   });
 
-  it("needs the claim that puts a question in the operator's inbox", async () => {
-    const { token } = await aChiefCompany(ctx);
-    expect((await ask(token)).status).toBe(403);
+  it("is gated on the claim that puts a question in the operator's inbox, which an ordinary hire does not carry", async () => {
+    const { company } = await aChiefCompany(ctx);
+    const hire = (await hireAgent(ctx, company.id, { role: "general" })) as { apiKey: { token: string } };
+    expect((await ask(hire.apiKey.token)).status).toBe(403);
   });
 
   it("refuses an origin that is not a url, before any row is written", async () => {
