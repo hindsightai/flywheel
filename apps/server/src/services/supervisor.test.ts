@@ -214,6 +214,34 @@ describe("P7: the rules page the supervisor agent", () => {
     expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_paged" });
   });
 
+  it("never pages the Chief about her own conversation with the Boss or her own findings; a hire's real stall still pages her", async () => {
+    const company = (await createCompany(ctx, { name: "Peak Trail Media", slug: "peak" })) as { id: string };
+    const onboarded = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: "fake" } })).json()) as { chief: { id: string }; conversationTaskId: string };
+    const now = new Date();
+    // A stall half an hour old that the operator has not touched since.
+    const stale = async (taskId: string, cause: Parameters<typeof ctx.runtime.blockers.block>[1]["cause"]) => {
+      await ctx.runtime.blockers.block(null, { companyId: company.id, taskId, cause, params: { agent: "Chief" } });
+      await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${taskId} and resolved_at is null`);
+      await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${taskId}`);
+    };
+    // Her open question to the Boss, on her conversation: it waits on a person, not on her.
+    await stale(onboarded.conversationTaskId, "awaiting_reply");
+    // A hire's task carrying a finding she wrote herself: her own sentence is not something to page her about.
+    const hire = (await hireAgent(ctx, company.id, { role: "engineer", name: "Reel" })) as { id: string };
+    const found = (await createTask(ctx, company.id, { title: "Own the publishing cadence", assignee: { kind: "agent", id: hire.id } })) as { id: string };
+    await stale(found.id, "supervisor_finding");
+    await ctx.runtime.supervisor.sweep(now);
+    expect(await page(company.id, onboarded.chief.id)).toHaveLength(0);
+    expect((await actions(company.id)).filter((a) => a.action === "paged")).toHaveLength(0);
+    // The hire's own stall is hers to look at, and the page lists only that.
+    const stuck = (await createTask(ctx, company.id, { title: "Thumbnails", assignee: { kind: "agent", id: hire.id } })) as { id: string };
+    await stale(stuck.id, "question_pending");
+    await ctx.runtime.supervisor.sweep(now);
+    const pages = await page(company.id, onboarded.chief.id);
+    expect(pages).toHaveLength(1);
+    expect((pages[0]!.payload as { stalls: Array<{ cause: string }> }).stalls.map((s) => s.cause)).toEqual(["question_pending"]);
+  });
+
   it("pages an active Chief of Staff the same way it pages a supervisor (D6: the role, not the preset)", async () => {
     const { companyId, agentId, taskId } = await scene("Loops", "chief");
     const chief = (await hireAgent(ctx, companyId, { role: "chief_of_staff" })) as { id: string };

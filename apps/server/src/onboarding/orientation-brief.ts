@@ -70,6 +70,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: the team is approved and charters are going out with the missions the Boss read.",
         `Say, in these words: "${APPROVED_LINE(deliverable ?? GENERIC_DELIVERABLE)}"${deliverable ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
         "Do not propose anything new.",
+        "If the Boss has not replied since your last message, do not post again: end the run without a wake.",
       ].join(" ");
     }
     case "complete":

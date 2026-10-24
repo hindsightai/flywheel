@@ -46,6 +46,16 @@ export async function upsertPolicy(db: Executor, row: NewPolicyRow & { isActive:
   return upserted;
 }
 
+/** The same row, written only where (company, scope, window) has none yet: null means one was already there and it was left as it was. */
+export async function insertPolicyIfAbsent(db: Executor, row: NewPolicyRow & { isActive: boolean }): Promise<PolicyRow | null> {
+  const [inserted] = await db
+    .insert(budgetPolicies)
+    .values(row)
+    .onConflictDoNothing({ target: [budgetPolicies.companyId, budgetPolicies.scopeKind, budgetPolicies.scopeId, budgetPolicies.windowKind] })
+    .returning();
+  return inserted ?? null;
+}
+
 export async function findPolicy(db: Executor, companyId: string, id: string): Promise<PolicyRow | null> {
   const [row] = await db
     .select()

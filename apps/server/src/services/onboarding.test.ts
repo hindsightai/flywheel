@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, companyOnboarding } from "@hindsight-os/db";
+import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
 import { createCompany, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -105,6 +106,29 @@ describe("POST /companies/{id}/onboarding", () => {
     const body = await (await onboard()).json();
     const skills = await items(`/agents/${body.chief.id}/skills`);
     expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
+  });
+
+  /** The Manager level: every company starts with a small monthly budget and a hard stop, so a Boss who steps away comes back to a bill with a ceiling. */
+  it("gives the company a $25 monthly budget with a hard stop, once, and the overview's HUD reads it", async () => {
+    const policies = async () => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as Record<string, unknown>[]);
+    expect(await policies()).toHaveLength(0);
+    expect((await onboard()).status).toBe(201);
+    const after = await policies();
+    expect(after).toHaveLength(1);
+    expect(MANAGER_MONTHLY_BUDGET_CENTS).toBe(2500);
+    expect(after[0]).toMatchObject({ scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: 2500, warnPercent: 80, hardStopEnabled: true, unpricedUsagePolicy: "block", isActive: true });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).budgetMonthCents).toBe(2500);
+    // A repeat Finish writes no second one.
+    expect((await onboard()).status).toBe(200);
+    expect(await policies()).toHaveLength(1);
+  });
+
+  it("leaves a monthly budget the Boss set before Finish exactly as they set it", async () => {
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/budgets`, { scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: 50_000, hardStopEnabled: false })).status).toBe(200);
+    expect((await onboard()).status).toBe(201);
+    const policies = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as Record<string, unknown>[];
+    expect(policies).toHaveLength(1);
+    expect(policies[0]).toMatchObject({ amountCents: 50_000, hardStopEnabled: false });
   });
 
   it("a comment from the operator on the conversation wakes the Chief with reason commented", async () => {

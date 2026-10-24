@@ -166,6 +166,15 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       for (const row of await policies.listCovering(db, run.companyId, { agentId: run.agentId, projectId })) await evaluate(row, new Date());
     },
 
+    /**
+     * A policy written inside the caller's transaction, and only where the scope has none for that window: onboarding
+     * gives every new company its starting monthly budget this way, and a repeat or a budget the Boss already set is
+     * left alone (null). The company's existence is the caller's to have checked; onboarding holds its row locked.
+     */
+    async createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<policies.PolicyRow | null> {
+      return policies.insertPolicyIfAbsent(tx, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
+    },
+
     async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });

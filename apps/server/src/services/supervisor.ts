@@ -41,6 +41,9 @@ export interface SupervisorServiceDeps {
 
 /** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
 export const UNPRODUCTIVE_RUNS = 3;
+/** The Needs-you codes that page a supervisor: all of them but its own finding, which it wrote and cannot be asked to fix. */
+const PAGED_NEEDS_YOU_CODES: BlockedReasonCode[] = NEEDS_YOU_CODES.filter((code) => code !== "supervisor_finding");
+
 /** A supervision wake carries at most this many stalls; the company view has the rest. */
 export const PAGE_STALLS = 20;
 /** A live run silent this long is worth a look. */
@@ -181,6 +184,11 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
      * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
      * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
      * twice in an hour. A company with no supervisor is left exactly as P3 left it.
+     *
+     * Two things are never a stall here, because the supervisor cannot fix either and paging it about them is a loop:
+     * a conversation task (P10a: the Chief's open question to the Boss waits on a person, not on her), and a
+     * `supervisor_finding`, which is the supervisor's own sentence. The first real Chief was paged twice in an hour
+     * about findings she had written herself, and each page was another run.
      */
     async pageSupervisors(now = new Date()): Promise<number> {
       const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), inArray(agents.role, [...SUPERVISING_ROLES])));
@@ -198,7 +206,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number; needsYou: boolean }> = [];
         const threshold = new Date(now.getTime() - limits.pageAfterMinutes * 60_000);
         // Needs-you stalls the operator has left alone.
-        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES]), lt(taskBlockers.since, threshold))).limit(100);
+        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, PAGED_NEEDS_YOU_CODES), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
           if (Number(touched?.n ?? 0) > 0) continue;
@@ -209,7 +217,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
           .select({ taskId: runs.taskId, identifier: tasks.identifier, outcomes: sql<string[]>`(array_agg(${runs.outcome} order by ${runs.createdAt} desc))[1:${UNPRODUCTIVE_RUNS}]` })
           .from(runs)
           .innerJoin(tasks, eq(tasks.id, runs.taskId))
-          .where(and(eq(runs.companyId, companyId), inArray(runs.status, ["completed", "failed"]), inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"])))
+          .where(and(eq(runs.companyId, companyId), inArray(runs.status, ["completed", "failed"]), inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"]), isNull(tasks.conversationAgentId)))
           .groupBy(runs.taskId, tasks.identifier);
         for (const row of streaks) {
           if (!row.taskId || row.outcomes.length < UNPRODUCTIVE_RUNS || !row.outcomes.every((o) => o === "no_progress")) continue;
