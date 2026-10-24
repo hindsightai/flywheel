@@ -712,6 +712,13 @@ The Boss rejected the shipped home twice. First: a transcript with chips inside 
 - **G2:** product tokens and shell, both themes, the stage holds its height, speech (typewriter on newly arrived lines, live run streams into the same line), moods, product controls, no HUD, no boards on the Chief view.
 - **G3:** the onboarding process view with the stepper and the boards as steps; key results on the goal detail page; the home chooses process or Chief view by orientation stage; the wizard's Finish lands on the process. Tests, lint, the gate, a live walk in both themes on a fresh company (every agent of the walk company paused afterwards; the cost guards are merged), the plan's findings updated.
 
+**Second walk, 2026-10-24 ("Ridge Line Films", Claude Code, light and dark).** Wizard (Company / Chief of Staff / Runs on) → the onboarding process: stepper at 1 of 4, the drawn Chief on stage with her greeting and the two starters, nothing else on the page → the YouTube starter → "Chief is speaking…" → her lines typed out, the Objective step ticked, Key results lit, and the draft board appearing under the stage only once it existed → *That's right, Chief* → Team lit, her explanation, a `video_production` template team of four with real names (Marcus Hale, Dana Okafor, Priya Raman, Leo Whitfield), the agreed objective folded into one line above the proposal → *Approve the team* → the home switched to the Chief view: the four portraits on the strip, her grin, the approval run speaking. Both themes render on the product tokens. The company's $25 monthly hard-stop budget and the Chief's twelve-run / $5 daily caps were in place from hire. Three runs, 54 cents; every agent paused at the end of the walk.
+
+Open from this walk:
+- A wheel scroll over the log scrolls the log, never the page, so a Boss who wants the board below must scroll beside the stage. Consider letting the page take the wheel once the log is at its end.
+- The gold glow behind the Chief is the one survivor of the night palette (canvas paint); drop it or derive it from `--primary`.
+- Only the newest Chief line types out; two lines landing in one poll show the earlier one whole.
+
 ## What P10b–P10d pick up
 
 - **P10b**: `key_result_progress` (value, source, note, recorded_at), `hos_report_key_result`, the scoreboard card pinned above the conversation, the three HUD meters, the Monday review message and inbox card, the `teams` table and `agents.team_id`, a `BROWSER` tool for the Channel Analyst's research.
