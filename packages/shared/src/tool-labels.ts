@@ -54,7 +54,7 @@ const COMPANY: Record<string, string> = {
   force_release: "Force-released a task",
   raise_budget: "Raised a budget",
   record_finding: "Recorded a finding",
-  draft_okr: "Put an objective and key results on the desk",
+  draft_okr_tree: "Put the objective tree on the desk",
   mark_okr_agreed: "Marked the objective agreed",
   propose_team: "Proposed a team",
   record_fact: "Recorded a fact",

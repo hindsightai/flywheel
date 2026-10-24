@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
-import type { ChiefState, GoalDetail, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefCompany, asAgent, createCompany, VIDEO_KEY_RESULTS, VIDEO_OBJECTIVE, wakesFor } from "../test/fixtures";
+import type { ChiefState, GoalDetail, GoalTreeNode, TaskComment, ThreadItem } from "@hindsight-os/shared";
+import { aChiefCompany, asAgent, createCompany, recordVideoFindings, treeKeyResults, videoTree, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -16,7 +16,14 @@ const AGREEMENT = "That's right, Chief. The objective and key results are agreed
 const state = (companyId: string) => ctx.request("GET", `/api/v1/companies/${companyId}/chief`);
 const message = (companyId: string, body: unknown) => ctx.request("POST", `/api/v1/companies/${companyId}/chief/messages`, body);
 const agree = (companyId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/chief/agree`);
-const draft = (token: string) => ctx.request("POST", "/api/v1/agents/me/okr-drafts", { objective: VIDEO_OBJECTIVE, keyResults: VIDEO_KEY_RESULTS }, asAgent(token));
+/**
+ * P10b: the board is a tree, so the fixture's draft is one — the objective, two sub-objectives, and the numbers on
+ * them, resting on the two facts the Chief's research established first.
+ */
+async function draft(companyId: string, chiefId: string, token: string) {
+  const findings = await recordVideoFindings(ctx, companyId, chiefId);
+  return ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findings.map((f) => f.id)), asAgent(token));
+}
 
 /** The conversation's comments, oldest first, as the operator's thread shows them. */
 async function comments(companyId: string, taskId: string): Promise<TaskComment[]> {
@@ -77,7 +84,7 @@ describe("POST /companies/{id}/chief/messages", () => {
 describe("POST /companies/{id}/chief/agree", () => {
   it("from okr: the goal goes active, the stage to team_pending, and the agreement sentence lands on the thread as the Boss's words", async () => {
     const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
-    const drafted = await draft(token);
+    const drafted = await draft(company.id, chief.id, token);
     expect(drafted.status).toBe(201);
     const { goal } = (await drafted.json()) as { goal: GoalDetail };
 
@@ -98,8 +105,8 @@ describe("POST /companies/{id}/chief/agree", () => {
   });
 
   it("is idempotent once agreed: a second call answers the stage and posts nothing", async () => {
-    const { company, token, conversationTaskId } = await aChiefCompany(ctx);
-    await draft(token);
+    const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
+    await draft(company.id, chief.id, token);
     expect((await agree(company.id)).status).toBe(200);
     const before = await comments(company.id, conversationTaskId);
 
@@ -127,9 +134,10 @@ describe("POST /companies/{id}/chief/agree", () => {
 
 describe("PATCH /companies/{id}/key-results/{krId} on the draft board", () => {
   it("writes a key_result_edited activity on the conversation task, which the Chief's brief lists as a recent edit", async () => {
-    const { company, token, conversationTaskId } = await aChiefCompany(ctx);
-    const { goal } = (await (await draft(token)).json()) as { goal: GoalDetail };
-    const subscribers = goal.keyResults.find((kr) => kr.metric === "Subscribers");
+    const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
+    const { tree } = (await (await draft(company.id, chief.id, token)).json()) as { tree: GoalTreeNode };
+    // The numbers are on the tree's leaves now, not on the root objective; the Boss's edit to one is still her edit.
+    const subscribers = (await treeKeyResults(ctx, company.id, tree)).find((kr) => kr.metric === "Subscribers");
     expect(subscribers).toBeDefined();
 
     const res = await ctx.request("PATCH", `/api/v1/companies/${company.id}/key-results/${subscribers!.id}`, { target: 2000 });

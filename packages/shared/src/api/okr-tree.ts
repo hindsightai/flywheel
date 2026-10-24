@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
+import { GoalDetail, GoalTreeNode } from "./goals";
 import { KeyResultCreate } from "./key-results";
 
 /**
@@ -107,3 +108,12 @@ export const OkrTreeDraft = okrTreeDraft
   .meta({ id: "OkrTreeDraft" });
 export type OkrTreeDraft = z.infer<typeof OkrTreeDraft>;
 export type OkrTreeDraftInput = z.input<typeof OkrTreeDraft>;
+
+/**
+ * The board after the write: the root objective as the goal page reads it, and the tree from that root down as the
+ * board renders it — the decision in the root's description, each sub-objective's `why` in its own, and the numbers
+ * under the leaves. Both, because the writer of a tree is about to show it *and* to act on the root (the team
+ * proposal hangs off it), and reading it twice over two routes is how the two drift apart.
+ */
+export const OkrTreeResult = z.object({ goal: GoalDetail, tree: GoalTreeNode }).meta({ id: "OkrTreeResult" });
+export type OkrTreeResult = z.infer<typeof OkrTreeResult>;

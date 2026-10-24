@@ -1,23 +1,22 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { chiefOrientations, taskActivity, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type ChiefState, type GoalDetail, type OrientationStage } from "@hindsight-os/shared";
+import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type ChiefState, type GoalDetail, type KeyResult, type OrientationStage } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
 import { findApproval } from "../repos/approvals";
-import { findGoal, updateGoal } from "../repos/goals";
+import { activateDraftGoals, findGoal, listSubtreeGoals } from "../repos/goals";
+import { listKeyResultsForGoals, toKeyResult } from "../repos/key-results";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
 import type { ApprovalService } from "./approvals";
 import type { GoalService } from "./goals";
-import type { KeyResultService } from "./key-results";
 
 export type OrientationRow = typeof chiefOrientations.$inferSelect;
 
 export interface OrientationServiceDeps {
   db: Database;
   goals: Pick<GoalService, "get">;
-  keyResults: Pick<KeyResultService, "list">;
   approvals: Pick<ApprovalService, "list" | "get">;
   runs: Pick<RunService, "list">;
   agents: Pick<AgentService, "get">;
@@ -169,6 +168,17 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     }
   }
 
+  /**
+   * Every number on the draft board, for the brief. P10b: the board is a tree and key results live on its leaves,
+   * so reading the root's own key results would hand the Chief an objective with no numbers under it. Two queries
+   * for the whole tree, in `listSubtreeGoals` order (the root first, then each level).
+   */
+  async function draftTreeKeyResults(companyId: string, rootId: string): Promise<KeyResult[]> {
+    const subtree = await listSubtreeGoals(db, companyId, rootId);
+    const rows = await listKeyResultsForGoals(db, companyId, subtree.map((goal) => goal.id));
+    return rows.map((row) => toKeyResult(row));
+  }
+
   async function liveRunId(row: OrientationRow): Promise<string | null> {
     const { items } = await deps.runs.list(row.companyId, { agentId: row.chiefAgentId, taskId: row.conversationTaskId, status: ["running", "queued"], limit: 10 });
     return pickLiveRun(items);
@@ -239,13 +249,20 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       });
     },
 
-    /** "That's right, Chief": `okr → team_pending`, the draft goal becomes `active`, and the moment is recorded. */
+    /**
+     * "That's right, Chief": `okr → team_pending`, the draft tree becomes `active`, and the moment is recorded.
+     *
+     * P10b: the board is a tree, so agreement is about the **whole** of it — the root objective and every
+     * sub-objective under it that is still a draft, in one statement. Agreeing only the root would leave the road
+     * to it reading as a proposal nobody had said yes to, and the team proposal hangs off those leaves' numbers.
+     */
     async onAgreed(companyId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         const row = await transition(tx, companyId, ["okr"], "team_pending", { agreedAt: new Date() }, (stage) => `The objective can only be agreed from okr; the orientation is at ${stage}`);
         if (!row.draftGoalId) throw new ConflictError("The orientation has no draft objective to agree to", { stage: row.stage });
-        const goal = await updateGoal(tx, companyId, row.draftGoalId, { status: "active" });
-        if (!goal) throw new NotFoundError("Goal not found", { companyId, goalId: row.draftGoalId });
+        const subtree = await listSubtreeGoals(tx, companyId, row.draftGoalId);
+        if (subtree.length === 0) throw new NotFoundError("Goal not found", { companyId, goalId: row.draftGoalId });
+        await activateDraftGoals(tx, companyId, subtree.map((goal) => goal.id));
         return row;
       });
     },
@@ -315,7 +332,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       if (!row || row.stage === "complete") return null;
       const [goal, keyResults, proposal, edits] = await Promise.all([
         row.draftGoalId ? findGoal(db, companyId, row.draftGoalId) : Promise.resolve(null),
-        row.draftGoalId ? deps.keyResults.list(companyId, row.draftGoalId) : Promise.resolve([]),
+        row.draftGoalId ? draftTreeKeyResults(companyId, row.draftGoalId) : Promise.resolve([]),
         row.stage === "running" ? recordedProposal(companyId, row.proposalApprovalId) : pendingProposal(companyId, row.proposalApprovalId),
         recentEdits(row),
       ]);

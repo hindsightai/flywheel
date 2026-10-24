@@ -6,7 +6,6 @@ import { Approval, OrgProposalHire } from "./approvals";
 import { Assumption } from "./assumptions";
 import { Finding } from "./findings";
 import { GoalDetail } from "./goals";
-import { KeyResultCreate } from "./key-results";
 
 /**
  * P10a: where the Chief of Staff's orientation stands. The stage lives on the server (`chief_orientations.stage`) and
@@ -46,29 +45,11 @@ export type ChiefState = z.infer<typeof ChiefState>;
 export const ChiefMessageCreate = z.object({ body: z.string().trim().min(1).max(20000) }).meta({ id: "ChiefMessageCreate" });
 export type ChiefMessageCreate = z.infer<typeof ChiefMessageCreate>;
 
-// ---- The Chief's desk tools (Task 7): what `draft_okr`, `mark_okr_agreed`, and `propose_team` send and get back ----
-
-/**
- * The OKR board as the Chief writes it: one objective in words and two or three key results with their numbers. The
- * spec's rule is that the objective carries no number at all; a target belongs to a key result, where it has a date.
- */
-export const OkrDraft = z
-  .object({
-    objective: z
-      .string()
-      .trim()
-      .min(1)
-      .max(160)
-      .regex(/^\D*$/, "An objective carries no digits; put the number in a key result"),
-    keyResults: z.array(KeyResultCreate).min(2).max(3),
-  })
-  .meta({ id: "OkrDraft" });
-export type OkrDraft = z.infer<typeof OkrDraft>;
-export type OkrDraftInput = z.input<typeof OkrDraft>;
-
-/** The board after the write: the draft goal with its key results in order. */
-export const OkrDraftResult = z.object({ goal: GoalDetail }).meta({ id: "OkrDraftResult" });
-export type OkrDraftResult = z.infer<typeof OkrDraftResult>;
+// ---- The Chief's desk tools: what `draft_okr_tree`, `mark_okr_agreed`, and `propose_team` send and get back ----
+//
+// P10b: the board the Chief writes is a *tree*, so what she sends and gets back lives in `./okr-tree` beside the
+// rules that make a tree hold (`OkrTreeDraft`, `OkrTreeResult`). P10a's single-objective `OkrDraft` is gone with
+// its route (D12): one writer of the board, and it is the tree.
 
 /** "That's right, Chief" recorded: the stage the orientation moved to. */
 export const OkrAgreed = z.object({ stage: OrientationStage }).meta({ id: "OkrAgreed" });

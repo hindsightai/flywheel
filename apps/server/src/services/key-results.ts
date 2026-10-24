@@ -5,7 +5,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findAssumption } from "../repos/assumptions";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findFinding } from "../repos/findings";
-import { findGoal } from "../repos/goals";
+import { findGoal, listSubtreeGoals } from "../repos/goals";
 import * as repo from "../repos/key-results";
 import { insertActivity } from "../repos/task-activity";
 import { findConnection } from "../repos/tool-connections";
@@ -202,7 +202,10 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       if (patch.measurement !== undefined) Object.assign(changes, await measurementChanges(db, companyId, patch.measurement));
       if (patch.owner !== undefined) Object.assign(changes, await ownerChanges(db, companyId, patch.owner));
       const orientation = await deps.orientation?.current?.find(companyId);
-      if (!orientation || orientation.draftGoalId !== existing.goalId) return update(companyId, id, changes);
+      // P10b: "on the draft board" means anywhere on the draft *tree* — the numbers live on its leaves, not on the
+      // root objective — so the Boss's edit to a leaf is still an edit the Chief's brief has to hear about.
+      const onDraftBoard = orientation?.draftGoalId ? (await listSubtreeGoals(db, companyId, orientation.draftGoalId)).some((goal) => goal.id === existing.goalId) : false;
+      if (!orientation || !onDraftBoard) return update(companyId, id, changes);
       await db.transaction(async (tx) => {
         const row = await repo.updateKeyResult(tx, companyId, id, changes);
         if (!row) throw notFound(companyId, id);

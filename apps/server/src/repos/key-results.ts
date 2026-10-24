@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { keyResultProgress, keyResults, type Executor } from "@hindsight-os/db";
-import type { ActorKind, BasisKind, KeyResult, KeyResultKind, KeyResultUnit, MeasurementCadence, MeasurementKind } from "@hindsight-os/shared";
+import type { ActorKind, BasisKind, KeyResult, KeyResultKind, KeyResultSummary, KeyResultUnit, MeasurementCadence, MeasurementKind } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type KeyResultRow = typeof keyResults.$inferSelect;
@@ -70,6 +70,25 @@ export function toKeyResult(row: KeyResultRow | KeyResultWithProgress, stale = f
 }
 
 /**
+ * P10b: a key result as a tree node carries it — the numbers, what it is for, and the two marks — without the basis
+ * prose and the progress reading the goal page opens for. The same `stale` the full read takes, for the same reason:
+ * it is the evidence's answer, asked once for a whole tree rather than once per leaf.
+ */
+export function toKeyResultSummary(row: KeyResultRow, stale = false): KeyResultSummary {
+  return {
+    id: row.id,
+    metric: row.metric,
+    unit: row.unit as KeyResultUnit,
+    kind: row.kind,
+    current: Number(row.current),
+    target: Number(row.target),
+    dueDate: row.dueDate,
+    unmeasured: row.measurementKind === "platform" && row.connectionId === null,
+    stale,
+  };
+}
+
+/**
  * The newest reading of every key result of one company, as a subquery to join against.
  *
  * `distinct on` with the key result first and the moment descending is the one-pass form of "the latest row per
@@ -103,6 +122,20 @@ export async function listKeyResults(db: Executor, companyId: string, goalId: st
     .where(and(eq(keyResults.companyId, companyId), eq(keyResults.goalId, goalId)))
     .orderBy(asc(keyResults.position), asc(keyResults.createdAt));
   return rows.map(withProgress);
+}
+
+/**
+ * P10b: the key results of many goals at once, for a goal tree. One query for a whole tree rather than one per
+ * node, ordered by goal and then position so the caller can group them in a single pass. No progress join: a tree
+ * node shows the numbers and the marks, and `current` is already the newest reading.
+ */
+export async function listKeyResultsForGoals(db: Executor, companyId: string, goalIds: readonly string[]): Promise<KeyResultRow[]> {
+  if (goalIds.length === 0) return [];
+  return db
+    .select()
+    .from(keyResults)
+    .where(and(eq(keyResults.companyId, companyId), inArray(keyResults.goalId, [...goalIds])))
+    .orderBy(asc(keyResults.goalId), asc(keyResults.position), asc(keyResults.createdAt));
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */

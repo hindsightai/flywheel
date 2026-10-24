@@ -1,30 +1,31 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { Database, Executor } from "@hindsight-os/db";
-import { GoalCreate, OkrAgreed, OkrDraft, OkrDraftResult, OrgProposalRequest, OrgProposalResult, slugify, type Actor, type Agent, type ApprovalSubject, type GoalDetail, type OrientationStage } from "@hindsight-os/shared";
+import type { Database } from "@hindsight-os/db";
+import { OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { lockCompany } from "../repos/companies";
-import { findGoal, findGoalBySlug } from "../repos/goals";
+import { listSubtreeGoals } from "../repos/goals";
 import type { AgentService } from "../services/agents";
 import type { ApprovalService } from "../services/approvals";
 import type { GoalService } from "../services/goals";
 import type { KeyResultService } from "../services/key-results";
+import type { OkrTreeService } from "../services/okr-tree";
 import type { OrientationRow, OrientationService } from "../services/orientation";
 import type { TrustService } from "../services/trust";
 import { errorResponse } from "./responses";
 
 const tags = ["Agent (chief of staff)"];
 
-const draftRoute = createRoute({
+const treeRoute = createRoute({
   method: "post",
-  path: "/api/v1/agents/me/okr-drafts",
+  path: "/api/v1/agents/me/okr-tree",
   tags,
-  summary: "draft_okr: write (or rewrite) the OKR board as a draft goal with two or three key results; the orientation moves to okr",
-  request: { body: { required: true, content: { "application/json": { schema: OkrDraft } } } },
+  summary: "draft_okr_tree: write (or rewrite) the objective tree as draft goals with key results on its leaves; the orientation moves to okr",
+  request: { body: { required: true, content: { "application/json": { schema: OkrTreeDraft } } } },
   responses: {
-    201: { description: "The draft goal with its key results", content: { "application/json": { schema: OkrDraftResult } } },
-    400: errorResponse("An objective with a digit, fewer than two key results, or a key result without a target or a date"),
+    201: { description: "The objective tree: the root objective and the whole tree under it", content: { "application/json": { schema: OkrTreeResult } } },
+    400: errorResponse("A digit in a title, a fourth level, key results on a parent, or a basis that names no row of this company"),
     401: errorResponse("No or invalid agent key"),
     403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
     404: errorResponse("The company has no orientation"),
@@ -66,9 +67,11 @@ export interface AgentChiefRouteDeps {
   principal: PrincipalResolver;
   trust: TrustService;
   agents: Pick<AgentService, "get">;
-  orientation: Pick<OrientationService, "find" | "onDraft" | "onAgreed" | "onProposal">;
-  goals: Pick<GoalService, "createWithin" | "patchWithin" | "get">;
-  keyResults: Pick<KeyResultService, "replaceWithin" | "list">;
+  orientation: Pick<OrientationService, "find" | "onAgreed" | "onProposal">;
+  goals: Pick<GoalService, "get">;
+  keyResults: Pick<KeyResultService, "list">;
+  /** P10b: the board is a tree now, and this service is the whole of how one is written (D12). */
+  okrTree: Pick<OkrTreeService, "draft">;
   approvals: Pick<ApprovalService, "createWithin" | "cancelWithin" | "list">;
   db: Database;
 }
@@ -76,17 +79,8 @@ export interface AgentChiefRouteDeps {
 const AGREED: readonly OrientationStage[] = ["team_pending", "team", "running", "complete"];
 const DEFAULT_RATIONALE = "The team to deliver the agreed objective";
 
-/** A slug for the draft goal that no goal of the company has yet: the objective's words, numbered when they are taken. */
-async function freeSlug(tx: Executor, companyId: string, title: string): Promise<string> {
-  const base = slugify(title) || "objective";
-  for (let n = 1; ; n += 1) {
-    const candidate = n === 1 ? base : `${base.slice(0, 60)}-${n}`;
-    if (!(await findGoalBySlug(tx, companyId, candidate))) return candidate;
-  }
-}
-
 /**
- * P10a Task 7: the three routes behind the Chief of Staff's desk tools (`draft_okr`, `mark_okr_agreed`, `propose_team`).
+ * P10a Task 7: the three routes behind the Chief of Staff's desk tools (`draft_okr_tree`, `mark_okr_agreed`, `propose_team`).
  * Each takes the agent door, the tool's claim, and then the one check no claim expresses: the caller is the company's
  * Chief of Staff, the agent the orientation was opened on. The claims are a cap the operator can widen; the desk is hers
  * alone. Every stage change goes through the orientation service (D2), inside the same transaction as the rows it is
@@ -105,31 +99,19 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     return { chief, orientation };
   }
 
-  app.openapi(draftRoute, async (c) => {
+  /** Every key result on the objective tree rooted at `rootId` — the leaves', since a parent carries none. */
+  async function treeKeyResults(companyId: string, rootId: string): Promise<KeyResult[]> {
+    const subtree = await listSubtreeGoals(deps.db, companyId, rootId);
+    const perGoal = await Promise.all(subtree.map((goal) => deps.keyResults.list(companyId, goal.id)));
+    return perGoal.flat();
+  }
+
+  app.openapi(treeRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["objectives:write"]);
-    const { chief, orientation } = await requireChief(p);
-    const body = c.req.valid("json");
-    const goalId = await deps.db.transaction(async (tx) => {
-      if (!(await lockCompany(tx, p.companyId))) throw new NotFoundError("Company not found", { companyId: p.companyId });
-      // A redraft rewrites the board the Boss is looking at; a first draft (or one after the earlier goal left `draft`) makes a new one.
-      const existing = orientation.draftGoalId ? await findGoal(tx, p.companyId, orientation.draftGoalId) : null;
-      let id: string;
-      if (existing && existing.status === "draft") {
-        id = existing.id;
-        if (existing.title !== body.objective) await deps.goals.patchWithin(tx, p.companyId, id, { title: body.objective });
-      } else {
-        const owner: Actor = { kind: "agent", id: chief.id };
-        const slug = await freeSlug(tx, p.companyId, body.objective);
-        const created = await deps.goals.createWithin(tx, p.companyId, GoalCreate.parse({ title: body.objective, slug, status: "draft", owner }));
-        id = created.id;
-      }
-      await deps.keyResults.replaceWithin(tx, p.companyId, id, body.keyResults);
-      await deps.orientation.onDraft(p.companyId, id, tx);
-      return id;
-    });
-    const goal: GoalDetail = await deps.goals.get(p.companyId, goalId);
-    return c.json({ goal }, 201);
+    const { chief } = await requireChief(p);
+    const result = await deps.okrTree.draft(p.companyId, chief.id, c.req.valid("json"));
+    return c.json(result, 201);
   });
 
   app.openapi(agreeRoute, async (c) => {
@@ -150,7 +132,9 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     if (orientation.stage !== "team_pending" && orientation.stage !== "team") throw new ConflictError(`The orientation is at ${orientation.stage}; a proposal is not expected here`, { stage: orientation.stage });
     if (!orientation.draftGoalId) throw new ConflictError("The orientation has no agreed objective to propose a team for", { stage: orientation.stage });
     const goal = await deps.goals.get(p.companyId, orientation.draftGoalId);
-    const keyResultIds = new Set(goal.keyResults.map((kr) => kr.id));
+    // P10b: a hire owns a number, and the numbers are on the tree's leaves rather than on the root objective, so the
+    // key results of the whole agreed tree are what a proposal may name — not the root's own (it has none).
+    const keyResultIds = new Set((await treeKeyResults(p.companyId, orientation.draftGoalId)).map((kr) => kr.id));
     const fields = body.hires.flatMap((hire, index) => (hire.ownsKeyResultId && !keyResultIds.has(hire.ownsKeyResultId) ? [{ path: `hires.${index}.ownsKeyResultId`, message: "Not a key result of the agreed objective" }] : []));
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 

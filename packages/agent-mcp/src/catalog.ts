@@ -18,6 +18,29 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
 }
 
 const Id = z.string().min(1);
+
+// ---- P10b: the shape of the objective tree the Chief puts on the desk, as `draft_okr_tree` takes it. ----
+// It mirrors `OkrTreeDraft` in packages/shared/src/api/okr-tree.ts, which is what the route validates: the catalog
+// states it again so the model is told the rule rather than shown a 400 it could never have avoided.
+/** An objective carries no digits anywhere on the tree: a target belongs to a key result, where it has a date and a basis. */
+const ObjectiveTitle = z.string().min(1).max(160).regex(/^\D*$/, "An objective carries no digits; put the number in a key result");
+const TreeKeyResult = z.object({
+  metric: z.string().min(1).max(60),
+  unit: z.enum(["count", "%", "/wk", "/mo", "usd"]),
+  current: z.number().optional(),
+  target: z.number().positive(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date, as YYYY-MM-DD"),
+  /** What the number is for: a gate to pass, a number a team moves this week, one that follows from those, or the Boss's own measure. */
+  kind: z.enum(["gate", "leading", "lagging", "outcome"]),
+  /** What it rests on: a fact's id, a named guess's id, or `boss` — the Boss said so, which needs his words in `note`. */
+  basis: z.object({ kind: z.enum(["finding", "assumption", "boss"]), id: Id.nullable().optional(), note: z.string().max(1000).optional() }),
+  measurement: z
+    .object({ kind: z.enum(["platform", "agent_report", "boss"]).optional(), cadence: z.enum(["daily", "weekly", "monthly", "quarterly"]).optional(), connectionId: Id.nullable().optional() })
+    .optional(),
+});
+/** The third and last level: no `children` here, because a tree the Boss cannot hold in his head is not a decomposition. */
+const TreeLeaf = z.object({ title: ObjectiveTitle, why: z.string().min(1).max(300), keyResults: z.array(TreeKeyResult).min(1).max(3).optional() });
+const TreeBranch = TreeLeaf.extend({ children: z.array(TreeLeaf).min(1).max(4).optional() });
 /** The roles the product knows; a role is the only thing the model has to decide, exactly as for a hire made by hand. */
 const AgentRole = z.enum(AGENT_ROLES);
 const taskId = (env: AgentMcpEnv, given?: string) => {
@@ -115,7 +138,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "raise_budget", title: "Raise a budget", description: "Raise the budget behind an open incident by a percent, within what the operator allowed, once per window. Say why in a finding.", input: { incidentId: Id, percent: z.number().int().min(1).max(50) }, claims: ["supervision:act"], sideEffect: "write", call: (a, api) => api("POST", `/api/v1/agents/me/supervision/budget-incidents/${a.incidentId}/raise`, { percent: a.percent }) }),
   define({ name: "record_finding", title: "Record a finding", description: "One sentence about one thing, written for the operator: what is wrong (severity stuck or wrong) and, when you fixed it, what you did (resolution, and the action id that did it). A finding on a task becomes the task's sentence until a person or a fix clears it.", input: { taskId: Id.optional(), agentId: Id.optional(), summary: z.string().min(1).max(500), cause: z.string().optional(), severity: z.enum(["info", "stuck", "wrong"]).optional(), resolution: z.string().max(500).optional(), resolvedByActionId: Id.optional() }, claims: ["supervision:act"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/supervision/findings", a) }),
   // P10a: the Chief of Staff's desk. Boards go to the Boss through these, never as lists in prose.
-  define({ name: "draft_okr", title: "Put the objective and key results on the desk", description: "Draft the objective and two or three key results onto the Boss's desk as a board, replacing any earlier draft. The objective is one sentence with no digits; every key result has a metric, a current value, a target with digits, a unit and a date. Call it for the first draft and for every revision the Boss asks for; never list key results in a comment instead. Chief of Staff only.", input: { objective: z.string().min(1).max(160).regex(/^\D*$/, "An objective carries no digits; put the number in a key result"), keyResults: z.array(z.object({ metric: z.string().min(1).max(60), unit: z.enum(["count", "%", "/wk", "/mo", "usd"]), current: z.number().optional(), target: z.number().positive(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date, as YYYY-MM-DD") })).min(2).max(3) }, claims: ["objectives:write"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/okr-drafts", a) }),
+  define({ name: "draft_okr_tree", title: "Put the objective tree on the desk", description: "Put the objective tree on the Boss's desk, replacing whatever is on it: the objective in his own words with the decision you made about it (as_is, or clarified, scoped or pushed_back with a note saying what you changed and why), the two to four sub-objectives that are the road to it — each saying in one sentence why it is on the tree, and broken down one level further where it needs to be — key results only on the leaves, one to three each with a kind (gate, leading, lagging, outcome) and a basis (a fact's id, a named guess's id, or boss with his words), and every fact and guess your numbers rest on named in research. No digits in any title: a number belongs to a key result, where it has a date and a source. Call it for the first tree and for every revision the Boss asks for; never list a tree in a comment instead. Chief of Staff only.", input: { objective: z.object({ title: ObjectiveTitle, decision: z.enum(["as_is", "clarified", "scoped", "pushed_back"]), decisionNote: z.string().max(600).optional() }), children: z.array(TreeBranch).min(1).max(4), research: z.object({ findingIds: z.array(Id).max(50).optional(), assumptionIds: z.array(Id).max(50).optional() }).optional() }, claims: ["objectives:write"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/okr-tree", { ...a, research: a.research ?? {} }) }),
   define({ name: "mark_okr_agreed", title: "Mark the objective agreed", description: "Record that the Boss has agreed the objective and key results on the desk. Call it only once the Boss has clearly said so; the team can only be proposed after it. Chief of Staff only.", input: {}, claims: ["objectives:write"], sideEffect: "write", call: (_a, api) => api("POST", "/api/v1/agents/me/okr-drafts/agree", {}) }),
   define({ name: "propose_team", title: "Propose a team", description: "Put a team proposal on the Boss's desk: three or four hires, each with a title, a two-sentence mission naming the key result it owns, and that key result's id from the board; mark one as lead. Only after the Boss has agreed the objective. The Boss approves the team once; approval hires everyone. A new proposal replaces the one waiting. Chief of Staff only.", input: { objective: z.string().min(1).max(160).optional(), budgetCents: z.number().int().min(0).optional(), templateKey: z.string().max(40).nullable().optional(), rationale: z.string().min(1).max(2000).optional(), hires: z.array(z.object({ name: z.string().min(1).max(120), title: z.string().min(1).max(120), templateKey: z.string().max(40).nullable().optional(), roleKey: z.string().max(40).nullable().optional(), lead: z.boolean().optional(), mission: z.string().min(1).max(600), ownsKeyResultId: Id.nullable().optional() })).min(2).max(4) }, claims: ["org:propose"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/org-proposals", a) }),
   // P10b: the evidence the numbers rest on. A fact goes here with its source; a guess goes in beside it, named, with the task that will settle it.
