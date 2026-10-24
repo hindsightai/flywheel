@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AccessRequest } from "./access-requests";
 import { Approval } from "./approvals";
 import { BlockedReasonParams } from "./blockers";
 import { BudgetIncident } from "./budgets";
@@ -22,11 +23,11 @@ export const InboxItem = z
 export type InboxItem = z.infer<typeof InboxItem>;
 
 /** The one or two verbs a decision row offers. The web maps each to a button and one request. */
-export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden"]);
+export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden", "connect"]);
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal"]);
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal", "access_request"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(2) };
@@ -41,6 +42,14 @@ export const InboxDecision = z
     // P5a: a call waiting on the operator, and an agent asking for a credential it does not have.
     z.object({ kind: z.literal("tool_approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
     z.object({ kind: z.literal("secret_proposal"), ...decision, proposal: CompanySecretProposal }),
+    /**
+     * P10b D7: an agent asking for an *account* the work needs, which is not a value and not a task.
+     *
+     * `connect` is the only inbox action that is not a request: the operator connects the account on the
+     * Connectors page, where the product already does that, and the row links there rather than growing a
+     * second connector flow inside a list item. Declining is a decision, and stays one.
+     */
+    z.object({ kind: z.literal("access_request"), ...decision, request: AccessRequest }),
   ])
   .meta({ id: "InboxDecision" });
 export type InboxDecision = z.infer<typeof InboxDecision>;

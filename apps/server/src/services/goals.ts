@@ -1,20 +1,29 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { Slug, slugify, TaskStatus, type Goal, type GoalCreate, type GoalDetail, type GoalPatch, type GoalTree, type TasksByStatus } from "@hindsight-os/shared";
+import { Slug, slugify, TaskStatus, type Goal, type GoalCreate, type GoalDetail, type GoalPatch, type GoalTree, type GoalTreeNode, type KeyResultSummary, type TasksByStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { listAgents } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/goals";
-import { listKeyResults, toKeyResult } from "../repos/key-results";
+import { listKeyResults, listKeyResultsForGoals, toKeyResult, toKeyResultSummary } from "../repos/key-results";
 import { listTasksByGoal, toTaskSummary, type TaskRow } from "../repos/tasks";
+import { listUserNames } from "../repos/users";
 import { validateActor } from "./actors";
+import type { EvidenceService } from "./evidence";
 import type { MemoryService } from "./memory";
 import { nest, wouldCreateCycle } from "./tree";
 
 export interface GoalServiceDeps {
   db: Database;
   log: Logger;
+  /**
+   * P10b D9: a tree node's key results carry the *stale* mark, which is the evidence's answer and not the row's —
+   * the finding a target rests on has been superseded. Asked once per tree, as the key-results service asks it
+   * once per list; evidence depends on nothing but the db, so there is no cycle here.
+   */
+  evidence: Pick<EvidenceService, "staleKeyResultIds">;
   /** Spec §7a: a goal closed (achieved or abandoned) has its documents retained after the commit (Task 11). */
   memory?: MemoryService | undefined;
 }
@@ -63,8 +72,12 @@ export function createGoalService(deps: GoalServiceDeps) {
   }
 
   async function detail(companyId: string, row: repo.GoalRow): Promise<GoalDetail> {
-    const [tasks, keyResults] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id)]);
-    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map(toKeyResult) };
+    // D9: the goal page's numbers carry *stale* for the same reason the tree's do. Without this the one read that
+    // shows a key result in full would be the one that says every number is fine — the mark is a read-time join, so
+    // a caller that does not ask for it gets `false`, not the truth.
+    const [tasks, keyResults, stale] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id), deps.evidence.staleKeyResultIds(companyId)]);
+    const staleIds = new Set(stale);
+    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map((keyResult) => toKeyResult(keyResult, staleIds.has(keyResult.id))) };
   }
 
   /**
@@ -105,6 +118,49 @@ export function createGoalService(deps: GoalServiceDeps) {
     }
     log.info("goal created", { companyId, goalId: row.id, slug });
     return repo.toGoal(row);
+  }
+
+  /**
+   * The names of the owners of these goals, keyed `"<kind>:<id>"`. P10b: a tree is read whole and a client cannot
+   * look up four actors a node, so the service resolves them — one query for the company's agents and, only when a
+   * person owns something, one for those users. An owner whose row has gone simply has no name, and the node then
+   * carries none rather than a dangling id.
+   */
+  async function ownerNamesOf(companyId: string, rows: readonly repo.GoalRow[]): Promise<Map<string, string>> {
+    const owned = rows.filter((row) => row.ownerKind !== null && row.ownerId !== null);
+    if (owned.length === 0) return new Map();
+    const names = new Map<string, string>();
+    if (owned.some((row) => row.ownerKind === "agent")) {
+      for (const agent of await listAgents(db, companyId)) names.set(`agent:${agent.id}`, agent.name);
+    }
+    const userIds = [...new Set(owned.flatMap((row) => (row.ownerKind === "user" && row.ownerId ? [row.ownerId] : [])))];
+    for (const [id, name] of await listUserNames(db, userIds)) names.set(`user:${id}`, name);
+    return names;
+  }
+
+  /**
+   * Rows → nested tree nodes, with every node's key results and its owner's name. Three reads for the whole tree
+   * however many nodes it has: the key results of all of them, the *stale* ids of the company, and the owners'
+   * names. Siblings read in the order they were written, not alphabetically: a tree of objectives is a road, and
+   * the Chief writes it in the order it has to be travelled (the gate, then what gets you through it, then what
+   * pays before it). Ids are time-ordered, so creation order costs nothing to recover. The flat goals list stays
+   * alphabetical, because a list is browsed and a tree is read.
+   */
+  async function treeNodes(companyId: string, rows: readonly repo.GoalRow[]): Promise<GoalTreeNode[]> {
+    const [keyResultRows, stale, names] = await Promise.all([
+      listKeyResultsForGoals(db, companyId, rows.map((row) => row.id)),
+      deps.evidence.staleKeyResultIds(companyId),
+      ownerNamesOf(companyId, rows),
+    ]);
+    const staleIds = new Set(stale);
+    const byGoal = new Map<string, KeyResultSummary[]>();
+    for (const row of keyResultRows) {
+      const summaries = byGoal.get(row.goalId) ?? [];
+      summaries.push(toKeyResultSummary(row, staleIds.has(row.id)));
+      byGoal.set(row.goalId, summaries);
+    }
+    const linked = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((row) => ({ ...row, parentId: row.parentGoalId }));
+    return nest(linked, (row, children) => repo.toGoalTreeNode(row, children, byGoal.get(row.id) ?? [], row.ownerKind && row.ownerId ? names.get(`${row.ownerKind}:${row.ownerId}`) : undefined));
   }
 
   /** The body of a patch: the checks, the changes, the update. `closed` says whether this patch achieved or abandoned the goal. */
@@ -186,8 +242,20 @@ export function createGoalService(deps: GoalServiceDeps) {
 
     async tree(companyId: string): Promise<GoalTree> {
       await requireCompany(companyId);
-      const rows = (await repo.listGoals(db, companyId)).map((row) => ({ ...row, parentId: row.parentGoalId }));
-      return { roots: nest(rows, (row, children) => repo.toGoalTreeNode(row, children)) };
+      return { roots: await treeNodes(companyId, await repo.listGoals(db, companyId)) };
+    },
+
+    /**
+     * One objective's tree from the given root down — what the Chief's board is, after P10b. The root's own node is
+     * the answer; a 404 for a root this company does not have. Everything a node shows comes from the same reader
+     * the whole-company tree uses, so the board and the goals page can never disagree about a leaf's numbers.
+     */
+    async subtree(companyId: string, rootId: string): Promise<GoalTreeNode> {
+      await requireCompany(companyId);
+      const rows = await repo.listSubtreeGoals(db, companyId, rootId);
+      const root = (await treeNodes(companyId, rows)).find((node) => node.id === rootId);
+      if (!root) throw new NotFoundError("Goal not found", { companyId, goalId: rootId });
+      return root;
     },
   };
 }

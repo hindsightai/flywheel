@@ -16,6 +16,8 @@ export const CLAIMS = [
   "discovery:goals:read",
   "discovery:projects:read",
   "discovery:tasks:read",
+  /** P10b: record a finding or an assumption. Evidence is company knowledge, so any agent that does the work may write what it learned (plan D4). */
+  "evidence:write",
   "governance:approvals:comment",
   "governance:approvals:decide",
   "governance:approvals:read",
@@ -55,6 +57,7 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "delegation:tasks:assign",
     "delegation:agents:create",
     "dependencies:write",
+    "evidence:write",
     "governance:approvals:request",
     "governance:approvals:read",
     "governance:approvals:comment",
@@ -80,6 +83,7 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "delegation:tasks:assign",
     "delegation:agents:create",
     "dependencies:write",
+    "evidence:write",
     "governance:approvals:request",
     "governance:approvals:read",
     "governance:approvals:comment",
@@ -100,6 +104,7 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "delegation:tasks:assign",
     "delegation:agents:create",
     "dependencies:write",
+    "evidence:write",
     "governance:approvals:request",
     "governance:approvals:read",
     "governance:approvals:comment",
@@ -111,6 +116,11 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "supervision:act",
     "objectives:write",
     "org:propose",
+    // P10b: asking the Boss to connect an account is her job, not a privilege an operator grants her one agent at a
+    // time. Every number she writes names how it will be measured, and a platform number is unmeasured until the
+    // account behind it is connected; `request_access` is how she says so. A value still goes the other way, through
+    // `request_credential` and the vault, and that is the same claim.
+    "tools:request",
   ],
 });
 

@@ -291,7 +291,8 @@
       "budget_incident": "{scope} has spent its budget for the {window} and is paused.",
       "promotion": "{agent} wrote something while under review: {title}.",
       "tool_approval": "{agent} wants to run {tool} on {connection}.",
-      "secret_proposal": "{agent} needs a credential: {key}."
+      "secret_proposal": "{agent} needs a credential: {key}.",
+      "access_request": "{requester} needs access to {account}."
     },
     "agedYesterday": "Waiting since yesterday.",
     "agedDays": "Waiting {days} days.",
@@ -302,7 +303,8 @@
       "keep_paused": "Keep paused",
       "raise_budget": "Raise the budget",
       "publish": "Publish",
-      "keep_hidden": "Keep hidden"
+      "keep_hidden": "Keep hidden",
+      "connect": "Connect it"
     },
     "page": {
       "title": "Decisions",
@@ -1082,7 +1084,46 @@
       "draft": "Draft",
       "progress": "{current} → {target}",
       "due": "by {date}",
-      "unowned": "Unowned"
+      "unowned": "Unowned",
+      "kind": {
+        "gate": "gate",
+        "leading": "leading",
+        "lagging": "lagging",
+        "outcome": "outcome"
+      },
+      "kindMeans": {
+        "gate": "Someone else's threshold. The target is a fact, not a choice.",
+        "leading": "The team moves this one. The target is a commitment.",
+        "lagging": "This follows from the leading numbers, so the target is a forecast.",
+        "outcome": "The Boss's number, with the Boss's date."
+      },
+      "basisLabel": "Rests on",
+      "basis": {
+        "finding": "fact",
+        "assumption": "assumption",
+        "boss": "the Boss said"
+      },
+      "basisMissing": "Nothing is recorded under this one.",
+      "measurementLabel": "Measured",
+      "measurement": {
+        "platform": "read from a connected account",
+        "agent_report": "reported by whoever owns it",
+        "boss": "the Boss tells us the figure"
+      },
+      "cadence": {
+        "daily": "daily",
+        "weekly": "weekly",
+        "monthly": "monthly",
+        "quarterly": "quarterly"
+      },
+      "measurementLine": "{source}, {cadence}",
+      "unmeasured": "unmeasured",
+      "unmeasuredMeans": "Nobody is reading this number: it is measured on a platform with no account connected.",
+      "stale": "stale",
+      "staleMeans": "The fact this target rested on has been replaced, so it may not follow any more.",
+      "projectsLabel": "Work on it",
+      "noProjects": "No project is pointed at this number yet.",
+      "none": "No key results on this objective."
     }
   },
   "documents": {
@@ -1952,6 +1993,7 @@
       "discovery:goals:read": "See the goals",
       "discovery:projects:read": "See the projects",
       "discovery:tasks:read": "See the tasks",
+      "evidence:write": "Record facts and assumptions",
       "governance:approvals:comment": "Comment on approvals",
       "governance:approvals:decide": "Decide approvals",
       "governance:approvals:read": "See approvals",
@@ -3376,18 +3418,79 @@
       "youtube": "Create a YouTube channel to make money",
       "somethingElse": "Something else"
     },
-    "okr": {
+    "tree": {
       "heading": "Objective and key results",
       "draft": "draft",
       "agreed": "agreed",
       "digitFlag": "That reads like a key result. A number belongs below, where someone can own it.",
+      "decision": {
+        "as_is": "as is",
+        "clarified": "clarified",
+        "scoped": "scoped",
+        "pushed_back": "pushed back"
+      },
+      "decisionLabel": "What Chief did with your words",
+      "subObjectives": "The road to it",
       "keyResults": "Key results",
+      "keyResultsOn": "Key results for {objective}",
       "progress": "{current} → {target} by {date}",
       "ownerName": "owner: {name}",
+      "kind": {
+        "gate": "gate",
+        "leading": "leading",
+        "lagging": "lagging",
+        "outcome": "outcome"
+      },
+      "kindMeans": {
+        "gate": "Someone else's threshold. The target is a fact, not a choice.",
+        "leading": "We move this one. The target is a commitment.",
+        "lagging": "This follows from the leading numbers, so the target is a forecast.",
+        "outcome": "Your number, with your date."
+      },
+      "basis": {
+        "finding": "fact",
+        "assumption": "assumption",
+        "boss": "you said"
+      },
+      "basisOf": "What {metric} rests on",
+      "basisMissing": "Nothing is recorded under this one.",
+      "unmeasured": "unmeasured",
+      "unmeasuredMeans": "Nobody is reading this number: it is measured on a platform with no account connected.",
+      "stale": "stale",
+      "staleMeans": "The fact this target rested on has been replaced, so it may not follow any more.",
       "lower": "Lower the target for {metric}",
       "raise": "Raise the target for {metric}",
       "yourCall": "Tell Chief what to change, in your words, and she redrafts.",
       "agree": "That's right, Chief"
+    },
+    "findings": {
+      "heading": "What I found",
+      "facts": "Facts",
+      "source": "Source",
+      "read": "read {date}",
+      "appliesTo": "about {subject}",
+      "replaced": "replaced since",
+      "stillToProve": "Still to prove",
+      "assumptions": "Assumptions",
+      "test": "The test: {identifier} {title}",
+      "noTest": "No test for it yet.",
+      "status": {
+        "open": "open",
+        "confirmed": "confirmed",
+        "refuted": "refuted"
+      }
+    },
+    "access": {
+      "heading": "Accounts she needs",
+      "count": "{count, plural, one {# waiting on you} other {# waiting on you}}",
+      "requests": "Accounts asked for",
+      "connect": "Connect it",
+      "signIn": "Sign in once",
+      "markConnected": "Mark connected",
+      "chooseConnection": "Which connection answers it",
+      "confirmConnected": "That's the one",
+      "cancel": "Never mind",
+      "noConnections": "Nothing is connected yet. Connect the account first, then come back and say which one it is."
     },
     "team": {
       "heading": "Team proposal",
@@ -3422,12 +3525,12 @@
       "stepOf": "{current} of {total}",
       "steps": {
         "objective": "Objective",
+        "research": "Research",
         "keyResults": "Key results",
         "team": "Team",
         "go": "Go"
       },
-      "agreedObjective": "Agreed objective",
-      "keyResultCount": "{count, plural, one {# key result} other {# key results}}"
+      "agreedObjective": "Agreed objective"
     }
   }
 }

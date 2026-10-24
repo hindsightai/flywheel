@@ -618,7 +618,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
               result.projects.push({ ref: project.key, id: null, action: "skipped", plannedRef: project.key, reason: p.reason });
               continue;
             }
-            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, goalId: goalRef(project.goalSlug), lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate });
+            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, goalId: goalRef(project.goalSlug), keyResultId: null, lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate });
             projectIdByKey.set(project.key, made.id);
             result.projects.push({ ref: project.key, id: made.id, action: "created", plannedRef: made.key, reason: p.reason });
           }

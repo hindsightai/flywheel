@@ -1,26 +1,36 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { chiefOrientations, taskActivity, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type ChiefState, type GoalDetail, type OrientationStage } from "@hindsight-os/shared";
+import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type Assumption, type ChiefState, type Finding, type GoalDetail, type KeyResult, type OrientationStage, type TaskCreate } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
+import { listPendingAccessRequests, toAccessRequest } from "../repos/access-requests";
 import { ConflictError, NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
 import { findApproval } from "../repos/approvals";
-import { findGoal, updateGoal } from "../repos/goals";
+import { activateDraftGoals, findGoal, listSubtreeGoals } from "../repos/goals";
+import { listKeyResultsForGoals, toKeyResult } from "../repos/key-results";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
 import type { ApprovalService } from "./approvals";
+import type { EvidenceService } from "./evidence";
 import type { GoalService } from "./goals";
-import type { KeyResultService } from "./key-results";
+import type { TaskService } from "./tasks";
 
 export type OrientationRow = typeof chiefOrientations.$inferSelect;
 
 export interface OrientationServiceDeps {
   db: Database;
   goals: Pick<GoalService, "get">;
-  keyResults: Pick<KeyResultService, "list">;
   approvals: Pick<ApprovalService, "list" | "get">;
   runs: Pick<RunService, "list">;
   agents: Pick<AgentService, "get">;
+  /** P10b Task 8: the evidence the board rests on, which the desk reads beside the numbers (D3). */
+  evidence: Pick<EvidenceService, "listFindings" | "listAssumptions" | "staleKeyResultIds">;
+  /**
+   * P10b Task 8: `onAgreed` opens the Chief's third task (propose the team), and the task service is built *after*
+   * this one in `app.ts` — so it arrives in a holder rather than as a reference, the same way the key-result service
+   * takes the orientation.
+   */
+  tasks: { current: Pick<TaskService, "createWithin"> | null };
 }
 
 export interface OrientationCreate {
@@ -37,6 +47,9 @@ export interface OrientationPromptKeyResult {
   unit: string;
   dueDate: string;
   owner: Actor | null;
+  /** P10b D9/D8: the fact under it has been superseded, and nobody is reading it. The `okr` paragraph counts these. */
+  stale: boolean;
+  unmeasured: boolean;
 }
 
 /** What `prompt.ts` renders as the `## Orientation` section: the stage, the boards as data, and the Boss's recent board edits. */
@@ -48,11 +61,54 @@ export interface OrientationPrompt {
   proposal: { hires: { name: string; role: string; benched: false }[]; templateKey: string | null } | null;
   /** `"Subscribers target now 2,000"`, one per `key_result_edited` activity on the conversation task in the last hour. */
   recentEdits: string[];
+  /**
+   * P10b Task 8: how much the company actually established before it put numbers down — the facts on its record and
+   * the guesses it has named. The `okr` paragraph says both counts back to her, because a board resting on nothing
+   * is the one failure the research stage exists to prevent.
+   */
+  evidence: { findings: number; assumptions: number };
 }
 
-const DRAFTABLE: readonly OrientationStage[] = ["objective", "details", "okr"];
+/**
+ * P10b Task 8: research precedes numbers, enforced rather than advised. A tree can only be drafted once the
+ * research task exists — from `research`, or from `okr` as a redraft the Boss asked for. `objective` and `details`
+ * are refused: at those two stages she has not found out what the objective takes, so a number would be a guess
+ * with no source behind it.
+ */
+const DRAFTABLE: readonly OrientationStage[] = ["research", "okr"];
 const AGREED: readonly OrientationStage[] = ["team_pending", "team", "running", "complete"];
+/** Every stage before the Boss has said yes, which is what a team proposal's refusal is about (not what is draftable). */
+const BEFORE_AGREEMENT: readonly OrientationStage[] = ["objective", "details", "research", "okr"];
 const RECENT_EDIT_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * P10b Task 8: the three tasks the Chief's own work is made of, in her own words, with the deliverable in the
+ * description so a run reading the task knows what it has to hand over and which tool hands it over.
+ *
+ * The first two are opened at the handoff (`start_decomposition`), the research first and the draft blocked behind
+ * it. The third is opened by `onAgreed`, because `propose_team` refuses until the Boss has agreed.
+ */
+export const RESEARCH_TASK = (objective: string): { title: string; description: string } => ({
+  title: `Find out what it takes to ${objective}`,
+  description: "Record each fact with `record_fact` and each guess with `record_assumption`.",
+});
+export const DRAFT_TREE_TASK = { title: "Draft the objective tree", description: "Draft the objective tree with `draft_okr_tree`; every key result needs a basis." } as const;
+export const PROPOSE_TEAM_TASK = { title: "Propose the team", description: "Propose the team with `propose_team`; one owner per leading key result." } as const;
+
+/** One of those three as a task create: hers, actionable now, in the project the breakdown runs in. */
+export function chiefOwnTask(chiefAgentId: string, projectId: string | null, text: { title: string; description: string }): TaskCreate {
+  return {
+    title: text.title,
+    description: text.description,
+    status: "todo",
+    priority: 0,
+    assignee: { kind: "agent", id: chiefAgentId },
+    projectId,
+    parentTaskId: null,
+    goalId: null,
+    dueDate: null,
+  };
+}
 
 /** The run the typing stream follows: the one running now, else the one about to; ids are time-ordered so the newest wins a tie. */
 const pickLiveRun = (items: readonly { id: string; status: string }[]): string | null =>
@@ -169,6 +225,23 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     }
   }
 
+  /**
+   * Every number on the draft board, for the brief. P10b: the board is a tree and key results live on its leaves,
+   * so reading the root's own key results would hand the Chief an objective with no numbers under it. Two queries
+   * for the whole tree, in `listSubtreeGoals` order (the root first, then each level).
+   */
+  async function draftTreeKeyResults(companyId: string, rootId: string): Promise<KeyResult[]> {
+    const subtree = await listSubtreeGoals(db, companyId, rootId);
+    const [rows, staleIds] = await Promise.all([
+      listKeyResultsForGoals(db, companyId, subtree.map((goal) => goal.id)),
+      // D9: the *stale* mark is a join, not a column, and the brief needs it — a target still resting on a fact
+      // somebody has since replaced is the thing she has to go and look at again.
+      deps.evidence.staleKeyResultIds(companyId),
+    ]);
+    const stale = new Set(staleIds);
+    return rows.map((row) => toKeyResult(row, stale.has(row.id)));
+  }
+
   async function liveRunId(row: OrientationRow): Promise<string | null> {
     const { items } = await deps.runs.list(row.companyId, { agentId: row.chiefAgentId, taskId: row.conversationTaskId, status: ["running", "queued"], limit: 10 });
     return pickLiveRun(items);
@@ -229,23 +302,60 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       return row ?? (await find(executor, companyId));
     },
 
-    /** The Chief drafted (or redrafted) the OKR board: `objective|details|okr → okr`. After agreement the board is closed to her. */
+    /**
+     * P10b Task 8: she has the three things and has asked the Boss for a few hours: `details → research`, with the
+     * project her own breakdown runs in and the moment the clock started.
+     *
+     * The one transition that is not about what the Boss said — it is about her taking the work on — and the gate
+     * `DRAFTABLE` now stands behind: no tree before the research task that pays for it exists.
+     */
+    async onResearchStarted(companyId: string, projectId: string, executor?: Executor): Promise<OrientationRow> {
+      return within(executor, (tx) =>
+        transition(tx, companyId, ["details"], "research", { objectiveProjectId: projectId, researchStartedAt: new Date() }, (stage) =>
+          stage === "objective"
+            ? "The Boss has not told you what he wants yet; ask before you break it down"
+            : `The orientation is at ${stage}; the breakdown starts from details`,
+        ),
+      );
+    },
+
+    /** The Chief drafted (or redrafted) the OKR board: `research|okr → okr`. After agreement the board is closed to her. */
     async onDraft(companyId: string, goalId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         if (!(await findGoal(tx, companyId, goalId))) throw new NotFoundError("Goal not found", { companyId, goalId });
         return transition(tx, companyId, DRAFTABLE, "okr", { draftGoalId: goalId }, (stage) =>
-          AGREED.includes(stage) ? "The objective is agreed; ask the Boss before reopening it" : `The orientation is at ${stage}; a draft is not expected here`,
+          AGREED.includes(stage)
+            ? "The objective is agreed; ask the Boss before reopening it"
+            : stage === "objective" || stage === "details"
+              ? `The orientation is at ${stage}; find out what the objective takes first — call start_decomposition`
+              : `The orientation is at ${stage}; a draft is not expected here`,
         );
       });
     },
 
-    /** "That's right, Chief": `okr → team_pending`, the draft goal becomes `active`, and the moment is recorded. */
+    /**
+     * "That's right, Chief": `okr → team_pending`, the draft tree becomes `active`, and the moment is recorded.
+     *
+     * P10b: the board is a tree, so agreement is about the **whole** of it — the root objective and every
+     * sub-objective under it that is still a draft, in one statement. Agreeing only the root would leave the road
+     * to it reading as a proposal nobody had said yes to, and the team proposal hangs off those leaves' numbers.
+     */
     async onAgreed(companyId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         const row = await transition(tx, companyId, ["okr"], "team_pending", { agreedAt: new Date() }, (stage) => `The objective can only be agreed from okr; the orientation is at ${stage}`);
         if (!row.draftGoalId) throw new ConflictError("The orientation has no draft objective to agree to", { stage: row.stage });
-        const goal = await updateGoal(tx, companyId, row.draftGoalId, { status: "active" });
-        if (!goal) throw new NotFoundError("Goal not found", { companyId, goalId: row.draftGoalId });
+        const subtree = await listSubtreeGoals(tx, companyId, row.draftGoalId);
+        if (subtree.length === 0) throw new NotFoundError("Goal not found", { companyId, goalId: row.draftGoalId });
+        await activateDraftGoals(tx, companyId, subtree.map((goal) => goal.id));
+        /**
+         * P10b Task 8: the third task of her own work, created here rather than at the handoff, because
+         * `propose_team` is refused until the stage is `team_pending` — a task telling her to call a tool that
+         * would refuse her is a task that teaches her the tool is broken. Assigned with its `assigned` wake, so
+         * agreement is what puts the team on her desk rather than a timer.
+         */
+        const tasks = deps.tasks.current;
+        if (!tasks) throw new Error("the orientation service was built without the task service");
+        await tasks.createWithin(tx, companyId, chiefOwnTask(row.chiefAgentId, row.objectiveProjectId, PROPOSE_TEAM_TASK), { kind: "agent", id: row.chiefAgentId });
         return row;
       });
     },
@@ -255,7 +365,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       return within(executor, async (tx) => {
         if (!(await findApproval(tx, companyId, approvalId))) throw new NotFoundError("Approval not found", { companyId, approvalId });
         return transition(tx, companyId, ["team_pending", "team"], "team", { proposalApprovalId: approvalId }, (stage) =>
-          DRAFTABLE.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
+          BEFORE_AGREEMENT.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
         );
       });
     },
@@ -284,13 +394,31 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     /** The home page's read: the Chief, the stage, both boards, and the run whose words are streaming. */
     async state(companyId: string): Promise<ChiefState> {
       const row = await require(db, companyId);
-      const [chief, draftGoal, proposal, runId] = await Promise.all([
+      const [chief, draftGoal, proposal, runId, findings, assumptions, accessRequests] = await Promise.all([
         deps.agents.get(companyId, row.chiefAgentId),
         row.draftGoalId ? deps.goals.get(companyId, row.draftGoalId) : Promise.resolve<GoalDetail | null>(null),
         pendingProposal(companyId, row.proposalApprovalId),
         liveRunId(row),
+        // P10b Task 8: the board and the evidence under it on one page, newest first — which is the order the two
+        // lists already come back in.
+        deps.evidence.listFindings(companyId) as Promise<Finding[]>,
+        deps.evidence.listAssumptions(companyId) as Promise<Assumption[]>,
+        // Task 9: the accounts she is waiting on, pending only — a decided ask is no longer something the Boss owes
+        // her. Read from the repo rather than through the access service, which reads the orientation itself.
+        listPendingAccessRequests(db, companyId),
       ]);
-      return { chief, conversationTaskId: row.conversationTaskId, stage: row.stage, draftGoal, proposal, liveRunId: runId };
+      return {
+        chief,
+        conversationTaskId: row.conversationTaskId,
+        stage: row.stage,
+        draftGoal,
+        proposal,
+        liveRunId: runId,
+        objectiveProjectId: row.objectiveProjectId,
+        findings,
+        assumptions,
+        accessRequests: accessRequests.map(toAccessRequest),
+      };
     },
 
     /**
@@ -301,20 +429,26 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     async forPrompt(companyId: string): Promise<OrientationPrompt | null> {
       const row = await find(db, companyId);
       if (!row || row.stage === "complete") return null;
-      const [goal, keyResults, proposal, edits] = await Promise.all([
+      const [goal, keyResults, proposal, edits, findings, assumptions] = await Promise.all([
         row.draftGoalId ? findGoal(db, companyId, row.draftGoalId) : Promise.resolve(null),
-        row.draftGoalId ? deps.keyResults.list(companyId, row.draftGoalId) : Promise.resolve([]),
+        row.draftGoalId ? draftTreeKeyResults(companyId, row.draftGoalId) : Promise.resolve([]),
         row.stage === "running" ? recordedProposal(companyId, row.proposalApprovalId) : pendingProposal(companyId, row.proposalApprovalId),
         recentEdits(row),
+        deps.evidence.listFindings(companyId),
+        deps.evidence.listAssumptions(companyId),
       ]);
       return {
         stage: row.stage,
         questionsAsked: row.questionsAsked,
         draft: goal
-          ? { objective: goal.title, keyResults: keyResults.map((kr) => ({ metric: kr.metric, current: kr.current, target: kr.target, unit: kr.unit, dueDate: kr.dueDate, owner: kr.owner })) }
+          ? {
+              objective: goal.title,
+              keyResults: keyResults.map((kr) => ({ metric: kr.metric, current: kr.current, target: kr.target, unit: kr.unit, dueDate: kr.dueDate, owner: kr.owner, stale: kr.stale, unmeasured: kr.unmeasured })),
+            }
           : null,
         proposal: proposal ? proposalForPrompt(proposal) : null,
         recentEdits: edits,
+        evidence: { findings: findings.length, assumptions: assumptions.length },
       };
     },
   };

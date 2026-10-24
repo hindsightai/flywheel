@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import type { InboxDecision } from "@hindsight-os/shared";
 import { DecisionRow } from "@/components/inbox/decision-row";
 
-/** Key a decision by what it is about: an approval, an interaction, an incident, a quarantined artifact, a waiting call, or a credential an agent asked for. */
+/** Key a decision by what it is about: an approval, an interaction, an incident, a quarantined artifact, a waiting call, or a credential or an account an agent asked for. */
 const keyOf = (decision: InboxDecision): string => {
   switch (decision.kind) {
     case "approval":
@@ -19,6 +19,8 @@ const keyOf = (decision: InboxDecision): string => {
       return `proposal-${decision.proposal.id}`;
     case "promotion":
       return `promotion-${decision.promotion.kind}-${decision.promotion.id}`;
+    case "access_request":
+      return `access-${decision.request.id}`;
   }
 };
 

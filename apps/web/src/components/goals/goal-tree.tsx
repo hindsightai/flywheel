@@ -1,9 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { GoalTreeNode } from "@hindsight-os/shared";
+import type { GoalTreeNode, KeyResultSummary } from "@hindsight-os/shared";
+import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatKeyResultValue } from "@/lib/format";
 import { GoalStatusBadge } from "@/components/goal-status-badge";
 
 /** Spec §8: the goal tree as nested lists; each row links to the goal page. */
@@ -28,7 +29,37 @@ function GoalBranch({ nodes, slug, depth }: { nodes: GoalTreeNode[]; slug: strin
             <GoalStatusBadge status={node.status} />
             {node.targetDate ? <span className="text-[12px] tabular-nums text-muted-foreground">{t("target", { date: formatDate(node.targetDate) })}</span> : null}
           </div>
+          {/* P10b: the numbers hang off the leaves, so they are read here and nowhere else in the tree. */}
+          {node.keyResults.length > 0 ? <KeyResultRows rows={node.keyResults} /> : null}
           {node.children.length > 0 ? <GoalBranch nodes={node.children} slug={slug} depth={depth + 1} /> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A leaf's key results: the number against its target, what the number is for, and the two marks. */
+function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
+  const t = useTranslations("goals.keyResults");
+  return (
+    <ul aria-label={t("heading")} className="ml-4 flex flex-col gap-1 border-l border-border/60 pl-4">
+      {rows.map((kr) => (
+        <li key={kr.id} data-testid="tree-key-result" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1">
+          <span className="text-[13px] text-foreground">{kr.metric}</span>
+          <span className="text-[12px] tabular-nums text-muted-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+          <Badge variant="outline" data-kind={kr.kind} title={t(`kindMeans.${kr.kind}`)}>
+            {t(`kind.${kr.kind}`)}
+          </Badge>
+          {kr.stale ? (
+            <Badge variant="warning" data-testid="tree-stale" title={t("staleMeans")}>
+              {t("stale")}
+            </Badge>
+          ) : null}
+          {kr.unmeasured ? (
+            <Badge variant="neutral" data-testid="tree-unmeasured" title={t("unmeasuredMeans")}>
+              {t("unmeasured")}
+            </Badge>
+          ) : null}
         </li>
       ))}
     </ul>

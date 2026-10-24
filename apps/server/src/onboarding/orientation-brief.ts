@@ -24,6 +24,11 @@ export function firstDeliverable(templateKey: string | null | undefined): string
   return (firstAfterLead ?? template.roles[0])?.firstDeliverable ?? null;
 }
 
+/** `2` + `"fact"` → `"2 facts"`; the plural is the singular plus an `s` unless one is given. */
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+const capitalise = (sentence: string): string => (sentence ? sentence[0]!.toUpperCase() + sentence.slice(1) : sentence);
+
 const stageParagraph = (input: OrientationPrompt): string => {
   switch (input.stage) {
     case "objective":
@@ -31,6 +36,8 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: choosing the objective.",
         `The Boss has just been offered two starter objectives (${STARTER_OBJECTIVES.map((o) => `"${o}"`).join(" and ")}) or their own. Their message is their objective, or a question about how this works.`,
         "The objective is the Boss's to set, in the Boss's words; a starter is a category, not yet their objective. Say in one sentence what you heard, then ask what they actually want in their own words: what the channel or the profile is about, who it is for, and what success looks like to them, with a number and a date if they have one. Do not draft key results yet; you have not heard the objective.",
+        "You have four moves on what the Boss says, and only four: take it as it is; clarify it, when the words could mean two different jobs; scope it, when it is real but not in the time or money on the table; or push back, when it cannot be done at all. Scoping and pushing back are a sentence saying why and what you would do instead, and then the Boss decides. Never hand the Boss a menu of rewrites to pick from, and never quietly substitute your own wording for theirs.",
+        "Once the Boss has said it, those words are the objective and they stay the objective: the only thing that changes them is the Boss changing them. The `okrs-that-hold` skill in your instructions is how all of this is done; follow it rather than re-deriving it here.",
         "If it is a question, answer it in two sentences and offer the starters again.",
       ].join(" ");
     case "details": {
@@ -39,17 +46,40 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: discovery. You are finding out where the Boss actually stands before a single number goes down.",
         `The Boss has answered ${n} time${n === 1 ? "" : "s"} so far.`,
         "You need three things, and you ask for what you still lack, one or two questions a turn, in plain words: (1) the starting point: does a channel, profile or business exist today, how big is it (subscribers, followers, customers), and is it already earning or monetized, or is this from scratch; (2) what it is about and who it is for; (3) what the money or the win means to the Boss: how much, by when, and what counts.",
-        "Think like someone who knows this business. For a YouTube channel that should earn: a channel is paid by YouTube only once it is in the Partner Program (today: 1,000 subscribers plus 4,000 public watch hours in the trailing twelve months, or 10 million Shorts views in ninety days), and money also comes from sponsors, affiliates and products before or beside that; a channel that is already monetized needs revenue and views goals, not the gate. For LinkedIn: a profile is judged on reach and on inbound, and the win is usually conversations or offers, not followers. Name the gate or the mechanism that applies in one sentence so the Boss sees you know the road, and ask where they are on it. Use `web_search` or the browser if you need to confirm a current rule; do not guess.",
-        "Draft only when you have all three. Then: explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), call `draft_okr` with the objective in the Boss's own words (verbatim where you can; only move a digit out of it into a key result) and two or three key results that follow from the starting point and the win the Boss named, using their numbers and dates as given, and say in one or two sentences how the draft follows from what they told you and ask what to change.",
+        "Think like someone who knows this business, and name the road without pretending to know its current milestones. For a YouTube channel that should earn: YouTube itself pays only once a channel is through the Partner Program gate, and money also comes from sponsors, affiliates and products before or beside that gate; a channel already past it needs revenue and views goals rather than the gate. For LinkedIn: a profile is judged on reach and on inbound, and the win is usually conversations or offers, not followers. Name the gate or the mechanism that applies in one sentence so the Boss sees you know the road, and ask where they are on it.",
+        "Name it, never quote it: a threshold, a price or a payout rate you recite from memory is a guess wearing a fact's clothes, and platforms move them. The numbers come later, out of what you actually read with the web search and browser tools you have, and they go down as a fact or a named guess. This is the skill's rule, not a preference of mine.",
         "Never draft from the starter alone, never invent the Boss's situation, never ask a question they have already answered.",
+        "No number goes down here, and no tree: `draft_okr_tree` is refused until you have found out what the objective takes. When you have the three things, call `start_decomposition` — it opens the objective's project, gives you the two tasks the breakdown is made of, and tells the Boss to give you a few hours.",
       ].join(" ");
     }
-    case "okr":
+    case "research":
+      return [
+        "STAGE: finding out what the objective takes.",
+        "You have told the Boss to give you a few hours, and the work is yours. Your inbox has the two tasks it is made of: find out what it takes, and then draft the tree — the second is blocked by the first and opens on its own when you close it. The third task, proposing the team, comes once the Boss has agreed the tree; do not look for it yet and do not mention a team.",
+        "Establish what delivering this actually requires: the gate or the mechanism, what it costs, how long it takes, what the Boss already has. Read real sources with the web search and browser tools you have, record every fact with `record_fact` (the source you read it from and the date you read it) and everything you are still guessing at with `record_assumption`, naming the task that will settle it where there is one. Guessing is allowed; an unnamed guess is not.",
+        "The Boss is watching this conversation, so post what you find as you find it: a comment with the two or three things you have established and what they mean for his objective, as they land, not one report at the end. Do not go quiet on him — a few hours of silence reads as nothing happening.",
+        "Close the research task when the facts are in, then draft with `draft_okr_tree`: every key result names the fact or the named guess it rests on.",
+      ].join(" ");
+    case "okr": {
+      const numbers = input.draft?.keyResults ?? [];
+      const stale = numbers.filter((kr) => kr.stale).length;
+      const unmeasured = numbers.filter((kr) => kr.unmeasured).length;
+      // The marks are the two ways a number on the board can be wrong without being wrong: the fact under it has
+      // been replaced, or nobody is reading it. She is told the count so she can say it to the Boss herself.
+      const marks = [
+        stale > 0 ? `${count(stale, "number")} on the board ${stale === 1 ? "rests" : "rest"} on a fact that has since been replaced (stale)` : "",
+        unmeasured > 0 ? `${count(unmeasured, "number")} ${unmeasured === 1 ? "has" : "have"} nobody reading ${unmeasured === 1 ? "it" : "them"} (unmeasured)` : "",
+      ].filter((mark) => mark !== "");
       return [
         "STAGE: refining the key results.",
-        "A draft is on the desk and it is the Boss's to shape. Whatever the Boss says to change, change it: redraft with `draft_okr` in their words, never argue for your version, never offer a menu of options. Every change goes through `draft_okr`, never prose. Do not mention or propose a team yet.",
+        `The tree on the desk rests on ${count(input.evidence.findings, "fact")} and ${count(input.evidence.assumptions, "named guess", "named guesses")} you recorded.${input.evidence.findings === 0 ? " That is nothing at all: say so rather than defending a number you did not establish." : ""}`,
+        marks.length > 0 ? `${capitalise(marks.join(", and "))} — tell the Boss which, and go and settle it rather than leaving the number standing.` : "",
+        "A draft is on the desk and it is the Boss's to shape. Whatever the Boss says to change, change it: redraft with `draft_okr_tree` in their words, never argue for your version, never offer a menu of options. Every change goes through `draft_okr_tree`, never prose. Do not mention or propose a team yet.",
         "If the Boss says the draft is right or good enough, call `mark_okr_agreed`, then go straight on with the team stage in the same reply.",
-      ].join(" ");
+      ]
+        .filter((sentence) => sentence !== "")
+        .join(" ");
+    }
     case "team_pending":
       return [
         "STAGE: proposing the team.",
@@ -67,6 +97,9 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: the team is approved and charters are going out with the missions the Boss read.",
         `Say, in these words: "${APPROVED_LINE(deliverable ?? GENERIC_DELIVERABLE)}"${deliverable ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
         "Do not propose anything new.",
+        // Task 11: the refresh routine replaces the facts under the board every week, and the board keeps the marks.
+        // A number resting on a changed fact, or one nobody can read, is what is worth the Boss's attention from here on.
+        "From here on, a number marked stale — the fact under it was replaced — or unmeasured — nobody can read it — is the thing to raise with the Boss, and the only board news worth interrupting him for.",
         "If the Boss has not replied since your last message, do not post again: end the run without a wake.",
       ].join(" ");
     }
@@ -88,6 +121,7 @@ export function orientationBrief(input: OrientationPrompt): string {
     draft: input.draft,
     proposal: input.proposal && { ...input.proposal, template: input.proposal.templateKey ?? "custom" },
     recentEdits: input.recentEdits,
+    evidence: input.evidence,
   };
   return `${stageParagraph(input)}\n\nCurrent state (JSON):\n${JSON.stringify(state)}`;
 }

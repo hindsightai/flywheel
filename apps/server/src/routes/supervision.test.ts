@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { asAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, createCompany, createGoal, createTask, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { insertRunEvent } from "../repos/run-events";
 
@@ -58,6 +58,26 @@ describe("the company view", () => {
     const refused = await ctx.request("GET", "/api/v1/agents/me/supervision/company", undefined, asAgent(writer.apiKey.token));
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: { code: "missing_claim", details: { claim: "supervision:read" } } });
+  });
+
+  /**
+   * P10b D9: the two marks on the board, as counts rather than lists. The Chief's hourly look should notice that a
+   * number now rests on a fact that has since been replaced without reading the whole tree to find out.
+   */
+  it("counts the numbers that went stale and the ones nobody is reading", async () => {
+    const { companyId, key } = await company("marks");
+    const goalId = (await createGoal(ctx, companyId, { title: "Become the channel runners come back to" })).id;
+    const post = (body: Record<string, unknown>) => ctx.request("POST", `/api/v1/companies/${companyId}/goals/${goalId}/key-results`, { unit: "count", target: 1000, dueDate: "2027-04-01", kind: "lagging", ...body });
+    const view = async () => (await (await ctx.request("GET", "/api/v1/agents/me/supervision/company", undefined, key)).json()) as { staleKeyResults: number; unmeasuredKeyResults: number };
+
+    const fact = await ctx.services.evidence.recordFinding(companyId, { statement: "A thousand subscribers is the gate", appliesTo: "Growth", confidence: 4 });
+    expect((await post({ metric: "Subscribers", basis: { kind: "finding", id: fact.id, note: "The threshold is the target" } })).status).toBe(201);
+    // A platform reading with nobody connected: a number nobody can read, which is the other way the board lies.
+    expect((await post({ metric: "Watch hours", target: 4000, basis: { kind: "boss", note: "You said four thousand" }, measurement: { kind: "platform", cadence: "daily" } })).status).toBe(201);
+    expect(await view()).toMatchObject({ staleKeyResults: 0, unmeasuredKeyResults: 1 });
+
+    await ctx.services.evidence.recordFinding(companyId, { statement: "It asks for five hundred now", appliesTo: "Growth", confidence: 5, supersedesId: fact.id });
+    expect(await view()).toMatchObject({ staleKeyResults: 1, unmeasuredKeyResults: 1 });
   });
 });
 

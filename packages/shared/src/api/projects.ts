@@ -21,6 +21,8 @@ export const Project = z
     /** P3: why the project is paused — the operator's hand, or a budget that ran out. Null when it is not paused. */
     pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
     goalId: Id.nullable(),
+    /** P10b D11: the key result this project exists to move, set when a hire is given the project that owns their number. Null for a project that is not against one. */
+    keyResultId: Id.nullable(),
     lead: Actor.nullable(),
     startDate: CalendarDate.nullable(),
     targetDate: CalendarDate.nullable(),
@@ -38,6 +40,7 @@ export const ProjectCreate = z
     summary: ProjectSummary.default(""),
     status: ProjectStatus.default("planned"),
     goalId: Id.nullable().default(null),
+    keyResultId: Id.nullable().default(null),
     lead: Actor.nullable().default(null),
     startDate: CalendarDate.nullable().default(null),
     targetDate: CalendarDate.nullable().default(null),
@@ -52,6 +55,7 @@ export const ProjectPatch = z
     summary: ProjectSummary.optional(),
     status: ProjectStatus.optional(),
     goalId: Id.nullable().optional(),
+    keyResultId: Id.nullable().optional(),
     lead: Actor.nullable().optional(),
     startDate: CalendarDate.nullable().optional(),
     targetDate: CalendarDate.nullable().optional(),

@@ -1,13 +1,39 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyResult, type KeyResultPatch } from "@hindsight-os/shared";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { KeyResult, KeyResultList, type KeyResultPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
 export function patchKeyResult(companyId: string, keyResultId: string, patch: KeyResultPatch): Promise<KeyResult> {
   return apiFetch(`/companies/${companyId}/key-results/${keyResultId}`, { method: "PATCH", body: patch, schema: KeyResult });
+}
+
+export async function fetchGoalKeyResults(companyId: string, goalId: string, signal?: AbortSignal): Promise<KeyResult[]> {
+  return (await apiFetch(`/companies/${companyId}/goals/${goalId}/key-results`, { schema: KeyResultList, ...(signal ? { signal } : {}) })).items;
+}
+
+/**
+ * P10b: every number on an objective tree, in full, keyed by the goal it hangs off.
+ *
+ * The tree route carries a *summary* per node — enough for a row, without the basis the board's chip reveals or the
+ * measurement behind the *unmeasured* mark — so the board reads the leaves it found in the tree one goal at a time.
+ * A tree is four sub-objectives wide and three deep at most, and the leaves are the only ones asked for.
+ */
+export function useTreeKeyResults(companyId: string, goalIds: readonly string[]) {
+  const results = useQueries({
+    queries: goalIds.map((goalId) => ({
+      queryKey: queryKeys.goalKeyResults(companyId, goalId),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchGoalKeyResults(companyId, goalId, signal),
+    })),
+  });
+  const byGoal = new Map<string, KeyResult[]>();
+  goalIds.forEach((goalId, index) => {
+    const rows = results[index]?.data;
+    if (rows) byGoal.set(goalId, rows);
+  });
+  return { byGoal, isPending: results.some((result) => result.isPending) };
 }
 
 /** The Boss edits a number or a date on the OKR board. The board is the Chief's state; the goal pages read the same row under the goals prefix. */

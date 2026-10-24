@@ -24,8 +24,24 @@ describe("tool call labels", () => {
   });
 });
 
+/** P10b: the evidence tools and the reading of a number read as what they put on the company's record. */
+it("names the P10b evidence tools and the reading of a number", () => {
+  expect(describeToolCall("mcp__hindsight_os__hos_record_fact").label).toBe("Recorded a fact");
+  expect(describeToolCall("mcp__hindsight_os__hos_record_assumption").label).toBe("Recorded an assumption");
+  expect(describeToolCall("mcp__hindsight_os__hos_resolve_assumption").label).toBe("Resolved an assumption");
+  expect(describeToolCall("hos_report_key_result")).toEqual({ label: "Reported a key result", known: true, raw: "hos_report_key_result" });
+  expect(describeToolCall("mcp__hindsight_os__hos_create_project").label).toBe("Created a project");
+});
+
+/** P10b D7: the two doors read as what they are — one asks for a value, the other for an account. */
+it("names the account ask beside the credential ask", () => {
+  expect(describeToolCall("mcp__hindsight_os__hos_request_credential").label).toBe("Asked for a credential");
+  expect(describeToolCall("hos_request_access")).toEqual({ label: "Asked for access to an account", known: true, raw: "hos_request_access" });
+});
+
 it("names the Chief of Staff's desk tools as what they put in front of the Boss", () => {
-  expect(describeToolCall("mcp__hindsight_os__hos_draft_okr").label).toBe("Put an objective and key results on the desk");
+  expect(describeToolCall("mcp__hindsight_os__hos_draft_okr_tree").label).toBe("Put the objective tree on the desk");
+  expect(describeToolCall("mcp__hindsight_os__hos_start_decomposition").label).toBe("Started the breakdown");
   expect(describeToolCall("mcp__hindsight_os__hos_mark_okr_agreed").label).toBe("Marked the objective agreed");
   expect(describeToolCall("mcp__hindsight_os__hos_propose_team")).toMatchObject({ label: "Proposed a team", known: true });
 });

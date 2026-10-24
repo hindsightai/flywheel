@@ -25,6 +25,12 @@ import type { Capability } from "@hindsight-os/shared";
 export const COMPANY_ITSELF = ".";
 
 export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: string, capability: Capability])[] = [
+  /**
+   * P10b D7: answering an agent's ask for an *account*. `tools:configure` and not `secrets:write`: nothing here is
+   * a credential — the decision binds a `tool_connections` row to the ask, which is the same hand that made the
+   * connection in the first place.
+   */
+  ["POST", "access-requests/{id}/decide", "tools:configure"],
   ["PATCH", COMPANY_ITSELF, "company:configure"],
   ["DELETE", COMPANY_ITSELF, "company:delete"],
   ["POST", "agents", "agents:hire"],
@@ -126,6 +132,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "join-requests/{requestId}/reject", "members:manage"],
   ["DELETE", "key-results/{id}", "goals:write"],
   ["PATCH", "key-results/{id}", "goals:write"],
+  /** P10b: a reading of the number is a write to the board, the same hand that sets the target. */
+  ["POST", "key-results/{id}/progress", "goals:write"],
   ["PATCH", "members/{userId}", "members:manage"],
   ["POST", "members/{userId}/archive", "members:manage"],
   ["PATCH", "members/{userId}/grants", "grants:manage"],

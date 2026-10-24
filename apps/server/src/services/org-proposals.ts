@@ -3,10 +3,17 @@ import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type A
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { lockCompany } from "../repos/companies";
+import type { KeyResultRow } from "../repos/key-results";
+import { listProjects } from "../repos/projects";
 import type { AgentService } from "./agents";
 import type { KeyResultService } from "./key-results";
 import type { OrientationService } from "./orientation";
+import { deriveProjectKey, type ProjectService } from "./projects";
 import type { TaskService } from "./tasks";
+
+/** What the project and the first task are written from: the number the hire owns, as its row holds it. */
+export type OwnedKeyResultRow = Pick<KeyResultRow, "id" | "goalId" | "metric" | "unit" | "current" | "target" | "dueDate">;
 
 export interface OrgProposalServiceDeps {
   db: Database;
@@ -14,10 +21,46 @@ export interface OrgProposalServiceDeps {
   agents: Pick<AgentService, "hireWithin">;
   keyResults: Pick<KeyResultService, "setOwnerWithin">;
   orientation: Pick<OrientationService, "onTeamApproved">;
-  tasks: Pick<TaskService, "addCommentInTx">;
+  tasks: Pick<TaskService, "addCommentInTx" | "createWithin">;
+  projects: Pick<ProjectService, "createWithin">;
+  /**
+   * P10b D11: the number a hire owns, read inside the approval's own transaction. The key-result service's `get`
+   * opens its own connection, and the row this reads from has only just had its owner set a line earlier.
+   */
+  findKeyResult: (tx: Executor, companyId: string, id: string) => Promise<OwnedKeyResultRow | null>;
 }
 
 type OrgProposalSubject = Extract<ApprovalSubject, { kind: "org_proposal" }>;
+
+/** `1000` of `count` → "1,000"; money carries its sign, and a rate or a percentage carries its unit ("12%", "3/wk"). */
+function formatAmount(value: string, unit: string): string {
+  const parsed = Number(value);
+  const digits = Number.isFinite(parsed) ? parsed.toLocaleString("en-US", { maximumFractionDigits: 2 }) : value;
+  if (unit === "usd") return `$${digits}`;
+  if (unit === "count") return digits;
+  return `${digits}${unit}`;
+}
+
+const DUE_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+
+/** `"2027-04-01"` → `"April 1, 2027"`; an unparseable date is written as it was stored rather than as `Invalid Date`. */
+function formatDueDate(date: string): string {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? date : DUE_DATE.format(parsed);
+}
+
+/**
+ * P10b D11: the first task of a hire that owns a number — a plan, not line work, because the hire is a lead and the
+ * first thing a lead owes is how they intend to move the figure they were given.
+ */
+export function firstTaskText(keyResult: OwnedKeyResultRow): { title: string; description: string } {
+  const from = formatAmount(keyResult.current, keyResult.unit);
+  const to = formatAmount(keyResult.target, keyResult.unit);
+  return {
+    title: `Plan how you will move ${keyResult.metric}`,
+    description: `Move ${keyResult.metric} from ${from} to ${to} by ${formatDueDate(keyResult.dueDate)}. Read the objective tree and what the company has found out so far. Your first deliverable is a plan as a document, and the tasks for your first week.`,
+  };
+}
 
 /** What a declined (or sent-back) proposal says on the Chief's conversation, so she reads the reason where she talks to the Boss. */
 export function declineComment(decisionNote: string, next: "rejected" | "revision_requested" = "rejected"): string {
@@ -33,7 +76,13 @@ export function declineComment(decisionNote: string, next: "rejected" | "revisio
  * moment it exists (the operator is the actor, so `hireWithin` does not park it in `pending_approval`), reports to the
  * Chief, runs on her harness, and starts with a charter composed from its template role, the objective, and the mission
  * the Boss read on the proposal. D10: the key result a hire was proposed to own is handed to it here. Nobody but the
- * Chief is woken: `hireWithin` creates no task, and approval alone must not start four runs.
+ * Chief is woken by the approval itself.
+ *
+ * P10b D11: approval also starts the team. The first live walk of P10a approved a proposal and found an idle team —
+ * four agents on `intervalSec: 0` with nothing delegated to them, waiting for the Chief's next timer — so each hire
+ * that owns a key result now gets its project (named after the metric, keyed off that name, on the key result's own
+ * goal, led by the hire) and one first task in it, assigned to the hire with its `assigned` wake. A hire that owns no
+ * number gets neither: the Chief gives it work in conversation.
  *
  * A decline (or a request for revision) is written to the conversation task as the Boss's comment, which is what wakes
  * the Chief with the reason; the approval row itself stays as `decide()` left it.
@@ -46,11 +95,57 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     return typeof id === "string" && id.length > 0 ? id : null;
   }
 
+  /**
+   * The project a hire starts in and the one task waiting in it. The company lock is already held, so the taken keys
+   * are read under it and each key the loop mints is added to the set: two hires whose metrics suggest the same
+   * letters get `WH` and `WHA` rather than one conflict that would roll the whole approval back.
+   */
+  async function openFirstProject(
+    tx: Executor,
+    companyId: string,
+    companyTaskKey: string,
+    taken: Set<string>,
+    agentId: string,
+    keyResult: OwnedKeyResultRow,
+    by: Actor,
+  ): Promise<void> {
+    const lead: Actor = { kind: "agent", id: agentId };
+    const name = keyResult.metric;
+    const key = deriveProjectKey(name, taken, companyTaskKey);
+    taken.add(key);
+    const project = await deps.projects.createWithin(tx, companyId, {
+      key,
+      name,
+      summary: "",
+      // The work starts now: the hire is woken for its first task in the same breath.
+      status: "active",
+      goalId: keyResult.goalId,
+      keyResultId: keyResult.id,
+      lead,
+      startDate: null,
+      targetDate: null,
+    });
+    const text = firstTaskText(keyResult);
+    // Not silent: the `assigned` wake is the whole point of D11 — it is what starts the hire's first run.
+    await deps.tasks.createWithin(
+      tx,
+      companyId,
+      // No due date: the number's date is in the description, and a plan owed this week should not read as due in 2027.
+      { title: text.title, description: text.description, status: "todo", priority: 0, assignee: lead, projectId: project.id, parentTaskId: null, goalId: keyResult.goalId, dueDate: null },
+      by,
+    );
+  }
+
   async function hireTeam(tx: Executor, approval: Approval, subject: OrgProposalSubject, by: Actor): Promise<string[]> {
     const companyId = approval.companyId;
     if (approval.requestedBy?.kind !== "agent") throw new ConflictError("An org proposal is raised by the Chief of Staff; this one has no agent requester", { approvalId: approval.id });
     const chief = await findAgent(tx, companyId, approval.requestedBy.id);
     if (!chief) throw new NotFoundError("Agent not found", { companyId, agentId: approval.requestedBy.id });
+    // `hireWithin` takes this lock too; taking it here means the project keys below are read under it rather than
+    // before it, and the company row is where the task key the derivation must avoid comes from.
+    const company = await lockCompany(tx, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    const takenProjectKeys = new Set((await listProjects(tx, companyId)).map((row) => row.key));
     const harness = AgentHarnessPatch.safeParse(chief.harness);
     const hired: string[] = [];
     for (const hire of subject.hires) {
@@ -68,7 +163,11 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
         by,
       );
       hired.push(agent.id);
-      if (hire.ownsKeyResultId) await deps.keyResults.setOwnerWithin(tx, companyId, hire.ownsKeyResultId, { kind: "agent", id: agent.id });
+      if (!hire.ownsKeyResultId) continue;
+      await deps.keyResults.setOwnerWithin(tx, companyId, hire.ownsKeyResultId, { kind: "agent", id: agent.id });
+      const keyResult = await deps.findKeyResult(tx, companyId, hire.ownsKeyResultId);
+      if (!keyResult) throw new NotFoundError("Key result not found", { companyId, keyResultId: hire.ownsKeyResultId });
+      await openFirstProject(tx, companyId, company.taskKey, takenProjectKeys, agent.id, keyResult, by);
     }
     try {
       await deps.orientation.onTeamApproved(companyId, tx);

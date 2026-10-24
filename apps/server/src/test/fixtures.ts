@@ -1,5 +1,25 @@
 import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
-import { TEAM_TEMPLATES, type Agent, type AgentApiKeyIssued, type Approval, type GoalDetail, type OrgProposalHireInput, type Run, type RunOutcome, type RunUsage, type WakeReason, type WakeupRequest } from "@hindsight-os/shared";
+import {
+  TEAM_TEMPLATES,
+  type Agent,
+  type AgentApiKeyIssued,
+  type Approval,
+  type DecompositionStarted,
+  type Finding,
+  type FindingCreate,
+  type GoalDetail,
+  type GoalTreeNode,
+  type KeyResult,
+  type OkrTreeDraftInput,
+  type OrgProposalHireInput,
+  type Project,
+  type Run,
+  type RunOutcome,
+  type RunUsage,
+  type Task,
+  type WakeReason,
+  type WakeupRequest,
+} from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -489,13 +509,100 @@ export interface AChiefCompany {
   conversationTaskId: string;
 }
 
-/** The video objective the orientation's starter offers, with the three key results the Chief would draft under it. */
+/**
+ * The video objective the orientation's starter offers, with the three key results the Chief would draft under it.
+ *
+ * P10b: every one of them says what it is for and what it rests on, because `KeyResultCreate` requires both (D3).
+ * The Boss's word is the basis here, which is what it really is at the orientation: she said a thousand by April.
+ * The constant stays so a test can spread one or more of these onto a leaf of its own tree.
+ */
 export const VIDEO_OBJECTIVE = "Become the channel runners come back to";
 export const VIDEO_KEY_RESULTS = [
-  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" },
-  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15" },
-  { metric: "Watch time", unit: "count", target: 500, dueDate: "2027-04-01" },
+  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "You said a thousand by April" } },
+  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15", kind: "leading", basis: { kind: "boss", note: "One a week is what you said you could film" } },
+  { metric: "Watch time", unit: "count", target: 500, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "You want the videos watched, not clicked" } },
 ] as const;
+
+/**
+ * P10b: the two facts the tree's numbers rest on, as the Chief would have recorded them during her research — a
+ * platform's own requirement and a partner's terms, each with the page it was read from. A basis of `finding` has
+ * to name a row, so a fixture that posts a real tree has to establish them first.
+ */
+export const VIDEO_FINDINGS: FindingCreate[] = [
+  {
+    statement: "The YouTube Partner Programme needs a thousand subscribers and four thousand public watch hours in the last twelve months",
+    appliesTo: "YouTube monetisation",
+    confidence: 5,
+    sourceUrl: "https://support.google.com/youtube/answer/72851",
+    retrievedAt: "2026-10-01T09:00:00.000Z",
+  },
+  {
+    statement: "The gear affiliate programme pays eight percent on anything sold through a creator's link, with a ninety-day cookie",
+    appliesTo: "Gear affiliate income",
+    confidence: 4,
+    sourceUrl: "https://example.com/affiliate/terms",
+    retrievedAt: "2026-10-02T09:00:00.000Z",
+  },
+];
+
+/**
+ * The objective tree the Chief drafts for the video objective: the Boss's words with what she did with them, two
+ * sub-objectives that are the road to it — the gate the platform sets and the habit the channel needs — and the
+ * numbers on both, each saying what it is for and which of the two facts it rests on.
+ */
+export function videoTree(findingIds: readonly string[]): OkrTreeDraftInput {
+  const [partnerProgramme, affiliate] = findingIds;
+  if (!partnerProgramme || !affiliate) throw new Error("videoTree: pass the ids of both VIDEO_FINDINGS");
+  return {
+    objective: {
+      title: VIDEO_OBJECTIVE,
+      decision: "clarified",
+      decisionNote: "You said a channel runners come back to; I read that as subscribers who watch more than one video.",
+    },
+    children: [
+      {
+        title: "Earn a place in the Partner Programme",
+        why: "The channel cannot pay for itself until the platform lets it",
+        keyResults: [
+          { metric: "Subscribers", unit: "count", target: 1000, dueDate: "2027-04-01", kind: "gate", basis: { kind: "finding", id: partnerProgramme, note: "The Partner Programme asks for a thousand" } },
+          { metric: "Watch hours", unit: "count", target: 4000, dueDate: "2027-04-01", kind: "gate", basis: { kind: "finding", id: partnerProgramme, note: "And four thousand public watch hours in a year" } },
+        ],
+      },
+      {
+        title: "Publish every week without fail",
+        why: "A channel nobody can predict is a channel nobody comes back to",
+        keyResults: [
+          { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15", kind: "leading", basis: { kind: "boss", note: "One a week is what you said you could film" } },
+          { metric: "Gear revenue", unit: "usd", target: 500, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "finding", id: affiliate, note: "Eight percent of the gear sold through the link" } },
+        ],
+      },
+    ],
+    research: { findingIds: [partnerProgramme, affiliate] },
+  };
+}
+
+/** The two `VIDEO_FINDINGS` on the company's record, established by the Chief, as her research would have left them. */
+export async function recordVideoFindings(ctx: TestContext, companyId: string, chiefId: string): Promise<Finding[]> {
+  const out: Finding[] = [];
+  for (const input of VIDEO_FINDINGS) out.push(await ctx.services.evidence.recordFinding(companyId, input, { actor: { kind: "agent", id: chiefId } }));
+  return out;
+}
+
+/** Every node of an objective tree, parents before children — the shape of the board, flattened. */
+export function flattenTree(root: GoalTreeNode): GoalTreeNode[] {
+  return [root, ...root.children.flatMap(flattenTree)];
+}
+
+/** Every key result on an objective tree, as the operator's per-goal read answers them, in tree order. */
+export async function treeKeyResults(ctx: TestContext, companyId: string, root: GoalTreeNode): Promise<KeyResult[]> {
+  const out: KeyResult[] = [];
+  for (const node of flattenTree(root)) {
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/goals/${node.id}/key-results`);
+    if (res.status !== 200) throw new Error(`treeKeyResults: ${node.slug} answered ${res.status}: ${await res.text()}`);
+    out.push(...((await res.json()) as { items: KeyResult[] }).items);
+  }
+  return out;
+}
 
 /**
  * A company that finished onboarding on the fake harness: its Chief of Staff, her standing key, and the conversation
@@ -511,38 +618,82 @@ export async function aChiefCompany(ctx: TestContext, companyBody: Record<string
   return { company, chief, token: chief.apiKey.token, conversationTaskId: body.conversationTaskId };
 }
 
-/** The Chief drafted the video OKR and the Boss agreed it: the orientation is at `team_pending`, the goal `active`. */
-export async function aChiefCompanyWithAgreedOkr(ctx: TestContext): Promise<AChiefCompany & { draft: GoalDetail }> {
-  const base = await aChiefCompany(ctx);
-  const drafted = await ctx.request("POST", "/api/v1/agents/me/okr-drafts", { objective: VIDEO_OBJECTIVE, keyResults: VIDEO_KEY_RESULTS }, asAgent(base.token));
-  if (drafted.status !== 201) throw new Error(`aChiefCompanyWithAgreedOkr: draft answered ${drafted.status}: ${await drafted.text()}`);
-  const { goal } = (await drafted.json()) as { goal: GoalDetail };
-  const agreed = await ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(base.token));
-  if (agreed.status !== 200) throw new Error(`aChiefCompanyWithAgreedOkr: agree answered ${agreed.status}: ${await agreed.text()}`);
-  return { ...base, draft: goal };
+/**
+ * P10b Task 8: the Chief at `research`, which is where the board can first be drafted — she asked the Boss what he
+ * wanted (her own comment moves `objective → details`), he answered, and she took the breakdown on, which opens the
+ * objective's project and her two tasks.
+ *
+ * `project` is that project and `tasks` her two, the research first and the drafting blocked behind it.
+ */
+export async function aChiefAtResearch(ctx: TestContext, companyBody?: Record<string, unknown>): Promise<AChiefCompany & { project: Project; tasks: Task[] }> {
+  const base = companyBody ? await aChiefCompany(ctx, companyBody) : await aChiefCompany(ctx);
+  const ask = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: "What is the channel about, Boss, and who is it for?" }, asAgent(base.token));
+  if (ask.status !== 201) throw new Error(`aChiefAtResearch: the Chief's question answered ${ask.status}: ${await ask.text()}`);
+  const answered = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: VIDEO_OBJECTIVE });
+  if (answered.status !== 201) throw new Error(`aChiefAtResearch: the Boss's answer answered ${answered.status}: ${await answered.text()}`);
+  const started = await startDecomposition(ctx, base.token);
+  return { ...base, project: started.project, tasks: started.tasks };
 }
 
-/** The four `video_production` roles as hires, each owning the draft key result its template hint names (or the next one round). */
-export function defaultTeamHires(draft: GoalDetail): OrgProposalHireInput[] {
-  const keyResults = draft.keyResults;
-  if (keyResults.length === 0) throw new Error("defaultTeamHires: the draft has no key results to own");
-  return TEAM_TEMPLATES.video_production.roles.map((role, index) => {
-    const owned = keyResults.find((kr) => kr.metric === role.ownsHint) ?? keyResults[index % keyResults.length]!;
+/** `start_decomposition` as the Chief calls it: the project, her two tasks, and the sentence she said to the Boss. */
+export async function startDecomposition(ctx: TestContext, token: string): Promise<DecompositionStarted> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/start-decomposition", undefined, asAgent(token));
+  if (res.status !== 201) throw new Error(`startDecomposition: answered ${res.status}: ${await res.text()}`);
+  return (await res.json()) as DecompositionStarted;
+}
+
+/**
+ * The Chief did her research, drafted the objective tree and the Boss agreed it: two findings on the company's
+ * record, a root objective with two sub-objectives and four numbers between them, every node `active`, and the
+ * orientation at `team_pending`.
+ *
+ * P10b Task 8: the walk starts at `research` rather than `objective`, because a tree cannot be drafted before the
+ * research task that pays for it exists — so the fixture takes the handoff first, like the Chief does.
+ *
+ * `draft` is the root as the goal page reads it (its description carries the decision); `tree` is the whole board;
+ * `keyResults` are the numbers on its leaves, which is what a team proposal hands out to owners.
+ */
+export async function aChiefCompanyWithAgreedOkr(ctx: TestContext): Promise<AChiefCompany & { draft: GoalDetail; tree: GoalTreeNode; keyResults: KeyResult[]; findings: Finding[]; project: Project }> {
+  const base = await aChiefAtResearch(ctx);
+  const findings = await recordVideoFindings(ctx, base.company.id, base.chief.id);
+  const drafted = await ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findings.map((f) => f.id)), asAgent(base.token));
+  if (drafted.status !== 201) throw new Error(`aChiefCompanyWithAgreedOkr: draft answered ${drafted.status}: ${await drafted.text()}`);
+  const { goal, tree } = (await drafted.json()) as { goal: GoalDetail; tree: GoalTreeNode };
+  const agreed = await ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(base.token));
+  if (agreed.status !== 200) throw new Error(`aChiefCompanyWithAgreedOkr: agree answered ${agreed.status}: ${await agreed.text()}`);
+  return { ...base, draft: goal, tree, keyResults: await treeKeyResults(ctx, base.company.id, tree), findings };
+}
+
+/** Enough of a key result for a hire to own one: P10b puts them on the tree's leaves, so a proposal takes the list, not a goal. */
+export type OwnableKeyResult = Pick<KeyResult, "id" | "metric" | "target" | "unit" | "dueDate">;
+
+/**
+ * The four `video_production` roles as hires, each owning one key result: the one its template hint names where the
+ * tree has it, else the next number nobody has taken. One owner per number, which is the rule the product is about
+ * and which `propose_team` now refuses to break: with more roles than numbers the extra role owns nothing, and the
+ * Chief gives it its first work in conversation.
+ */
+export function defaultTeamHires(keyResults: readonly OwnableKeyResult[]): OrgProposalHireInput[] {
+  if (keyResults.length === 0) throw new Error("defaultTeamHires: the tree has no key results to own");
+  const unclaimed = [...keyResults];
+  return TEAM_TEMPLATES.video_production.roles.map((role) => {
+    const hinted = unclaimed.findIndex((kr) => kr.metric === role.ownsHint);
+    const owned = unclaimed.splice(hinted >= 0 ? hinted : 0, 1)[0] ?? null;
     return {
       name: role.title,
       title: role.title,
       templateKey: "video_production",
       roleKey: role.key,
       lead: role.lead === true,
-      mission: `Own ${owned.metric}: ${owned.target} ${owned.unit} by ${owned.dueDate}.`,
-      ownsKeyResultId: owned.id,
+      mission: owned ? `Own ${owned.metric}: ${owned.target} ${owned.unit} by ${owned.dueDate}.` : `${role.title}: the Chief says what this role owns.`,
+      ownsKeyResultId: owned?.id ?? null,
     };
   });
 }
 
-/** `propose_team` with the default video team; returns the pending `org_proposal` approval. */
-export async function proposeDefaultTeam(ctx: TestContext, token: string, draft: GoalDetail, over: Record<string, unknown> = {}): Promise<Approval> {
-  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires: defaultTeamHires(draft), ...over }, asAgent(token));
+/** `propose_team` with the default video team over the tree's numbers; returns the pending `org_proposal` approval. */
+export async function proposeDefaultTeam(ctx: TestContext, token: string, keyResults: readonly OwnableKeyResult[], over: Record<string, unknown> = {}): Promise<Approval> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires: defaultTeamHires(keyResults), ...over }, asAgent(token));
   if (res.status !== 201) throw new Error(`proposeDefaultTeam: answered ${res.status}: ${await res.text()}`);
   return ((await res.json()) as { approval: Approval }).approval;
 }

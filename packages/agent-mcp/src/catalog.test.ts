@@ -6,10 +6,12 @@ describe("tool catalog", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project", "list_goals", "get_goal",
       "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "raise_decision", "get_decisions", "get_approval_context",
-      "request_credential",
+      "request_credential", "request_access",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "record_finding",
-      "draft_okr", "mark_okr_agreed", "propose_team",
+      "draft_okr_tree", "start_decomposition", "mark_okr_agreed", "propose_team",
+      "record_fact", "record_assumption", "resolve_assumption", "report_key_result",
+      "create_project",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -105,6 +107,28 @@ describe("tool catalog", () => {
         },
       },
     ]);
+  });
+
+  /**
+   * P10b D7: the sibling door. An account is asked for by name and connected by the Boss in their own interface;
+   * no field on this call could carry a value, and the description says where a value does go instead.
+   */
+  it("request_access asks for an account, not a value, and says the Boss connects it in their own interface", async () => {
+    const ask = CATALOG.find((t) => t.name === "request_access")!;
+    expect(ask.stub).toBeUndefined();
+    expect(ask.claims).toEqual(["tools:request"]);
+    expect(ask.sideEffect).toBe("write");
+    expect(Object.keys(ask.input).sort()).toEqual(["account", "origins", "purpose"]);
+    expect(ask.description).toMatch(/account the team needs/i);
+    expect(ask.description).toMatch(/request_credential/);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "ar1", status: "pending" };
+    }) as Parameters<typeof ask.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await ask.call(z.object(ask.input).parse({ account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/access-requests", body: { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio", origins: [] } }]);
   });
 
   it("request_credential is live, asks at the governance door for the bound task, and needs tools:request", async () => {

@@ -33,9 +33,25 @@ describe("GoalPatch", () => {
 });
 
 describe("GoalTree", () => {
+  const node = { id: ID, slug: "video-1", title: "Video 1", description: "", status: "active", targetDate: null, keyResults: [] };
+
   it("parses nested nodes", () => {
-    const node = { id: ID, slug: "video-1", title: "Video 1", status: "active", targetDate: null };
     const tree = GoalTree.parse({ roots: [{ ...node, children: [{ ...node, slug: "script", children: [] }] }] });
     expect(tree.roots[0]?.children[0]?.slug).toBe("script");
+  });
+
+  it("carries the leaf's key results and the owner's name, and leaves the name out when nobody owns the node", () => {
+    const summary = { id: ID, metric: "Subscribers", unit: "count", kind: "lagging", current: 0, target: 1000, dueDate: "2027-04-01", unmeasured: false, stale: false };
+    const tree = GoalTree.parse({ roots: [{ ...node, ownerName: "Mara Quinn", children: [{ ...node, slug: "script", keyResults: [summary], children: [] }] }] });
+    expect(tree.roots[0]?.ownerName).toBe("Mara Quinn");
+    expect(tree.roots[0]?.children[0]?.keyResults[0]?.metric).toBe("Subscribers");
+    expect(Object.keys(tree.roots[0]?.children[0] ?? {})).not.toContain("ownerName");
+  });
+
+  it("rejects a node without a description or key results: the tree is the board now", () => {
+    const { description: _description, ...noDescription } = node;
+    expect(GoalTree.safeParse({ roots: [{ ...noDescription, children: [] }] }).success).toBe(false);
+    const { keyResults: _keyResults, ...noKeyResults } = node;
+    expect(GoalTree.safeParse({ roots: [{ ...noKeyResults, children: [] }] }).success).toBe(false);
   });
 });

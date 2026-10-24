@@ -1,0 +1,101 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+import { Actor } from "./actors";
+
+/** An ask for an account: `pending` until the operator connects it or says no. */
+export const AccessRequestStatus = z.enum(["pending", "connected", "declined"]);
+export type AccessRequestStatus = z.infer<typeof AccessRequestStatus>;
+
+/** The account as the team names it: `youtube`, `stripe`, `ahrefs`. Not a credential, and never a value. */
+const Account = z.string().trim().min(1).max(80);
+/** Why the work needs it, in the sentence the Boss will read: "the analyst reads watch hours from Studio; without it the gate is unmeasured". */
+const Purpose = z.string().trim().min(1).max(600);
+/** The sign-in pages the account is used on, so the browser door opens on the right one. Ten is more origins than one account has. */
+const Origins = z.array(z.url().max(2048)).max(10);
+
+/**
+ * P10b D7: "connect this account for me" — an agent naming an account the work needs, and why.
+ *
+ * Its own rows rather than an interaction or a secret proposal. The ask is about an *account*, not a value, and it
+ * is answered through the two doors the product already has: a connector, or a saved login on the company's browser
+ * connection. No credential passes through here, in this shape or any other; `request_credential` stays the only
+ * door for a value. `connectionId` records which connection answered it, so the key result that was waiting on the
+ * account can start reading its number.
+ */
+export const AccessRequest = z
+  .object({
+    id: Id,
+    companyId: Id,
+    account: Account,
+    purpose: Purpose,
+    origins: Origins,
+    requestedBy: Actor.nullable(),
+    status: AccessRequestStatus,
+    connectionId: Id.nullable(),
+    decidedBy: Actor.nullable(),
+    decidedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "AccessRequest" });
+export type AccessRequest = z.infer<typeof AccessRequest>;
+
+export const AccessRequestCreate = z
+  .object({
+    account: Account,
+    purpose: Purpose,
+    origins: Origins.default([]),
+  })
+  .meta({ id: "AccessRequestCreate" });
+export type AccessRequestCreate = z.infer<typeof AccessRequestCreate>;
+export type AccessRequestCreateInput = z.input<typeof AccessRequestCreate>;
+
+/**
+ * The operator's answer. A `connected` decision names the connection that answered it: without one the request
+ * would close with nothing for a `platform` measurement to read from, which is the state the ask existed to leave.
+ */
+export const AccessRequestDecide = z
+  .object({
+    status: z.enum(["connected", "declined"]),
+    connectionId: Id.optional(),
+    /**
+     * The operator's sentence, said back on the Chief's conversation beside the decision itself.
+     *
+     * It matters most on a decline: "we are not connecting this" is an answer she can act on, and "we are not
+     * connecting this, use the public API instead" is the one she can act on *well*. Optional, because a decision
+     * with nothing to add is still a decision, and never a place for a credential — the note is a sentence.
+     */
+    note: z.string().trim().max(600).optional(),
+  })
+  .refine((decision) => decision.status !== "connected" || decision.connectionId !== undefined, {
+    path: ["connectionId"],
+    message: "Say which connection answered the ask",
+  })
+  .meta({ id: "AccessRequestDecide" });
+export type AccessRequestDecide = z.infer<typeof AccessRequestDecide>;
+export type AccessRequestDecideInput = z.input<typeof AccessRequestDecide>;
+
+/**
+ * The requests with the doors beside them. Both doors are per company rather than per request, which is why they
+ * sit on the list and not on each row.
+ *
+ * Only one of them is here: the web builds the Connectors href itself from the company slug it is already routing
+ * on (`/c/{slug}/connectors`), so putting a href in a shape would be the server inventing the web's URLs. The
+ * browser door it cannot derive — which connection is the company's browser is the server's to resolve.
+ */
+export const AccessRequestView = z
+  .object({
+    items: z.array(AccessRequest),
+    /** The company's browser tool connection, whose page takes a saved login; null when the company has no browser connection yet. */
+    browserConnectionId: Id.nullable(),
+  })
+  .meta({ id: "AccessRequestView" });
+export type AccessRequestView = z.infer<typeof AccessRequestView>;
+
+/**
+ * The asks, with no doors beside them: what the agent reads to see what is still outstanding.
+ *
+ * Neither door is on it, because neither is the agent's to walk through — the Boss connects the account in their
+ * own interface, and an agent that was told which connection to use would be an agent asked to configure one.
+ */
+export const AccessRequestList = z.object({ items: z.array(AccessRequest) }).meta({ id: "AccessRequestList" });
+export type AccessRequestList = z.infer<typeof AccessRequestList>;

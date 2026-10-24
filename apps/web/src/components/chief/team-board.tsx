@@ -13,8 +13,8 @@ export interface TeamBoardProps {
   /** The open `org_proposal` approval; its subject carries the hires. */
   approval: Approval;
   companyId: string;
-  /** The draft goal's key results, so a hire that owns one can say which. */
-  keyResults?: KeyResult[] | undefined;
+  /** Every number on the agreed tree, so a hire that owns one can say which. P10b: they live on the leaves. */
+  keyResults?: readonly KeyResult[] | undefined;
   /** Called when a board action has gone through; the desk uses it to poll briskly for the run it starts. */
   onActed?: (() => void) | undefined;
 }

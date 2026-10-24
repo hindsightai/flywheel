@@ -202,6 +202,15 @@ export const queryKeys = {
   pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
   /** P10a: the Chief of Staff's state for the home page. Under the company, so every company-wide invalidation (a decision, a hire) refreshes it too. */
   chief: (companyId: string) => ["company", companyId, "chief"] as const,
+  /**
+   * P10b: the evidence under the numbers, and the accounts an agent is waiting on. Under the company for the same
+   * reason the Chief is: superseding a fact or connecting an account changes the board as well as these lists.
+   */
+  findings: (companyId: string) => ["company", companyId, "findings"] as const,
+  assumptions: (companyId: string) => ["company", companyId, "assumptions"] as const,
+  accessRequests: (companyId: string) => ["company", companyId, "access-requests"] as const,
+  /** A goal's key results in full — the basis and the measurement the tree's summaries leave out. */
+  goalKeyResults: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId, "key-results"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

@@ -27,19 +27,41 @@ const chief = {
 
 describe("OrientationStage", () => {
   it("lists the seven stages in order, and nothing else", () => {
-    expect(OrientationStage.options).toEqual(["objective", "details", "okr", "team_pending", "team", "running", "complete"]);
+    expect(OrientationStage.options).toEqual(["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
     expect(OrientationStage.safeParse("agreed").success).toBe(false);
   });
 });
 
+/** The opening state: nothing drafted, nothing found, nothing asked for. P10b's four fields are present and empty, never absent. */
+const opening = {
+  chief,
+  conversationTaskId: ID,
+  stage: "objective",
+  draftGoal: null,
+  proposal: null,
+  liveRunId: null,
+  objectiveProjectId: null,
+  findings: [],
+  assumptions: [],
+  accessRequests: [],
+};
+
 describe("ChiefState", () => {
   it("parses the opening state: no draft, no proposal, no live run", () => {
-    const parsed = ChiefState.safeParse({ chief, conversationTaskId: ID, stage: "objective", draftGoal: null, proposal: null, liveRunId: null });
+    const parsed = ChiefState.safeParse(opening);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
 
   it("rejects a stage outside the enum and a live run id that is not an id", () => {
-    expect(ChiefState.safeParse({ chief, conversationTaskId: ID, stage: "done", draftGoal: null, proposal: null, liveRunId: null }).success).toBe(false);
-    expect(ChiefState.safeParse({ chief, conversationTaskId: ID, stage: "running", draftGoal: null, proposal: null, liveRunId: "run-1" }).success).toBe(false);
+    expect(ChiefState.safeParse({ ...opening, stage: "done" }).success).toBe(false);
+    expect(ChiefState.safeParse({ ...opening, stage: "running", liveRunId: "run-1" }).success).toBe(false);
+  });
+
+  /** P10b: the evidence and the asks are part of the home's one read, so the board and what it rests on are never out of step. */
+  it("requires the evidence and the access asks to be present, even empty", () => {
+    const { findings: _findings, ...noFindings } = opening;
+    expect(ChiefState.safeParse(noFindings).success).toBe(false);
+    const { accessRequests: _accessRequests, ...noRequests } = opening;
+    expect(ChiefState.safeParse(noRequests).success).toBe(false);
   });
 });

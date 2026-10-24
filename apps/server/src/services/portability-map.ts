@@ -11,6 +11,7 @@
 export type Portability = "exported" | "derived" | "runtime" | "secret" | "instance";
 
 export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
+  access_requests: "runtime",
   agent_action_audit: "runtime",
   agent_api_keys: "secret",
   agent_skills: "exported",
@@ -24,6 +25,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   approvals: "runtime",
   artifacts: "runtime",
   assets: "runtime",
+  assumptions: "exported",
   board_api_keys: "secret",
   browser_identities: "runtime",
   browser_instances: "runtime",
@@ -75,6 +77,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   documents: "exported",
   environment_leases: "runtime",
   environments: "runtime",
+  findings: "exported",
   folder_items: "runtime",
   folders: "runtime",
   goals: "exported",
@@ -84,6 +87,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   instance_user_roles: "instance",
   invites: "secret",
   join_requests: "runtime",
+  key_result_progress: "exported",
   key_results: "exported",
   labels: "exported",
   pipeline_automation_executions: "runtime",

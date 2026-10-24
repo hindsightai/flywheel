@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, companyOnboarding } from "@hindsight-os/db";
-import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
+import { MANAGER_MONTHLY_BUDGET_CENTS, type Routine } from "@hindsight-os/shared";
 import { createCompany, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -106,6 +106,47 @@ describe("POST /companies/{id}/onboarding", () => {
     const body = await (await onboard()).json();
     const skills = await items(`/agents/${body.chief.id}/skills`);
     expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
+    expect(skills.map((s) => s.slug)).toContain("okrs-that-hold"); // P10b: how she writes a number that is not a guess
+  });
+
+  /**
+   * P10b Task 11: the habit that keeps the board honest. Nothing in the company notices when a fact it believes
+   * changes, so the Chief re-checks them once a week — hers, one at a time, and created exactly once.
+   */
+  it("gives the Chief a weekly refresh of the findings, and a repeat Finish creates no second one", async () => {
+    const list = async () => (await items("/routines")) as unknown as Routine[];
+    const body = await (await onboard()).json();
+    const all = await list();
+    expect(all).toHaveLength(1);
+    const [routine] = all;
+    expect(routine).toMatchObject({
+      name: "Refresh the findings",
+      description: "Re-check what the company believes against its sources.",
+      taskTitle: "Refresh the findings ({date})",
+      agentId: body.chief.id,
+      agentName: "Chief",
+      projectId: null,
+      goalId: null,
+      priority: 1,
+      enabled: true,
+      // One open refresh at a time: a week she did not get to it is not a reason to stack a second.
+      skipWhenOpen: true,
+      lastRun: null,
+      revisionCount: 1,
+    });
+    // The instructions name the two calls the job is made of, so a run that changes nothing still ends cleanly.
+    expect(routine?.instructions).toContain("`record_fact`");
+    expect(routine?.instructions).toContain("`supersedes`");
+    expect(routine?.instructions).toContain("If nothing changed, say nothing and end the run.");
+    expect(routine?.triggers).toHaveLength(1);
+    expect(routine?.triggers[0]).toMatchObject({ kind: "schedule", enabled: true, schedule: { kind: "interval", everyMinutes: 10_080 }, lastFiredAt: null, publicId: null });
+    // Seven days out, not now: on the day she is hired there is nothing a week old to re-check.
+    expect(new Date(routine?.nextDueAt ?? 0).getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
+    // And nothing has been materialised yet, so the company is still her and the conversation.
+    expect(await items("/tasks")).toHaveLength(1);
+
+    expect((await onboard()).status).toBe(200);
+    expect(await list()).toHaveLength(1);
   });
 
   /** The Manager level: every company starts with a small monthly budget and a hard stop, so a Boss who steps away comes back to a bill with a ceiling. */

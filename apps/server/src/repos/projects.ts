@@ -28,6 +28,7 @@ export function toProject(row: ProjectRow): Project {
     status: row.status,
     pauseReason: row.pauseReason,
     goalId: row.goalId,
+    keyResultId: row.keyResultId,
     lead: toActor(row.leadKind, row.leadId),
     startDate: row.startDate,
     targetDate: row.targetDate,

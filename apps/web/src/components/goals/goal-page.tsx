@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Ban, CircleCheck, ListChecks, Plus, RotateCcw, Target } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskStatus, type GoalDetail, type GoalPatch, type GoalStatus, type KeyResult } from "@hindsight-os/shared";
+import { TaskStatus, type GoalDetail, type GoalPatch, type GoalStatus, type KeyResult, type Project } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +29,7 @@ import {
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { isApiError } from "@/lib/api/client";
+import { useAssumptions, useFindings } from "@/lib/api/findings";
 import { useGoalBySlug, useGoals, usePatchGoal } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
@@ -89,9 +90,24 @@ export function GoalPage({ goalSlug }: { goalSlug: string }) {
 /**
  * The key results as the record: each metric with its current and target in its unit, its due date, and its owner,
  * read-only. A draft goal's are marked as a draft — the Chief and the Boss are still settling them on the home.
+ *
+ * P10b: and under each, what the number is for, what its target rests on, how it is read, and the projects pointed
+ * at it. The evidence is read only when something here actually rests on a fact or a guess.
  */
-function KeyResultsSection({ goal, companyId }: { goal: GoalDetail; companyId: string }) {
+function KeyResultsSection({ goal, companyId, slug, projects }: { goal: GoalDetail; companyId: string; slug: string; projects: readonly Project[] }) {
   const t = useTranslations("goals.keyResults");
+  const needsEvidence = goal.keyResults.some((kr) => kr.basis.kind !== "boss");
+  const findings = useFindings(companyId, { enabled: needsEvidence });
+  const assumptions = useAssumptions(companyId, { enabled: needsEvidence });
+
+  /** What the target rests on, in the words it was recorded in: the fact, the guess, or the Boss's own sentence. */
+  const statementOf = (kr: KeyResult): string | null => {
+    const { kind, id, note } = kr.basis;
+    if (kind === "boss" || id === null) return note || null;
+    const row = kind === "finding" ? findings.data?.find((finding) => finding.id === id) : assumptions.data?.find((assumption) => assumption.id === id);
+    return row?.statement ?? (note || null);
+  };
+
   return (
     <section aria-labelledby="goal-key-results" data-testid="goal-key-results" className="flex flex-col gap-3">
       <SectionLabel id="goal-key-results" count={goal.keyResults.length} action={goal.status === "draft" ? <Badge variant="neutral">{t("draft")}</Badge> : undefined}>
@@ -99,21 +115,63 @@ function KeyResultsSection({ goal, companyId }: { goal: GoalDetail; companyId: s
       </SectionLabel>
       <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
         {goal.keyResults.map((kr) => (
-          <KeyResultRow key={kr.id} kr={kr} companyId={companyId} />
+          <KeyResultRow key={kr.id} kr={kr} companyId={companyId} slug={slug} statement={statementOf(kr)} projects={projects.filter((project) => project.keyResultId === kr.id)} />
         ))}
       </ul>
     </section>
   );
 }
 
-function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: string }) {
+function KeyResultRow({ kr, companyId, slug, statement, projects }: { kr: KeyResult; companyId: string; slug: string; statement: string | null; projects: readonly Project[] }) {
   const t = useTranslations("goals.keyResults");
   return (
-    <li data-testid="goal-key-result" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/40 px-[21px] py-3 last:border-b-0">
-      <span className="min-w-0 flex-1 basis-40 truncate text-[13px] font-medium text-foreground">{kr.metric}</span>
-      <span className="text-[13px] tabular-nums text-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
-      <span className="text-[12px] tabular-nums text-muted-foreground">{t("due", { date: formatDate(kr.dueDate) })}</span>
-      <span className="flex min-w-0 basis-36 justify-end">{kr.owner ? <ActorChip actor={kr.owner} companyId={companyId} /> : <span className="text-[13px] text-muted-foreground">{t("unowned")}</span>}</span>
+    <li data-testid="goal-key-result" className="flex flex-col gap-2 border-b border-border/40 px-[21px] py-3 last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="min-w-0 flex-1 basis-40 truncate text-[13px] font-medium text-foreground">{kr.metric}</span>
+        <Badge variant="outline" data-kind={kr.kind} title={t(`kindMeans.${kr.kind}`)}>
+          {t(`kind.${kr.kind}`)}
+        </Badge>
+        {kr.stale ? (
+          <Badge variant="warning" data-testid="key-result-stale" title={t("staleMeans")}>
+            {t("stale")}
+          </Badge>
+        ) : null}
+        {kr.unmeasured ? (
+          <Badge variant="neutral" data-testid="key-result-unmeasured" title={t("unmeasuredMeans")}>
+            {t("unmeasured")}
+          </Badge>
+        ) : null}
+        <span className="text-[13px] tabular-nums text-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+        <span className="text-[12px] tabular-nums text-muted-foreground">{t("due", { date: formatDate(kr.dueDate) })}</span>
+        <span className="flex min-w-0 basis-36 justify-end">{kr.owner ? <ActorChip actor={kr.owner} companyId={companyId} /> : <span className="text-[13px] text-muted-foreground">{t("unowned")}</span>}</span>
+      </div>
+      <dl className="flex flex-col gap-1 text-[12px] leading-[17px] text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-6">
+        <div className="flex min-w-0 gap-1.5" data-testid="key-result-basis" data-basis={kr.basis.kind}>
+          <dt className="shrink-0 font-medium">{t("basisLabel")}</dt>
+          <dd className="min-w-0">
+            {t(`basis.${kr.basis.kind}`)}
+            {statement ? ` — ${statement}` : ""}
+          </dd>
+        </div>
+        <div className="flex min-w-0 gap-1.5" data-testid="key-result-measurement">
+          <dt className="shrink-0 font-medium">{t("measurementLabel")}</dt>
+          <dd className="min-w-0">{t("measurementLine", { source: t(`measurement.${kr.measurement.kind}`), cadence: t(`cadence.${kr.measurement.cadence}`) })}</dd>
+        </div>
+      </dl>
+      {/* The work against this number, so the tree can say which number has nothing behind it. */}
+      {projects.length > 0 ? (
+        <ul aria-label={t("projectsLabel")} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {projects.map((project) => (
+            <li key={project.id} data-testid="key-result-project" className="flex items-center gap-2">
+              <Link href={`/c/${slug}/projects/${project.id}`} className="flex items-center gap-2 text-[12px] hover:underline">
+                <span className="font-mono text-muted-foreground">{project.key}</span>
+                <span className="text-foreground">{project.name}</span>
+              </Link>
+              <ProjectStatusBadge status={project.status} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -129,6 +187,9 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
   const projects = useProjects(companyId);
   const [createOpen, setCreateOpen] = useState(false);
   const linkedProjects = (projects.data ?? []).filter((project) => project.goalId === goal.id);
+  // P10b: a project that targets one of this goal's numbers is listed under that number instead, never twice.
+  const keyResultIds = new Set(goal.keyResults.map((kr) => kr.id));
+  const otherProjects = linkedProjects.filter((project) => project.keyResultId === null || !keyResultIds.has(project.keyResultId));
   const groups = TaskStatus.options.map((status) => ({ status, tasks: goal.tasks[status] })).filter((group) => group.tasks.length > 0);
   const update = (changes: GoalPatch) => patch.mutate(changes, { onSuccess: () => toast.success(t("updated")) });
   const setStatus = (status: GoalStatus) => patch.mutate({ status }, { onSuccess: () => toast.success(t("statusChanged", { status: tg(status) })) });
@@ -203,7 +264,7 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
             }
           />
 
-          {goal.keyResults.length > 0 ? <KeyResultsSection goal={goal} companyId={companyId} /> : null}
+          {goal.keyResults.length > 0 ? <KeyResultsSection goal={goal} companyId={companyId} slug={slug} projects={linkedProjects} /> : null}
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
@@ -247,11 +308,11 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
 
           <section className="flex flex-col gap-3">
             <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("projects")}</h2>
-            {linkedProjects.length === 0 ? (
+            {otherProjects.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">{t("noProjects")}</p>
             ) : (
               <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-                {linkedProjects.map((project) => (
+                {otherProjects.map((project) => (
                   <li key={project.id} className="flex items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
                     <Link href={`/c/${slug}/projects/${project.id}`} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">
                       <span className="font-mono text-[12px] text-muted-foreground">{project.key}</span>

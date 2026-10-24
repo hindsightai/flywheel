@@ -282,7 +282,15 @@ export function createTaskService(deps: TaskServiceDeps) {
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
-    // P10a D1: the Boss's words on the Chief's conversation move the orientation; an agent's, or words elsewhere, do not.
+    /**
+     * P10a D1: the Boss's words on the Chief's conversation move the orientation; an agent's, or words elsewhere,
+     * do not.
+     *
+     * P10b Task 8: both hooks are a single conditional UPDATE on one stage — `onBossMessage` on `details`,
+     * `onChiefAsked` on `objective` — so at `research` neither moves anything. That is what lets her post findings
+     * on the conversation as she finds them, and the Boss answer her there, without the stage drifting under the
+     * work: only `start_decomposition` and `draft_okr_tree` move it from here.
+     */
     if (deps.orientation && actor) {
       const orientation = await deps.orientation.find(companyId, tx);
       if (orientation?.conversationTaskId === taskId) {

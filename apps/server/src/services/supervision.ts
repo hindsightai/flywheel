@@ -7,6 +7,8 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findIncident } from "../repos/budget-incidents";
 import { findPolicy } from "../repos/budget-policies";
+import { staleKeyResultIds } from "../repos/findings";
+import { countUnmeasuredKeyResults } from "../repos/key-results";
 import { listDocumentsByOwner } from "../repos/documents";
 import { listAllChunks } from "../repos/run-logs";
 import { findRun, type RunRow } from "../repos/runs";
@@ -167,7 +169,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       const dayStart = new Date(now);
       dayStart.setUTCHours(0, 0, 0, 0);
 
-      const [lastRuns, lastActivities, pendingQuestions, childCounts, tails, today, openDecisionRows] = await Promise.all([
+      const [lastRuns, lastActivities, pendingQuestions, childCounts, tails, today, openDecisionRows, staleIds, unmeasured] = await Promise.all([
         taskIds.length
           ? db.select({ taskId: runs.taskId, id: runs.id, status: runs.status, outcome: runs.outcome, summary: runs.summary, finishedAt: runs.finishedAt, rank: sql<number>`row_number() over (partition by ${runs.taskId} order by ${runs.createdAt} desc)` }).from(runs).where(and(eq(runs.companyId, companyId), inArray(runs.taskId, taskIds)))
           : Promise.resolve([]),
@@ -179,6 +181,10 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
         tailsFor(companyId, taskIds),
         db.select({ agentId: runs.agentId, n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${runs.costCents}), 0)`, lastOutcome: sql<string | null>`(array_agg(${runs.outcome} order by ${runs.createdAt} desc))[1]` }).from(runs).where(and(eq(runs.companyId, companyId), gte(runs.createdAt, dayStart))).groupBy(runs.agentId),
         db.select({ n: sql<number>`count(*)` }).from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.status, "open"), isNull(decisions.archivedAt))),
+        // D9: the two marks on the board, as numbers. Read through the repos that already own each predicate — the
+        // superseded-basis join and the unconnected platform reading — so this view cannot drift from the board.
+        staleKeyResultIds(db, companyId),
+        countUnmeasuredKeyResults(db, companyId),
       ]);
       const lastRunByTask = new Map<string, RunRow>();
       for (const r of lastRuns) if (Number(r.rank) === 1 && r.taskId) lastRunByTask.set(r.taskId, r as unknown as RunRow);
@@ -208,6 +214,8 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
         liveRuns: liveRows.map((r) => ({ id: r.id, agentId: r.agentId, agentName: byId.get(r.agentId)?.name ?? "an agent", taskId: r.taskId, startedAt: iso(r.startedAt), silentForSeconds: Math.max(0, Math.floor((now.getTime() - (r.lastOutputAt ?? r.startedAt ?? r.createdAt).getTime()) / 1000)) })),
         systemActions: actions.map(toSupervisorAction),
         openDecisions: Number(openDecisionRows[0]?.n ?? 0),
+        staleKeyResults: staleIds.length,
+        unmeasuredKeyResults: unmeasured,
       };
     },
 
