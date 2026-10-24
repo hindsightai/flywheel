@@ -29,10 +29,12 @@ import {
   Puzzle,
   Eye,
   Building2,
+  MessageCircle,
   type LucideIcon,
 } from "lucide-react";
 
 export type NavId =
+  | "chief"
   | "overview"
   | "inbox"
   | "tasks"
@@ -76,7 +78,7 @@ export interface NavItem {
   id: NavId;
   icon: LucideIcon;
   group: NavGroup;
-  /** URL segment under /c/[slug]/, or an absolute path when it starts with "/". */
+  /** URL segment under /c/[slug]/, "" for the company root, or an absolute path when it starts with "/". */
   segment: string;
   /** Settings items only: which block of the settings nav they sit in. */
   settingsGroup?: SettingsGroup;
@@ -89,6 +91,8 @@ export interface NavItem {
  * ten, or from the settings area — so nothing became unreachable, it just stopped shouting.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
+  // P10a: the company opens on the Chief; the dashboard is one click away.
+  { id: "chief", icon: MessageCircle, group: "top", segment: "" },
   { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
   { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
   { id: "tasks", icon: ListChecks, group: "work", segment: "tasks" },
@@ -135,4 +139,4 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "ex
 /** Every page the palette can jump to, sidebar first. */
 export const ALL_NAV_ITEMS: readonly NavItem[] = [...NAV_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS];
 
-export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : `/c/${slug}/${segment}`);
+export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : segment === "" ? `/c/${slug}` : `/c/${slug}/${segment}`);

@@ -44,7 +44,7 @@ export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; 
 
   const renderItem = (item: NavItem) => {
     const href = companyHref(slug, item.segment);
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const active = pathname === href || (item.segment !== "" && pathname.startsWith(`${href}/`));
     const Icon = item.icon;
     const label = t(item.id);
     return (

@@ -75,7 +75,8 @@
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
     "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}",
-    "learnings": "Learnings"
+    "learnings": "Learnings",
+    "chief": "Chief"
   },
   "palette": {
     "open": "Search",
@@ -3355,5 +3356,23 @@
         "finding": "Finding"
       }
     }
+  },
+  "chief": {
+    "you": "You",
+    "typing": "{name} is typing…",
+    "transcript": "Conversation with {name}",
+    "empty": "{name} will open the conversation in a moment.",
+    "composerLabel": "Message {name}",
+    "composerPlaceholder": "Message {name}",
+    "send": "Send",
+    "sending": "Sending…",
+    "starters": {
+      "label": "Start with",
+      "linkedin": "Use LinkedIn to advance my career",
+      "youtube": "Create a YouTube channel to make money",
+      "somethingElse": "Something else"
+    },
+    "okrBoard": "The objective",
+    "teamBoard": "The team"
   }
 }
