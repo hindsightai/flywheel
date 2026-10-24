@@ -79,6 +79,8 @@ describe("hiring a supervisor (P7)", () => {
     // It arrives knowing how to supervise: the shipped skill is installed and given to it, and to it only.
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${sup.id}/skills`)).json()).items as Array<{ slug: string }>;
     expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
+    // P10b: writing objectives is the Chief of Staff's job, so a supervisor is not given that doctrine.
+    expect(skills.map((s) => s.slug)).not.toContain("okrs-that-hold");
     // An engineer is untouched by the new role: the column's default heartbeat and the standard preset.
     const eng = (await hireAgent(ctx, c.id, { role: "engineer" })) as { id: string; heartbeat: { intervalSec: number } };
     expect(eng.heartbeat.intervalSec).toBe(0);
