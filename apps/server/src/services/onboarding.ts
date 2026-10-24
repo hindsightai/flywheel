@@ -43,13 +43,14 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
   /** The records a previous Finish created, read fresh so the repeat answers with current state. */
   async function present(row: OnboardingRow): Promise<OnboardingResult> {
     const companyId = row.companyId;
+    // P10a (0053) made `ceo_agent_id` nullable for companies onboarded with a Chief of Staff; this CEO path still needs one.
     const [ceo, goal, project, task] = await Promise.all([
-      deps.agents.get(companyId, row.ceoAgentId),
+      row.ceoAgentId ? deps.agents.get(companyId, row.ceoAgentId) : null,
       row.goalId ? findGoal(db, companyId, row.goalId) : null,
       row.projectId ? findProject(db, companyId, row.projectId) : null,
       row.taskId ? findTask(db, companyId, row.taskId) : null,
     ]);
-    if (!goal || !project || !task) {
+    if (!ceo || !goal || !project || !task) {
       throw new NotFoundError("This company's onboarding records were deleted; delete the company and onboard again", { companyId });
     }
     return { changed: false, ceo, goal: toGoal(goal), project: toProject(project), task: toTask(task) };

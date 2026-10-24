@@ -233,6 +233,9 @@ export const TaskActivityKind = z.enum([
   // `toTaskActivity` cannot map a row it will be asked to read. First written by Task 9 and Task 5.
   "tool_call",
   "secret_proposal",
+  // ---- P10a the Chief of Staff ----
+  // Added by 0053; first written when the Boss or the Chief edits a key result on the OKR board.
+  "key_result_edited",
 ]);
 export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
 

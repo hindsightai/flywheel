@@ -372,6 +372,13 @@
       "when": 1792789251175,
       "tag": "0052_browser_desktop",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1792814738011,
+      "tag": "0053_chief_of_staff",
+      "breakpoints": true
     }
   ]
 }

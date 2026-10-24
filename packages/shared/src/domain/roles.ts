@@ -12,8 +12,8 @@ export const MEMBER_ROLES = ["owner", "admin", "operator", "viewer", "member"] a
 export const MemberRole = z.enum(MEMBER_ROLES);
 export type MemberRole = z.infer<typeof MemberRole>;
 
-/** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the other eleven do not name. */
-export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"] as const;
+/** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the others do not name. P10a adds `chief_of_staff`. */
+export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"] as const;
 export const AgentRole = z.enum(AGENT_ROLES);
 export type AgentRole = z.infer<typeof AgentRole>;
 
@@ -32,6 +32,7 @@ export const AGENT_ROLE_NAMES: Record<AgentRole, string> = {
   researcher: "Researcher",
   general: "Generalist",
   supervisor: "Supervisor",
+  chief_of_staff: "Chief",
 };
 
 /** The title the hire gets from its role; editable on the agent page afterwards. */
@@ -49,14 +50,18 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
   researcher: "Researcher",
   general: "Generalist",
   supervisor: "Supervisor",
+  chief_of_staff: "Chief of Staff",
 };
 
 /**
  * P7: the heartbeat a role starts with. Null means the column's default (on, no timer). A supervisor's work is to
  * look, so it has a timer and never skips a tick for "no actionable work": an empty inbox is not a reason not to look.
+ * P10a: the Chief of Staff supervises too, so it gets the same working heartbeat (set once the team is approved;
+ * during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss mid-sentence).
  */
 export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, { intervalSec: number; skipTimerWhenNoActionableWork: boolean }>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
+  chief_of_staff: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
 };
 
 const HOW_YOU_WORK = `## How you work
@@ -163,6 +168,12 @@ You keep the company's work moving.
 - Prefer the smallest fix that unblocks the work. Say what you did and why in the task's thread.
 - You never hire or fire, cancel a task, undo what the operator did by hand, or spend past your budget. Propose those with a decision instead.
 `,
+  /** P10a: the short default; onboarding installs the full charter from `apps/server/src/onboarding/assets/chief-charter.md` on hire. */
+  chief_of_staff: charter("chief_of_staff", [
+    "The objectives the Boss sets: drafting them as goals with measurable key results, and keeping them true.",
+    "The team that owns the numbers: proposing the hires, their missions, and who owns which key result.",
+    "Supervision of the company: finding where work has stopped or gone wrong and fixing what you may.",
+  ]),
 };
 
 /**
@@ -206,6 +217,8 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
   general: { webAccess: false },
   /** The supervisor reads the company, not the web; what it needs is on the API. */
   supervisor: { webAccess: false },
+  /** The Chief talks to the Boss and reads the company; the team it proposes does the outside reading. */
+  chief_of_staff: { webAccess: false },
 };
 
 /**

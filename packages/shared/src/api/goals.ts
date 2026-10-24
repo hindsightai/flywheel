@@ -4,7 +4,8 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { TaskStatus, TaskSummary } from "./tasks";
 
-export const GoalStatus = z.enum(["active", "achieved", "abandoned"]);
+/** P10a: `draft` is the Chief of Staff's OKR board before the Boss has agreed to it; "That's right, Chief" moves it to `active`. */
+export const GoalStatus = z.enum(["draft", "active", "achieved", "abandoned"]);
 export type GoalStatus = z.infer<typeof GoalStatus>;
 
 const GoalTitle = z.string().trim().min(1).max(200);

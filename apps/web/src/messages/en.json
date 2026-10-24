@@ -765,6 +765,7 @@
       "promoted": "was promoted",
       "tool_call": "used a tool",
       "secret_proposal": "asked for a credential",
+      "key_result_edited": "edited a key result",
       "runtime": "The runtime",
       "outcome": {
         "advanced": "made progress",
@@ -1024,6 +1025,7 @@
     "empty": "No goals yet",
     "emptyHint": "Create a goal for one deliverable, such as one video, then add its stage tasks.",
     "status": {
+      "draft": "Draft",
       "active": "Active",
       "achieved": "Achieved",
       "abandoned": "Abandoned"
@@ -2077,6 +2079,10 @@
       "supervisor": {
         "label": "Supervisor",
         "description": "Reads what the agents did, finds where work has stopped or gone wrong, fixes what it may, and asks you one question when it must."
+      },
+      "chief_of_staff": {
+        "label": "Chief of Staff",
+        "description": "Turns what you want into objectives with key results, proposes the team that owns them, and keeps the company moving."
       }
     },
     "hireDialog": {

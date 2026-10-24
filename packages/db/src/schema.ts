@@ -36,10 +36,11 @@ export const actorKind = hos.enum("actor_kind", ["agent", "user"]);
  */
 export const memberRole = hos.enum("member_role", ["owner", "admin", "operator", "viewer", "member"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
-export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
+export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
-export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned"]);
+/** `draft` (0053): the Chief of Staff's OKR board before the Boss agrees to it. Kept in step with GoalStatus in packages/shared/src/api/goals.ts. */
+export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned", "draft"]);
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task", "routine", "pipeline", "case"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
@@ -76,6 +77,9 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   // transaction, so a label cannot be used by data or a default in the file that adds it.
   "tool_call",
   "secret_proposal",
+  // ---- P10a the Chief of Staff ----
+  // Added by 0053 and first written by application code: same one-transaction rule, so nothing in 0053 uses it.
+  "key_result_edited",
 ]);
 export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "goal", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
@@ -101,7 +105,10 @@ export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted"
 
 // ---- P3 governance and money ----
 /** `tool_action` is P5a's: an approval-gated tool call. Added by 0008 and first written by application code (Task 10). */
-export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic", "tool_action"]);
+export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic", "tool_action",
+  /** P10a (0053): the Chief of Staff's team proposal; the hires are created on approval. */
+  "org_proposal",
+]);
 export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
 export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
 export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn"]);
@@ -357,6 +364,33 @@ export const goals = hos.table(
     index("goals_company_id_idx").on(t.companyId),
     actorPair("goals_owner_pair", t.ownerKind, t.ownerId),
   ],
+);
+
+/**
+ * P10a: a measurable result under a goal, the row the Chief of Staff's OKR board is made of. `current` and
+ * `target` are numerics so a percentage, a count and a dollar figure share one column; `unit` says which.
+ * The owner is filled in when the team is approved, because until then the agents do not exist (plan D10).
+ */
+export const keyResults = hos.table(
+  "key_results",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    goalId: uuid("goal_id")
+      .notNull()
+      .references(() => goals.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    metric: text("metric").notNull(),
+    unit: text("unit").notNull().default("count"),
+    current: numeric("current", { precision: 20, scale: 4 }).notNull().default("0"),
+    target: numeric("target", { precision: 20, scale: 4 }).notNull(),
+    dueDate: date("due_date").notNull(),
+    ownerKind: actorKind("owner_kind"),
+    ownerId: uuid("owner_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("key_results_goal_idx").on(t.goalId), actorPair("key_results_owner_pair", t.ownerKind, t.ownerId)],
 );
 
 export const documents = hos.table(
@@ -1109,19 +1143,47 @@ export const companySecrets = hos.table(
   ],
 );
 
-/** One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids. */
+/**
+ * One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids.
+ *
+ * P10a (0053): a new company gets a Chief of Staff and a conversation task instead of a CEO, so `ceo_agent_id` is
+ * nullable and `chief_agent_id` / `conversation_task_id` sit beside it. Companies that have a CEO keep it (plan D8).
+ */
 export const companyOnboarding = hos.table("company_onboarding", {
   companyId: uuid("company_id")
     .primaryKey()
     .references(() => companies.id, { onDelete: "cascade" }),
-  ceoAgentId: uuid("ceo_agent_id")
-    .notNull()
-    .references(() => agents.id, { onDelete: "cascade" }),
+  ceoAgentId: uuid("ceo_agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  chiefAgentId: uuid("chief_agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  conversationTaskId: uuid("conversation_task_id").references(() => tasks.id, { onDelete: "set null" }),
   goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
   taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
   harnessKind: text("harness_kind").notNull(),
   completedAt: tz("completed_at").notNull().defaultNow(),
+});
+
+// ---- P10a: the Chief of Staff's orientation ----
+/** Where the conversation with the Boss stands. Transitions happen only in the Chief's tool routes and the Boss's board actions (plan D2). */
+export const orientationStage = hos.enum("orientation_stage", ["objective", "details", "okr", "team_pending", "team", "running", "complete"]);
+/** One row per company with a Chief: the stage machine's state, and the ids the home page is drawn from. */
+export const chiefOrientations = hos.table("chief_orientations", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  chiefAgentId: uuid("chief_agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  conversationTaskId: uuid("conversation_task_id")
+    .notNull()
+    .references(() => tasks.id, { onDelete: "cascade" }),
+  stage: orientationStage("stage").notNull().default("objective"),
+  questionsAsked: integer("questions_asked").notNull().default(0),
+  draftGoalId: uuid("draft_goal_id").references(() => goals.id, { onDelete: "set null" }),
+  proposalApprovalId: uuid("proposal_approval_id").references(() => approvals.id, { onDelete: "set null" }),
+  agreedAt: tz("agreed_at"),
+  completedAt: tz("completed_at"),
+  updatedAt: updatedAt(),
 });
 
 // ---- P5a: the secrets vault's versions, bindings and proposals ----

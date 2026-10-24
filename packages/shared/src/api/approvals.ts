@@ -3,7 +3,8 @@ import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { TaskSummary } from "./tasks";
 
-export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action"]);
+/** P10a: `org_proposal` is the Chief of Staff's team proposal; the hires are created on approval, so a decline leaves nothing behind. */
+export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action", "org_proposal"]);
 export type ApprovalKind = z.infer<typeof ApprovalKind>;
 
 export const ApprovalStatus = z.enum(["pending", "revision_requested", "approved", "rejected", "cancelled"]);
@@ -77,11 +78,11 @@ export type ApprovalDetail = z.infer<typeof ApprovalDetail>;
 
 /**
  * A user or an agent requests one. `hire_agent` payloads are produced by the hire action, never posted raw, and a
- * `tool_action` approval is opened by the invocation path for the same reason.
+ * `tool_action` approval is opened by the invocation path for the same reason, and an `org_proposal` by the Chief's own route.
  */
 export const ApprovalCreate = z
   .object({
-    kind: ApprovalKind.exclude(["budget_override", "hire_agent", "tool_action"]).default("generic"),
+    kind: ApprovalKind.exclude(["budget_override", "hire_agent", "tool_action", "org_proposal"]).default("generic"),
     title: Title,
     rationale: Rationale.default(""),
     payload: z.record(z.string(), z.unknown()).default({}),
