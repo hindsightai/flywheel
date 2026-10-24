@@ -1,3 +1,4 @@
+import { TEAM_TEMPLATES } from "@hindsight-os/shared";
 import type { OrientationPrompt } from "../services/orientation";
 import { orientationBrief } from "./orientation-brief";
 
@@ -43,17 +44,28 @@ describe("orientationBrief", () => {
 
   it("names the proposal's template, custom when it has none", () => {
     const hires = [{ name: "Mara", role: "Producer", benched: false as const }];
-    expect(orientationBrief(at("team", { proposal: { hires, templateKey: "video" } }))).toContain('"template":"video"');
+    expect(orientationBrief(at("team", { proposal: { hires, templateKey: "video_production" } }))).toContain('"template":"video_production"');
     expect(orientationBrief(at("team", { proposal: { hires, templateKey: null } }))).toContain('"template":"custom"');
   });
 
-  it("says the approved line in its words at running, with the niche map for a video team, and proposes nothing new", () => {
-    const video = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video" } }));
+  it("says the approved line in its words at running, naming the template's first deliverable, and proposes nothing new", () => {
+    const video = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
     expect(video).toContain("Approved. I'm briefing the team now. The first thing you'll see is the Channel Analyst's niche map, in about an hour. I'll check in here when there's something worth your time.");
     expect(video).toMatch(/Do not propose anything new/);
-    const other = orientationBrief(at("running", { proposal: { hires: [], templateKey: "newsletter" } }));
-    expect(other).not.toContain("Channel Analyst");
-    expect(other).toMatch(/Approved\. I'm briefing the team now\./);
+    expect(video).not.toMatch(/adapt the deliverable clause/);
+    const social = orientationBrief(at("running", { proposal: { hires: [], templateKey: "social_media" } }));
+    expect(social).toContain("The first thing you'll see is the Platform Analyst's audience read, in about an hour.");
+    expect(TEAM_TEMPLATES.video_production.roles.find((r) => r.key === "channel_analyst")?.firstDeliverable).toBe("the Channel Analyst's niche map");
+  });
+
+  it("leaves the deliverable clause to the Chief for a custom team, an unknown template, or no proposal", () => {
+    for (const templateKey of ["newsletter", null]) {
+      const other = orientationBrief(at("running", { proposal: { hires: [], templateKey } }));
+      expect(other).not.toContain("Channel Analyst");
+      expect(other).toMatch(/Approved\. I'm briefing the team now\./);
+      expect(other).toMatch(/adapt the deliverable clause to this team's lead/);
+    }
+    expect(orientationBrief(at("running"))).toMatch(/adapt the deliverable clause/);
   });
 
   it("renders nothing once the orientation is complete", () => {

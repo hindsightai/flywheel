@@ -18,7 +18,7 @@ export interface OrientationServiceDeps {
   db: Database;
   goals: Pick<GoalService, "get">;
   keyResults: Pick<KeyResultService, "list">;
-  approvals: Pick<ApprovalService, "list">;
+  approvals: Pick<ApprovalService, "list" | "get">;
   runs: Pick<RunService, "list">;
   agents: Pick<AgentService, "get">;
 }
@@ -153,6 +153,22 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     return open.find((approval) => approval.id === proposalApprovalId && approval.kind === "org_proposal") ?? null;
   }
 
+  /**
+   * The proposal the Boss approved, for the brief at `running`: by then it is `approved`, so the pending-only read
+   * returns nothing and the Go line could never name the team's first deliverable. Loaded by the recorded id whatever
+   * its status; still only an `org_proposal`, and null when the row has gone.
+   */
+  async function recordedProposal(companyId: string, proposalApprovalId: string | null): Promise<Approval | null> {
+    if (!proposalApprovalId) return null;
+    try {
+      const approval = await deps.approvals.get(companyId, proposalApprovalId);
+      return approval.kind === "org_proposal" ? approval : null;
+    } catch (err) {
+      if (err instanceof NotFoundError) return null;
+      throw err;
+    }
+  }
+
   async function liveRunId(row: OrientationRow): Promise<string | null> {
     const { items } = await deps.runs.list(row.companyId, { agentId: row.chiefAgentId, taskId: row.conversationTaskId, status: ["running", "queued"], limit: 10 });
     return pickLiveRun(items);
@@ -270,14 +286,18 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       return { chief, conversationTaskId: row.conversationTaskId, stage: row.stage, draftGoal, proposal, liveRunId: runId };
     },
 
-    /** The brief's input (Task 4 renders it); null when the company has no Chief or the orientation is complete. */
+    /**
+     * The brief's input (Task 4 renders it); null when the company has no Chief or the orientation is complete. While the
+     * proposal is on the desk (`team`) only a pending one counts, as on the home page; at `running` the approved one is
+     * what the Go line is about, so it is read by its id regardless of status.
+     */
     async forPrompt(companyId: string): Promise<OrientationPrompt | null> {
       const row = await find(db, companyId);
       if (!row || row.stage === "complete") return null;
       const [goal, keyResults, proposal, edits] = await Promise.all([
         row.draftGoalId ? findGoal(db, companyId, row.draftGoalId) : Promise.resolve(null),
         row.draftGoalId ? deps.keyResults.list(companyId, row.draftGoalId) : Promise.resolve([]),
-        pendingProposal(companyId, row.proposalApprovalId),
+        row.stage === "running" ? recordedProposal(companyId, row.proposalApprovalId) : pendingProposal(companyId, row.proposalApprovalId),
         recentEdits(row),
       ]);
       return {

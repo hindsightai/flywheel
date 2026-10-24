@@ -64,7 +64,8 @@ export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, { intervalSec: num
   chief_of_staff: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
 };
 
-const HOW_YOU_WORK = `## How you work
+/** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */
+export const HOW_YOU_WORK = `## How you work
 
 - Work from the tasks assigned to you. Read the task, its comments, and its documents before you start.
 - Keep the task's thread current: say what you did, what you decided, and why, as comments.

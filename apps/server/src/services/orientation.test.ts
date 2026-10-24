@@ -255,8 +255,8 @@ describe("orientation: forPrompt", () => {
       objective: "Become the channel runners come back to",
       budgetCents: 0,
       hires: [
-        { name: "Mara", title: "Producer", templateKey: "video", roleKey: "producer", lead: true, mission: "Plan the week", ownsKeyResultId: null },
-        { name: "Theo", title: "Editor", templateKey: "video", roleKey: "editor", lead: false, mission: "Cut the episodes", ownsKeyResultId: null },
+        { name: "Mara", title: "Showrunner", templateKey: "video_production", roleKey: "showrunner", lead: true, mission: "Plan the week", ownsKeyResultId: null },
+        { name: "Theo", title: "Channel Analyst", templateKey: "video_production", roleKey: "channel_analyst", lead: false, mission: "Map the niche", ownsKeyResultId: null },
       ],
     });
     await orientation().onProposal(companyId, approval.id);
@@ -264,9 +264,27 @@ describe("orientation: forPrompt", () => {
       stage: "team",
       questionsAsked: 0,
       draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null }] },
-      proposal: { hires: [{ name: "Mara", role: "Producer", benched: false }, { name: "Theo", role: "Editor", benched: false }], templateKey: "video" },
+      proposal: { hires: [{ name: "Mara", role: "Showrunner", benched: false }, { name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" },
       recentEdits: [],
     });
+  });
+
+  it("still carries the proposal at running, after the Boss approved it, so the Go line can name the deliverable", async () => {
+    await toTeamPending();
+    const approval = await anOrgProposal({
+      kind: "org_proposal",
+      hires: [{ name: "Theo", title: "Channel Analyst", templateKey: "video_production", roleKey: "channel_analyst", lead: false, mission: "Map the niche", ownsKeyResultId: null }],
+    });
+    await orientation().onProposal(companyId, approval.id);
+    await ctx.services.approvals.approve(companyId, approval.id, "Go", { kind: "user", id: ctx.operator.id });
+    // Decided, so the desk no longer shows it while the stage is still `team`…
+    expect((await orientation().forPrompt(companyId))?.proposal).toBeNull();
+    await orientation().onTeamApproved(companyId);
+    // …but at `running` the approved proposal is the one the brief is about.
+    const prompt = await orientation().forPrompt(companyId);
+    expect(prompt?.stage).toBe("running");
+    expect(prompt?.proposal).toEqual({ hires: [{ name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" });
+    expect((await orientation().state(companyId)).proposal).toBeNull();
   });
 
   it("is null once the orientation is complete", async () => {

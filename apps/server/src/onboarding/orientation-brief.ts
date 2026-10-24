@@ -1,11 +1,25 @@
-import type { OrientationStage } from "@hindsight-os/shared";
+import { TEAM_TEMPLATES, type OrientationStage, type TeamTemplateKey } from "@hindsight-os/shared";
 import type { OrientationPrompt } from "../services/orientation";
 
 /** The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick. */
 export const STARTER_OBJECTIVES = ["Use LinkedIn to advance my career", "Create a YouTube channel to make money"] as const;
 
-/** Said in these words at `running`; the deliverable clause is adapted when the team is not a video team. */
+/** Said in these words at `running`; the deliverable clause is adapted when the team came from no template. */
 const APPROVED_LINE = (deliverable: string) => `Approved. I'm briefing the team now. The first thing you'll see is ${deliverable}, in about an hour. I'll check in here when there's something worth your time.`;
+
+const GENERIC_DELIVERABLE = "the lead's first deliverable (name it: the lead's role and what they hand over first)";
+
+/**
+ * What the Boss sees first from a template team, in the template's own words: the deliverable the first role names
+ * (the Channel Analyst's niche map, the Platform Analyst's audience read), which is how the spec writes the Go line.
+ * Null for a custom team, or a key this build does not know, so the Chief adapts the clause herself.
+ */
+export function firstDeliverable(templateKey: string | null | undefined): string | null {
+  const template = templateKey && templateKey in TEAM_TEMPLATES ? TEAM_TEMPLATES[templateKey as TeamTemplateKey] : undefined;
+  if (!template) return null;
+  const analyst = template.roles.find((role) => !role.lead);
+  return (analyst ?? template.roles[0])?.firstDeliverable ?? null;
+}
 
 const stageParagraph = (input: OrientationPrompt): string => {
   switch (input.stage) {
@@ -48,11 +62,10 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Answer questions about hires; if the Boss benches someone or asks for a different shape, re-plan with `propose_team`. Do not reopen the key results unless asked.",
       ].join(" ");
     case "running": {
-      const video = input.proposal?.templateKey === "video";
-      const deliverable = video ? "the Channel Analyst's niche map" : "the lead's first deliverable (name it: the lead's role and what they hand over first)";
+      const deliverable = firstDeliverable(input.proposal?.templateKey);
       return [
         "STAGE: the team is approved and charters are going out with the missions the Boss read.",
-        `Say, in these words: "${APPROVED_LINE(deliverable)}"${video ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
+        `Say, in these words: "${APPROVED_LINE(deliverable ?? GENERIC_DELIVERABLE)}"${deliverable ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
         "Do not propose anything new.",
       ].join(" ");
     }
