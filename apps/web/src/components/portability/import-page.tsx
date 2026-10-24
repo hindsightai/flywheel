@@ -246,7 +246,7 @@ function ResultCard({ result }: { result: ImportResult }) {
         ))}
         {result.company.action === "created" ? (
           <Button size="sm" asChild className="w-fit">
-            <Link href={`/c/${result.company.slug}/overview`}>{t("open", { name: result.company.name })}</Link>
+            <Link href={`/c/${result.company.slug}`}>{t("open", { name: result.company.name })}</Link>
           </Button>
         ) : (
           <Button size="sm" variant="outline" asChild className="w-fit">

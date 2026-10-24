@@ -12,7 +12,6 @@ import { httpAnswers, runStart, webUrl } from "./start";
 
 export interface TestDriveOptions {
   companyName: string | undefined;
-  ceoName: string | undefined;
   harness: string | undefined;
   dataDir: string | undefined;
   browser?: boolean | undefined;
@@ -30,10 +29,10 @@ export interface TestDriveDeps {
 const freshDataDir = () => mkdtempSync(join(tmpdir(), "hindsight-os-test-drive-"));
 
 /** Everything a test drive would otherwise ask for, answered: a throwaway directory, a name, and the signed-in agent. */
-export function resolveTestDrive(o: TestDriveOptions, detected: { recommended: string | null }): { companyName: string; ceoName: string; harness: string; dataDir: string } {
+export function resolveTestDrive(o: TestDriveOptions, detected: { recommended: string | null }): { companyName: string; harness: string; dataDir: string } {
   const harness = o.harness ?? detected.recommended;
-  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run a CEO on. Run `hindsight-os doctor` to see what each one needs, or name one with --harness.");
-  return { companyName: o.companyName?.trim() || "Test Company", ceoName: o.ceoName?.trim() || "CEO", harness, dataDir: o.dataDir ?? freshDataDir() };
+  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run your Chief of Staff on. Run `hindsight-os doctor` to see what each one needs, or name one with --harness.");
+  return { companyName: o.companyName?.trim() || "Test Company", harness, dataDir: o.dataDir ?? freshDataDir() };
 }
 
 const slugify = (name: string) =>
@@ -45,8 +44,8 @@ const slugify = (name: string) =>
 /**
  * The whole install, in one command and with no questions: a data directory of its own, `onboard` with every default,
  * a start, and then exactly the three calls the wizard's Finish makes — create the company, read what this computer
- * can run an agent on, finish onboarding — and the browser on the first task. Nothing outside the data directory is
- * touched, and the directory is printed so it can be removed afterwards.
+ * can run an agent on, finish onboarding — and the browser on the company's home, the Chief of Staff's conversation.
+ * Nothing outside the data directory is touched, and the directory is printed so it can be removed afterwards.
  */
 export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Promise<void> {
   const dataDir = o.dataDir ?? freshDataDir();
@@ -59,7 +58,7 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   if (existing) {
     // A second run of the same data directory: onboarding already happened, so it is opened rather than repeated.
     deps.say(`Using the company ${pc.cyan(existing.slug)} this directory already has.`);
-    const url = `${webUrl}/c/${existing.slug}/overview`;
+    const url = `${webUrl}/c/${existing.slug}`;
     if (o.browser !== false) await deps.openBrowser(url);
     else deps.say(`Ready at ${pc.cyan(url)}`);
     return;
@@ -78,7 +77,7 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   // P10a: Finish hires the Chief of Staff and opens her conversation; the server no longer takes a name.
   const result = (await deps.api("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: picked.harness } })) as { chief: { name: string } };
   deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(result.chief.name)} on ${pc.cyan(picked.harness)}.`);
-  const url = `${webUrl}/c/${company.slug}/overview`;
+  const url = `${webUrl}/c/${company.slug}`;
   if (o.browser === false) deps.say(`Ready at ${pc.cyan(url)}`);
   else if (await deps.openBrowser(url)) deps.say(`Opened ${pc.cyan(url)}`);
   else deps.say(`Open ${pc.cyan(url)}`);
@@ -98,18 +97,17 @@ function apiFor(dataDir: () => string): TestDriveDeps["api"] {
 export function registerTestDriveCommand(program: Command): void {
   program
     .command("test-drive")
-    .description("Set up a throwaway instance in its own directory with a company, a CEO, and a first task, and open it")
+    .description("Set up a throwaway instance in its own directory with a company and its Chief of Staff, and open it")
     .option("-d, --data-dir <path>", "data directory to create or reuse")
     .option("--company-name <name>", "company name", "Test Company")
-    .option("--ceo-name <name>", "CEO name", "CEO")
     .option("--harness <kind>", "claude_local | codex_local (default: the one that is signed in)")
     .option("--no-browser", "do not open the browser")
-    .action(async (opts: { dataDir?: string; companyName: string; ceoName: string; harness?: string; browser: boolean }) => {
+    .action(async (opts: { dataDir?: string; companyName: string; harness?: string; browser: boolean }) => {
       p.intro(pc.bgCyan(pc.black(" hindsight-os test-drive ")));
       // The data directory is decided once, here, so `onboard`, `start` and the API calls all read the same instance.
       const home = opts.dataDir ?? freshDataDir();
       await runTestDrive(
-        { companyName: opts.companyName, ceoName: opts.ceoName, harness: opts.harness, dataDir: home, browser: opts.browser },
+        { companyName: opts.companyName, harness: opts.harness, dataDir: home, browser: opts.browser },
         {
           // Every default, no questions, no service: nothing is registered to start at login by a test drive.
           onboard: ({ home: dir }) => runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: { ...process.env, HOS_HOME: dir } }),

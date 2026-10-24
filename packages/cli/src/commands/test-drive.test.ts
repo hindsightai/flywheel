@@ -7,15 +7,15 @@ const { home, cleanup } = tempHome();
 after(cleanup);
 
 test("resolveTestDrive uses a fresh data dir, defaults, and the best detected harness", () => {
-  const r = resolveTestDrive({ companyName: undefined, ceoName: undefined, harness: undefined, dataDir: undefined }, { recommended: "codex_local" });
+  const r = resolveTestDrive({ companyName: undefined, harness: undefined, dataDir: undefined }, { recommended: "codex_local" });
   assert.equal(r.companyName, "Test Company");
-  assert.equal(r.ceoName, "CEO");
+  assert.equal("ceoName" in r, false);
   assert.equal(r.harness, "codex_local");
   assert.match(r.dataDir, /hindsight-os-test-drive-/);
 });
 
 test("resolveTestDrive fails clearly with no harness and no explicit choice", () => {
-  assert.throws(() => resolveTestDrive({ companyName: undefined, ceoName: undefined, harness: undefined, dataDir: undefined }, { recommended: null }), /No coding agent/);
+  assert.throws(() => resolveTestDrive({ companyName: undefined, harness: undefined, dataDir: undefined }, { recommended: null }), /No coding agent/);
 });
 
 test("runTestDrive onboards with defaults, creates the company and its Chief of Staff through the API, and opens the company", async () => {
@@ -30,7 +30,7 @@ test("runTestDrive onboards with defaults, creates the company and its Chief of 
   };
   const opened: string[] = [];
   await runTestDrive(
-    { companyName: undefined, ceoName: undefined, harness: "fake", dataDir: home, browser: true },
+    { companyName: undefined, harness: "fake", dataDir: home, browser: true },
     {
       onboard: async () => {},
       start: async () => ({ webUrl: "http://127.0.0.1:3299" }),
@@ -43,14 +43,14 @@ test("runTestDrive onboards with defaults, creates the company and its Chief of 
     },
   );
   assert.deepEqual(calls, ["GET /api/v1/companies", "POST /api/v1/companies", "GET /api/v1/instance/harnesses?companyId=c1", "POST /api/v1/companies/c1/onboarding"]);
-  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company/overview"]);
+  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company"]);
 });
 
 test("runTestDrive reuses the company a repeated run already made and opens it", async () => {
   const calls: string[] = [];
   const opened: string[] = [];
   await runTestDrive(
-    { companyName: undefined, ceoName: undefined, harness: "fake", dataDir: home, browser: true },
+    { companyName: undefined, harness: "fake", dataDir: home, browser: true },
     {
       onboard: async () => {},
       start: async () => ({ webUrl: "http://127.0.0.1:3299" }),
@@ -66,14 +66,14 @@ test("runTestDrive reuses the company a repeated run already made and opens it",
     },
   );
   assert.deepEqual(calls, ["GET /api/v1/companies"]);
-  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company/overview"]);
+  assert.deepEqual(opened, ["http://127.0.0.1:3299/c/test-company"]);
 });
 
 test("runTestDrive stops before onboarding when the chosen harness cannot run an agent", async () => {
   await assert.rejects(
     () =>
       runTestDrive(
-        { companyName: undefined, ceoName: undefined, harness: "claude_local", dataDir: home, browser: false },
+        { companyName: undefined, harness: "claude_local", dataDir: home, browser: false },
         {
           onboard: async () => {},
           start: async () => ({ webUrl: "http://127.0.0.1:3299" }),

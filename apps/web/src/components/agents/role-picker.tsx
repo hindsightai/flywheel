@@ -5,8 +5,14 @@ import { AGENT_ROLES, AgentRole } from "@hindsight-os/shared";
 import { cn, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
 
 /**
- * Twelve preset tiles. Each radio is named by its label alone (aria-labelledby) and described by the one-line
- * description, so screen readers and tests hear "CEO", not the sentence. The whole tile is the click target.
+ * P10a: the Chief of Staff is not offered. There is one per company and onboarding hires her; `agents.roles.chief_of_staff`
+ * stays in the catalogue so her role still reads as a label everywhere she is shown.
+ */
+const OFFERED_ROLES = AGENT_ROLES.filter((role) => role !== "chief_of_staff");
+
+/**
+ * One preset tile per role a hand hire can make. Each radio is named by its label alone (aria-labelledby) and described
+ * by the one-line description, so screen readers and tests hear "CEO", not the sentence. The whole tile is the click target.
  */
 export function RolePicker({ value, onChange, label }: { value: AgentRole; onChange: (role: AgentRole) => void; label: string }) {
   const t = useTranslations("agents.roles");
@@ -20,7 +26,7 @@ export function RolePicker({ value, onChange, label }: { value: AgentRole; onCha
       aria-label={label}
       className="gap-2 sm:grid-cols-3"
     >
-      {AGENT_ROLES.map((role) => {
+      {OFFERED_ROLES.map((role) => {
         const selected = role === value;
         return (
           <label

@@ -142,7 +142,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
                 value={`company ${c.name}`}
                 onSelect={() => {
                   rememberLastCompany(c.slug);
-                  go(`/c/${c.slug}/overview`);
+                  go(`/c/${c.slug}`);
                 }}
               >
                 <Building2 />

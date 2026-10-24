@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The scripted install, taken the way a stranger takes it: `npm pack` the CLI, `npm install` that tarball into an
 // empty directory (what `npx hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the three
-// calls the wizard's Finish makes, and finally the assertions that the company is real: the CEO was hired, the first
-// task exists, the web app answers, and one run completed. Nothing from this checkout is on the path the installed
+// calls the wizard's Finish makes, and finally the assertions that the company is real: the Chief of Staff was hired,
+// her conversation exists, the web app answers, and one run completed once the Boss spoke to her. Nothing from this
+// checkout is on the path the installed
 // program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a
 // version that cannot be read — fails here rather than on someone's machine.
 //
@@ -31,12 +32,15 @@ export function parseArgs(argv) {
   return out;
 }
 
-/** The whole promise of the install, in three lines: a CEO at work, a first task, and proof the agent ran. */
-export function assertOutcome({ agents, tasks, runs }) {
-  const ceo = agents.find((a) => a.role === "ceo" && a.status === "active");
-  if (!ceo) throw new Error("No active CEO agent was created");
-  if (!tasks.some((t) => t.identifier === "ONB-1")) throw new Error("The first task ONB-1 was not created");
-  if (!runs.some((r) => r.status === "completed")) throw new Error("No completed run for the CEO within the wait");
+/**
+ * The whole promise of the install, in three lines: a Chief of Staff at work, her conversation with the Boss, and proof
+ * the agent ran (P10a: the Boss speaks first, so the run is the one her message woke).
+ */
+export function assertOutcome({ agents, tasks, runs, conversationTaskId }) {
+  const chief = agents.find((a) => a.role === "chief_of_staff" && a.status === "active");
+  if (!chief) throw new Error("No active Chief of Staff agent was created");
+  if (!tasks.some((t) => t.id === conversationTaskId)) throw new Error("The Chief's conversation task was not created");
+  if (!runs.some((r) => r.status === "completed")) throw new Error("No completed run for the Chief of Staff within the wait");
 }
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -150,9 +154,12 @@ async function main() {
     const chosen = harnesses.items.find((h) => h.kind === kind);
     if (!chosen?.adapter) throw new Error(`this instance cannot run an agent on ${kind}`);
     const result = await api(port, "POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind } });
-    say(`CEO ${result.ceo.id} on ${kind}, task ${result.task.identifier}; waiting for a run`);
+    const conversation = result.conversationTaskId;
+    // P10a: the Chief waits for the Boss to speak first, so the verification speaks, as the home page's composer does.
+    await api(port, "POST", `/api/v1/companies/${company.id}/chief/messages`, { body: "Get Verify Co running." });
+    say(`Chief of Staff ${result.chief.id} on ${kind}, conversation ${conversation}; waiting for a run`);
     await waitUntil(
-      async () => (await api(port, "GET", `/api/v1/companies/${company.id}/tasks/${result.task.id}/runs`)).items.some((r) => r.status === "completed"),
+      async () => (await api(port, "GET", `/api/v1/companies/${company.id}/tasks/${conversation}/runs`)).items.some((r) => r.status === "completed"),
       5 * 60 * 1000,
       "a completed run",
       child,
@@ -160,10 +167,10 @@ async function main() {
     const [agents, tasks, runs] = await Promise.all([
       api(port, "GET", `/api/v1/companies/${company.id}/agents`).then((r) => r.items),
       api(port, "GET", `/api/v1/companies/${company.id}/tasks`).then((r) => r.items),
-      api(port, "GET", `/api/v1/companies/${company.id}/tasks/${result.task.id}/runs`).then((r) => r.items),
+      api(port, "GET", `/api/v1/companies/${company.id}/tasks/${conversation}/runs`).then((r) => r.items),
     ]);
-    assertOutcome({ agents, tasks, runs });
-    say("ok: CEO hired, first task created, one run completed");
+    assertOutcome({ agents, tasks, runs, conversationTaskId: conversation });
+    say("ok: Chief of Staff hired, her conversation open, one run completed");
   } finally {
     child.kill("SIGTERM");
     await new Promise((resolve) => {

@@ -44,7 +44,7 @@ hindsight-os test-drive  # a throwaway company in its own directory, with no que
 | `doctor` | Check this computer and this instance, with a fix for anything wrong. |
 | `update` | Install the newest version and restart the background service. |
 | `uninstall [--purge]` | Remove the service and the program. Your data stays unless you add `--purge`. |
-| `test-drive` | A throwaway instance with a company, a CEO, and a first task. |
+| `test-drive` | A throwaway instance with a company and its Chief of Staff, opened on her conversation. |
 
 Every command takes `--instance <id>` (default `default`), so a second, separate company can live on the same
 computer.

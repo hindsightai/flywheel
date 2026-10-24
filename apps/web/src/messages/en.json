@@ -173,18 +173,15 @@
     },
     "review": {
       "heading": "Ready to start?",
-      "hint": "Finish creates these, then opens the first task so you can reply to your CEO.",
+      "hint": "Finish hires your Chief of Staff, then opens her conversation so you can tell her what you want.",
       "company": "Company",
-      "ceo": "CEO",
-      "runsOn": "Runs on {harness}",
-      "firstTask": "First task",
-      "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
+      "chief": "Chief of Staff",
+      "chiefValue": "Chief",
+      "chiefDescription": "Your chief of staff. She opens the conversation and runs the orientation.",
+      "runsOn": "Runs on",
       "finish": "Finish",
       "finishing": "Finishing…",
-      "back": "Back",
-      "goal": "Goal",
-      "goalValue": "Get {company} running",
-      "ceoValue": "Hired now, on {harness}"
+      "back": "Back"
     },
     "back": "Back to {company}",
     "backHome": "Back"

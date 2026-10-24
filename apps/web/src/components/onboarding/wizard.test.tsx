@@ -35,10 +35,13 @@ describe("OnboardingWizard", () => {
 
     expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
     expect(screen.getByText("Acme Video", { selector: "dd" })).toBeInTheDocument();
-    expect(screen.getByText("Hired now, on Claude Code")).toBeInTheDocument();
-    expect(screen.getByText("Get Acme Video running")).toBeInTheDocument();
+    expect(screen.getByText("Chief of Staff", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.getByText("Chief")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code", { selector: "dd" })).toBeInTheDocument();
+    expect(screen.queryByText(/Get Acme Video running/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Finish" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/overview"));
+    // P10a: the company's home is the Chief's conversation.
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme"));
     expect(calls.find((c) => c.url.endsWith("/onboarding"))?.body).toEqual({ harness: { kind: "claude_local" } });
   });
 
@@ -128,7 +131,7 @@ describe("OnboardingWizard", () => {
     mockFetch([companiesRoute([company()])]);
     const first = renderWithProviders(<OnboardingWizard />);
     const back = await screen.findByRole("link", { name: "Back to Acme Video" });
-    expect(back).toHaveAttribute("href", "/c/acme/overview");
+    expect(back).toHaveAttribute("href", "/c/acme");
     first.unmount();
 
     mockFetch([companiesRoute([])]);
