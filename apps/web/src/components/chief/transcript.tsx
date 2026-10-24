@@ -65,7 +65,7 @@ export function Transcript({ items, chiefName, speakNew = true, children }: { it
   useEffect(() => scrollToEnd(endRef.current), [turns.length]);
 
   return (
-    <div className={styles.log} data-log data-testid="log">
+    <div className={styles.log} data-log data-testid="log" aria-live="polite" aria-relevant="additions">
       {turns.length === 0 ? (
         <p className={styles.hush}>{t("empty", { name: chiefName })}</p>
       ) : (
@@ -99,7 +99,9 @@ function Line({ comment, chiefName, speaking, onSpoken }: { comment: TaskComment
   return (
     <article aria-label={speaker} data-side={mine ? "right" : "left"} data-speaking={typing || undefined} className={cn(styles.line, mine && styles.boss, typing && styles.speaking)} onClick={typing ? finish : undefined}>
       <div className={styles.who}>{speaker}</div>
-      <div ref={sayRef} className={styles.say}>
+      {/* Assistive tech hears the whole line once when it lands; the typed fragments are for eyes only. */}
+      {typing ? <span className="sr-only">{comment.body}</span> : null}
+      <div ref={sayRef} className={styles.say} aria-hidden={typing || undefined}>
         {shown}
         {typing ? <span className={styles.cursor} aria-hidden="true" /> : null}
       </div>

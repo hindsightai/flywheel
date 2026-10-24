@@ -54,7 +54,7 @@ describe("TeamBoard", () => {
     mockFetch(routes());
     const subject = { ...proposal.subject, budgetCents: 0 } as typeof proposal.subject;
     renderWithProviders(<TeamBoard approval={orgProposalApproval({ subject })} companyId={ids.company} />);
-    expect(screen.getByTestId("team-board")).toHaveTextContent("No budget set");
+    expect(screen.getByTestId("team-board")).not.toHaveTextContent("budget"); // nothing unset is shown
     expect(hires()[0]).toHaveTextContent("Owns a key result");
   });
 

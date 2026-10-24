@@ -91,7 +91,7 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
       </SectionLabel>
       <div className="flex flex-col gap-1">
         <h2 className="text-[15px] font-medium leading-[21px] text-foreground">{approval.title}</h2>
-        <p className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">{subject.budgetCents > 0 ? t("team.budget", { amount: formatMoney(subject.budgetCents) }) : t("team.noBudget")}</p>
+        {subject.budgetCents > 0 ? <p className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">{t("team.budget", { amount: formatMoney(subject.budgetCents) })}</p> : null}
       </div>
       <ul aria-label={t("team.hires")} className="grid gap-2 sm:grid-cols-2">
         {hires.map((hire, index) => {

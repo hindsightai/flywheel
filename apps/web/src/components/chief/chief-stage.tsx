@@ -63,7 +63,7 @@ export function ChiefStage({ companyId, state, grinUntil = 0, onActed }: ChiefSt
   const mood = moodFor({ stage: state.stage, turns: spokenTurns(thread.data?.items ?? []), grinUntil });
 
   return (
-    <section className={styles.stage} aria-live="polite" data-testid="stage">
+    <section className={styles.stage} data-testid="stage">
       <div className={styles.figure} data-testid="figure">
         <ChiefFigure mood={mood} />
         <div className={styles.nametag}>
