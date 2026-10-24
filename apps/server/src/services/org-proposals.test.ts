@@ -92,7 +92,7 @@ describe("the org proposal decision (P10a Task 10)", () => {
     expect(wakes.some((w) => w.reason === "approval_approved")).toBe(false);
   });
 
-  it("an empty decline note still tells the Chief it was declined; a revision request does the same and leaves the proposal open", async () => {
+  it("an empty decline note still tells the Chief it was declined; a revision request says so, leaves the proposal open, and the next proposal withdraws it", async () => {
     const { company, token, draft, conversationTaskId } = await aChiefCompanyWithAgreedOkr(ctx);
     const first = await proposeDefaultTeam(ctx, token, draft);
     expect((await decide(company.id, first.id, "reject", "")).status).toBe(200);
@@ -102,8 +102,14 @@ describe("the org proposal decision (P10a Task 10)", () => {
     const res = await decide(company.id, second.id, "request-revision", "Make the editor the lead.");
     expect(res.status).toBe(200);
     expect(((await res.json()) as { status: string }).status).toBe("revision_requested");
-    expect((await comments(company.id, conversationTaskId)).some((c) => c.body === "Declined the team proposal: Make the editor the lead.")).toBe(true);
+    expect((await comments(company.id, conversationTaskId)).some((c) => c.body === "Sent the team proposal back: Make the editor the lead.")).toBe(true);
     expect((await agentsOf(company.id)).filter((a) => a.role === "general")).toHaveLength(0);
+
+    // A sent-back proposal is still decidable; the Chief's next proposal withdraws it, or an old one could hire a second team.
+    const third = await proposeDefaultTeam(ctx, token, draft);
+    const all = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals?status=all`)).json()) as { items: Array<{ id: string; status: string }> };
+    expect(all.items.find((a) => a.id === second.id)?.status).toBe("cancelled");
+    expect(all.items.find((a) => a.id === third.id)?.status).toBe("pending");
   });
 
   it("the inbox row for an org proposal reads as one decision, not four", async () => {
