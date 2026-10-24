@@ -43,6 +43,7 @@ import { setCompanyPauseReason } from "./repos/companies";
 import { setProjectPauseReason } from "./repos/projects";
 import { activityRoutes } from "./routes/activity";
 import { agentChiefRoutes } from "./routes/agent-chief";
+import { agentEvidenceRoutes } from "./routes/agent-evidence";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentRoutes } from "./routes/agents";
@@ -54,6 +55,7 @@ import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
+import { evidenceRoutes } from "./routes/evidence";
 import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
 import { keyResultRoutes } from "./routes/key-results";
@@ -137,6 +139,7 @@ import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
 import { createEnvironmentService } from "./services/environments";
+import { createEvidenceService } from "./services/evidence";
 import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
@@ -342,6 +345,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The orientation reads key results and key results record their edits on the orientation's conversation: the holder breaks the cycle.
   const orientationRef: { current: Pick<OrientationService, "find"> | null } = { current: null };
   const keyResults = createKeyResultService({ db: deps.db, orientation: orientationRef });
+  // P10b: the evidence the numbers rest on — the facts the company established and the guesses it named.
+  const evidence = createEvidenceService({ db: deps.db });
   // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
   const orientation = createOrientationService({ db: deps.db, goals, keyResults, approvals, runs, agents });
   orientationRef.current = orientation;
@@ -646,7 +651,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, orientation, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, evidence, orientation, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -672,7 +677,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, orientation, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, evidence, orientation, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -721,12 +726,15 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
   app.route("/", agentGovernanceRoutes({ principal, approvals, decisions, interactions, agents, trust, secretProposals, secrets }));
+  app.route("/", agentEvidenceRoutes({ principal, trust, evidence }));
   app.route("/", agentChiefRoutes({ principal, trust, agents, orientation, goals, keyResults, approvals, db: deps.db }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
   app.route("/", keyResultRoutes({ keyResults, currentActor }));
+  // P10b: the Boss reads the evidence her numbers rest on; recording it is the agents' door.
+  app.route("/", evidenceRoutes({ evidence }));
   // P10a: the home's routes; mounted after the goal routes it agrees for, beside them.
   app.route("/", chiefRoutes({ principal, orientation, tasks, db: deps.db }));
   app.route("/", projectRoutes({ projects }));

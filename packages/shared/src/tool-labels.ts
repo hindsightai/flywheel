@@ -57,6 +57,9 @@ const COMPANY: Record<string, string> = {
   draft_okr: "Put an objective and key results on the desk",
   mark_okr_agreed: "Marked the objective agreed",
   propose_team: "Proposed a team",
+  record_fact: "Recorded a fact",
+  record_assumption: "Recorded an assumption",
+  resolve_assumption: "Resolved an assumption",
   api_request: "Called the API",
 };
 
