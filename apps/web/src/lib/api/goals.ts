@@ -32,8 +32,8 @@ export function useGoals(companyId: string, options: { enabled?: boolean } = {})
   return useQuery({ queryKey: queryKeys.goals(companyId), queryFn: ({ signal }) => fetchGoals(companyId, signal), enabled: options.enabled ?? true });
 }
 
-export function useGoalTree(companyId: string) {
-  return useQuery({ queryKey: queryKeys.goalTree(companyId), queryFn: ({ signal }) => fetchGoalTree(companyId, signal) });
+export function useGoalTree(companyId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.goalTree(companyId), queryFn: ({ signal }) => fetchGoalTree(companyId, signal), enabled: options.enabled ?? true });
 }
 
 export function useGoal(companyId: string, goalId: string, options: { enabled?: boolean } = {}) {

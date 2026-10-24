@@ -118,7 +118,7 @@ describe("ChiefHome", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
     expect(screen.getByTestId("onboarding-process")).toHaveAttribute("data-stage", "okr");
     expect(screen.queryByTestId("game-home")).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Getting started" })).toHaveTextContent("2 of 4");
+    expect(screen.getByRole("navigation", { name: "Getting started" })).toHaveTextContent("3 of 5");
     expect(screen.getByTestId("stage")).toBeInTheDocument();
     expect(await screen.findByTestId("okr-board")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Your team" })).toBeNull());

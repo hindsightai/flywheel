@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatMoney } from "./format";
+import { formatDate, formatDateTime, formatKeyResultValue, formatMoney, hasDigit, stepFor, steppedTarget } from "./format";
 
 /**
  * Two kinds of value that look alike and must not be treated alike.
@@ -33,5 +33,41 @@ describe("formatting a time", () => {
   it("formats cents as money, and rounds only for display", () => {
     expect(formatMoney(1000)).toBe("$10.00");
     expect(formatMoney(1.6825)).toBe("$0.02");
+  });
+});
+
+/**
+ * The arithmetic behind the OKR board's stepper, and the rule that keeps a number out of an objective's words.
+ * It lives here rather than in the board because both the board and the goal pages read a key result's value, and
+ * a step is a number's own business, not a component's.
+ */
+describe("a key result's numbers", () => {
+  it("formats a value in its unit", () => {
+    expect(formatKeyResultValue(1500, "count")).toBe("1,500");
+    expect(formatKeyResultValue(55, "%")).toBe("55%");
+    expect(formatKeyResultValue(3, "/wk")).toBe("3/wk");
+    expect(formatKeyResultValue(12, "/mo")).toBe("12/mo");
+    expect(formatKeyResultValue(1000, "usd")).toBe("$1,000.00");
+  });
+
+  it("steps by the power of ten one order below the target, never below one; five for a percentage", () => {
+    expect(stepFor(500, "count")).toBe(10);
+    expect(stepFor(2000, "count")).toBe(100);
+    expect(stepFor(12, "/wk")).toBe(1);
+    expect(stepFor(7, "count")).toBe(1);
+    expect(stepFor(55, "%")).toBe(5);
+  });
+
+  it("keeps the target positive and caps a percentage at 100", () => {
+    expect(steppedTarget(500, "count", -1)).toBe(490);
+    expect(steppedTarget(500, "count", 1)).toBe(510);
+    expect(steppedTarget(1, "count", -1)).toBe(1);
+    expect(steppedTarget(98, "%", 1)).toBe(100);
+    expect(steppedTarget(100, "%", 1)).toBe(100);
+  });
+
+  it("sees a digit anywhere in an objective's title", () => {
+    expect(hasDigit("Become the channel runners come back to")).toBe(false);
+    expect(hasDigit("Reach 1,000 subscribers")).toBe(true);
   });
 });

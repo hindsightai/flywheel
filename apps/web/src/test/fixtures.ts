@@ -28,9 +28,13 @@ import type {
   EnvironmentList,
   EnvironmentProbeResult,
   EnvironmentTest,
+  Assumption,
+  Finding,
   Goal,
   GoalDetail,
   GoalTree,
+  GoalTreeNode,
+  KeyResultSummary,
   HealthResponse,
   Inbox,
   LiveRun,
@@ -140,6 +144,14 @@ export const ids = {
   // P10a: the Chief's two key results on the draft goal.
   keyResult1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01",
   keyResult2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f02",
+  // P10b: the board is a tree, so the draft has two sub-objectives and one of them goes a level deeper.
+  keyResult3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f03",
+  subGoal2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f10",
+  leafGoal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f11",
+  /** The evidence her numbers rest on. */
+  finding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f20",
+  finding2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f21",
+  assumption: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f22",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -653,6 +665,125 @@ export function keyResult(overrides: Partial<KeyResult> = {}): KeyResult {
   };
 }
 
+/** P10b: a fact the company has established, with where it was read and when. */
+export function finding(overrides: Partial<Finding> = {}): Finding {
+  return {
+    id: ids.finding,
+    companyId: ids.company,
+    statement: "The Partner Programme asks for 1,000 subscribers and 4,000 public watch hours in twelve months.",
+    sourceUrl: "https://support.google.com/youtube/answer/72851",
+    sourceDocumentId: null,
+    appliesTo: "YouTube monetisation",
+    retrievedAt: "2026-10-18T09:00:00.000Z",
+    confidence: 5,
+    establishedBy: { kind: "agent", id: ids.ceo },
+    supersededById: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** P10b: something the company is acting on without knowing it, and the task that will find out. */
+export function assumption(overrides: Partial<Assumption> = {}): Assumption {
+  return {
+    id: ids.assumption,
+    companyId: ids.company,
+    statement: "Retention above forty-five percent is achievable in backcountry skiing.",
+    testTaskId: ids.task2,
+    status: "open",
+    resolvedByFindingId: null,
+    raisedBy: { kind: "agent", id: ids.ceo },
+    createdAt: at,
+    resolvedAt: null,
+    ...overrides,
+  };
+}
+
+/** A key result as a tree node carries it: enough for a row, without the basis prose the goal page opens for. */
+export function keyResultSummary(kr: KeyResult): KeyResultSummary {
+  return { id: kr.id, metric: kr.metric, unit: kr.unit, kind: kr.kind, current: kr.current, target: kr.target, dueDate: kr.dueDate, unmeasured: kr.unmeasured, stale: kr.stale };
+}
+
+/** The decision the Chief made about the Boss's words, as the root objective's description carries it. */
+export const DRAFT_DECISION = "Decision: clarified\nYou said a channel runners come back to; I read that as subscribers who watch more than one video.";
+
+/**
+ * P10b: the numbers on the draft tree's leaves, keyed by the leaf they hang off — a gate resting on a fact, a
+ * leading number resting on a guess, and one a level deeper that nobody is reading and whose fact has moved.
+ */
+export function draftTreeNumbers(): Record<string, KeyResult[]> {
+  return {
+    [ids.childGoal]: [
+      keyResult({ goalId: ids.childGoal, kind: "gate", basis: { kind: "finding", id: ids.finding, note: "" } }),
+      keyResult({ id: ids.keyResult2, goalId: ids.childGoal, position: 1, metric: "Average watch-through", unit: "%", target: 55, kind: "leading", basis: { kind: "assumption", id: ids.assumption, note: "" } }),
+    ],
+    [ids.leafGoal]: [
+      keyResult({
+        id: ids.keyResult3,
+        goalId: ids.leafGoal,
+        metric: "Videos published",
+        unit: "/wk",
+        target: 2,
+        kind: "lagging",
+        basis: { kind: "boss", id: null, note: "You said six hours a week" },
+        measurement: { kind: "platform", cadence: "weekly", connectionId: null },
+        unmeasured: true,
+        stale: true,
+      }),
+    ],
+  };
+}
+
+/** The draft board as a tree: the Boss's objective, the two sub-objectives that are the road to it, one a level deeper. */
+export function draftTree(): GoalTree {
+  const numbers = draftTreeNumbers();
+  const node = (over: Partial<GoalTreeNode> & Pick<GoalTreeNode, "id" | "slug" | "title">): GoalTreeNode => ({ description: "", status: "draft", keyResults: [], children: [], targetDate: null, ...over });
+  return {
+    roots: [
+      node({
+        id: ids.goal,
+        slug: "video-1",
+        title: "Launch video 1",
+        description: DRAFT_DECISION,
+        children: [
+          node({
+            id: ids.childGoal,
+            slug: "partner-programme",
+            title: "Earn a place in the Partner Programme",
+            description: "The channel cannot pay for itself until the platform lets it",
+            keyResults: (numbers[ids.childGoal] ?? []).map(keyResultSummary),
+          }),
+          node({
+            id: ids.subGoal2,
+            slug: "publish-every-week",
+            title: "Publish every week without fail",
+            description: "A channel nobody can predict is a channel nobody comes back to",
+            children: [
+              node({
+                id: ids.leafGoal,
+                slug: "a-week-in-hand",
+                title: "Keep a week of videos in hand",
+                description: "Nothing slips when next week is already shot",
+                keyResults: (numbers[ids.leafGoal] ?? []).map(keyResultSummary),
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  };
+}
+
+/** The two reads the tree board makes: the tree, and each leaf's numbers in full. A leaf with none still answers. */
+export function draftTreeRoutes(): MockRoute[] {
+  return [
+    { path: api(`/companies/${ids.company}/goals/tree`), body: draftTree() },
+    ...Object.entries(draftTreeNumbers()).map(([goalId, items]) => ({ path: api(`/companies/${ids.company}/goals/${goalId}/key-results`), body: { items } })),
+    { path: /\/goals\/[^/]+\/key-results$/, body: { items: [] } },
+  ];
+}
+
 /** The Chief's team proposal as the approvals list carries it: kind `org_proposal`, subject `org_proposal`, four hires, one lead. */
 export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval {
   return approval({
@@ -683,7 +814,7 @@ export function chiefState(overrides: Partial<ChiefState> = {}): ChiefState {
     chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
     conversationTaskId: ids.task1,
     stage: "okr",
-    draftGoal: goalDetail({ keyResults: [keyResult(), keyResult({ id: ids.keyResult2, position: 1, metric: "Average watch-through", unit: "%", target: 55 })] }),
+    draftGoal: goalDetail({ status: "draft", description: DRAFT_DECISION, keyResults: [keyResult(), keyResult({ id: ids.keyResult2, position: 1, metric: "Average watch-through", unit: "%", target: 55 })] }),
     proposal: null,
     liveRunId: null,
     objectiveProjectId: null,

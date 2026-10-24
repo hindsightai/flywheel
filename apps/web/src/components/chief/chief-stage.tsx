@@ -46,7 +46,7 @@ export interface ChiefStageProps {
   grinUntil?: number | undefined;
   /** Fires after anything that wakes her, so the page polls briskly for the run that follows. */
   onActed: () => void;
-  /** A board the Chief has put on the desk, shown inside the conversation after her newest words. */
+  /** The cards the Chief has put on the desk, shown inside the conversation after her newest words. */
   desk?: React.ReactNode;
 }
 
@@ -117,8 +117,16 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
       {thread ? (
         <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew}>
           {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
-          {/* What she put on the desk sits in the conversation where she said so, not in a panel beside it. */}
-          {desk ? <div data-testid="desk" className="w-full self-stretch pt-1">{desk}</div> : null}
+          {/*
+            What she put on the desk sits in the conversation where she said so, not in a panel beside it. P10b:
+            there is more than one card — the accounts she needs, what she found, the board — so the slot stacks
+            them in the order the desk hands them over.
+          */}
+          {desk ? (
+            <div data-testid="desk" className="flex w-full flex-col gap-3 self-stretch pt-1">
+              {desk}
+            </div>
+          ) : null}
         </Transcript>
       ) : threadError ? (
         <ErrorState error={threadError} onRetry={retryThread} />

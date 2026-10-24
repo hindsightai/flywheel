@@ -1,4 +1,4 @@
-import { ObjectiveDecision, OkrTreeDraft } from "./okr-tree";
+import { decisionOf, describeDecision, ObjectiveDecision, OkrTreeDraft } from "./okr-tree";
 
 const FINDING = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const ASSUMPTION = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51";
@@ -91,5 +91,28 @@ describe("OkrTreeDraft", () => {
     const scoped = OkrTreeDraft.parse(draft({ objective: { title: "Make the channel pay for itself", decision: "scoped", decisionNote: "You said this year; the Partner Program takes two quarters, so I scoped it to April." } }));
     expect(scoped.objective.decision).toBe("scoped");
     expect(OkrTreeDraft.safeParse(draft({ objective: { title: "Make the channel pay for itself", decision: "rewritten" } })).success).toBe(false);
+  });
+});
+
+/**
+ * The one format the decision travels in. Both halves live here because the web renders the badge off a goal's
+ * description: a reader in the server only would be a second parser in the browser.
+ */
+describe("the decision on a root objective's description", () => {
+  it("writes the decision on the first line and the note from the second, and reads both back", () => {
+    const written = describeDecision("clarified", "  You said a channel runners come back to; I read that as subscribers who watch more than one video.  ");
+    expect(written).toBe("Decision: clarified\nYou said a channel runners come back to; I read that as subscribers who watch more than one video.");
+    expect(decisionOf(written)).toEqual({ decision: "clarified", note: "You said a channel runners come back to; I read that as subscribers who watch more than one video." });
+  });
+
+  it("keeps the words alone when she changed nothing, and reads an empty note back", () => {
+    expect(describeDecision("as_is", "   ")).toBe("Decision: as_is");
+    expect(decisionOf("Decision: as_is")).toEqual({ decision: "as_is", note: "" });
+  });
+
+  it("answers null for a description that is not one of ours — a sub-objective's `why`, or an operator's prose", () => {
+    expect(decisionOf("The channel cannot pay for itself until the platform lets it")).toBeNull();
+    expect(decisionOf("")).toBeNull();
+    expect(decisionOf("Decision: rewritten\nI changed the words")).toBeNull();
   });
 });

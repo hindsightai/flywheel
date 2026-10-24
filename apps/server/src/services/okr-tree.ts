@@ -1,5 +1,5 @@
 import type { Database, Executor } from "@hindsight-os/db";
-import { GoalCreate, ObjectiveDecision, slugify, type Actor, type KeyResultCreate, type OkrTreeDraft, type OkrTreeResult } from "@hindsight-os/shared";
+import { describeDecision, GoalCreate, slugify, type Actor, type KeyResultCreate, type OkrTreeDraft, type OkrTreeResult } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { deleteGoals, findGoal, findGoalBySlug, listSubtreeGoals } from "../repos/goals";
@@ -25,28 +25,14 @@ export interface OkrTreeServiceDeps {
  * How the decision the Chief made about the Boss's words is carried, since there is no column for it.
  *
  * The root objective's `description` is exactly `Decision: <decision>` on its first line, then the note (which may
- * be empty) from the second line on. `describeDecision` is the only writer and `decisionOf` the only reader, so the
- * web never parses it by hand and a change of format is a change in one file.
+ * be empty) from the second line on. The format's writer and reader live in `packages/shared` and are re-exported
+ * here, because the *board* reads the decision too (P10b Task 13 renders the badge off a goal's description): one
+ * pair of functions, used by the server and the web, rather than a second parser in the browser.
  *
  * A **sub-objective's** description is its `why`, as plain text with no prefix at all: a node's reason for being on
  * the tree is the whole of what it has to say, and wrapping one sentence in a header would only invite a parser.
  */
-const DECISION_PREFIX = "Decision: ";
-
-export function describeDecision(decision: ObjectiveDecision, note: string): string {
-  const trimmed = note.trim();
-  return trimmed ? `${DECISION_PREFIX}${decision}\n${trimmed}` : `${DECISION_PREFIX}${decision}`;
-}
-
-/** The decision back out of a root objective's description, or null when the description is not one of ours. */
-export function decisionOf(description: string): { decision: ObjectiveDecision; note: string } | null {
-  const lines = description.split("\n");
-  const first = lines[0] ?? "";
-  if (!first.startsWith(DECISION_PREFIX)) return null;
-  const parsed = ObjectiveDecision.safeParse(first.slice(DECISION_PREFIX.length).trim());
-  if (!parsed.success) return null;
-  return { decision: parsed.data, note: lines.slice(1).join("\n").trim() };
-}
+export { decisionOf, describeDecision } from "@hindsight-os/shared";
 
 /** A slug for a goal of the tree that no goal of the company has yet: the title's words, numbered when they are taken. */
 export async function freeSlug(tx: Executor, companyId: string, title: string): Promise<string> {

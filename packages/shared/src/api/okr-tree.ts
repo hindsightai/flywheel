@@ -117,3 +117,31 @@ export type OkrTreeDraftInput = z.input<typeof OkrTreeDraft>;
  */
 export const OkrTreeResult = z.object({ goal: GoalDetail, tree: GoalTreeNode }).meta({ id: "OkrTreeResult" });
 export type OkrTreeResult = z.infer<typeof OkrTreeResult>;
+
+/**
+ * How the decision the Chief made about the Boss's words is carried, since there is no column for it.
+ *
+ * The root objective's `description` is exactly `Decision: <decision>` on its first line, then the note (which may
+ * be empty) from the second line on. `describeDecision` is the only writer and `decisionOf` the only reader, and
+ * both live here rather than in the service because the *board* reads the decision too: the web renders the badge
+ * off a goal's description and must not parse that string by hand.
+ *
+ * A **sub-objective's** description is its `why`, as plain text with no prefix at all: a node's reason for being on
+ * the tree is the whole of what it has to say, so `decisionOf` answers null for one.
+ */
+const DECISION_PREFIX = "Decision: ";
+
+export function describeDecision(decision: ObjectiveDecision, note: string): string {
+  const trimmed = note.trim();
+  return trimmed ? `${DECISION_PREFIX}${decision}\n${trimmed}` : `${DECISION_PREFIX}${decision}`;
+}
+
+/** The decision back out of a root objective's description, or null when the description is not one of ours. */
+export function decisionOf(description: string): { decision: ObjectiveDecision; note: string } | null {
+  const lines = description.split("\n");
+  const first = lines[0] ?? "";
+  if (!first.startsWith(DECISION_PREFIX)) return null;
+  const parsed = ObjectiveDecision.safeParse(first.slice(DECISION_PREFIX.length).trim());
+  if (!parsed.success) return null;
+  return { decision: parsed.data, note: lines.slice(1).join("\n").trim() };
+}

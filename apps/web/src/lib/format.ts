@@ -51,3 +51,28 @@ export function formatKeyResultValue(value: number, unit: KeyResultUnit): string
       return count.format(value);
   }
 }
+
+/** The spec's rule for an objective: a sentence with no digits. A digit means a key result has climbed into the headline. */
+export const hasDigit = (title: string): boolean => /\d/.test(title);
+
+const PERCENT_STEP = 5;
+/** A percentage cannot pass a hundred, so the stepper stops there. */
+export const PERCENT_CAP = 100;
+
+/**
+ * One notch of the stepper: a power of ten one order below the target (500 steps by 10, 2,000 by 100), never below
+ * one; percentages step by five. The Boss nudges a number, they do not type one — a different number is said in words.
+ */
+export function stepFor(target: number, unit: KeyResultUnit): number {
+  if (unit === "%") return PERCENT_STEP;
+  return Math.max(1, 10 ** (Math.floor(Math.log10(target)) - 1));
+}
+
+/** The target after a notch down or up, kept positive and, for a percentage, under the cap. */
+export function steppedTarget(target: number, unit: KeyResultUnit, direction: -1 | 1): number {
+  const step = stepFor(target, unit);
+  const next = Math.round((target + direction * step) * 1e6) / 1e6;
+  if (next < 1) return 1;
+  if (unit === "%" && next > PERCENT_CAP) return PERCENT_CAP;
+  return next;
+}

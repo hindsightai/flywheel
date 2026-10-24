@@ -21,14 +21,14 @@ describe("LiveReply", () => {
 
   it("shows the assistant frames, in order, as her words so far, with the caret and without the eyebrow", () => {
     useRunStream.mockReturnValue({
-      events: [runEvent({ seq: 1, data: { text: "Good question." } }), runEvent({ id: ids.event2, seq: 2, kind: "tool_use", data: { tool: "draft_okr" } }), runEvent({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff2", seq: 3, data: { text: "Here is a first draft." } })],
+      events: [runEvent({ seq: 1, data: { text: "Good question." } }), runEvent({ id: ids.event2, seq: 2, kind: "tool_use", data: { tool: "draft_okr_tree" } }), runEvent({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff2", seq: 3, data: { text: "Here is a first draft." } })],
       transport: "sse",
     });
     render(<LiveReply companyId={ids.company} runId={ids.run1} chiefName="Chief" />);
     const line = screen.getByTestId("live-reply");
     expect(line.querySelector(".say")).toHaveTextContent("Good question.");
     expect(line.querySelector(".say")).toHaveTextContent("Here is a first draft.");
-    expect(line).not.toHaveTextContent("draft_okr");
+    expect(line).not.toHaveTextContent("draft_okr_tree");
     expect(screen.queryByText("Chief is speaking…")).toBeNull();
     expect(line.querySelector(".say .cursor")).toBeInTheDocument();
   });
