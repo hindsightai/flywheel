@@ -49,6 +49,7 @@ import { agentRoutes } from "./routes/agents";
 import { agentToolRoutes } from "./routes/agent-tools";
 import { approvalRoutes } from "./routes/approvals";
 import { budgetRoutes } from "./routes/budgets";
+import { chiefRoutes } from "./routes/chief";
 import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
@@ -143,7 +144,7 @@ import { createInteractionService } from "./services/interactions";
 import { createKeyResultService } from "./services/key-results";
 import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
-import { createOrientationService } from "./services/orientation";
+import { createOrientationService, type OrientationService } from "./services/orientation";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
@@ -334,11 +335,14 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   // P10a: the three numbers under an objective, owned by an agent or a person.
-  const keyResults = createKeyResultService({ db: deps.db });
+  // The orientation reads key results and key results record their edits on the orientation's conversation: the holder breaks the cycle.
+  const orientationRef: { current: Pick<OrientationService, "find"> | null } = { current: null };
+  const keyResults = createKeyResultService({ db: deps.db, orientation: orientationRef });
   // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
   const orientation = createOrientationService({ db: deps.db, goals, keyResults, approvals, runs, agents });
+  orientationRef.current = orientation;
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });
@@ -712,7 +716,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
-  app.route("/", keyResultRoutes({ keyResults }));
+  app.route("/", keyResultRoutes({ keyResults, currentActor }));
+  // P10a: the home's routes; mounted after the goal routes it agrees for, beside them.
+  app.route("/", chiefRoutes({ principal, orientation, tasks, db: deps.db }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));

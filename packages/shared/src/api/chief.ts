@@ -28,6 +28,13 @@ export const ChiefState = z
   .meta({ id: "ChiefState" });
 export type ChiefState = z.infer<typeof ChiefState>;
 
+/**
+ * What the Boss types into the home's composer (Task 9). It becomes an ordinary comment on the conversation task, so the
+ * web never needs the task id; the cap is the composer's, smaller than a comment's, because a message is a message.
+ */
+export const ChiefMessageCreate = z.object({ body: z.string().trim().min(1).max(20000) }).meta({ id: "ChiefMessageCreate" });
+export type ChiefMessageCreate = z.infer<typeof ChiefMessageCreate>;
+
 // ---- The Chief's desk tools (Task 7): what `draft_okr`, `mark_okr_agreed`, and `propose_team` send and get back ----
 
 /**

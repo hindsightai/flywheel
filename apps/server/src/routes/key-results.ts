@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { KeyResult, KeyResultCreate, KeyResultList, KeyResultPatch } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { KeyResultService } from "../services/key-results";
 import { CompanyScopedIdParam } from "./params";
@@ -7,6 +8,8 @@ import { errorResponse } from "./responses";
 
 export interface KeyResultRouteDeps {
   keyResults: KeyResultService;
+  /** Who edited: an edit on the Chief's draft board is recorded on her conversation under the editor's name. */
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Key results"];
@@ -73,7 +76,7 @@ export function keyResultRoutes(deps: KeyResultRouteDeps) {
   });
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.keyResults.patch(companyId, id, c.req.valid("json")), 200);
+    return c.json(await deps.keyResults.patch(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

@@ -5,10 +5,18 @@ import { ConflictError, NotFoundError } from "../errors";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findGoal } from "../repos/goals";
 import * as repo from "../repos/key-results";
+import { insertActivity } from "../repos/task-activity";
 import { validateActor } from "./actors";
+import type { OrientationService } from "./orientation";
 
 export interface KeyResultServiceDeps {
   db: Database;
+  /**
+   * P10a Task 9: a Boss's edit to a key result on the draft board is written to the conversation task as a
+   * `key_result_edited` activity, so the Chief's brief lists it. The orientation service depends on this one, so the
+   * dep is a late-bound holder app.ts fills in; `current` stays null in the services that never see an orientation.
+   */
+  orientation?: { current: Pick<OrientationService, "find"> | null } | undefined;
 }
 
 /** P10a: an objective reads as an objective with three numbers under it, not thirty. */
@@ -106,8 +114,14 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       return rows;
     },
 
-    async patch(companyId: string, id: string, patch: KeyResultPatch): Promise<KeyResult> {
-      if (!(await repo.findKeyResult(db, companyId, id))) throw notFound(companyId, id);
+    /**
+     * `actor` is who edited; when the key result sits on the orientation's draft goal, the edit is also recorded on the
+     * conversation task (`key_result_edited`, `data: { keyResultId, metric, target }`), which is what `forPrompt` reads
+     * back as "Subscribers target now 2,000". An edit is not a message: the stage does not move.
+     */
+    async patch(companyId: string, id: string, patch: KeyResultPatch, actor: Actor | null = null): Promise<KeyResult> {
+      const existing = await repo.findKeyResult(db, companyId, id);
+      if (!existing) throw notFound(companyId, id);
       const changes: repo.KeyResultChanges = {};
       if (patch.metric !== undefined) changes.metric = patch.metric;
       if (patch.unit !== undefined) changes.unit = patch.unit;
@@ -115,7 +129,23 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       if (patch.target !== undefined) changes.target = numeric(patch.target);
       if (patch.dueDate !== undefined) changes.dueDate = patch.dueDate;
       if (patch.owner !== undefined) Object.assign(changes, await ownerChanges(db, companyId, patch.owner));
-      return update(companyId, id, changes);
+      const orientation = await deps.orientation?.current?.find(companyId);
+      if (!orientation || orientation.draftGoalId !== existing.goalId) return update(companyId, id, changes);
+      return db.transaction(async (tx) => {
+        const row = await repo.updateKeyResult(tx, companyId, id, changes);
+        if (!row) throw notFound(companyId, id);
+        const updated = repo.toKeyResult(row);
+        await insertActivity(tx, {
+          id: newId(),
+          companyId,
+          taskId: orientation.conversationTaskId,
+          actorKind: actor?.kind ?? null,
+          actorId: actor?.id ?? null,
+          kind: "key_result_edited",
+          data: { keyResultId: updated.id, metric: updated.metric, target: updated.target },
+        });
+        return updated;
+      });
     },
 
     /** The orientation's ownership step (P10a): hand one key result to an agent or a person, or take it back with `null`. */
