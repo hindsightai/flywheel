@@ -99,7 +99,8 @@ export function chiefRoutes(deps: ChiefRouteDeps) {
     try {
       const stage = await deps.db.transaction(async (tx) => {
         // The stage and the sentence land together: a transition without its words, or words without the transition, is
-        // a thread the Chief cannot read straight.
+        // a thread the Chief cannot read straight. The in-transaction path skips two post-commit effects on purpose:
+        // the fixed sentence is not operator feedback worth retaining, and the conversation is never channel-bound.
         const agreed = await deps.orientation.onAgreed(companyId, tx);
         await deps.tasks.addCommentInTx(tx, companyId, agreed.conversationTaskId, { body: AGREEMENT_SENTENCE }, actor);
         return agreed.stage;
