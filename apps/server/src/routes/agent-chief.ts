@@ -157,6 +157,8 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     const requestedBy: Actor = { kind: "agent", id: chief.id };
     const subject: ApprovalSubject = { kind: "org_proposal", objective: body.objective ?? goal.title, budgetCents: body.budgetCents, templateKey: body.templateKey, hires: body.hires };
     const approval = await deps.db.transaction(async (tx) => {
+      // The lock makes "one proposal on the desk" true under two calls at once: the second waits, then sees the first.
+      if (!(await lockCompany(tx, p.companyId))) throw new NotFoundError("Company not found", { companyId: p.companyId });
       // One proposal on the desk at a time: whatever the Chief put there before and the Boss has not decided is withdrawn.
       const open = (await deps.approvals.list(p.companyId, "pending")).items.filter((a) => a.kind === "org_proposal" && a.requestedBy?.kind === "agent" && a.requestedBy.id === chief.id);
       for (const earlier of open) await deps.approvals.cancelWithin(tx, p.companyId, earlier.id, requestedBy);

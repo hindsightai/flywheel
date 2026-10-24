@@ -63,6 +63,10 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", "/api/v1/agents/me/tasks")).toBe(true);
     expect(isAgentAllowed("GET", "/api/v1/agents/me")).toBe(true);
     expect(isAgentAllowed("PUT", `/api/v1/agents/me/tasks/${ID}/dependencies`)).toBe(true);
+    // P10a: the Chief's desk tools ride the same door as every other agent route.
+    expect(isAgentAllowed("POST", "/api/v1/agents/me/okr-drafts")).toBe(true);
+    expect(isAgentAllowed("POST", "/api/v1/agents/me/okr-drafts/agree")).toBe(true);
+    expect(isAgentAllowed("POST", "/api/v1/agents/me/org-proposals")).toBe(true);
   });
 
   it("matches a slot only where a real id would stand, so a static segment behind one is still the operator's", () => {

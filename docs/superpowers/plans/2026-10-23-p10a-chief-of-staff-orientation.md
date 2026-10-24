@@ -471,6 +471,7 @@ z.object({
   kind: z.literal("org_proposal"),
   objective: z.string().trim().min(1).max(160),
   budgetCents: z.number().int().min(0),
+  templateKey: z.string().trim().max(40).nullable().default(null), // as built: the team's template once, null for a custom team; per-hire keys stay for mixed teams
   hires: z.array(z.object({
     name: z.string().trim().min(1).max(120),
     title: z.string().trim().min(1).max(120),
