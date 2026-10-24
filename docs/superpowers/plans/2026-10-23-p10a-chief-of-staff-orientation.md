@@ -18,13 +18,16 @@
 
 ## Decisions, so nobody re-litigates them mid-build
 
-- **D1. Conversation on the existing substrate.** Boss message → `POST …/tasks/{id}/comments` → `commented` wake → run → the Chief's reply is a comment. No mid-run injection is built. The web shows the run's `assistant` events as "Chief is typing" through the existing run SSE, then the comment when the run settles. `instance.settings.experimental.enableAgentChat` stays as it is; the Chief's conversation is opened by onboarding itself and read through a new `GET /companies/{id}/chief` route, so the flag does not gate it.
+- **D1. Conversation on the existing substrate.** Boss message → `POST …/tasks/{id}/comments` → `commented` wake → run → the Chief's reply is a comment. **The Boss speaks first:** onboarding creates the conversation task with a `silentAssign` option so no `assigned` wake fires (today `tasks.createWithin` at `apps/server/src/services/tasks.ts:347` wakes any agent assignee); the Chief's first run is the Boss's first comment. No mid-run injection is built. The web shows the run's `assistant` events as "Chief is typing" through the existing run SSE, then the comment when the run settles. `instance.settings.experimental.enableAgentChat` stays as it is; the Chief's conversation is opened by onboarding itself and read through a new `GET /companies/{id}/chief` route, so the flag does not gate it.
 - **D2. Stage on the server.** `chief_orientations.stage ∈ objective | details | okr | team_pending | team | running | complete`. Transitions happen only in the Chief's tool routes and in the Boss's board actions. The brief for each stage lives in code with a test per stage (the prototype's `STAGES` block, made real).
 - **D3. Boards are real records.** The OKR draft is a `goals` row with `status = 'draft'` plus `key_results` rows. "That's right, Chief" moves the goal to `active`. The team proposal is an `approvals` row of kind `org_proposal` with subject `{kind: "org_proposal", hires: [...], budgetCents}`; agents are created **on approval**, so a decline leaves no retired agent behind (the spec's complaint about today's hire flow).
 - **D4. Anything a button does, the Boss can say.** Only two board buttons act directly: *That's right, Chief* (agree) and *Approve the team* (approve). *Bench*, *Make it smaller* and *Decline* send a comment, so the Chief re-plans in words and the thread stays the record. A target stepper patches the key result and the next prompt sees the edit.
 - **D5. Teams and template roles are data, not new agent roles.** `AGENT_ROLES` gains exactly one value, `chief_of_staff`. Template roles (Showrunner, Channel Analyst, …) are hires with role `general`, a custom title, and a composed charter. The `teams` table is deferred to P10b (it is needed for the scoreboard, not for the orientation).
 - **D6. The supervisor machinery stays and the Chief inherits it.** The sweep pages agents whose **role** is `supervisor` or `chief_of_staff` (today it keys on the permissions preset, which the settings page does not; both now agree on role). The after-hire skill grant and the heartbeat preset apply to both roles. Renaming the supervisor settings page is P10d.
 - **D7. Cost control for a long conversation.** The Chief's prompt renders the last 12 thread comments plus the orientation state block, instead of the 30 other agents get. The harness session carries the rest.
+- **D9. The Chief's words always land as a comment.** Two belts: the charter and every stage brief tell her to answer the Boss with `add_comment` on the conversation task; and the executor, when a run's task has `conversationAgentId` set and the run posted no comment, writes the run's final `assistant` text as a comment by the agent (today nothing does this; `conversations.setState` has no callers). Without the second belt a reply she wrote but did not post would vanish.
+- **D10. Deliberate narrowings of the spec, for this plan only.** Key-result owners fill in on approval of the team, not when the proposal lands (the agents do not exist until approval). The proposal board offers Bench and Decline, not rename-a-role or edit-a-mission; those are a message to the Chief. The proposal is not linked to the conversation task, so no "waiting on approval" sentence sits over the home; the inbox row comes from the approvals list.
+- **D11. No timer during orientation.** The Chief is hired with `heartbeat.intervalSec = 0`; `onTeamApproved` sets the role's working heartbeat (900 s, never skip). Otherwise the scheduler would wake her every fifteen minutes with an empty thread while the Boss is typing.
 - **D8. Existing companies are untouched.** Companies with a CEO keep it; `company_onboarding.ceo_agent_id` becomes nullable and gains `chief_agent_id` and `conversation_task_id`. Nothing is migrated into a Chief.
 
 ## File structure
@@ -102,7 +105,9 @@ Expected: FAIL (property `chief_of_staff` does not exist).
 
 - [ ] **Step 3: Add the role and preset**
 
-`roles.ts`: append `"chief_of_staff"` to `AGENT_ROLES`; `AGENT_ROLE_NAMES.chief_of_staff = "Chief"`; `AGENT_ROLE_TITLES.chief_of_staff = "Chief of Staff"`; `AGENT_ROLE_HEARTBEATS.chief_of_staff = { intervalSec: 900, skipTimerWhenNoActionableWork: false }`; `AGENT_ROLE_CAPABILITIES.chief_of_staff = { webAccess: false }`; `AGENT_ROLE_CHARTERS.chief_of_staff` is a one-line placeholder `"# Chief of Staff\nYou work for the Boss."` (Task 6 replaces it with the rendered asset at hire time; the catalog entry is the fallback for a hand hire).
+`roles.ts`: append `"chief_of_staff"` to `AGENT_ROLES`; `AGENT_ROLE_NAMES.chief_of_staff = "Chief"`; `AGENT_ROLE_TITLES.chief_of_staff = "Chief of Staff"`; `AGENT_ROLE_HEARTBEATS.chief_of_staff = { intervalSec: 900, skipTimerWhenNoActionableWork: false }`; `AGENT_ROLE_CAPABILITIES.chief_of_staff = { webAccess: false }`; `AGENT_ROLE_CHARTERS.chief_of_staff` is built with the file's `charter(role, owns)` helper (so it carries `# Chief of Staff` and `## How you work`, which `roles.test.ts:8-12` requires of every charter) with owns = ["the objectives the Boss sets", "the team that owns the numbers", "supervision of the company"]. Task 6 overrides it with the rendered asset at hire time. Update `roles.test.ts:5`, which asserts the exact `AGENT_ROLES` array.
+
+`apps/server/src/services/trust.ts:85` keys low-trust handling on the preset: `if (next.preset === "standard" || next.preset === "supervisor") next.boundary = null;` — add `chief_of_staff` or the Chief gets a low-trust boundary.
 
 `claims.ts`: add `"objectives:write"` and `"org:propose"` to `CLAIMS` (alphabetical with the rest); add `"chief_of_staff"` to `TRUST_PRESETS`; `PRESET_CLAIMS.chief_of_staff = [...PRESET_CLAIMS.supervisor, "objectives:write", "org:propose"]` (write the list out; the object is `as const`-shaped, so spread into a fresh literal in the same style as the others).
 
@@ -112,6 +117,7 @@ In `packages/db/src/schema.ts`:
 - `agent_role` enum: add `"chief_of_staff"`.
 - `goal_status` enum: add `"draft"`.
 - `approval_kind` enum: add `"org_proposal"`.
+- `task_activity_kind` enum (:48-79): add `"key_result_edited"`. Mind the rule `migrate.test.ts:283-295` enforces: nothing else in this migration may use the new label.
 - New table after `goals`:
 
 ```ts
@@ -126,7 +132,7 @@ export const keyResults = hos.table(
     unit: text("unit").notNull().default("count"),
     current: numeric("current", { precision: 20, scale: 4 }).notNull().default("0"),
     target: numeric("target", { precision: 20, scale: 4 }).notNull(),
-    dueDate: date("due_date"),
+    dueDate: date("due_date").notNull(),
     ownerKind: actorKind("owner_kind"),
     ownerId: uuid("owner_id"),
     createdAt: createdAt(),
@@ -159,7 +165,7 @@ export const chiefOrientations = hos.table("chief_orientations", {
 - [ ] **Step 5: Generate the migration**
 
 Run: `cd packages/db && npx drizzle-kit generate --name chief_of_staff`
-Expected: `migrations/0053_chief_of_staff.sql`, `migrations/meta/0053_snapshot.json`, and a new `_journal.json` entry (idx 53). Open the SQL and confirm it contains three `ALTER TYPE … ADD VALUE`, two `CREATE TABLE`, and the `company_onboarding` alterations, and nothing dropped.
+Expected: `migrations/0053_chief_of_staff.sql`, `migrations/meta/0053_snapshot.json`, and a new `_journal.json` entry (idx 53). Open the SQL and confirm it contains four `ALTER TYPE … ADD VALUE`, two `CREATE TABLE`, and the `company_onboarding` alterations, and nothing dropped.
 
 - [ ] **Step 6: Run the tests**
 
@@ -188,7 +194,8 @@ feat(model): the chief_of_staff role, key results, orientation state, one migrat
 ```ts
 // packages/shared/src/api/key-results.ts
 import { z } from "zod";
-import { Actor, Id, Timestamp } from "./common";
+import { Actor } from "./actors";
+import { Id } from "../domain/slug";
 
 export const KeyResultUnit = z.enum(["count", "%", "/wk", "/mo", "usd"]);
 export const KeyResult = z
@@ -200,22 +207,20 @@ export const KeyResult = z
     unit: KeyResultUnit,
     current: z.number(),
     target: z.number().positive(),
-    dueDate: z.string().date().nullable(),
+    dueDate: z.string().date(),
     owner: Actor.nullable(),
-    createdAt: Timestamp,
-    updatedAt: Timestamp,
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
   })
   .meta({ id: "KeyResult" });
 export type KeyResult = z.infer<typeof KeyResult>;
 
-export const KeyResultCreate = KeyResult.pick({ metric: true, unit: true, current: true, target: true, dueDate: true }).partial({ current: true, dueDate: true }).meta({ id: "KeyResultCreate" });
+export const KeyResultCreate = KeyResult.pick({ metric: true, unit: true, current: true, target: true, dueDate: true }).partial({ current: true }).meta({ id: "KeyResultCreate" }); // the spec: not saveable without a number and a date
 export const KeyResultPatch = KeyResultCreate.partial().extend({ owner: Actor.nullable().optional() }).strict().meta({ id: "KeyResultPatch" });
 export const KeyResultList = z.object({ items: z.array(KeyResult) }).meta({ id: "KeyResultList" });
 ```
 
-(Use the repo's existing `Actor`, `Id`, `Timestamp` helpers from `./common`; check their names before importing.)
-
-Test in `key-results.test.ts`: a target of `0` is rejected; `KeyResultPatch` is strict (an unknown key fails).
+Test in `key-results.test.ts`: a target of `0` is rejected; a create without `dueDate` is rejected; `KeyResultPatch` is strict (an unknown key fails).
 
 - [ ] **Step 2: Failing route test**
 
@@ -231,7 +236,7 @@ it("lists, adds, edits and removes key results under a goal, in position order",
   const goal = await createGoal(ctx, company.id, { title: "Become the channel runners come back to" });
   const a = await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${goal.id}/key-results`, { metric: "Subscribers", unit: "count", target: 1000, dueDate: "2027-04-01" });
   expect(a.status).toBe(201);
-  const b = await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${goal.id}/key-results`, { metric: "Videos published", unit: "count", target: 12 });
+  const b = await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${goal.id}/key-results`, { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15" });
   const list = await ctx.request("GET", `/api/v1/companies/${company.id}/goals/${goal.id}/key-results`);
   expect(list.body.items.map((k: { metric: string }) => k.metric)).toEqual(["Subscribers", "Videos published"]);
   const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}/key-results/${a.body.id}`, { target: 2000 });
@@ -293,9 +298,11 @@ Transitions to assert, each its own `it`:
 
 - [ ] **Step 4: Implement** `createOrientationService({ db, goals, keyResults, approvals, runs, agents })` with the functions above; every transition is a single `UPDATE … WHERE company_id = $1 AND stage = ANY($2)` and throws `ConflictError` when zero rows change, so two tool calls racing cannot both win.
 
-- [ ] **Step 5: Run** — PASS.
+- [ ] **Step 5: Wire it.** In `apps/server/src/app.ts`, construct `orientation` after `runs` (from `runtime/runs.ts`), `goals`, `keyResults`, `approvals` and `agents` exist, and hand it to the executor deps as `orientation` and to the route factories of Tasks 7 and 9. `onTeamApproved` also patches the Chief's heartbeat to `AGENT_ROLE_HEARTBEATS.chief_of_staff` (D11).
 
-- [ ] **Step 6: Commit** — `feat(chief): the orientation stage machine`
+- [ ] **Step 6: Run** — PASS.
+
+- [ ] **Step 7: Commit** — `feat(chief): the orientation stage machine`
 
 ---
 
@@ -305,8 +312,8 @@ Transitions to assert, each its own `it`:
 - Create: `apps/server/src/onboarding/assets/chief-charter.md`, `apps/server/src/onboarding/assets/chief-greeting.md`
 - Create: `apps/server/src/onboarding/orientation-brief.ts`
 - Modify: `apps/server/src/onboarding/assets.ts` (load the two files; `renderChiefCharter({ companyName })`, `renderChiefGreeting()`)
-- Modify: `apps/server/src/runtime/prompt.ts` (`PromptInput.orientation?: { stage, questionsAsked, draft, proposal, recentEdits }`; render `## Orientation` right after `## Why you were woken`; thread cap 12 when `orientation` is present)
-- Modify: `apps/server/src/runtime/executor.ts` `buildContext()` (:238-338): when `agent.role === "chief_of_staff"` and an orientation row exists and is not `complete`, attach `orientation`
+- Modify: `apps/server/src/runtime/prompt.ts` (`PromptInput.orientation?: { stage, questionsAsked, draft, proposal, recentEdits }`; render `## Orientation` right after `## Why you were woken`)
+- Modify: `apps/server/src/runtime/executor.ts` `buildContext()` (:238-338): when `agent.role === "chief_of_staff"` and an orientation row exists and is not `complete`, attach `orientation`; the thread slice at `:328` becomes `thread.slice(orientation ? -12 : -30)`. In `finalize()`, when `task.conversationAgentId` is set and `effects.comments === 0` and the run has final `assistant` text, insert that text as a comment by the agent (D9) and count it as an effect.
 - Test: `apps/server/src/onboarding/orientation-brief.test.ts`, `apps/server/src/runtime/prompt.test.ts`, `apps/server/src/onboarding/assets.test.ts`
 
 - [ ] **Step 1: The charter asset.** `chief-charter.md`:
@@ -319,7 +326,7 @@ You are Chief, the chief of staff. The person you talk to is the Boss: your boss
 Your job: the Boss sets objectives, and you drive them. You turn each objective into key results, build the team that owns those numbers, watch the numbers move, act within your limits when work stalls, and come back to the Boss only for decisions a boss should make. You never do line work yourself.
 
 ## How you speak
-Two to four short sentences. Warm, sharp, plain. No bullet points, no headers, no markdown in a conversation. Never invent progress or results. Every wait gets a sentence and an estimate.
+You talk to the Boss by posting a comment on your conversation task with `add_comment`; words you do not post are never seen. Two to four short sentences. Warm, sharp, plain. No bullet points, no headers, no markdown in a conversation. Never invent progress or results. Every wait gets a sentence and an estimate.
 
 ## The desk
 Boards go on the Boss's desk through tools, never as lists in prose: `draft_okr` for the objective and key results, `propose_team` for the team. An objective is one sentence with no digits; every key result has a metric, a current value, a target with digits, a unit and a date. Owners are empty until a team is proposed.
@@ -357,7 +364,7 @@ describe("orientationBrief", () => {
 
 - [ ] **Step 3: Run to fail.**
 
-- [ ] **Step 4: Implement `orientationBrief(input): string`** as the prototype's `STAGES` block in prose, one paragraph per stage, followed by `Current state (JSON):` with the draft, the proposal's hires (name, role, benched), and `recentEdits`. The `running` stage says charters are out and to offer week one; `complete` returns `""`.
+- [ ] **Step 4: Implement `orientationBrief(input): string`** as the prototype's `STAGES` block in prose, one paragraph per stage, followed by `Current state (JSON):` with the draft, the proposal's hires (name, role, benched), and `recentEdits`. The `running` stage carries the spec's Go line verbatim ("Approved. I'm briefing the team now…") and says to offer the first week; `complete` returns `""`. A proposal whose `templateKey` is null is described as "custom" in the state block.
 
 Wire into `prompt.ts` after the wake section:
 
@@ -367,7 +374,7 @@ if (input.orientation) {
 }
 ```
 
-and cap the thread at 12 when `input.orientation` is set (the constant today is 30; make it `input.orientation ? 12 : 30`). Executor: `deps.orientation?.forPrompt(companyId)` returns the input or `null`; recent edits come from `task_activity` rows of kind `key_result_edited` (Task 9 writes them) in the last hour.
+Executor: `deps.orientation?.forPrompt(companyId)` returns the input or `null`; recent edits come from `task_activity` rows of kind `key_result_edited` (Task 9 writes them) in the last hour.
 
 - [ ] **Step 5: Run** — brief, prompt and assets tests PASS.
 
@@ -411,6 +418,8 @@ it("composes a charter from the role, the objective and the mission, in that ord
 - Modify: `apps/server/src/services/onboarding.ts` (whole `finish`)
 - Modify: `apps/server/src/app.ts:519-525` (`afterHireRef`: `if (agent.role !== "supervisor" && agent.role !== "chief_of_staff") return;`)
 - Modify: `apps/server/src/services/agents.ts` `hireWithin` :220 — when `input.role === "chief_of_staff"` and no permissions are given, default `permissions.preset = "chief_of_staff"` (the supervisor role must already do the equivalent; mirror it)
+- Modify: `apps/server/src/services/tasks.ts` `createWithin` :347 — the `silentAssign` option (D1)
+- Modify: `apps/server/src/services/conversations.ts` `board()` :130-141 — talk to the company's `chief_of_staff` when there is one, else the CEO as today
 - Test: `apps/server/src/services/onboarding.test.ts` (rewrite), `apps/web/src/test/fixtures.ts:609 onboardingResult()`
 
 - [ ] **Step 1: Failing tests**
@@ -426,9 +435,10 @@ it("hires a Chief of Staff, opens her conversation, posts the greeting, and crea
   expect(agents.body.items.map((a: { role: string }) => a.role)).toEqual(["chief_of_staff"]);
   const thread = await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${res.body.conversationTaskId}/thread`);
   expect(thread.body.items[0].body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
-  expect(thread.body.items).toHaveLength(3);
+  expect(thread.body.items.filter((i: { type: string }) => i.type === "comment")).toHaveLength(3); // the thread also carries the `created` activity row
   expect((await ctx.request("GET", `/api/v1/companies/${company.id}/goals`)).body.items).toHaveLength(0);
-  expect(await wakesFor(ctx, res.body.chief.id)).toHaveLength(0); // the Boss speaks first
+  expect(await wakesFor(ctx, company.id, res.body.chief.id)).toHaveLength(0); // the Boss speaks first (D1)
+  expect(res.body.chief.heartbeat.intervalSec).toBe(0); // no timer during orientation (D11)
 });
 it("repeats idempotently", async () => { /* second POST is 200 with changed: false and the same ids */ });
 it("grants the chief the supervising skill and the chief_of_staff preset", async () => { /* skills list contains supervising-the-company with the chief; agent.permissions.preset === "chief_of_staff" */ });
@@ -436,7 +446,7 @@ it("grants the chief the supervising skill and the chief_of_staff preset", async
 
 - [ ] **Step 2: Run to fail.**
 
-- [ ] **Step 3: Rewrite `finish`:** inside the existing transaction under `lockCompany`: `agents.hireWithin(tx, companyId, { role: "chief_of_staff", name: "Chief", title: AGENT_ROLE_TITLES.chief_of_staff, charter: renderChiefCharter({ companyName }), status: "active", reportsToAgentId: null, harness }, actor)`; `tasks.createWithin(tx, …)` a task titled `"Chief of Staff"` with `status: "in_review"`, `priority: 0`, assignee the Chief, no project/goal, then set the conversation triple (`conversationAgentId`, `conversationUserId = actor.id`, `conversationState: "waiting"`) as `conversations.open` does (factor a `markConversation(tx, taskId, agentId, userId)` helper into `conversations.ts` and call it from both places); `insertComment` the three greeting paragraphs as three comments authored by the Chief, **without** enqueuing a wake (use the repo insert, not `tasks.comment`); `orientation.create(tx, …)`; write `company_onboarding` with `chiefAgentId`, `conversationTaskId`, `harnessKind`, `ceoAgentId: null`. Remove the CEO/goal/project/`ONB-1` creation and the `renderFirstTaskBrief`/`renderGreeting` calls; delete `first-task.md`, `greeting.md`, `ceo-charter.md` and their tests (the CEO role itself stays for hand hires).
+- [ ] **Step 3: Rewrite `finish`:** inside the existing transaction under `lockCompany`: `agents.hireWithin(tx, companyId, { role: "chief_of_staff", name: "Chief", title: AGENT_ROLE_TITLES.chief_of_staff, charter: renderChiefCharter({ companyName }), status: "active", reportsToAgentId: null, harness }, actor)` then patch its heartbeat to `intervalSec: 0` (D11); `tasks.createWithin(tx, …, { silentAssign: true })` (add the option: skip the `assigned` wake at `tasks.ts:347`, still write the `created` activity) a task titled `"Chief of Staff"` with `status: "in_review"`, `priority: 0`, assignee the Chief, no project/goal, then set the conversation triple (`conversationAgentId`, `conversationUserId = actor.id`, `conversationState: "waiting"`) as `conversations.open` does (factor a `markConversation(tx, taskId, agentId, userId)` helper into `conversations.ts` and call it from both places); `insertComment` the three greeting paragraphs as three comments authored by the Chief, **without** enqueuing a wake (use the repo insert, not `tasks.comment`); `orientation.create(tx, …)`; write `company_onboarding` with `chiefAgentId`, `conversationTaskId`, `harnessKind`, `ceoAgentId: null`. Remove the CEO/goal/project/`ONB-1` creation and the `renderFirstTaskBrief`/`renderGreeting` calls; delete `first-task.md`, `greeting.md`, `ceo-charter.md` and their tests (the CEO role itself stays for hand hires).
 
 - [ ] **Step 4: Run** — onboarding tests PASS; `assets.test.ts` updated.
 
@@ -471,7 +481,7 @@ z.object({
 })
 ```
 
-- [ ] **Step 1: Failing route tests** (agent principal via `asAgent(chief.apiKey)` from fixtures; the fixture `aChiefCompany(ctx)` runs onboarding with the fake harness and returns `{ company, chief, conversationTaskId }` — add it to `apps/server/src/test/fixtures.ts`):
+- [ ] **Step 1: Failing route tests** (agent principal via `asAgent(chief.apiKey)` from fixtures; add to `apps/server/src/test/fixtures.ts`: `aChiefCompany(ctx)` runs onboarding with the fake harness and returns `{ company, chief, conversationTaskId }` with the chief's api key read from the onboarding response; `aChiefCompanyWithAgreedOkr(ctx)` adds a `draft_okr` and an agree through the chief's key; `proposeDefaultTeam(ctx, chief, draft)` posts the video template's four hires):
 
 ```ts
 it("draft_okr writes a draft goal with key results and moves the orientation to okr", async () => {
@@ -493,10 +503,10 @@ it("a non-chief agent is refused with 403 even with the claim", …); // role ch
 
 - [ ] **Step 2: Run to fail.**
 
-- [ ] **Step 3: Implement** `routes/agent-chief.ts` with three routes, each `trust.requireClaims(principal, ["objectives:write"])` or `["org:propose"]` and `requireRole(principal, "chief_of_staff")`:
-- `POST /api/v1/agents/me/okr-drafts` — in one tx: if the orientation has a `draftGoalId`, delete its key results and update title/description; else `goals.createWithin` with `status: "draft"`, slug from the title; create the key results; `orientation.onDraft`; return `{ goal: GoalDetail }`. Validation: objective `^\D*$` (no digits), 1–3 key results.
+- [ ] **Step 3: Implement** `routes/agent-chief.ts` with three routes, each `trust.requireClaims(principal, ["objectives:write"])` or `["org:propose"]`, then load the agent by `principal.agentId` (the agent principal in `auth/current-actor.ts` carries no role) and answer 403 unless `agent.role === "chief_of_staff"`; write that as a small `requireChief(deps, principal)` helper in the route file:
+- `POST /api/v1/agents/me/okr-drafts` — in one tx: if the orientation has a `draftGoalId`, delete its key results and update title/description; else `goals.createWithin` with `status: "draft"`, slug from the title; create the key results; `orientation.onDraft`; return `{ goal: GoalDetail }`. Validation: objective `^\D*$` (no digits), two or three key results (the spec's step 3).
 - `POST /api/v1/agents/me/okr-drafts/agree` — `orientation.onAgreed`.
-- `POST /api/v1/agents/me/org-proposals` — requires stage `team_pending|team`; validates each `ownsKeyResultId` belongs to the draft goal; `approvals.createWithin(tx, companyId, { kind: "org_proposal", title: "Team proposal", rationale, payload: { goalId }, subject, taskIds: [conversationTaskId] }, { kind: "agent", id })`; `orientation.onProposal`; if a previous proposal is pending, cancel it first (one open proposal at a time).
+- `POST /api/v1/agents/me/org-proposals` — requires stage `team_pending|team`; validates each `ownsKeyResultId` belongs to the draft goal; `approvals.createWithin(tx, companyId, { kind: "org_proposal", title: "Team proposal", rationale, payload: { goalId, conversationTaskId }, subject, taskIds: [] }, { kind: "agent", id })` (not linked to the conversation task, D10); `orientation.onProposal`; if a previous proposal is pending, cancel it first (one open proposal at a time).
 
 - [ ] **Step 4: Run** — PASS, plus `agent-surface.test.ts` and `capability-table.test.ts` (agent routes are not company routes, so no table rows).
 
@@ -521,16 +531,16 @@ it("a non-chief agent is refused with 403 even with the claim", …); // role ch
 
 **Files:**
 - Create: `apps/server/src/routes/chief.ts`
-- Modify: `apps/server/src/services/tasks.ts` (activity kind `key_result_edited` is written by the key-results service on PATCH; add the kind to the activity enum if the enum is closed — check `task_activity_kind` in schema; if closed, it is part of Task 1's migration, so do it there)
+- Modify: `apps/server/src/services/key-results.ts` — `patch` writes a `task_activity` row of kind `key_result_edited` (enum value added in Task 1) on the conversation task, params `{ metric, target }`, so Task 4's `recentEdits` has a source
 - Modify: `apps/server/src/auth/capability-table.ts`
 - Test: `apps/server/src/routes/chief.test.ts`
 
 Routes:
 - `GET /api/v1/companies/{companyId}/chief` → `ChiefState` (404 when the company has no orientation row).
-- `POST /api/v1/companies/{companyId}/chief/agree` → operator agreement, same transition as the Chief's tool, then **enqueues a `commented` wake by posting a comment** authored by the operator: `"That's right, Chief. The objective and key results are agreed. What team do we need to deliver them?"` (so the thread carries it and the Chief answers). Capability `goals:write`.
+- `POST /api/v1/companies/{companyId}/chief/agree` → operator agreement, same transition as the Chief's tool; **idempotent**: if the stage is already `team_pending` or later it answers 200 and posts nothing (the Chief may have agreed through her tool in the run the Boss's words triggered). On a real transition it **enqueues a `commented` wake by posting a comment** authored by the operator: `"That's right, Chief. The objective and key results are agreed. What team do we need to deliver them?"` (so the thread carries it and the Chief answers). Capability `goals:write`.
 - `POST /api/v1/companies/{companyId}/chief/messages { body }` → a comment on the conversation task by the operator (thin wrapper over `tasks.comment` so the web never needs the task id). Capability `tasks:write`.
 
-- [ ] **Step 1: Failing tests** — `GET` returns stage `objective`, the chief and the three greeting comments' task id; `messages` creates a comment and a `commented` wake for the Chief (`wakesFor`); `agree` from `okr` returns 200 and the wake exists; `agree` from `objective` returns 409.
+- [ ] **Step 1: Failing tests** — `GET` returns stage `objective`, the chief and the three greeting comments' task id; `messages` creates a comment and a `commented` wake for the Chief (`wakesFor`); `agree` from `okr` returns 200 and the wake exists (`wakesFor(ctx, company.id, chief.id)`); a second `agree` returns 200 and adds no comment; `agree` from `objective` returns 409.
 
 - [ ] **Step 2–3: Fail, implement, run.** Capability rows: `["POST","chief/agree","goals:write"]`, `["POST","chief/messages","tasks:write"]`.
 
@@ -562,7 +572,7 @@ it("approving an org proposal hires every listed agent active, with a composed c
   const krs = (await ctx.request("GET", `/api/v1/companies/${company.id}/goals/${draft.goal.id}/key-results`)).body.items;
   expect(krs.every((k: { owner: unknown }) => k.owner !== null)).toBe(true);
   expect((await ctx.request("GET", `/api/v1/companies/${company.id}/chief`)).body.stage).toBe("running");
-  expect((await wakesFor(ctx, chief.id)).at(-1)?.reason).toBe("approval_approved");
+  expect((await wakesFor(ctx, company.id, chief.id)).at(-1)?.reason).toBe("approval_approved");
 });
 it("declining creates nobody, keeps the stage at team, and gives the Chief the reason as a comment", …);
 it("the inbox row for an org proposal reads as one decision, not four", …);
@@ -572,9 +582,11 @@ it("the inbox row for an org proposal reads as one decision, not four", …);
 
 - [ ] **Step 3: Implement** `onDecided`: for `approved`, for each hire `agents.hireWithin(tx, companyId, { role: "general", name, title, charter: composeHireCharter(...), status: "active", reportsToAgentId: chiefAgentId, harness: chief's harness }, by)`; the template role's charter comes from `TEAM_TEMPLATES[templateKey].roles[roleKey]` when both are set, else a short generic paragraph from the title; `keyResults.setOwner(ownsKeyResultId, { kind: "agent", id })`; `orientation.onTeamApproved`. For `rejected`: nothing created; `orientation` stays `team`; the comment with the reason goes on the conversation task. The hires' first wake is the ordinary `assigned` wake when the Chief delegates a task to them later; approval alone does not start their runs.
 
-- [ ] **Step 4: Run** — PASS, including the existing approvals, inbox and supervisor suites.
+- [ ] **Step 4: Wire it.** `orgProposals` is constructed in `app.ts` after `agents`, `keyResults`, `orientation`, `tasks` and before `approvals`, which takes it as a dep (keep the direction `approvals → orgProposals → agents`).
 
-- [ ] **Step 5: Commit** — `feat(chief): approving the team proposal hires the team with missions in their charters`
+- [ ] **Step 5: Run** — PASS, including the existing approvals, inbox and supervisor suites.
+
+- [ ] **Step 6: Commit** — `feat(chief): approving the team proposal hires the team with missions in their charters`
 
 ---
 
@@ -628,10 +640,11 @@ Tests: stepper patches; digit flag; agree calls the hook; bench then approve sen
 
 **Files:**
 - Modify: `apps/web/src/components/onboarding/wizard.tsx:71` → `router.push(\`/c/${company.slug}\`)`
+- Modify: `apps/web/src/components/onboarding/step-review.tsx:29` — the review row reads "Chief of Staff · Chief" instead of the CEO row (`onboarding.review.chief`); `ceoName` is gone from `OnboardingRequest` (Task 6)
 - Modify: `apps/web/src/app/[locale]/page.tsx:17,27` → `/c/{slug}` (the home decides whether to show the Chief or redirect to overview)
 - Modify: `apps/web/src/components/supervisor/supervisor-page.tsx:36` → `a.role === "supervisor" || a.role === "chief_of_staff"`
 - Modify: `apps/web/src/components/agents/role-picker.tsx` — `chief_of_staff` is **not** offered for a hand hire (one per company, hired by onboarding); `agents.roles.chief_of_staff` string exists for display
-- Test: `wizard.test.tsx`, `supervisor-page.test.tsx`, `apps/web/src/app/[locale]/page.test.tsx` if present
+- Test: `wizard.test.tsx`, `step-review.test.tsx` if present, `supervisor-page.test.tsx`, `apps/web/src/app/[locale]/page.test.tsx` (asserts `/c/acme/overview` three times today; becomes `/c/acme`)
 
 - [ ] Steps: update tests → implement → run web jest in full → commit `feat(web): every path lands on the Chief`.
 
