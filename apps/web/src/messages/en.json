@@ -3384,12 +3384,9 @@
       "keyResults": "Key results",
       "progress": "{current} → {target} by {date}",
       "ownerName": "owner: {name}",
-      "ownerTeam": "owner: the team you approve",
-      "owned": "owned",
       "lower": "Lower the target for {metric}",
       "raise": "Raise the target for {metric}",
-      "makeSmaller": "Make it smaller",
-      "makeSmallerMessage": "Make every target smaller, Chief.",
+      "yourCall": "Tell Chief what to change, in your words, and she redrafts.",
       "agree": "That's right, Chief"
     },
     "team": {

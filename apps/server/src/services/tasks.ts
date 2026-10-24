@@ -72,7 +72,7 @@ export interface TaskServiceDeps {
    * orientation hears it in the same transaction (`objective → details`, the question count). Optional so the services
    * that never see a Chief need not wire it; the orientation service depends on nothing here, so there is no cycle.
    */
-  orientation?: Pick<OrientationService, "find" | "onBossMessage"> | undefined;
+  orientation?: Pick<OrientationService, "find" | "onBossMessage" | "onChiefAsked"> | undefined;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -283,9 +283,13 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
     // P10a D1: the Boss's words on the Chief's conversation move the orientation; an agent's, or words elsewhere, do not.
-    if (actor?.kind === "user" && deps.orientation) {
+    if (deps.orientation && actor) {
       const orientation = await deps.orientation.find(companyId, tx);
-      if (orientation?.conversationTaskId === taskId) await deps.orientation.onBossMessage(companyId, input.body, tx);
+      if (orientation?.conversationTaskId === taskId) {
+        if (actor.kind === "user") await deps.orientation.onBossMessage(companyId, input.body, tx);
+        // The Chief's own words at `objective` are her question; the Boss's next message is the answer she drafts from.
+        else if (actor.id === orientation.chiefAgentId) await deps.orientation.onChiefAsked(companyId, tx);
+      }
     }
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
