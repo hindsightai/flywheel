@@ -106,7 +106,7 @@ function ChiefDesk({ companyId, state, onActed }: { companyId: string; state: Ch
         {thread.isPending ? <CardSkeleton className="h-40" /> : thread.error ? <ErrorState error={thread.error} onRetry={() => void thread.refetch()} /> : <Transcript items={thread.data.items} chiefName={chiefName} />}
         {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
         {state.draftGoal ? <OkrBoard goal={state.draftGoal} agreed={AGREED_STAGES.has(state.stage)} companyId={companyId} onActed={onActed} /> : null}
-        {state.proposal ? <TeamBoard approval={state.proposal} companyId={companyId} keyResults={state.draftGoal?.keyResults} onActed={onActed} /> : null}
+        {state.proposal ? <TeamBoard key={state.proposal.id} approval={state.proposal} companyId={companyId} keyResults={state.draftGoal?.keyResults} onActed={onActed} /> : null}
         {/* Pinned to the bottom of the column, as on the task page: the next move is always on screen. */}
         <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
           <Composer ref={composerRef} chiefName={chiefName} disabled={live} send={sendToChief} />

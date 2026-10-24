@@ -139,8 +139,8 @@
       "creating": "Creating…"
     },
     "connect": {
-      "heading": "What should your CEO run on?",
-      "hint": "Your CEO runs on a coding agent already installed on this computer.",
+      "heading": "What should your Chief of Staff run on?",
+      "hint": "Your Chief of Staff runs on a coding agent already installed on this computer.",
       "detecting": "Looking for the coding agents installed on this computer…",
       "status": {
         "ready": "Signed in",
@@ -149,7 +149,7 @@
         "unknown": "Sign-in unknown"
       },
       "install": "Install it with",
-      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO’s first task says so.",
+      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, the Chief says so the first time you talk to her.",
       "checkAgain": "Check again",
       "signIn": "Sign in",
       "signingIn": "Signing in…",
@@ -2563,7 +2563,7 @@
     "subtitle": "Talk to one agent directly. A chat is a task, so it keeps its own thread.",
     "off": "Chats are not turned on",
     "offHint": "An instance administrator can turn them on under This instance.",
-    "boardChat": "Talk to the CEO",
+    "boardChat": "Talk to the Chief of Staff",
     "yours": "Your chats",
     "start": "Start a chat",
     "talk": "Talk",

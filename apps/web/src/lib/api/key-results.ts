@@ -16,10 +16,9 @@ export function usePatchKeyResult(companyId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: ({ keyResultId, patch }: { keyResultId: string; patch: KeyResultPatch }) => patchKeyResult(companyId, keyResultId, patch),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.chief(companyId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.goals(companyId) });
-    },
+    // Awaited, so the stepper stays disabled until the board shows the new target; a quick second click then steps
+    // from the number on screen, not from a stale one.
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.chief(companyId) }), queryClient.invalidateQueries({ queryKey: queryKeys.goals(companyId) })]).then(() => undefined),
     onError: (err) => toastError(err),
   });
 }

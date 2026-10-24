@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The scripted install, taken the way a stranger takes it: `npm pack` the CLI, `npm install` that tarball into an
-// empty directory (what `npx hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the three
-// calls the wizard's Finish makes, and finally the assertions that the company is real: the Chief of Staff was hired,
+// empty directory (what `npx hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the four
+// calls the wizard's Finish and the Boss's first message make, and finally the assertions that the company is real: the Chief of Staff was hired,
 // her conversation exists, the web app answers, and one run completed once the Boss spoke to her. Nothing from this
 // checkout is on the path the installed
 // program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a

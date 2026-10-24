@@ -23,7 +23,7 @@ describe("ChatsPage", () => {
   it("offers every live agent and not the retired one, with the CEO as its own button", async () => {
     mockFetch(routes());
     renderWithProviders(<ChatsPage />, { company: company() });
-    expect(await screen.findByRole("button", { name: "Talk to the CEO" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Talk to the Chief of Staff" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Talk" })).toHaveLength(2);
     expect(screen.queryByText("Old Hand")).toBeNull();
   });
@@ -39,7 +39,7 @@ describe("ChatsPage", () => {
   it("opens the board conversation through its own endpoint", async () => {
     const calls = mockFetch(routes([{ method: "POST", path: `${base}/board-chat`, body: chat }]));
     renderWithProviders(<ChatsPage />, { company: company() });
-    await userEvent.click(await screen.findByRole("button", { name: "Talk to the CEO" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Talk to the Chief of Staff" }));
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/board-chat"))).toBe(true));
   });
 

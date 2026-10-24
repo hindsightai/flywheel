@@ -25,7 +25,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByRole("heading", { name: "What should your CEO run on?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" })).toBeInTheDocument();
     const claude = await screen.findByRole("radio", { name: /Claude Code/ });
     expect(claude).toBeChecked();
     expect(within(claude).getByText("Signed in")).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe("OnboardingWizard", () => {
     renderWithProviders(<OnboardingWizard />);
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByRole("heading", { name: "What should your CEO run on?" });
+    await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Acme Video", slug: "acme-video", taskKey: "ACMEVI" });
   });
 
@@ -73,7 +73,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    await screen.findByRole("heading", { name: "What should your CEO run on?" });
+    await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryAllByRole("combobox")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -121,7 +121,7 @@ describe("OnboardingWizard", () => {
     const calls = mockFetch([
       companiesRoute(),{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
     renderWithProviders(<OnboardingWizard />);
-    expect(await screen.findByRole("heading", { name: "What should your CEO run on?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" })).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
