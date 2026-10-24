@@ -233,7 +233,8 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
   /** The supervisor reads the company, not the web; what it needs is on the API. */
   supervisor: { webAccess: false },
   /** The Chief talks to the Boss and reads the company; the team it proposes does the outside reading. */
-  chief_of_staff: { webAccess: false },
+  // She checks a monetization rule or a platform's terms before she tells the Boss what the road is.
+  chief_of_staff: { webAccess: true },
 };
 
 /**

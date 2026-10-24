@@ -118,7 +118,7 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
         <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew}>
           {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
           {/* What she put on the desk sits in the conversation where she said so, not in a panel beside it. */}
-          {desk ? <div data-testid="desk" className="pt-1">{desk}</div> : null}
+          {desk ? <div data-testid="desk" className="w-full self-stretch pt-1">{desk}</div> : null}
         </Transcript>
       ) : threadError ? (
         <ErrorState error={threadError} onRetry={retryThread} />

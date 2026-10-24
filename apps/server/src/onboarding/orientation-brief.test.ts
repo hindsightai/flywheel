@@ -11,14 +11,16 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/Use LinkedIn to advance my career/);
   });
 
-  it("allows one more question after the first, and forces a draft after two", () => {
-    const one = orientationBrief(at("details", { questionsAsked: 1 }));
-    expect(one).toMatch(/ONE more/);
-    expect(one).toMatch(/draft now/i);
-    const two = orientationBrief(at("details", { questionsAsked: 2 }));
-    expect(two).toMatch(/draft now/i);
-    expect(two).not.toMatch(/ONE more/);
-    expect(two).toMatch(/do not ask another/);
+  it("runs discovery until the three things are known, names the gate for the Boss's kind of objective, and never drafts from the starter", () => {
+    const b = orientationBrief(at("details", { questionsAsked: 1 }));
+    expect(b).toMatch(/starting point/);
+    expect(b).toMatch(/already earning or monetized/);
+    expect(b).toMatch(/who it is for/);
+    expect(b).toMatch(/how much, by when/);
+    expect(b).toMatch(/Partner Program/);
+    expect(b).toMatch(/Draft only when you have all three/);
+    expect(b).toMatch(/Never draft from the starter alone/);
+    expect(b).not.toMatch(/do not ask another/);
   });
 
   it("never mentions a team before the OKR is agreed", () => {
