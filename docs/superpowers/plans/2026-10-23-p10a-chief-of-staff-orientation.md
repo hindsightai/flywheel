@@ -719,6 +719,8 @@ Open from this walk:
 - The gold glow behind the Chief is the one survivor of the night palette (canvas paint); drop it or derive it from `--primary`.
 - Only the newest Chief line types out; two lines landing in one poll show the earlier one whole.
 
+**The Boss sets the objective (2026-10-24, merges 59c97da and 9c2acda).** The Boss rejected the draft-first flow: a two-word starter was rewritten into the Chief's own objective with her own numbers, and the board offered "accept or make it smaller". Now: the Boss's message never advances the stage; the Chief's own question does (`onChiefAsked`), so her first run listens. Her discovery brief asks for the starting point (a channel or profile today, how big, already earning or from scratch), what it is about and for whom, and what the win means (how much, by when), names the gate that applies (the Partner Program thresholds for a channel that should earn; reach and inbound for a profile), may check a rule on the web, and drafts only with all three, in the Boss's words, redrafting on any feedback. The board rides inside the conversation where she put it, offers no menu (only the confirmation), and says nothing about an owner until an agent owns the number. Walked on "Summit Pass Studio": she asked first, and on "backcountry skiing in the PNW, from scratch" she named the gate and asked what money means and by when. Two runs; the company is paused at that point.
+
 ## What P10b–P10d pick up
 
 - **P10b**: `key_result_progress` (value, source, note, recorded_at), `hos_report_key_result`, the scoreboard card pinned above the conversation, the three HUD meters, the Monday review message and inbox card, the `teams` table and `agents.team_id`, a `BROWSER` tool for the Channel Analyst's research.
