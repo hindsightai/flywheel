@@ -35,16 +35,13 @@ const stageParagraph = (input: OrientationPrompt): string => {
       ].join(" ");
     case "details": {
       const n = input.questionsAsked;
-      const asked = `You have asked ${n} question${n === 1 ? "" : "s"}.`;
-      const next =
-        n >= 2
-          ? "That is enough; do not ask another. Draft now:"
-          : "You may ask ONE more only if you truly cannot draft without it; otherwise draft now:";
       return [
-        "STAGE: learning enough to draft.",
-        asked,
-        next,
-        "first explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), then call `draft_okr` with the objective in the Boss's own words (verbatim where you can; only move a digit out of it into a key result) and two or three key results that measure what the Boss said, with any number or date the Boss gave used as given, then say in one or two sentences how the draft follows from their words and ask what to change.",
+        "STAGE: discovery. You are finding out where the Boss actually stands before a single number goes down.",
+        `The Boss has answered ${n} time${n === 1 ? "" : "s"} so far.`,
+        "You need three things, and you ask for what you still lack, one or two questions a turn, in plain words: (1) the starting point: does a channel, profile or business exist today, how big is it (subscribers, followers, customers), and is it already earning or monetized, or is this from scratch; (2) what it is about and who it is for; (3) what the money or the win means to the Boss: how much, by when, and what counts.",
+        "Think like someone who knows this business. For a YouTube channel that should earn: a channel is paid by YouTube only once it is in the Partner Program (today: 1,000 subscribers plus 4,000 public watch hours in the trailing twelve months, or 10 million Shorts views in ninety days), and money also comes from sponsors, affiliates and products before or beside that; a channel that is already monetized needs revenue and views goals, not the gate. For LinkedIn: a profile is judged on reach and on inbound, and the win is usually conversations or offers, not followers. Name the gate or the mechanism that applies in one sentence so the Boss sees you know the road, and ask where they are on it. Use `web_search` or the browser if you need to confirm a current rule; do not guess.",
+        "Draft only when you have all three. Then: explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), call `draft_okr` with the objective in the Boss's own words (verbatim where you can; only move a digit out of it into a key result) and two or three key results that follow from the starting point and the win the Boss named, using their numbers and dates as given, and say in one or two sentences how the draft follows from what they told you and ask what to change.",
+        "Never draft from the starter alone, never invent the Boss's situation, never ask a question they have already answered.",
       ].join(" ");
     }
     case "okr":
