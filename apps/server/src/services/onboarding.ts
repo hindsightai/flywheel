@@ -15,6 +15,7 @@ import type { AgentService } from "./agents";
 import type { BudgetService } from "./budgets";
 import { markConversation } from "./conversations";
 import type { OrientationService } from "./orientation";
+import type { RoutineService } from "./routines";
 import type { TaskService } from "./tasks";
 
 export interface OnboardingServiceDeps {
@@ -25,6 +26,12 @@ export interface OnboardingServiceDeps {
   orientation: Pick<OrientationService, "createWithin">;
   /** The company's starting monthly budget is written in Finish's transaction, beside the Chief. */
   budgets: Pick<BudgetService, "createWithin">;
+  /**
+   * P10b Task 11: the Chief's standing weekly re-check of the company's facts. A routine create opens its own
+   * transaction, so it belongs in the post-commit step beside the after-hire grant — and, like it, a failure there
+   * only warns: a company with no refresh routine is one missing a habit, not one that was never onboarded.
+   */
+  routines?: Pick<RoutineService, "create" | "list"> | undefined;
   /** The adapters that can run on this instance; a harness the wizard names is checked against it. */
   registry: AdapterRegistry;
   /** What `agents.hire` runs after its transaction commits (the supervising skill grant); the Chief gets the same. */
@@ -34,6 +41,18 @@ export interface OnboardingServiceDeps {
 /** P10a: the Chief's name and the title of the task that is her conversation with the Boss. */
 export const CHIEF_NAME = "Chief";
 export const CONVERSATION_TITLE = "Chief of Staff";
+
+/**
+ * P10b Task 11: the habit that keeps the board honest.
+ *
+ * Every number on the board rests on a fact somebody read somewhere once. Nothing in the company notices when that
+ * fact changes, so once a week the Chief goes back to the sources, supersedes what has moved, and says in the Boss's
+ * conversation which numbers now rest on a changed fact. The name is the idempotency key: a repeat Finish finds it
+ * and creates no second one.
+ */
+export const REFRESH_ROUTINE_NAME = "Refresh the findings";
+/** Seven days, in the minutes an interval schedule is written in. */
+export const REFRESH_EVERY_MINUTES = 10_080;
 
 type OnboardingRow = typeof companyOnboarding.$inferSelect;
 
@@ -66,6 +85,44 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
       throw new NotFoundError("This company's onboarding records were deleted; delete the company and onboard again", { companyId });
     }
     return { changed: false, ceo, goal: toGoal(goal), project: toProject(project), task: toTask(task) };
+  }
+
+  /**
+   * The weekly refresh, created once per company and owned by the Chief.
+   *
+   * Guarded by name rather than by a column, which is what makes it safe to run on a repeat Finish as well as the
+   * first: a Finish whose post-commit step died leaves a company with no refresh, and the next one heals it. Off the
+   * transaction, and warning rather than throwing, for the same reason the after-hire grant is.
+   */
+  async function ensureRefreshRoutine(companyId: string, chiefAgentId: string, actor: Actor): Promise<void> {
+    const routines = deps.routines;
+    if (!routines) return;
+    try {
+      const existing = await routines.list(companyId);
+      if (existing.some((routine) => routine.name === REFRESH_ROUTINE_NAME)) return;
+      const { routine } = await routines.create(
+        companyId,
+        {
+          name: REFRESH_ROUTINE_NAME,
+          description: "Re-check what the company believes against its sources.",
+          instructions:
+            "Re-check every fact older than seven days against the source you read it from. When it has changed, record the new one with `record_fact` and point `supersedes` at the old. Then say in the Boss's conversation which key results now rest on a changed fact. If nothing changed, say nothing and end the run.",
+          taskTitle: `${REFRESH_ROUTINE_NAME} ({date})`,
+          agentId: chiefAgentId,
+          projectId: null,
+          goalId: null,
+          priority: 1,
+          enabled: true,
+          // One open refresh at a time: a week she did not get to it is not a reason to stack a second.
+          skipWhenOpen: true,
+          trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: REFRESH_EVERY_MINUTES }, enabled: true },
+        },
+        actor,
+      );
+      log.info("the weekly refresh of the findings was created", { companyId, routineId: routine.id, agentId: chiefAgentId });
+    } catch (err) {
+      log.warn("the weekly refresh of the findings could not be created", { companyId, agentId: chiefAgentId, message: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   return {
@@ -137,7 +194,13 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         return { created: true as const, chief, conversationTaskId: task.id };
       });
 
-      if (!outcome.created) return present(outcome.row);
+      if (!outcome.created) {
+        const already = await present(outcome.row);
+        // The repeat heals a first Finish whose post-commit step died; the name guard means a company that has the
+        // routine gets no second one. A company onboarded before P10a has no Chief, so there is nobody to own it.
+        if ("chief" in already) await ensureRefreshRoutine(companyId, already.chief.id, actor);
+        return already;
+      }
       // After the commit, as `agents.hire` does: the skill grant reads committed rows and must not undo the onboarding if it fails.
       if (deps.afterHire?.current) {
         try {
@@ -146,6 +209,7 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
           log.warn("after-hire step failed", { companyId, agentId: outcome.chief.id, role: outcome.chief.role, message: err instanceof Error ? err.message : String(err) });
         }
       }
+      await ensureRefreshRoutine(companyId, outcome.chief.id, actor);
       log.info("company onboarded", { companyId, chiefAgentId: outcome.chief.id, conversationTaskId: outcome.conversationTaskId, harness: outcome.chief.harness?.kind ?? null });
       // The 201 carries the Chief's standing key, this once, as a hire's 201 does.
       return { changed: true, chief: outcome.chief, conversationTaskId: outcome.conversationTaskId };

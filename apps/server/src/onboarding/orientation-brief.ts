@@ -94,6 +94,9 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: the team is approved and charters are going out with the missions the Boss read.",
         `Say, in these words: "${APPROVED_LINE(deliverable ?? GENERIC_DELIVERABLE)}"${deliverable ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
         "Do not propose anything new.",
+        // Task 11: the refresh routine replaces the facts under the board every week, and the board keeps the marks.
+        // A number resting on a changed fact, or one nobody can read, is what is worth the Boss's attention from here on.
+        "From here on, a number marked stale — the fact under it was replaced — or unmeasured — nobody can read it — is the thing to raise with the Boss, and the only board news worth interrupting him for.",
         "If the Boss has not replied since your last message, do not post again: end the run without a wake.",
       ].join(" ");
     }

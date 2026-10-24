@@ -349,6 +349,29 @@ describe("orientation: forPrompt", () => {
     });
   });
 
+  /** P10b D9: the brief carries the mark, so she tells the Boss the fact moved rather than defending the number. */
+  it("marks a draft number stale in the brief once the fact it rests on is superseded", async () => {
+    const goalId = await toTeamPending();
+    const fact = await ctx.services.evidence.recordFinding(companyId, { statement: "The Partner Programme asks for a thousand subscribers", appliesTo: "Growth", confidence: 4 });
+    await ctx.services.keyResults.create(companyId, goalId, {
+      metric: "Subscribers",
+      unit: "count",
+      current: 0,
+      target: 1000,
+      dueDate: "2027-04-01",
+      kind: "gate",
+      basis: { kind: "finding", id: fact.id, note: "The threshold is the target" },
+      measurement: { kind: "boss", cadence: "weekly", connectionId: null },
+    });
+    expect((await orientation().forPrompt(companyId))?.draft?.keyResults).toEqual([{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null, stale: false, unmeasured: false }]);
+
+    await ctx.services.evidence.recordFinding(companyId, { statement: "It asks for five hundred now", appliesTo: "Growth", confidence: 5, supersedesId: fact.id });
+    const prompt = await orientation().forPrompt(companyId);
+    expect(prompt?.draft?.keyResults.map((kr) => [kr.metric, kr.stale])).toEqual([["Subscribers", true]]);
+    // Both facts are still the evidence under the board; superseding replaces what is believed, not the record.
+    expect(prompt?.evidence).toEqual({ findings: 2, assumptions: 0 });
+  });
+
   it("still carries the proposal at running, after the Boss approved it, so the Go line can name the deliverable", async () => {
     await toTeamPending();
     const approval = await anOrgProposal({

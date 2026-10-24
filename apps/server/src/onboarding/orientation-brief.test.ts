@@ -121,6 +121,14 @@ describe("orientationBrief", () => {
     expect(TEAM_TEMPLATES.video_production.roles.find((r) => r.key === "channel_analyst")?.firstDeliverable).toBe("the Channel Analyst's niche map");
   });
 
+  /** P10b Task 11: the weekly refresh replaces the facts under the board, and the board keeps the marks. */
+  it("tells the Chief at running that a stale or unmeasured number is the thing to raise with the Boss", () => {
+    const brief = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
+    expect(brief).toContain("a number marked stale — the fact under it was replaced — or unmeasured — nobody can read it — is the thing to raise with the Boss");
+    // Said once, at running, and not before: at `okr` the marks are already counted for her in their own clause.
+    expect(orientationBrief(at("okr"))).not.toMatch(/the thing to raise with the Boss/);
+  });
+
   it("leaves the deliverable clause to the Chief for a custom team, an unknown template, or no proposal", () => {
     for (const templateKey of ["newsletter", null]) {
       const other = orientationBrief(at("running", { proposal: { hires: [], templateKey } }));

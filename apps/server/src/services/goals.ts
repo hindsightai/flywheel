@@ -72,8 +72,12 @@ export function createGoalService(deps: GoalServiceDeps) {
   }
 
   async function detail(companyId: string, row: repo.GoalRow): Promise<GoalDetail> {
-    const [tasks, keyResults] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id)]);
-    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map((keyResult) => toKeyResult(keyResult)) };
+    // D9: the goal page's numbers carry *stale* for the same reason the tree's do. Without this the one read that
+    // shows a key result in full would be the one that says every number is fine — the mark is a read-time join, so
+    // a caller that does not ask for it gets `false`, not the truth.
+    const [tasks, keyResults, stale] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id), deps.evidence.staleKeyResultIds(companyId)]);
+    const staleIds = new Set(stale);
+    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map((keyResult) => toKeyResult(keyResult, staleIds.has(keyResult.id))) };
   }
 
   /**

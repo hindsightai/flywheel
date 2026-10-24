@@ -142,6 +142,10 @@ describe("key results under a goal", () => {
     // The same mark on a single read, and on an edit's answer: the join is in the service, not in one route.
     expect((await ctx.services.keyResults.get(companyId, created.body.id)).stale).toBe(true);
     expect((await (await ctx.request("PATCH", one(created.body.id), { target: 900 })).json()).stale).toBe(true);
+    // And on the goal page, which is where the number is read in full: a read that showed every number as fine
+    // would be the one place the mark went missing.
+    const goal = await (await ctx.request("GET", `/api/v1/companies/${companyId}/goals/${goalId}`)).json();
+    expect(goal.keyResults.map((k: { metric: string; stale: boolean }) => [k.metric, k.stale])).toEqual([["Shorts revenue", true]]);
   });
 
   it("sets and clears an owner, and refuses an owner from outside the company", async () => {

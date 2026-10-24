@@ -75,6 +75,13 @@ export const CompanySupervisionView = z
     liveRuns: z.array(z.object({ id: Id, agentId: Id, agentName: z.string(), taskId: Id.nullable(), startedAt: z.iso.datetime().nullable(), silentForSeconds: z.number().int() })),
     systemActions: z.array(SupervisorAction).max(20),
     openDecisions: z.number().int(),
+    /**
+     * P10b D9: how many of the company's numbers rest on a fact that has since been replaced, and how many nobody
+     * is reading at all. Counts, not lists: the Chief's hourly look should notice that something on the board has
+     * moved under her without reading the whole tree to find out.
+     */
+    staleKeyResults: z.number().int(),
+    unmeasuredKeyResults: z.number().int(),
   })
   .meta({ id: "CompanySupervisionView" });
 export type CompanySupervisionView = z.infer<typeof CompanySupervisionView>;

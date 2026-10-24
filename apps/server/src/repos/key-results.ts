@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { keyResultProgress, keyResults, type Executor } from "@hindsight-os/db";
 import type { ActorKind, BasisKind, KeyResult, KeyResultKind, KeyResultSummary, KeyResultUnit, MeasurementCadence, MeasurementKind } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -187,4 +187,19 @@ export async function deleteKeyResultsForGoal(db: Executor, companyId: string, g
     .where(and(eq(keyResults.companyId, companyId), eq(keyResults.goalId, goalId)))
     .returning({ id: keyResults.id });
   return rows.length;
+}
+
+/**
+ * P10b Task 11: how many of a company's numbers nobody is reading.
+ *
+ * The *unmeasured* predicate of `toKeyResult`, counted in the database rather than by reading the board, so the
+ * supervision view can carry the number without the tree. It lives here, beside the predicate it counts, because a
+ * copy of that condition in a service is the copy that drifts.
+ */
+export async function countUnmeasuredKeyResults(db: Executor, companyId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(keyResults)
+    .where(and(eq(keyResults.companyId, companyId), eq(keyResults.measurementKind, "platform"), isNull(keyResults.connectionId)));
+  return Number(row?.n ?? 0);
 }
