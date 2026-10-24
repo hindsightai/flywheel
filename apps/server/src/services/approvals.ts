@@ -136,8 +136,27 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     return approval;
   }
 
+  /**
+   * The requester takes an open approval back, inside the caller's transaction: `cancelled`, decided by the requester,
+   * and every linked task's sentence released. P10a's `propose_team` cancels the proposal it is replacing this way, so
+   * the Boss never has two team proposals on the desk. Not a decision: nobody is woken.
+   */
+  async function cancelWithin(tx: Executor, companyId: string, id: string, by: Actor): Promise<Approval> {
+    const row = await repo.lockApproval(tx, companyId, id);
+    if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
+    if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+    if (row.requestedByKind !== by.kind || row.requestedById !== by.id) throw new ForbiddenError(sentences.notRequester(), { code: "not_requester" });
+    const updated = (await repo.updateApproval(tx, id, { status: "cancelled", decisionNote: null, decidedByKind: by.kind, decidedById: by.id, decidedAt: new Date() }))!;
+    for (const taskId of await repo.listTaskIdsForApproval(tx, companyId, id)) {
+      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { approvalId: id, status: "cancelled" } });
+      await deps.governance.release(tx, { companyId, taskId, codes: ["approval_pending"], resolvedBy: "operator" });
+    }
+    return repo.toApproval(updated);
+  }
+
   return {
     createWithin,
+    cancelWithin,
     provider,
 
     async create(companyId: string, input: CreateApprovalInput, requestedBy: Actor | null): Promise<Approval> {

@@ -1,5 +1,5 @@
 import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
-import type { Run, RunOutcome, RunUsage, WakeReason, WakeupRequest } from "@hindsight-os/shared";
+import { TEAM_TEMPLATES, type Agent, type AgentApiKeyIssued, type Approval, type GoalDetail, type OrgProposalHireInput, type Run, type RunOutcome, type RunUsage, type WakeReason, type WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -476,4 +476,73 @@ export async function lastRun(ctx: TestContext, companyId: string): Promise<Run>
   const run = body.items[0];
   if (!run) throw new Error(`lastRun: company ${companyId} has no runs; did the tick drain?`);
   return run;
+}
+
+// ---- P10a Task 7: a company with its Chief of Staff, and her desk tools' three calls ----
+
+export interface AChiefCompany {
+  company: { id: string; slug: string };
+  /** The Chief as the onboarding 201 returned her, standing key included. */
+  chief: Agent & { apiKey: AgentApiKeyIssued };
+  /** `chief.apiKey.token`, for `asAgent(token)`. */
+  token: string;
+  conversationTaskId: string;
+}
+
+/** The video objective the orientation's starter offers, with the three key results the Chief would draft under it. */
+export const VIDEO_OBJECTIVE = "Become the channel runners come back to";
+export const VIDEO_KEY_RESULTS = [
+  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" },
+  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15" },
+  { metric: "Watch time", unit: "count", target: 500, dueDate: "2027-04-01" },
+] as const;
+
+/**
+ * A company that finished onboarding on the fake harness: its Chief of Staff, her standing key, and the conversation
+ * she is waiting in. The orientation is at `objective`; nothing has been drafted or proposed.
+ */
+export async function aChiefCompany(ctx: TestContext, companyBody: Record<string, unknown> = { name: "Acme Video", slug: "acme-video" }): Promise<AChiefCompany> {
+  const company = (await createCompany(ctx, companyBody)) as { id: string; slug: string };
+  const res = await ctx.request("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: "fake" } });
+  if (res.status !== 201) throw new Error(`aChiefCompany: onboarding answered ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { chief: Agent & { apiKey?: AgentApiKeyIssued }; conversationTaskId: string };
+  if (!body.chief.apiKey) throw new Error("aChiefCompany: the onboarding 201 carried no API key for the Chief");
+  const chief = body.chief as Agent & { apiKey: AgentApiKeyIssued };
+  return { company, chief, token: chief.apiKey.token, conversationTaskId: body.conversationTaskId };
+}
+
+/** The Chief drafted the video OKR and the Boss agreed it: the orientation is at `team_pending`, the goal `active`. */
+export async function aChiefCompanyWithAgreedOkr(ctx: TestContext): Promise<AChiefCompany & { draft: GoalDetail }> {
+  const base = await aChiefCompany(ctx);
+  const drafted = await ctx.request("POST", "/api/v1/agents/me/okr-drafts", { objective: VIDEO_OBJECTIVE, keyResults: VIDEO_KEY_RESULTS }, asAgent(base.token));
+  if (drafted.status !== 201) throw new Error(`aChiefCompanyWithAgreedOkr: draft answered ${drafted.status}: ${await drafted.text()}`);
+  const { goal } = (await drafted.json()) as { goal: GoalDetail };
+  const agreed = await ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(base.token));
+  if (agreed.status !== 200) throw new Error(`aChiefCompanyWithAgreedOkr: agree answered ${agreed.status}: ${await agreed.text()}`);
+  return { ...base, draft: goal };
+}
+
+/** The four `video_production` roles as hires, each owning the draft key result its template hint names (or the next one round). */
+export function defaultTeamHires(draft: GoalDetail): OrgProposalHireInput[] {
+  const keyResults = draft.keyResults;
+  if (keyResults.length === 0) throw new Error("defaultTeamHires: the draft has no key results to own");
+  return TEAM_TEMPLATES.video_production.roles.map((role, index) => {
+    const owned = keyResults.find((kr) => kr.metric === role.ownsHint) ?? keyResults[index % keyResults.length]!;
+    return {
+      name: role.title,
+      title: role.title,
+      templateKey: "video_production",
+      roleKey: role.key,
+      lead: role.lead === true,
+      mission: `Own ${owned.metric}: ${owned.target} ${owned.unit} by ${owned.dueDate}.`,
+      ownsKeyResultId: owned.id,
+    };
+  });
+}
+
+/** `propose_team` with the default video team; returns the pending `org_proposal` approval. */
+export async function proposeDefaultTeam(ctx: TestContext, token: string, draft: GoalDetail, over: Record<string, unknown> = {}): Promise<Approval> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires: defaultTeamHires(draft), ...over }, asAgent(token));
+  if (res.status !== 201) throw new Error(`proposeDefaultTeam: answered ${res.status}: ${await res.text()}`);
+  return ((await res.json()) as { approval: Approval }).approval;
 }

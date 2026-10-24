@@ -70,3 +70,12 @@ export async function deleteKeyResult(db: Executor, companyId: string, id: strin
     .returning({ id: keyResults.id });
   return rows.length > 0;
 }
+
+/** Every key result of one goal; the count removed. The draft board is rewritten whole, so this runs before the inserts. */
+export async function deleteKeyResultsForGoal(db: Executor, companyId: string, goalId: string): Promise<number> {
+  const rows = await db
+    .delete(keyResults)
+    .where(and(eq(keyResults.companyId, companyId), eq(keyResults.goalId, goalId)))
+    .returning({ id: keyResults.id });
+  return rows.length;
+}

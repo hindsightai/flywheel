@@ -107,6 +107,31 @@ export function createGoalService(deps: GoalServiceDeps) {
     return repo.toGoal(row);
   }
 
+  /** The body of a patch: the checks, the changes, the update. `closed` says whether this patch achieved or abandoned the goal. */
+  async function applyPatch(tx: Executor, companyId: string, id: string, patch: GoalPatch): Promise<{ row: repo.GoalRow; closed: boolean }> {
+    const current = await repo.findGoal(tx, companyId, id);
+    if (!current) throw new NotFoundError("Goal not found", { companyId, goalId: id });
+    const closed = patch.status !== undefined && patch.status !== current.status && (patch.status === "achieved" || patch.status === "abandoned");
+    const changes: repo.GoalChanges = {};
+    if (patch.title !== undefined) changes.title = patch.title;
+    if (patch.description !== undefined) changes.description = patch.description;
+    if (patch.status !== undefined) changes.status = patch.status;
+    if (patch.targetDate !== undefined) changes.targetDate = patch.targetDate;
+    if (patch.owner !== undefined) {
+      await validateActor(tx, companyId, patch.owner, "owner");
+      const owner = actorPair(patch.owner);
+      changes.ownerKind = owner.kind;
+      changes.ownerId = owner.id;
+    }
+    if (patch.parentGoalId !== undefined) {
+      if (patch.parentGoalId !== null) await validateParent(tx, companyId, id, patch.parentGoalId);
+      changes.parentGoalId = patch.parentGoalId;
+    }
+    const updated = await repo.updateGoal(tx, companyId, id, changes);
+    if (!updated) throw new NotFoundError("Goal not found", { companyId, goalId: id });
+    return { row: updated, closed };
+  }
+
   return {
     createWithin,
 
@@ -137,31 +162,18 @@ export function createGoalService(deps: GoalServiceDeps) {
       return detail(companyId, row);
     },
 
+    /** The patch inside the caller's transaction, which holds the company lock. No retention side effect: that is `patch`'s, after its commit. */
+    async patchWithin(tx: Executor, companyId: string, id: string, patch: GoalPatch): Promise<Goal> {
+      return repo.toGoal((await applyPatch(tx, companyId, id, patch)).row);
+    },
+
     async patch(companyId: string, id: string, patch: GoalPatch): Promise<Goal> {
       let closed = false;
       const row = await db.transaction(async (tx) => {
         await requireLockedCompany(tx, companyId);
-        const current = await repo.findGoal(tx, companyId, id);
-        if (!current) throw new NotFoundError("Goal not found", { companyId, goalId: id });
-        closed = patch.status !== undefined && patch.status !== current.status && (patch.status === "achieved" || patch.status === "abandoned");
-        const changes: repo.GoalChanges = {};
-        if (patch.title !== undefined) changes.title = patch.title;
-        if (patch.description !== undefined) changes.description = patch.description;
-        if (patch.status !== undefined) changes.status = patch.status;
-        if (patch.targetDate !== undefined) changes.targetDate = patch.targetDate;
-        if (patch.owner !== undefined) {
-          await validateActor(tx, companyId, patch.owner, "owner");
-          const owner = actorPair(patch.owner);
-          changes.ownerKind = owner.kind;
-          changes.ownerId = owner.id;
-        }
-        if (patch.parentGoalId !== undefined) {
-          if (patch.parentGoalId !== null) await validateParent(tx, companyId, id, patch.parentGoalId);
-          changes.parentGoalId = patch.parentGoalId;
-        }
-        const updated = await repo.updateGoal(tx, companyId, id, changes);
-        if (!updated) throw new NotFoundError("Goal not found", { companyId, goalId: id });
-        return updated;
+        const applied = await applyPatch(tx, companyId, id, patch);
+        closed = applied.closed;
+        return applied.row;
       });
       if (closed && deps.memory) {
         const memory = deps.memory;

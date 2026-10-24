@@ -77,6 +77,35 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       });
     },
 
+    /**
+     * P10a `draft_okr`: the board is rewritten whole. Inside the caller's transaction (which holds the company lock):
+     * every key result of the goal goes, and the new ones are inserted in the order given, so a redraft never shows a
+     * mix of old and new rows. The cap is the same three as `create`.
+     */
+    async replaceWithin(executor: Executor, companyId: string, goalId: string, inputs: readonly KeyResultCreate[]): Promise<KeyResult[]> {
+      await requireGoal(executor, companyId, goalId);
+      if (inputs.length > MAX_KEY_RESULTS_PER_GOAL) throw new ConflictError("A goal carries at most three key results", { goalId, limit: MAX_KEY_RESULTS_PER_GOAL });
+      await repo.deleteKeyResultsForGoal(executor, companyId, goalId);
+      const rows: KeyResult[] = [];
+      for (const [position, input] of inputs.entries()) {
+        const row = await repo.insertKeyResult(executor, {
+          id: newId(),
+          companyId,
+          goalId,
+          position,
+          metric: input.metric,
+          unit: input.unit,
+          current: numeric(input.current),
+          target: numeric(input.target),
+          dueDate: input.dueDate,
+          ownerKind: null,
+          ownerId: null,
+        });
+        rows.push(repo.toKeyResult(row));
+      }
+      return rows;
+    },
+
     async patch(companyId: string, id: string, patch: KeyResultPatch): Promise<KeyResult> {
       if (!(await repo.findKeyResult(db, companyId, id))) throw notFound(companyId, id);
       const changes: repo.KeyResultChanges = {};
