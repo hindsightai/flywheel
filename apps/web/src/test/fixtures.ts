@@ -328,7 +328,7 @@ export function goalDetail(overrides: Partial<GoalDetail> = {}): GoalDetail {
   const tasks = emptyTasksByStatus();
   tasks.todo = [taskSummary(task())];
   tasks.in_review = [taskSummary(secondTask())];
-  return { ...goal(), tasks, ...overrides };
+  return { ...goal(), tasks, keyResults: [], ...overrides };
 }
 
 export function goalTree(): GoalTree {

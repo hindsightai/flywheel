@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/goals";
+import { listKeyResults, toKeyResult } from "../repos/key-results";
 import { listTasksByGoal, toTaskSummary, type TaskRow } from "../repos/tasks";
 import { validateActor } from "./actors";
 import type { MemoryService } from "./memory";
@@ -62,7 +63,8 @@ export function createGoalService(deps: GoalServiceDeps) {
   }
 
   async function detail(companyId: string, row: repo.GoalRow): Promise<GoalDetail> {
-    return { ...repo.toGoal(row), tasks: groupTasksByStatus(await listTasksByGoal(db, companyId, row.id)) };
+    const [tasks, keyResults] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id)]);
+    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map(toKeyResult) };
   }
 
   /**
