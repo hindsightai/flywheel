@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { agentWakeupRequests, agents, caseEvents, decisions, goals, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
+import { NEEDS_YOU_CODES, type AgentRole, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -47,6 +47,8 @@ export interface SupervisionServiceDeps {
 export const OPERATOR_CHOICE_MS = 7 * 24 * 3600_000;
 /** One instruction wake per agent and task per hour, so the supervisor cannot nag. */
 export const WAKE_BOUND_MS = 3600_000;
+/** P10a D6: the roles the supervisor machinery pages. The Chief of Staff runs the company the way a supervisor does, on her own preset. */
+export const SUPERVISING_ROLES = ["supervisor", "chief_of_staff"] as const satisfies readonly AgentRole[];
 
 const OPEN_STATUSES: TaskStatus[] = ["triage", "backlog", "todo", "in_progress", "in_review", "blocked"];
 const MAX_TASKS = 200;
@@ -460,9 +462,9 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
 
     // ---- the task monitor: one sentence in the rail, computed from rows, and Check now ----
 
-    /** The supervisor-preset agent that would be paged for this company, if one is active. */
+    /** The supervising agent that would be paged for this company, if one is active: a `supervisor` or (P10a D6) the Chief of Staff. */
     async supervisorFor(companyId: string): Promise<AgentRow | null> {
-      const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), sql`${agents.permissions}->>'preset' = 'supervisor'`)).orderBy(agents.createdAt).limit(1);
+      const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), inArray(agents.role, [...SUPERVISING_ROLES]))).orderBy(agents.createdAt).limit(1);
       return row ?? null;
     },
     /** Whether the hourly bound leaves room for one more page right now. */

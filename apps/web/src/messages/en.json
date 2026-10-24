@@ -286,6 +286,7 @@
     "sentence": {
       "hire_approval": "{requester} wants to hire {name}.",
       "generic_approval": "{requester} is asking you to approve: {title}.",
+      "org_proposal": "{requester} proposes a team of {count} for \"{objective}\".",
       "question": "{agent} is waiting on an answer about {identifier}: {title}",
       "confirmation": "{agent} needs a yes or no: {title}",
       "suggested_tasks": "{agent} suggested some follow-up tasks: {title}.",

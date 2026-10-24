@@ -88,6 +88,19 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
       });
       continue;
     }
+    // P10a: the Chief's team proposal is one decision with a count, not one row per hire; the card renders the subject.
+    if (approval.kind === "org_proposal" && approval.subject.kind === "org_proposal") {
+      decisions.push({
+        kind: "approval",
+        sentence: "org_proposal",
+        params: { requester, count: String(approval.subject.hires.length), objective: approval.subject.objective },
+        since: approval.createdAt,
+        actions: ["approve", "decline"],
+        approval,
+        tasks: detail.tasks,
+      });
+      continue;
+    }
     // A hire's subject is the agent it would start, so the name comes from that agent rather than out of the title.
     // No agent, no name: the row falls back to the generic sentence instead of saying "hire" and leaving a blank.
     const hired = approval.kind === "hire_agent" && typeof approval.payload.agentId === "string" ? await findAgent(db, companyId, approval.payload.agentId) : null;

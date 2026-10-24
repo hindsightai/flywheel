@@ -277,10 +277,8 @@ describe("orientation: forPrompt", () => {
     });
     await orientation().onProposal(companyId, approval.id);
     await ctx.services.approvals.approve(companyId, approval.id, "Go", { kind: "user", id: ctx.operator.id });
-    // Decided, so the desk no longer shows it while the stage is still `team`…
-    expect((await orientation().forPrompt(companyId))?.proposal).toBeNull();
-    await orientation().onTeamApproved(companyId);
-    // …but at `running` the approved proposal is the one the brief is about.
+    // Task 10: the approval itself hires the team and moves the stage to `running`, where the approved proposal is the
+    // one the brief is about (the desk's own `state` no longer shows it: it is decided).
     const prompt = await orientation().forPrompt(companyId);
     expect(prompt?.stage).toBe("running");
     expect(prompt?.proposal).toEqual({ hires: [{ name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" });

@@ -150,8 +150,15 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
 
     /** The orientation's ownership step (P10a): hand one key result to an agent or a person, or take it back with `null`. */
     async setOwner(companyId: string, id: string, owner: Actor | null): Promise<KeyResult> {
-      if (!(await repo.findKeyResult(db, companyId, id))) throw notFound(companyId, id);
-      return update(companyId, id, await ownerChanges(db, companyId, owner));
+      return db.transaction((tx) => this.setOwnerWithin(tx, companyId, id, owner));
+    },
+
+    /** `setOwner` inside the caller's transaction: Task 10 hands each key result to its hire in the approval's own transaction (D10). */
+    async setOwnerWithin(tx: Executor, companyId: string, id: string, owner: Actor | null): Promise<KeyResult> {
+      if (!(await repo.findKeyResult(tx, companyId, id))) throw notFound(companyId, id);
+      const row = await repo.updateKeyResult(tx, companyId, id, await ownerChanges(tx, companyId, owner));
+      if (!row) throw notFound(companyId, id);
+      return repo.toKeyResult(row);
     },
 
     async remove(companyId: string, id: string): Promise<void> {

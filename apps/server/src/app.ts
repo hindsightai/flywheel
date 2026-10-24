@@ -120,7 +120,7 @@ import { createAttentionService } from "./services/attention";
 import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService } from "./services/agents";
-import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
+import { createApprovalService, type ApprovalSeam, type OrgProposalsSeam, type ToolActionsSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
 import { createSlackClient, type SlackClient } from "./services/slack";
@@ -144,6 +144,7 @@ import { createInteractionService } from "./services/interactions";
 import { createKeyResultService } from "./services/key-results";
 import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
+import { createOrgProposalService } from "./services/org-proposals";
 import { createOrientationService, type OrientationService } from "./services/orientation";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -327,7 +328,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
   // task's single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef });
+  // P10a Task 10: an `org_proposal` decision hires the team, through a service built once the agent, key-result,
+  // orientation and task services exist (approvals → orgProposals → agents; the orientation needs approvals).
+  const orgProposalsRef: OrgProposalsSeam = { current: null };
+  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef, orgProposals: orgProposalsRef });
   // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
   approvalRef.createWithin = approvals.createWithin;
   approvalRef.resolveHireApproval = approvals.resolveHireApproval;
@@ -343,6 +347,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   orientationRef.current = orientation;
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
+  const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks });
+  orgProposalsRef.current = orgProposals;
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
   const documents = createDocumentService({ db: deps.db, log: deps.log });

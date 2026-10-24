@@ -17,6 +17,7 @@ import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
 import type { GovernanceBlockers } from "./governance-blockers";
+import type { OrgProposalService } from "./org-proposals";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
@@ -29,6 +30,15 @@ export interface ToolActionsSeam {
   decideFromApproval(companyId: string, approvalId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; decisionNote: string }): Promise<void>;
 }
 
+/**
+ * P10a Task 10: what an `org_proposal` decision does — hire the team, or tell the Chief why not. A holder rather than
+ * the service, because the org-proposal service is built after this one (it needs the agent, key-result, orientation and
+ * task services, and the orientation service needs this one).
+ */
+export interface OrgProposalsSeam {
+  current: Pick<OrgProposalService, "onDecided" | "wakeTaskId"> | null;
+}
+
 export interface ApprovalServiceDeps {
   db: Database;
   log: Logger;
@@ -36,6 +46,8 @@ export interface ApprovalServiceDeps {
   governance: GovernanceBlockers;
   /** Where a tool call's decision goes, whichever door it arrived through. */
   toolActions: ToolActionsSeam;
+  /** Where an `org_proposal` decision goes; absent in the few callers that never see a Chief. */
+  orgProposals?: OrgProposalsSeam | undefined;
 }
 
 /**
@@ -122,15 +134,26 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
         if (next === "revision_requested") stillWaiting = true;
         else if (await deps.governance.release(tx, { companyId, taskId, codes: ["approval_pending"], resolvedBy: "operator" })) stillWaiting = true;
       }
-      const requester = repo.toApproval(updated).requestedBy;
+      const decided = repo.toApproval(updated);
+      const requester = decided.requestedBy;
+      // P10a Task 10: a team proposal's decision hires the team (approved) or tells the Chief why not (rejected, or
+      // sent back) — in this transaction, before the wake, so the Chief's run finds the hires already in place.
+      let wakeTaskId = taskIds[0] ?? null;
+      if (decided.kind === "org_proposal") {
+        if (!deps.orgProposals?.current) throw new ConflictError("This server has no org-proposal service; the team proposal cannot be decided here", { approvalId: id });
+        await deps.orgProposals.current.onDecided(tx, decided, next, decidedBy, decisionNote);
+        // The proposal links no task (D10: the Boss's thread shows no "approval pending" on her own conversation), so
+        // the wake rides the conversation the Chief talks to the Boss on.
+        wakeTaskId = deps.orgProposals.current.wakeTaskId(decided) ?? wakeTaskId;
+      }
       // Paperclip wakes the requester on approve only: a rejection is read in the thread, not acted on. And not while a
       // task of this approval is still held by another governance cause: the agent could not act on the answer, and its
       // run would clear the sentence that says the work is still waiting.
-      const wake = next === "approved" && requester?.kind === "agent" && !stillWaiting ? { agentId: requester.id, taskId: taskIds[0] ?? null } : null;
+      const wake = next === "approved" && requester?.kind === "agent" && !stillWaiting ? { agentId: requester.id, taskId: wakeTaskId } : null;
       if (wake) {
         await deps.wakes.enqueue(tx, { companyId, agentId: wake.agentId, taskId: wake.taskId, reason: "approval_approved", detail: `approval:${id}`, requestedBy: decidedBy, payload: { approvalId: id } });
       }
-      return { approval: repo.toApproval(updated), wake };
+      return { approval: decided, wake };
     });
     deps.log.info("approval decided", { companyId, approvalId: id, status: next, woke: wake?.agentId ?? null });
     return approval;
