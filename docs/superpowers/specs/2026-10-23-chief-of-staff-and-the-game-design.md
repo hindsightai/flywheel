@@ -17,16 +17,22 @@ The fix is a frame, not a set of screens. The person is **the Boss**. Their sing
 
 ## The orientation
 
-The wizard shrinks to two screens: the company name, and the harness. Finish opens the Chief of Staff conversation, which is the company's home until the first team is working. The script, with the Boss's replies as quick-reply chips plus a free-text box at every turn:
+The wizard shrinks to two screens: the company name, and the harness. Finish opens a conversation with the Chief of Staff, which is the company's home until the first team is working.
 
-1. **Hello.** The first words are always exactly: "Hi, Boss. I'm your chief of staff. You can call me Chief." Then: "I'm excited to get started and learn about the company and the objectives you want to achieve." She calls the person Boss, always; there is no step that asks what to call them. (One line of what happens next, every turn.)
-2. **Tell me about the company.** One open question: "What is the company, and what would make the next six months a success?" Three hint chips (a YouTube channel, my profile on LinkedIn, inbound leads for my business) fill the box with an example answer the Boss can edit; the box is always free text. The answer becomes the company description. No other company metadata is asked for. The "I've done this before" chip lives here and skips the Manager scope limits (see Levels).
-3. **Here's the number.** The Chief of Staff drafts the objective and up to three key results from the answer, and shows them as an editable board (see OKRs): the objective has no digits, every key result has a digit, and every key result's owner reads "the team you approve" because nobody owns a number yet. The Boss edits inline, halves the targets with one button, or says "that's right". Nothing about the team is shown or asked for before this is agreed. The order is the point: you align on the objective and key results, and then you figure out the team you need to deliver them.
-4. **Here's the team to deliver it.** Only after the OKR is agreed does the Chief of Staff recognise which template the objective fits (Video Production, Social Media, or a custom team; see Templates) and put one proposal board on the desk: the roles, each with a mission that names the key result it owns and the target, the lead, and the budget. The owner slots on the OKR board fill in as the proposal lands. Approve them all, bench one and she re-plans, or decline with a reason she remembers. One approval, not one per hire.
+**It is a conversation, not a script.** The Chief of Staff is an agent running on the company's harness, with a charter for this job and tools that put things on the Boss's desk. The Boss types whatever they want at every turn; there are no quick-reply chips that stand in for talking, and no step that can only be completed by clicking. Anything a button on a board can do (agree the OKR, approve a team, bench a hire, lower a target) the Boss can also just say, and the Chief of Staff does it. The buttons are shortcuts for the common answer, nothing more. What makes it a game is the Chief, the desk, the scoreboard, and the stakes, not a fixed path.
+
+The Chief's charter fixes a few things:
+
+1. **Hello.** The first words are always exactly: "Hi, Boss. I'm your chief of staff. You can call me Chief." Then: "I'm excited to get started and learn about the company and the objectives you want to achieve." She calls the person Boss, always; there is no step that asks what to call them.
+2. **Learn the company first.** She asks what the company is and what success would look like, one question at a time, until she can draft a number. The answer becomes the company description. She asks for no other company metadata.
+3. **The objective and key results come before any team.** She drafts one objective with no digits and up to three key results that carry the digits, and puts them on the desk as a board (see OKRs) through a tool, never as a list in prose. Owners read "the team you approve" because nobody owns a number yet. The Boss edits the board inline or tells her what to change; she redrafts until the Boss agrees. She shows nothing about a team and asks nothing about a team before this. The order is the point: you align on the objective and key results, and then you figure out the team you need to deliver them.
+4. **The team is derived from the agreed numbers.** Only after agreement does she recognise which template the objective fits (Video Production, Social Media, or a custom team; see Templates) and put one proposal board on the desk: the roles, each with a mission that names the key result it owns and the target, the lead, and the budget. The owner slots on the OKR board fill in as the proposal lands. The Boss approves them all, benches one and she re-plans, or declines with a reason she remembers. One approval, not one per hire. She never asks the Boss to pick a template.
 5. **Charters go out.** Each hire's charter is their mission from the proposal plus the agreed key result, not a template paragraph. The Boss reads the same words on the proposal and in the agent's charter.
 6. **Go.** "Approved. I'm briefing the team now. The first thing you'll see is the Channel Analyst's niche map, in about an hour. I'll check in here when there's something worth your time, and I'll send a scoreboard every Monday." The conversation stays as the home; the scoreboard card appears above it once the team is live.
 
 Timing rule: every wait has a sentence and an estimate. "Reading your answer, about a minute" is better than a dot in the sidebar.
+
+**Prototype.** The throwaway prototype (Hotsauce Tycoon, Version 8) runs this for real: the Chief is Claude with the charter above as her standing instruction and two desk tools, `set_okr` and `propose_team`, so the conversation can be judged as a conversation rather than as a click-through. The weeks and the promotion after approval are still simulated.
 
 ## Templates
 
@@ -92,6 +98,7 @@ The promotion is a moment the Chief of Staff narrates as a review: "Boss, the ch
 - `templates` as repository data (not a table): roles, charters, starter OKR, tools.
 - `company_levels` (company, level, promoted_at, reason) and a `level` on the company for the badge.
 - Hires carry a `mission` that is written into the charter; the approval kind `hire` becomes `org_proposal` with many roles.
+- The orientation is a run of the Chief of Staff agent, not a web flow: the Boss's messages are turns on it, and the desk boards are company tools the Chief calls (`hos_draft_okr` writes the goal and key results as a draft; `hos_propose_team` opens the `org_proposal` approval). The web shows the conversation plus the current draft and open proposal rendered as boards; a board's buttons send the same message the Boss could have typed.
 
 ## What stays
 
