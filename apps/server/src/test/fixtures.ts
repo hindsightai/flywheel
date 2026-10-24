@@ -489,12 +489,17 @@ export interface AChiefCompany {
   conversationTaskId: string;
 }
 
-/** The video objective the orientation's starter offers, with the three key results the Chief would draft under it. */
+/**
+ * The video objective the orientation's starter offers, with the three key results the Chief would draft under it.
+ *
+ * P10b: every one of them says what it is for and what it rests on, because `KeyResultCreate` requires both (D3).
+ * The Boss's word is the basis here, which is what it really is at the orientation: she said a thousand by April.
+ */
 export const VIDEO_OBJECTIVE = "Become the channel runners come back to";
 export const VIDEO_KEY_RESULTS = [
-  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" },
-  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15" },
-  { metric: "Watch time", unit: "count", target: 500, dueDate: "2027-04-01" },
+  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "You said a thousand by April" } },
+  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15", kind: "leading", basis: { kind: "boss", note: "One a week is what you said you could film" } },
+  { metric: "Watch time", unit: "count", target: 500, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "You want the videos watched, not clicked" } },
 ] as const;
 
 /**

@@ -1,15 +1,19 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { KeyResult, KeyResultCreate, KeyResultList, KeyResultPatch } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { KeyResult, KeyResultCreate, KeyResultList, KeyResultPatch, KeyResultProgressCreate } from "@hindsight-os/shared";
+import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { KeyResultService } from "../services/key-results";
-import { CompanyScopedIdParam } from "./params";
+import type { TrustService } from "../services/trust";
+import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface KeyResultRouteDeps {
   keyResults: KeyResultService;
   /** Who edited: an edit on the Chief's draft board is recorded on her conversation under the editor's name. */
   currentActor: CurrentActorResolver;
+  /** P10b: the agent door onto one key result — `report_key_result` arrives here. */
+  principal: PrincipalResolver;
+  trust: Pick<TrustService, "requireClaims">;
 }
 
 const tags = ["Key results"];
@@ -55,6 +59,34 @@ const patchRoute = createRoute({
   },
 });
 
+const progressRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/key-results/{id}/progress",
+  tags,
+  summary: "Record a reading of the number: it is appended to the history and becomes the current value",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: KeyResultProgressCreate } } } },
+  responses: {
+    200: keyResultJson("Recorded"),
+    400: errorResponse("Validation failed"),
+    404: errorResponse("Key result not found"),
+  },
+});
+
+const agentProgressRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/key-results/{id}/progress",
+  tags: ["Agent (key results)"],
+  summary: "report_key_result: the number you read, with where you read it",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: KeyResultProgressCreate } } } },
+  responses: {
+    200: keyResultJson("Recorded"),
+    400: errorResponse("Validation failed"),
+    401: errorResponse("No agent key"),
+    403: errorResponse("Not the owner, and without objectives:write"),
+    404: errorResponse("Key result not found"),
+  },
+});
+
 const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/key-results/{id}",
@@ -77,6 +109,24 @@ export function keyResultRoutes(deps: KeyResultRouteDeps) {
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.keyResults.patch(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(progressRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.keyResults.recordProgress(companyId, id, c.req.valid("json"), { actor: await deps.currentActor(c) }), 200);
+  });
+  /**
+   * The owner of a number reports it, and so does the Chief — she holds `objectives:write` and the board is her
+   * desk. Nobody else: a reading on a key result an agent neither owns nor is responsible for is not evidence,
+   * it is noise, and the 403 says which of the two doors it failed.
+   */
+  app.openapi(agentProgressRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const { id } = c.req.valid("param");
+    const keyResult = await deps.keyResults.get(p.companyId, id);
+    const owns = keyResult.owner?.kind === "agent" && keyResult.owner.id === p.agentId;
+    if (!owns) await deps.trust.requireClaims(p, ["objectives:write"]);
+    const reporter = { actor: { kind: "agent", id: p.agentId } as const, runId: p.runId };
+    return c.json(await deps.keyResults.recordProgress(p.companyId, id, c.req.valid("json"), reporter), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

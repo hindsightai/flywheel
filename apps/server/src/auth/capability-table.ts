@@ -126,6 +126,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "join-requests/{requestId}/reject", "members:manage"],
   ["DELETE", "key-results/{id}", "goals:write"],
   ["PATCH", "key-results/{id}", "goals:write"],
+  /** P10b: a reading of the number is a write to the board, the same hand that sets the target. */
+  ["POST", "key-results/{id}/progress", "goals:write"],
   ["PATCH", "members/{userId}", "members:manage"],
   ["POST", "members/{userId}/archive", "members:manage"],
   ["PATCH", "members/{userId}/grants", "grants:manage"],

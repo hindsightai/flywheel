@@ -13,8 +13,8 @@ const draft = (token: string, body: unknown) => ctx.request("POST", "/api/v1/age
 const agree = (token: string) => ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(token));
 const propose = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/org-proposals", body, asAgent(token));
 const twoKeyResults = [
-  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" },
-  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15" },
+  { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "You said a thousand by April" } },
+  { metric: "Videos published", unit: "count", target: 12, dueDate: "2027-01-15", kind: "leading", basis: { kind: "boss", note: "One a week is what you said you could film" } },
 ];
 const goals = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/goals`)).json()) as { items: { id: string; status: string }[] }).items;
 const pendingProposals = async (companyId: string) => (await ctx.services.approvals.list(companyId, "pending")).items.filter((a) => a.kind === "org_proposal");
@@ -40,8 +40,8 @@ describe("POST /agents/me/okr-drafts (draft_okr)", () => {
     expect(digits.status).toBe(400);
     expect(JSON.stringify(await digits.json())).toContain("An objective carries no digits; put the number in a key result");
     expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: twoKeyResults.slice(0, 1) })).status).toBe(400);
-    expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: [twoKeyResults[0], { metric: "Videos published", unit: "count", dueDate: "2027-01-15" }] })).status).toBe(400);
-    expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: [twoKeyResults[0], { metric: "Videos published", unit: "count", target: 12 }] })).status).toBe(400);
+    expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: [twoKeyResults[0], { ...twoKeyResults[1], target: undefined }] })).status).toBe(400);
+    expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: [twoKeyResults[0], { ...twoKeyResults[1], dueDate: undefined }] })).status).toBe(400);
     expect((await draft(token, { objective: VIDEO_OBJECTIVE, keyResults: [...VIDEO_KEY_RESULTS, twoKeyResults[0]] })).status).toBe(400);
     // Nothing was written by any of them.
     expect(await goals(company.id)).toHaveLength(0);

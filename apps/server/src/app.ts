@@ -341,12 +341,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
+  // P10b: the evidence the numbers rest on — the facts the company established and the guesses it named. Built
+  // before the key results, which ask it which of them have gone *stale* (D9); it depends on nothing but the db.
+  const evidence = createEvidenceService({ db: deps.db });
   // P10a: the three numbers under an objective, owned by an agent or a person.
   // The orientation reads key results and key results record their edits on the orientation's conversation: the holder breaks the cycle.
   const orientationRef: { current: Pick<OrientationService, "find"> | null } = { current: null };
-  const keyResults = createKeyResultService({ db: deps.db, orientation: orientationRef });
-  // P10b: the evidence the numbers rest on — the facts the company established and the guesses it named.
-  const evidence = createEvidenceService({ db: deps.db });
+  const keyResults = createKeyResultService({ db: deps.db, evidence, orientation: orientationRef });
   // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
   const orientation = createOrientationService({ db: deps.db, goals, keyResults, approvals, runs, agents });
   orientationRef.current = orientation;
@@ -732,7 +733,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
-  app.route("/", keyResultRoutes({ keyResults, currentActor }));
+  app.route("/", keyResultRoutes({ keyResults, currentActor, principal, trust }));
   // P10b: the Boss reads the evidence her numbers rest on; recording it is the agents' door.
   app.route("/", evidenceRoutes({ evidence }));
   // P10a: the home's routes; mounted after the goal routes it agrees for, beside them.

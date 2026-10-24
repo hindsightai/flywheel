@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { findings as findingRows, keyResults } from "@hindsight-os/db";
+import { findings as findingRows } from "@hindsight-os/db";
 import type { Assumption, Finding, KeyResult } from "@hindsight-os/shared";
 import { aChiefCompany, asAgent, boundAgent, createGoal, createTask, hireAgent, startRun, UNKNOWN_ID, type AChiefCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -36,13 +36,7 @@ async function myFacts(token: string): Promise<Finding[]> {
   return ((await res.json()) as { items: Finding[] }).items;
 }
 
-/**
- * A key result of a new goal whose basis is the given finding.
- *
- * The goal and the key result are made through the services the product uses; the basis columns are then written
- * directly, because teaching `keyResults.create` to carry a basis is Task 5's job and this suite is about the
- * evidence side of the join. What is being proved here is the join, not the writer.
- */
+/** A key result of a new goal whose basis is the given finding — written the way the product writes one, basis and all. */
 async function aKeyResultRestingOn(findingId: string): Promise<KeyResult> {
   const goal = await createGoal(ctx, companyId, { title: "Become the channel runners come back to" });
   const keyResult = await ctx.services.keyResults.create(companyId, goal.id, {
@@ -55,7 +49,7 @@ async function aKeyResultRestingOn(findingId: string): Promise<KeyResult> {
     basis: { kind: "finding", id: findingId, note: "" },
     measurement: { kind: "boss", cadence: "weekly", connectionId: null },
   });
-  await ctx.db.update(keyResults).set({ basisKind: "finding", basisId: findingId }).where(eq(keyResults.id, keyResult.id));
+  expect(keyResult.basis).toEqual({ kind: "finding", id: findingId, note: "" });
   return keyResult;
 }
 

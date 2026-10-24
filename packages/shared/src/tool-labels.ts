@@ -60,6 +60,7 @@ const COMPANY: Record<string, string> = {
   record_fact: "Recorded a fact",
   record_assumption: "Recorded an assumption",
   resolve_assumption: "Resolved an assumption",
+  report_key_result: "Reported a key result",
   api_request: "Called the API",
 };
 

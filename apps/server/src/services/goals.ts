@@ -64,7 +64,7 @@ export function createGoalService(deps: GoalServiceDeps) {
 
   async function detail(companyId: string, row: repo.GoalRow): Promise<GoalDetail> {
     const [tasks, keyResults] = await Promise.all([listTasksByGoal(db, companyId, row.id), listKeyResults(db, companyId, row.id)]);
-    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map(toKeyResult) };
+    return { ...repo.toGoal(row), tasks: groupTasksByStatus(tasks), keyResults: keyResults.map((keyResult) => toKeyResult(keyResult)) };
   }
 
   /**

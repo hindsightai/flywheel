@@ -152,7 +152,7 @@ describe("PATCH /companies/{id}/key-results/{krId} on the draft board", () => {
   it("writes no activity for a key result off the draft board", async () => {
     const { company, conversationTaskId } = await aChiefCompany(ctx);
     const other = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/goals`, { title: "Something else entirely" })).json()) as { id: string };
-    const kr = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${other.id}/key-results`, { metric: "Sponsors", unit: "count", target: 3, dueDate: "2027-04-01" })).json()) as { id: string };
+    const kr = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${other.id}/key-results`, { metric: "Sponsors", unit: "count", target: 3, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", note: "Three sponsors is what you asked for" } })).json()) as { id: string };
     expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/key-results/${kr.id}`, { target: 5 })).status).toBe(200);
     const rows = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, conversationTaskId), eq(taskActivity.kind, "key_result_edited")));
     expect(rows).toHaveLength(0);

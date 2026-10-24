@@ -24,6 +24,14 @@ describe("tool call labels", () => {
   });
 });
 
+/** P10b: the evidence tools and the reading of a number read as what they put on the company's record. */
+it("names the P10b evidence tools and the reading of a number", () => {
+  expect(describeToolCall("mcp__hindsight_os__hos_record_fact").label).toBe("Recorded a fact");
+  expect(describeToolCall("mcp__hindsight_os__hos_record_assumption").label).toBe("Recorded an assumption");
+  expect(describeToolCall("mcp__hindsight_os__hos_resolve_assumption").label).toBe("Resolved an assumption");
+  expect(describeToolCall("hos_report_key_result")).toEqual({ label: "Reported a key result", known: true, raw: "hos_report_key_result" });
+});
+
 it("names the Chief of Staff's desk tools as what they put in front of the Boss", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_draft_okr").label).toBe("Put an objective and key results on the desk");
   expect(describeToolCall("mcp__hindsight_os__hos_mark_okr_agreed").label).toBe("Marked the objective agreed");
