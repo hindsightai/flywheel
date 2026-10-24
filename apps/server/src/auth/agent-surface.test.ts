@@ -67,6 +67,8 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", "/api/v1/agents/me/okr-tree")).toBe(true);
     expect(isAgentAllowed("POST", "/api/v1/agents/me/okr-drafts/agree")).toBe(true);
     expect(isAgentAllowed("POST", "/api/v1/agents/me/org-proposals")).toBe(true);
+    // P10b: a project an agent opens for the work that moves one key result rides the same door.
+    expect(isAgentAllowed("POST", "/api/v1/agents/me/projects")).toBe(true);
   });
 
   it("matches a slot only where a real id would stand, so a static segment behind one is still the operator's", () => {

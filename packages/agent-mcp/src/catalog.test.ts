@@ -11,6 +11,7 @@ describe("tool catalog", () => {
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "record_finding",
       "draft_okr_tree", "mark_okr_agreed", "propose_team",
       "record_fact", "record_assumption", "resolve_assumption", "report_key_result",
+      "create_project",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);

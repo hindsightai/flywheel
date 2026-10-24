@@ -1,10 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Project, ProjectCreate, ProjectPatch } from "@hindsight-os/shared";
+import type { Actor, Project, ProjectCreate, ProjectPatch } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findCompanyById, type CompanyRow } from "../repos/companies";
+import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
+import { findKeyResult } from "../repos/key-results";
 import * as repo from "../repos/projects";
 import { validateActor } from "./actors";
 import { requireGoal } from "./goals";
@@ -12,6 +13,74 @@ import { requireGoal } from "./goals";
 export interface ProjectServiceDeps {
   db: Database;
   log: Logger;
+}
+
+/**
+ * P10b D14: words that are not worth an initial. Dropped from a name's initials only when at least one word is left,
+ * so "Thumbnail and Title Lead" is `TTL` while "The Fund" is still `FUND` and "Of Us" is still `OU`.
+ */
+const CONNECTIVES: ReadonlySet<string> = new Set(["A", "AN", "AND", "AT", "BY", "FOR", "IN", "OF", "ON", "OR", "THE", "TO", "WITH"]);
+
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/** The name's letters, accents folded and everything else dropped, as upper-case ASCII words. */
+function keyWords(name: string): string[] {
+  return name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .split(/[^A-Z]+/)
+    .filter((word) => word.length > 0);
+}
+
+/**
+ * The key a name suggests, before anything is checked against what is taken: the initials of its words when two or
+ * more of them carry one, else the first four letters of the single word it has. `""` when the name has no ASCII
+ * letter at all, which sends the derivation straight to its deterministic sequence.
+ */
+function projectKeyBase(name: string): string {
+  const words = keyWords(name);
+  const significant = words.filter((word) => !CONNECTIVES.has(word));
+  const chosen = significant.length > 0 ? significant : words;
+  if (chosen.length >= 2) return chosen.map((word) => word[0]).join("").slice(0, 6);
+  return (chosen[0] ?? "").slice(0, 4);
+}
+
+/** Every key the derivation will try, in order: the name's own candidate, then its letter walk, then `AA`, `AB`, … */
+function* keyCandidates(base: string): Generator<string> {
+  if (base.length >= 2) {
+    yield base;
+    // The walk is letters, never digits, because `TaskKey` forbids them: a sixth letter where there is room for one,
+    // and a substituted last letter where there is not.
+    for (const letter of ALPHABET) yield base.length < 6 ? base + letter : base.slice(0, 5) + letter;
+  }
+  for (const first of ALPHABET) for (const second of ALPHABET) yield first + second;
+}
+
+/**
+ * P10b D14: the key a project gets when nobody chose one — two to six upper-case letters, matching `TaskKey`.
+ *
+ * Derived from the name ("Thumbnail and Title Lead" → `TTL`, "Subscribers" → `SUBS`), then walked by letter while the
+ * result is taken or is the company's own task key (`SUBS` → `SUBSA` → `SUBSB` → …; a six-letter base has its last
+ * letter substituted instead), and finally `AA`, `AB`, … for a name that yields nothing usable or a walk that runs out.
+ *
+ * Task 7 calls it for a project an agent opens; Task 10 for the project each hire gets with their key result.
+ */
+export function deriveProjectKey(name: string, taken: Set<string>, companyTaskKey: string): string {
+  for (const candidate of keyCandidates(projectKeyBase(name))) {
+    if (!taken.has(candidate) && candidate !== companyTaskKey) return candidate;
+  }
+  throw new ConflictError("Every project key of two to six letters is taken in this company", { field: "key" });
+}
+
+/** P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left to the defaults. */
+export interface AgentProjectCreate {
+  name: string;
+  /** Absent: derived from the name under the company lock, so two creates at once cannot land on the same letters. */
+  key?: string | undefined;
+  goalId?: string | null | undefined;
+  keyResultId?: string | null | undefined;
+  lead: Actor | null;
 }
 
 export function createProjectService(deps: ProjectServiceDeps) {
@@ -39,6 +108,15 @@ export function createProjectService(deps: ProjectServiceDeps) {
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, companyId, input.lead, "lead");
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
+    // P10b D11: the number this project exists to move. It must be the company's own, and when a goal is named too
+    // the two must agree — a project on one objective moving another objective's number is a mistake, not a shape.
+    if (input.keyResultId) {
+      const keyResult = await findKeyResult(tx, companyId, input.keyResultId);
+      if (!keyResult) throw new NotFoundError("Key result not found in this company", { field: "keyResultId", keyResultId: input.keyResultId });
+      if (input.goalId && keyResult.goalId !== input.goalId) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "keyResultId", message: "Not a key result of this goal" }] });
+      }
+    }
     const lead = actorPair(input.lead);
     let row: repo.ProjectRow;
     try {
@@ -50,6 +128,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
         summary: input.summary,
         status: input.status,
         goalId: input.goalId,
+        keyResultId: input.keyResultId,
         leadKind: lead.kind,
         leadId: lead.id,
         startDate: input.startDate,
@@ -74,6 +153,30 @@ export function createProjectService(deps: ProjectServiceDeps) {
 
     async create(companyId: string, input: ProjectCreate): Promise<Project> {
       return db.transaction((tx) => createWithin(tx, companyId, input));
+    },
+
+    /**
+     * P10b Task 7: the create behind `create_project`. The key is the caller's when they chose one and derived when
+     * they did not — and the derivation reads the taken keys inside the transaction, under the company lock, so two
+     * agents naming the same project at the same moment get `TTL` and `TTLA` rather than one conflict.
+     */
+    async createDerivingKey(companyId: string, input: AgentProjectCreate): Promise<Project> {
+      return db.transaction(async (tx) => {
+        const company = await lockCompany(tx, companyId);
+        if (!company) throw new NotFoundError("Company not found", { companyId });
+        const taken = new Set((await repo.listProjects(tx, companyId)).map((row) => row.key));
+        return createWithin(tx, companyId, {
+          key: input.key ?? deriveProjectKey(input.name, taken, company.taskKey),
+          name: input.name,
+          summary: "",
+          status: "planned",
+          goalId: input.goalId ?? null,
+          keyResultId: input.keyResultId ?? null,
+          lead: input.lead,
+          startDate: null,
+          targetDate: null,
+        });
+      });
     },
 
     async get(companyId: string, id: string): Promise<Project> {

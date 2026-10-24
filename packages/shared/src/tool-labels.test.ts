@@ -30,6 +30,7 @@ it("names the P10b evidence tools and the reading of a number", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_record_assumption").label).toBe("Recorded an assumption");
   expect(describeToolCall("mcp__hindsight_os__hos_resolve_assumption").label).toBe("Resolved an assumption");
   expect(describeToolCall("hos_report_key_result")).toEqual({ label: "Reported a key result", known: true, raw: "hos_report_key_result" });
+  expect(describeToolCall("mcp__hindsight_os__hos_create_project").label).toBe("Created a project");
 });
 
 it("names the Chief of Staff's desk tools as what they put in front of the Boss", () => {

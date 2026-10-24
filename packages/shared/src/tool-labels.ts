@@ -61,6 +61,7 @@ const COMPANY: Record<string, string> = {
   record_assumption: "Recorded an assumption",
   resolve_assumption: "Resolved an assumption",
   report_key_result: "Reported a key result",
+  create_project: "Created a project",
   api_request: "Called the API",
 };
 

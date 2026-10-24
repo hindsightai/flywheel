@@ -46,6 +46,7 @@ import { agentChiefRoutes } from "./routes/agent-chief";
 import { agentEvidenceRoutes } from "./routes/agent-evidence";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
+import { agentProjectRoutes } from "./routes/agent-projects";
 import { agentRoutes } from "./routes/agents";
 import { agentToolRoutes } from "./routes/agent-tools";
 import { approvalRoutes } from "./routes/approvals";
@@ -733,6 +734,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
   app.route("/", agentGovernanceRoutes({ principal, approvals, decisions, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", agentEvidenceRoutes({ principal, trust, evidence }));
+  // P10b Task 7: an agent opens a project against a key result; the same claim as creating a task.
+  app.route("/", agentProjectRoutes({ principal, trust, projects }));
   app.route("/", agentChiefRoutes({ principal, trust, agents, orientation, goals, keyResults, okrTree, approvals, db: deps.db }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
