@@ -12,6 +12,9 @@ describe("onboarding assets", () => {
     expect(charter).toContain("# Chief of Staff of Acme");
     expect(charter).not.toMatch(/\{\{/);
     for (const tool of ["add_comment", "draft_okr", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
+    // The cost guard: a quiet Boss is not a reason to post, schedule, or run.
+    expect(charter).toContain("## Quiet is a signal to stay quiet");
+    expect(charter).toContain("never for waiting on a person");
     expect(charter.endsWith("\n")).toBe(true);
   });
 

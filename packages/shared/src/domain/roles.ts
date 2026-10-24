@@ -54,14 +54,28 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
 };
 
 /**
- * P7: the heartbeat a role starts with. Null means the column's default (on, no timer). A supervisor's work is to
- * look, so it has a timer and never skips a tick for "no actionable work": an empty inbox is not a reason not to look.
- * P10a: the Chief of Staff supervises too, so it gets the same working heartbeat (set once the team is approved;
- * during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss mid-sentence).
+ * P7: the heartbeat a role starts with, as the part of the policy the role has an opinion on; the rest is the column's
+ * default. Null means the column's default (on, no timer). A supervisor's work is to look, so it has a timer and never
+ * skips a tick for "no actionable work": an empty inbox is not a reason not to look.
+ *
+ * P10a: the Chief of Staff supervises too, but she is not a supervisor. Her first real company ran her on the
+ * supervisor's heartbeat and she spent $72 in seven hours waiting for a Boss who was away: every quarter-hour she
+ * looked, found nothing new, and posted another unanswered message. So she looks hourly, only when something is
+ * actionable, and at most twelve runs and $5 a day until the Boss raises it on her page. The caps are the heartbeat's
+ * own `maxDailyRuns` / `maxDailyCostCents`, so the scheduler stops her, not her charter. (Set once the team is
+ * approved; during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss
+ * mid-sentence.)
  */
-export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, { intervalSec: number; skipTimerWhenNoActionableWork: boolean }>> = {
+export interface RoleHeartbeat {
+  intervalSec: number;
+  skipTimerWhenNoActionableWork: boolean;
+  maxDailyRuns?: number;
+  maxDailyCostCents?: number;
+}
+
+export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-  chief_of_staff: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
+  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 12, maxDailyCostCents: 500 },
 };
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */

@@ -48,6 +48,12 @@ describe("orientationBrief", () => {
     expect(orientationBrief(at("team", { proposal: { hires, templateKey: null } }))).toContain('"template":"custom"');
   });
 
+  it("tells the Chief at running not to post again while the Boss has not replied, and to end the run without a wake", () => {
+    const brief = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
+    expect(brief).toContain("If the Boss has not replied since your last message, do not post again: end the run without a wake.");
+    expect(orientationBrief(at("running"))).toMatch(/do not post again/);
+  });
+
   it("says the approved line in its words at running, naming the template's first deliverable, and proposes nothing new", () => {
     const video = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
     expect(video).toContain("Approved. I'm briefing the team now. The first thing you'll see is the Channel Analyst's niche map, in about an hour. I'll check in here when there's something worth your time.");

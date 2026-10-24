@@ -577,7 +577,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const activity = createActivityService({ db: deps.db, costs });
   // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
   // P10a: Finish hires the Chief of Staff and opens her conversation; the after-hire step gives her the supervising skill.
-  const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, tasks, orientation, registry, afterHire: afterHireRef });
+  const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, tasks, orientation, budgets, registry, afterHire: afterHireRef });
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService, orientation }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;

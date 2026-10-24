@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { companyOnboarding, newId, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_TITLES, type Actor, type AgentHarness, type AgentHire, type AgentRole, type HeartbeatPolicy, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
+import { AGENT_ROLE_TITLES, BudgetPolicyUpsert, MANAGER_MONTHLY_BUDGET_CENTS, type Actor, type AgentHarness, type AgentHire, type AgentRole, type HeartbeatPolicy, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import { NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -12,6 +12,7 @@ import { findProject, toProject } from "../repos/projects";
 import { insertComment } from "../repos/task-comments";
 import { findTask, toTask } from "../repos/tasks";
 import type { AgentService } from "./agents";
+import type { BudgetService } from "./budgets";
 import { markConversation } from "./conversations";
 import type { OrientationService } from "./orientation";
 import type { TaskService } from "./tasks";
@@ -22,6 +23,8 @@ export interface OnboardingServiceDeps {
   agents: Pick<AgentService, "hireWithin" | "get">;
   tasks: Pick<TaskService, "createWithin">;
   orientation: Pick<OrientationService, "createWithin">;
+  /** The company's starting monthly budget is written in Finish's transaction, beside the Chief. */
+  budgets: Pick<BudgetService, "createWithin">;
   /** The adapters that can run on this instance; a harness the wizard names is checked against it. */
   registry: AdapterRegistry;
   /** What `agents.hire` runs after its transaction commits (the supervising skill grant); the Chief gets the same. */
@@ -109,6 +112,10 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         // Re-read through `toAgent` rather than merging by hand: `runtime.nextCheckInAt` is derived from the heartbeat,
         // and a merged copy would still carry the fifteen-minute answer the 201 must not give.
         const chief = { ...toAgent(updated), apiKey: hired.apiKey };
+        // Every company starts at the spec's Manager level: a small monthly budget with a hard stop, so a Chief on a real
+        // harness and a Boss who has stepped away cannot run up a bill nothing stops. Written only where the company has
+        // no month policy yet; one the Boss set before Finish is theirs and stays.
+        await deps.budgets.createWithin(tx, companyId, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
 
         // Her conversation with the Boss is a task, as every conversation is; `silentAssign` keeps the assignment from
         // waking her, because the Boss speaks first (D1).
