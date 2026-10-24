@@ -51,7 +51,8 @@ describe("what a role needs to do its job", () => {
 
   it("gives the web to the roles whose charter is about reading the outside, and to no others", () => {
     const withWeb = AGENT_ROLES.filter((role) => AGENT_ROLE_CAPABILITIES[role].webAccess).sort();
-    expect(withWeb).toEqual(["cmo", "researcher", "security"]);
+    // The Chief checks a platform's rule before telling the Boss what the road is (P10a discovery).
+    expect(withWeb).toEqual(["chief_of_staff", "cmo", "researcher", "security"]);
   });
 
   /** The claim the list is built on, asserted rather than left in a comment: the charter says it first. */
