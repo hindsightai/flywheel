@@ -108,7 +108,7 @@ describe("OnboardingProcess", () => {
     renderProcess(chiefState({ stage: "team", proposal: orgProposalApproval() }));
     expect(screen.getByTestId("process-stepper")).toHaveTextContent("3 of 4");
     expect(stepStates()).toEqual(["done", "done", "current", "todo"]);
-    const summary = screen.getByTestId("okr-summary");
+    const summary = await screen.findByTestId("okr-summary");
     expect(summary).toHaveTextContent("Agreed objective");
     expect(summary).toHaveTextContent("Launch video 1");
     expect(summary).toHaveTextContent("2 key results");
