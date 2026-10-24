@@ -1076,6 +1076,13 @@
       "notFound": "Goal not found",
       "notFoundHint": "There is no goal {slug} in this company.",
       "backToGoals": "Back to goals"
+    },
+    "keyResults": {
+      "heading": "Key results",
+      "draft": "Draft",
+      "progress": "{current} → {target}",
+      "due": "by {date}",
+      "unowned": "Unowned"
     }
   },
   "documents": {
@@ -3405,12 +3412,25 @@
       "reasonLabel": "Why not?",
       "reasonPlaceholder": "What should change about this team",
       "sendDecline": "Decline",
-      "keepLooking": "Keep looking"
+      "keepLooking": "Keep looking",
+      "hired": "Hired"
     },
     "game": {
       "yourTeam": "Your team",
       "nametag": "Chief of Staff · runs on {harness}",
       "nametagPlain": "Chief of Staff"
+    },
+    "process": {
+      "eyebrow": "Getting started",
+      "stepOf": "{current} of {total}",
+      "steps": {
+        "objective": "Objective",
+        "keyResults": "Key results",
+        "team": "Team",
+        "go": "Go"
+      },
+      "agreedObjective": "Agreed objective",
+      "keyResultCount": "{count, plural, one {# key result} other {# key results}}"
     }
   }
 }

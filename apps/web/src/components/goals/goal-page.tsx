@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Ban, CircleCheck, ListChecks, Plus, RotateCcw, Target } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskStatus, type GoalDetail, type GoalPatch, type GoalStatus } from "@hindsight-os/shared";
+import { TaskStatus, type GoalDetail, type GoalPatch, type GoalStatus, type KeyResult } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,9 +15,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  Badge,
   Button,
   buttonVariants,
   Input,
+  SectionLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -30,6 +32,7 @@ import { isApiError } from "@/lib/api/client";
 import { useGoalBySlug, useGoals, usePatchGoal } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
+import { formatDate, formatKeyResultValue } from "@/lib/format";
 import { ActorChip } from "@/components/actor-chip";
 import { ActorSelect } from "@/components/actor-select";
 import { PageContainer } from "@/components/app-shell";
@@ -47,7 +50,10 @@ import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
 
 const NONE = "none";
 
-/** Spec §8 goal page: stage tasks grouped by status (from GoalDetail), its documents, its projects, and status changes. */
+/**
+ * Spec §8 goal page: stage tasks grouped by status (from GoalDetail), its documents, its projects, and status changes.
+ * P10a-ui: the goal's key results, when it has any — this is where the OKR lives once the Chief has drafted it.
+ */
 export function GoalPage({ goalSlug }: { goalSlug: string }) {
   const company = useCompany();
   const t = useTranslations("goals.page");
@@ -78,6 +84,38 @@ export function GoalPage({ goalSlug }: { goalSlug: string }) {
     );
   }
   return <GoalPageContent goal={goal.data} companyId={company.id} slug={company.slug} />;
+}
+
+/**
+ * The key results as the record: each metric with its current and target in its unit, its due date, and its owner,
+ * read-only. A draft goal's are marked as a draft — the Chief and the Boss are still settling them on the home.
+ */
+function KeyResultsSection({ goal, companyId }: { goal: GoalDetail; companyId: string }) {
+  const t = useTranslations("goals.keyResults");
+  return (
+    <section aria-labelledby="goal-key-results" data-testid="goal-key-results" className="flex flex-col gap-3">
+      <SectionLabel id="goal-key-results" count={goal.keyResults.length} action={goal.status === "draft" ? <Badge variant="neutral">{t("draft")}</Badge> : undefined}>
+        {t("heading")}
+      </SectionLabel>
+      <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
+        {goal.keyResults.map((kr) => (
+          <KeyResultRow key={kr.id} kr={kr} companyId={companyId} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: string }) {
+  const t = useTranslations("goals.keyResults");
+  return (
+    <li data-testid="goal-key-result" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/40 px-[21px] py-3 last:border-b-0">
+      <span className="min-w-0 flex-1 basis-40 truncate text-[13px] font-medium text-foreground">{kr.metric}</span>
+      <span className="text-[13px] tabular-nums text-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+      <span className="text-[12px] tabular-nums text-muted-foreground">{t("due", { date: formatDate(kr.dueDate) })}</span>
+      <span className="flex min-w-0 basis-36 justify-end">{kr.owner ? <ActorChip actor={kr.owner} companyId={companyId} /> : <span className="text-[13px] text-muted-foreground">{t("unowned")}</span>}</span>
+    </li>
+  );
 }
 
 function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyId: string; slug: string }) {
@@ -164,6 +202,8 @@ function GoalPageContent({ goal, companyId, slug }: { goal: GoalDetail; companyI
               )
             }
           />
+
+          {goal.keyResults.length > 0 ? <KeyResultsSection goal={goal} companyId={companyId} /> : null}
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">

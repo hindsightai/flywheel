@@ -3,17 +3,21 @@
 import { Minus, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { GoalDetail, KeyResult, KeyResultUnit } from "@hindsight-os/shared";
-import { Badge, Button, IconButton, SectionLabel } from "@hindsight-os/ui";
+import { Badge, Button, Card, cn, IconButton, SectionLabel } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useAgreeOkr, useSendToChief } from "@/lib/api/chief";
 import { usePatchKeyResult } from "@/lib/api/key-results";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatKeyResultValue } from "@/lib/format";
+
+export { formatKeyResultValue } from "@/lib/format";
 
 export interface OkrBoardProps {
   /** The draft goal with its key results. */
   goal: GoalDetail;
   /** True from `team_pending` on: the board stops asking "That's right, Chief". */
   agreed: boolean;
+  /** The agreed board at a glance while the Chief composes the team: the objective and the lines, no owners, no controls. */
+  compact?: boolean | undefined;
   companyId: string;
   /** Called when a board action has gone through; the desk uses it to poll briskly for the run it starts. */
   onActed?: (() => void) | undefined;
@@ -43,35 +47,20 @@ export function steppedTarget(target: number, unit: KeyResultUnit, direction: -1
   return next;
 }
 
-const count = new Intl.NumberFormat("en-US");
-
-/** A key result's number in its unit: `500`, `55%`, `3/wk`, `12/mo`, `$1,000.00`. */
-export function formatKeyResultValue(value: number, unit: KeyResultUnit): string {
-  switch (unit) {
-    case "%":
-      return `${count.format(value)}%`;
-    case "/wk":
-    case "/mo":
-      return `${count.format(value)}${unit}`;
-    case "usd":
-      return formatMoney(value * 100);
-    case "count":
-      return count.format(value);
-  }
-}
-
 /**
- * The OKR board under the transcript. While the draft is open the Boss can nudge a target and either agree or send
- * the whole thing back smaller; the objective's words are changed in conversation, not here. Once agreed the board is
- * the record: fixed targets, and the owners the approved team brought.
+ * The key results board, the step under the stage while they are being settled. While the draft is open the Boss
+ * can nudge a target and either agree or send the whole thing back smaller; the objective's words are changed in
+ * conversation, not here. Once agreed the board is the record: fixed targets, and the owners the approved team
+ * brought. It is the product's card: the section label with its badge, the title, a divided list, the actions on
+ * the right.
  */
-export function OkrBoard({ goal, agreed, companyId, onActed }: OkrBoardProps) {
+export function OkrBoard({ goal, agreed, compact = false, companyId, onActed }: OkrBoardProps) {
   const t = useTranslations("chief");
   const patch = usePatchKeyResult(companyId);
   const send = useSendToChief(companyId);
   const agree = useAgreeOkr(companyId);
   // Owners are agents once the team is hired. The company's agents are one list, fetched only when there is a name to look up.
-  const hasAgentOwner = goal.keyResults.some((kr) => kr.owner?.kind === "agent");
+  const hasAgentOwner = !compact && goal.keyResults.some((kr) => kr.owner?.kind === "agent");
   const agents = useAgents(companyId, { enabled: hasAgentOwner });
   const busy = patch.isPending || send.isPending || agree.isPending;
   const acted = () => onActed?.();
@@ -88,7 +77,7 @@ export function OkrBoard({ goal, agreed, companyId, onActed }: OkrBoardProps) {
   const thatsRight = () => agree.mutate(undefined, { onSuccess: acted });
 
   return (
-    <section aria-labelledby="okr-board" data-testid="okr-board" data-agreed={agreed} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+    <Card aria-labelledby="okr-board" data-testid="okr-board" data-agreed={agreed} data-compact={compact || undefined} className={cn("flex flex-col", compact ? "gap-2 p-[17px]" : "gap-3 p-[17px]")}>
       <SectionLabel id="okr-board" action={<Badge variant={agreed ? "success" : "neutral"}>{t(agreed ? "okr.agreed" : "okr.draft")}</Badge>}>
         {t("okr.heading")}
       </SectionLabel>
@@ -102,13 +91,13 @@ export function OkrBoard({ goal, agreed, companyId, onActed }: OkrBoardProps) {
       </div>
       <ul aria-label={t("okr.keyResults")} className="flex flex-col divide-y divide-border/40">
         {goal.keyResults.map((kr) => (
-          <li key={kr.id} data-testid="okr-key-result" className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-            <div className="flex min-w-0 flex-col gap-0.5">
+          <li key={kr.id} data-testid="okr-key-result" className={cn("flex items-center justify-between gap-3 first:pt-0 last:pb-0", compact ? "py-1.5" : "py-2")}>
+            <div className={cn("flex min-w-0 gap-0.5", compact ? "flex-wrap items-baseline gap-x-3" : "flex-col")}>
               <span className="text-[13px] font-medium leading-[19px] text-foreground">{kr.metric}</span>
               <span className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">
                 {t("okr.progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
               </span>
-              <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span>
+              {!compact ? <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span> : null}
             </div>
             {!agreed ? (
               <div className="flex shrink-0 items-center gap-1" role="group" aria-label={kr.metric}>
@@ -133,6 +122,6 @@ export function OkrBoard({ goal, agreed, companyId, onActed }: OkrBoardProps) {
           </Button>
         </div>
       ) : null}
-    </section>
+    </Card>
   );
 }

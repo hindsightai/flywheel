@@ -8,7 +8,7 @@ import { activity, agent, api, chiefState, comment, company, harnessList, ids, o
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { THEME_STORAGE_KEY } from "@/lib/theme-init-script";
-import { ChiefHome, GRIN_MS, moodFor } from "./chief-home";
+import { ChiefHome, GRIN_MS, isRunning, moodFor } from "./chief-home";
 
 jest.mock("@/lib/run-stream", () => ({ useRunStream: jest.fn() }));
 const useRunStream = jest.requireMock("@/lib/run-stream").useRunStream as jest.Mock;
@@ -96,18 +96,58 @@ describe("ChiefHome", () => {
     document.documentElement.classList.remove("dark");
   });
 
-  it("is the conversation with the Chief in the product's page: the stage names her and what she runs on; no HUD, no boards", async () => {
-    mockFetch(routes(chiefState({ stage: "okr" })));
+  it("once running, is the conversation with the Chief in the product's page: the stage names her and what she runs on; no HUD, no boards, no stepper", async () => {
+    mockFetch(routes(chiefState({ stage: "running" })));
     renderHome();
     expect(await screen.findByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
     expect(screen.getByText("Chief of Staff")).toBeInTheDocument();
-    expect(screen.getByTestId("chief-figure")).toHaveAttribute("data-mood", "smile");
+    expect(screen.getByTestId("game-home")).toHaveAttribute("data-stage", "running");
     expect(screen.queryByRole("banner")).toBeNull();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.queryByTestId("meter")).toBeNull();
     expect(screen.queryByTestId("okr-board")).toBeNull();
     expect(screen.queryByTestId("desk")).toBeNull();
+    expect(screen.queryByTestId("process-stepper")).toBeNull();
+    expect(screen.queryByTestId("onboarding-process")).toBeNull();
     expect(screen.queryByText(/budget/i)).toBeNull();
+  });
+
+  it("before the team is approved, is the onboarding process: the stepper, the same stage, and the step's board; no team strip", async () => {
+    mockFetch(routes(chiefState({ stage: "okr" })));
+    renderHome();
+    expect(await screen.findByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-process")).toHaveAttribute("data-stage", "okr");
+    expect(screen.queryByTestId("game-home")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Getting started" })).toHaveTextContent("2 of 4");
+    expect(screen.getByTestId("stage")).toBeInTheDocument();
+    expect(screen.getByTestId("okr-board")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Your team" })).toBeNull());
+    expect(screen.getByTestId("chief-figure")).toHaveAttribute("data-mood", "smile");
+  });
+
+  it("switches from the process to the Chief view when the stage reaches running, and the team strip appears", async () => {
+    mockFetch(routes(chiefState({ stage: "team", proposal: orgProposalApproval() })));
+    const { client } = renderHome();
+    expect(await screen.findByTestId("team-board")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-process")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Your team" })).toBeNull();
+
+    mockFetch(routes(chiefState({ stage: "running", proposal: null })));
+    await refreshChief(client);
+    await waitFor(() => expect(screen.getByTestId("game-home")).toHaveAttribute("data-stage", "running"));
+    expect(screen.queryByTestId("onboarding-process")).toBeNull();
+    expect(screen.queryByTestId("team-board")).toBeNull();
+    expect(screen.queryByTestId("process-stepper")).toBeNull();
+    expect(screen.getByRole("list", { name: "Conversation with Chief" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Your team" })).toBeInTheDocument();
+    expect(screen.getByTestId("chief-figure")).toHaveAttribute("data-mood", "grin");
+  });
+
+  it("isRunning is true only from running on", () => {
+    expect(isRunning("objective")).toBe(false);
+    expect(isRunning("team")).toBe(false);
+    expect(isRunning("running")).toBe(true);
+    expect(isRunning("complete")).toBe(true);
   });
 
   it("holds its height: the stage, figure, talk and log carry the module classes that pin the card and scroll the lines", async () => {
@@ -144,7 +184,7 @@ describe("ChiefHome", () => {
   });
 
   it("the team strip, above the stage, lists the general hires by first name with a drawn face each; not the engineer, not the retired", async () => {
-    mockFetch(routes());
+    mockFetch(routes(chiefState({ stage: "running" })));
     renderHome();
     const strip = await screen.findByRole("region", { name: "Your team" });
     await waitFor(() => expect(within(strip).getAllByTestId("member")).toHaveLength(1));
@@ -156,7 +196,7 @@ describe("ChiefHome", () => {
   });
 
   it("with nobody hired there is no strip at all", async () => {
-    mockFetch(routes(chiefState(), greeting(), []));
+    mockFetch(routes(chiefState({ stage: "running" }), greeting(), []));
     renderHome();
     await screen.findByRole("list", { name: "Conversation with Chief" });
     await waitFor(() => expect(screen.queryByRole("region", { name: "Your team" })).toBeNull());
