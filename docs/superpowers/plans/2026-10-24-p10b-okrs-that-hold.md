@@ -196,7 +196,7 @@ date she read it. Two of them decide the board: the Partner Program's current ba
 it doubles for new applicants** — eight thousand watch hours, not four. She also found the lower fan-funding tier
 below full monetization. None of it was recited from memory; the briefs now forbid that and she obeyed them.
 
-**The tree** came back four sub-objectives wide and two deep, twelve key results on six leaves: the publishing
+**The tree** came back four sub-objectives wide and two deep, fifteen key results on five leaves: the publishing
 cadence, the two gates (fan funding first, then the full Program at the doubled bar), the gear money, and the
 Boss's own route guides. The gates are `gate`, the cadence `leading`, the money `lagging`. The revenue lines sum to
 exactly the $2,000 a month he asked for. Every number names the fact or the guess under it, and the eight-thousand
