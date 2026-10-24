@@ -3,7 +3,8 @@ import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { TaskSummary } from "./tasks";
 
-export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action"]);
+/** P10a: `org_proposal` is the Chief of Staff's team proposal; the hires are created on approval, so a decline leaves nothing behind. */
+export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action", "org_proposal"]);
 export type ApprovalKind = z.infer<typeof ApprovalKind>;
 
 export const ApprovalStatus = z.enum(["pending", "revision_requested", "approved", "rejected", "cancelled"]);
@@ -13,6 +14,22 @@ const Title = z.string().trim().min(1).max(200);
 /** The requester's one paragraph: what is asked and why. Shown under the inbox sentence verbatim. */
 const Rationale = z.string().trim().max(2000);
 const Note = z.string().trim().max(2000);
+
+/**
+ * P10a: one hire on the Chief of Staff's team proposal. The agent is created on approval, never before, so this is the
+ * whole hire until then: who, with what title, from which template role, and the key result it will own.
+ */
+export const OrgProposalHire = z.object({
+  name: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(120),
+  templateKey: z.string().trim().max(40).nullable().default(null),
+  roleKey: z.string().trim().max(40).nullable().default(null),
+  lead: z.boolean().default(false),
+  mission: z.string().trim().min(1).max(600),
+  ownsKeyResultId: Id.nullable().default(null),
+});
+export type OrgProposalHire = z.infer<typeof OrgProposalHire>;
+export type OrgProposalHireInput = z.input<typeof OrgProposalHire>;
 
 /**
  * What is actually being approved, in a form the web can render as the thing itself (roadmap allowed enhancement 2).
@@ -41,6 +58,15 @@ export const ApprovalSubject = z
     z.object({ kind: z.literal("budget_override"), scopeName: z.string().trim().min(1).max(200), windowKind: z.enum(["day", "week", "month"]), limitCents: z.number().int().min(0), observedCents: z.number().min(0) }),
     /** A tool call: what would be called, through which connection, and the arguments the operator will read. */
     z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
+    /** P10a: the Chief of Staff's team proposal, as the Boss reads it: the objective it serves, the budget, and each hire's mission. */
+    z.object({
+      kind: z.literal("org_proposal"),
+      objective: z.string().trim().min(1).max(160),
+      budgetCents: z.number().int().min(0),
+      /** The template the team came from (`TEAM_TEMPLATE_KEYS`), or null for a custom team. Each hire repeats it so a single hire can be traced too. */
+      templateKey: z.string().trim().max(40).nullable().default(null),
+      hires: z.array(OrgProposalHire).min(2).max(4),
+    }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),
   ])
@@ -77,11 +103,11 @@ export type ApprovalDetail = z.infer<typeof ApprovalDetail>;
 
 /**
  * A user or an agent requests one. `hire_agent` payloads are produced by the hire action, never posted raw, and a
- * `tool_action` approval is opened by the invocation path for the same reason.
+ * `tool_action` approval is opened by the invocation path for the same reason, and an `org_proposal` by the Chief's own route.
  */
 export const ApprovalCreate = z
   .object({
-    kind: ApprovalKind.exclude(["budget_override", "hire_agent", "tool_action"]).default("generic"),
+    kind: ApprovalKind.exclude(["budget_override", "hire_agent", "tool_action", "org_proposal"]).default("generic"),
     title: Title,
     rationale: Rationale.default(""),
     payload: z.record(z.string(), z.unknown()).default({}),

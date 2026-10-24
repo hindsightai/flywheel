@@ -20,6 +20,9 @@ export const CLAIMS = [
   "governance:approvals:decide",
   "governance:approvals:read",
   "governance:approvals:request",
+  /** P10a: the Chief of Staff's desk. `objectives:write` drafts and edits goals and key results; `org:propose` raises an `org_proposal` approval. */
+  "objectives:write",
+  "org:propose",
   "portability:export",
   "routines:read",
   "routines:write",
@@ -38,7 +41,7 @@ export type Claim = (typeof CLAIMS)[number];
 const CLAIM_SET: ReadonlySet<string> = new Set(CLAIMS);
 export const isClaim = (value: string): value is Claim => CLAIM_SET.has(value);
 
-export const TRUST_PRESETS = ["standard", "low_trust_review", "supervisor"] as const;
+export const TRUST_PRESETS = ["standard", "low_trust_review", "supervisor", "chief_of_staff"] as const;
 export type TrustPresetName = (typeof TRUST_PRESETS)[number];
 
 /** Default claims per preset. `governance:approvals:decide` is granted to nobody: the operator decides. */
@@ -86,6 +89,28 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "tools:use",
     "supervision:read",
     "supervision:act",
+  ],
+  /** P10a: everything a supervisor has, plus the two desk claims. The default trust of a `chief_of_staff` hire. */
+  chief_of_staff: [
+    "discovery:agents:read",
+    "discovery:goals:read",
+    "discovery:projects:read",
+    "discovery:tasks:read",
+    "delegation:tasks:create",
+    "delegation:tasks:assign",
+    "delegation:agents:create",
+    "dependencies:write",
+    "governance:approvals:request",
+    "governance:approvals:read",
+    "governance:approvals:comment",
+    "workspace:read",
+    "api:call",
+    "tools:read",
+    "tools:use",
+    "supervision:read",
+    "supervision:act",
+    "objectives:write",
+    "org:propose",
   ],
 });
 

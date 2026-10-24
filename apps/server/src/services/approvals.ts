@@ -13,10 +13,12 @@ import type {
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { lockCompany } from "../repos/companies";
 import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
 import type { GovernanceBlockers } from "./governance-blockers";
+import type { OrgProposalService } from "./org-proposals";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
@@ -29,6 +31,15 @@ export interface ToolActionsSeam {
   decideFromApproval(companyId: string, approvalId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; decisionNote: string }): Promise<void>;
 }
 
+/**
+ * P10a Task 10: what an `org_proposal` decision does — hire the team, or tell the Chief why not. A holder rather than
+ * the service, because the org-proposal service is built after this one (it needs the agent, key-result, orientation and
+ * task services, and the orientation service needs this one).
+ */
+export interface OrgProposalsSeam {
+  current: Pick<OrgProposalService, "onDecided" | "wakeTaskId"> | null;
+}
+
 export interface ApprovalServiceDeps {
   db: Database;
   log: Logger;
@@ -36,6 +47,8 @@ export interface ApprovalServiceDeps {
   governance: GovernanceBlockers;
   /** Where a tool call's decision goes, whichever door it arrived through. */
   toolActions: ToolActionsSeam;
+  /** Where an `org_proposal` decision goes; absent in the few callers that never see a Chief. */
+  orgProposals?: OrgProposalsSeam | undefined;
 }
 
 /**
@@ -110,6 +123,10 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
     }
     const { approval, wake } = await db.transaction(async (tx) => {
+      // Approving a team hires under the company lock; the Chief's propose route takes the company lock and then the
+      // earlier proposal's row. Same order here, or the two meet head-on the moment the Boss approves while she re-plans.
+      const peek = await repo.findApproval(tx, companyId, id);
+      if (peek?.kind === "org_proposal" && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
@@ -122,22 +139,52 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
         if (next === "revision_requested") stillWaiting = true;
         else if (await deps.governance.release(tx, { companyId, taskId, codes: ["approval_pending"], resolvedBy: "operator" })) stillWaiting = true;
       }
-      const requester = repo.toApproval(updated).requestedBy;
+      const decided = repo.toApproval(updated);
+      const requester = decided.requestedBy;
+      // P10a Task 10: a team proposal's decision hires the team (approved) or tells the Chief why not (rejected, or
+      // sent back) — in this transaction, before the wake, so the Chief's run finds the hires already in place.
+      let wakeTaskId = taskIds[0] ?? null;
+      if (decided.kind === "org_proposal") {
+        if (!deps.orgProposals?.current) throw new ConflictError("This server has no org-proposal service; the team proposal cannot be decided here", { approvalId: id });
+        await deps.orgProposals.current.onDecided(tx, decided, next, decidedBy, decisionNote);
+        // The proposal links no task (D10: the Boss's thread shows no "approval pending" on her own conversation), so
+        // the wake rides the conversation the Chief talks to the Boss on.
+        wakeTaskId = deps.orgProposals.current.wakeTaskId(decided) ?? wakeTaskId;
+      }
       // Paperclip wakes the requester on approve only: a rejection is read in the thread, not acted on. And not while a
       // task of this approval is still held by another governance cause: the agent could not act on the answer, and its
       // run would clear the sentence that says the work is still waiting.
-      const wake = next === "approved" && requester?.kind === "agent" && !stillWaiting ? { agentId: requester.id, taskId: taskIds[0] ?? null } : null;
+      const wake = next === "approved" && requester?.kind === "agent" && !stillWaiting ? { agentId: requester.id, taskId: wakeTaskId } : null;
       if (wake) {
         await deps.wakes.enqueue(tx, { companyId, agentId: wake.agentId, taskId: wake.taskId, reason: "approval_approved", detail: `approval:${id}`, requestedBy: decidedBy, payload: { approvalId: id } });
       }
-      return { approval: repo.toApproval(updated), wake };
+      return { approval: decided, wake };
     });
     deps.log.info("approval decided", { companyId, approvalId: id, status: next, woke: wake?.agentId ?? null });
     return approval;
   }
 
+  /**
+   * The requester takes an open approval back, inside the caller's transaction: `cancelled`, decided by the requester,
+   * and every linked task's sentence released. P10a's `propose_team` cancels the proposal it is replacing this way, so
+   * the Boss never has two team proposals on the desk. Not a decision: nobody is woken.
+   */
+  async function cancelWithin(tx: Executor, companyId: string, id: string, by: Actor): Promise<Approval> {
+    const row = await repo.lockApproval(tx, companyId, id);
+    if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
+    if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+    if (row.requestedByKind !== by.kind || row.requestedById !== by.id) throw new ForbiddenError(sentences.notRequester(), { code: "not_requester" });
+    const updated = (await repo.updateApproval(tx, id, { status: "cancelled", decisionNote: null, decidedByKind: by.kind, decidedById: by.id, decidedAt: new Date() }))!;
+    for (const taskId of await repo.listTaskIdsForApproval(tx, companyId, id)) {
+      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { approvalId: id, status: "cancelled" } });
+      await deps.governance.release(tx, { companyId, taskId, codes: ["approval_pending"], resolvedBy: "operator" });
+    }
+    return repo.toApproval(updated);
+  }
+
   return {
     createWithin,
+    cancelWithin,
     provider,
 
     async create(companyId: string, input: CreateApprovalInput, requestedBy: Actor | null): Promise<Approval> {

@@ -25,7 +25,7 @@ export function SidebarCompany({ slug, collapsed }: { slug: string; collapsed: b
 
   const go = (nextSlug: string) => {
     rememberLastCompany(nextSlug);
-    router.push(`/c/${nextSlug}/overview`);
+    router.push(`/c/${nextSlug}`);
   };
 
   return (

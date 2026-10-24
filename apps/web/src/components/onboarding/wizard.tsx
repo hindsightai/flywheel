@@ -16,8 +16,8 @@ import { StepReview } from "./step-review";
 import { Stepper, type Step } from "./stepper";
 
 /**
- * Name it, see what it will run on, finish. The operator answers one question; the CEO's name, charter, goal, project
- * and first task are defaults, and the harness arrives already selected from detection.
+ * Name it, see what it will run on, finish. The operator answers one question; the Chief of Staff's name and charter
+ * are defaults, and the harness arrives already selected from detection.
  */
 export function OnboardingWizard() {
   const t = useTranslations("onboarding");
@@ -65,10 +65,11 @@ export function OnboardingWizard() {
     finish.mutate(
       { harness: { kind: selection.kind } },
       {
-        onSuccess: (result) => {
+        onSuccess: () => {
           rememberLastCompany(company.slug);
           clearDraft();
-          router.push(`/c/${company.slug}/tasks/${result.task.identifier}`);
+          // P10a: the company starts with its Chief of Staff, and its home is her conversation.
+          router.push(`/c/${company.slug}`);
         },
       },
     );
@@ -78,7 +79,7 @@ export function OnboardingWizard() {
     <PageContainer className="flex max-w-[560px] flex-col py-14 xl:max-w-[560px] 2xl:max-w-[560px]">
       <h1 className="sr-only">{t("title")}</h1>
       {back ? (
-        <Link href={`/c/${back.slug}/overview`} className="mb-6 inline-flex items-center gap-1.5 self-start text-[13px] text-muted-foreground hover:text-foreground">
+        <Link href={`/c/${back.slug}`} className="mb-6 inline-flex items-center gap-1.5 self-start text-[13px] text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" aria-hidden />
           {t("back", { company: back.name })}
         </Link>

@@ -46,6 +46,7 @@ import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blocke
 import { requireGoal } from "./goals";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
+import type { OrientationService } from "./orientation";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 
@@ -66,6 +67,12 @@ export interface TaskServiceDeps {
    * *arriving* from a channel takes, and a channel that published what it had just received would talk to itself.
    */
   channels?: ChannelPublishSeam | undefined;
+  /**
+   * P10a D1: a Boss message is a comment. When a user comments on the company's orientation conversation task, the
+   * orientation hears it in the same transaction (`objective → details`, the question count). Optional so the services
+   * that never see a Chief need not wire it; the orientation service depends on nothing here, so there is no cycle.
+   */
+  orientation?: Pick<OrientationService, "find" | "onBossMessage"> | undefined;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -275,6 +282,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
+    // P10a D1: the Boss's words on the Chief's conversation move the orientation; an agent's, or words elsewhere, do not.
+    if (actor?.kind === "user" && deps.orientation) {
+      const orientation = await deps.orientation.find(companyId, tx);
+      if (orientation?.conversationTaskId === taskId) await deps.orientation.onBossMessage(companyId, input.body, tx);
+    }
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
@@ -312,8 +324,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Passed in rather than written by a follow-up update, because the task and the stamp have to land in one
    * transaction: a task that exists without saying which routine made it would show up in a list that was
    * filtering routine output out, which is the one thing the stamp exists to prevent.
+   *
+   * `extra.silentAssign` skips only the `assigned` wake: P10a's onboarding assigns the Chief of Staff her conversation
+   * with the Boss, and the Boss speaks first (plan D1). The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string } = {}): Promise<Task> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean } = {}): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
@@ -344,7 +359,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
     });
-    if (input.assignee?.kind === "agent" && !isClosed(input.status)) {
+    if (input.assignee?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
       await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
     }
     log.info("task created", { companyId, taskId: inserted.id, identifier: inserted.identifier });

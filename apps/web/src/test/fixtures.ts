@@ -35,7 +35,9 @@ import type {
   Inbox,
   LiveRun,
   MeResponse,
-  OnboardingResult,
+  ChiefOnboardingResult,
+  ChiefState,
+  KeyResult,
   OrgChart,
   Overview,
   OverviewSeries,
@@ -132,6 +134,9 @@ export const ids = {
   endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
   /** An external person in a channel nobody here has linked yet. */
   principal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
+  // P10a: the Chief's two key results on the draft goal.
+  keyResult1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01",
+  keyResult2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f02",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -328,7 +333,7 @@ export function goalDetail(overrides: Partial<GoalDetail> = {}): GoalDetail {
   const tasks = emptyTasksByStatus();
   tasks.todo = [taskSummary(task())];
   tasks.in_review = [taskSummary(secondTask())];
-  return { ...goal(), tasks, ...overrides };
+  return { ...goal(), tasks, keyResults: [], ...overrides };
 }
 
 export function goalTree(): GoalTree {
@@ -606,14 +611,67 @@ export function harnessList(items: DetectedHarness[] = [harness(), detectedHarne
   return { items, recommended };
 }
 
-/** What Finish answers with: the CEO, the goal, the Onboarding project, and ONB-1. */
-export function onboardingResult(overrides: Partial<OnboardingResult> = {}): OnboardingResult {
+/** What Finish answers with (P10a): the Chief of Staff and the conversation she is waiting in. */
+export function onboardingResult(overrides: Partial<ChiefOnboardingResult> = {}): ChiefOnboardingResult {
   return {
     changed: true,
-    ceo: agent({ id: ids.ceo, slug: "ceo", name: "CEO", role: "ceo", title: "Chief Executive Officer", charter: "You are the CEO of Acme Video." }),
-    goal: goal({ title: "Get Acme Video running", owner: { kind: "agent", id: ids.ceo } }),
-    project: project({ key: "ONB", name: "Onboarding", summary: "", startDate: null, lead: { kind: "agent", id: ids.ceo } }),
-    task: task({ identifier: "ONB-1", title: "Getting started", projectId: ids.project, assignee: { kind: "agent", id: ids.ceo }, dueDate: null }),
+    chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
+    conversationTaskId: ids.task1,
+    ...overrides,
+  };
+}
+
+/** One key result on the draft goal (P10a): a number and a date, which is what makes it saveable. */
+export function keyResult(overrides: Partial<KeyResult> = {}): KeyResult {
+  return {
+    id: ids.keyResult1,
+    goalId: ids.goal,
+    position: 0,
+    metric: "Returning viewers per video",
+    unit: "count",
+    current: 0,
+    target: 500,
+    dueDate: "2026-12-31",
+    owner: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
+
+/** The Chief's team proposal as the approvals list carries it: kind `org_proposal`, subject `org_proposal`, four hires, one lead. */
+export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval {
+  return approval({
+    id: ids.approval2,
+    kind: "org_proposal",
+    title: "A team of 4 for the agreed objective",
+    rationale: "The team to deliver the agreed objective",
+    requestedBy: { kind: "agent", id: ids.ceo },
+    subject: {
+      kind: "org_proposal",
+      objective: "Become the channel runners come back to",
+      budgetCents: 50000,
+      templateKey: "creator",
+      hires: [
+        { name: "Mara Quinn", title: "Head of Content", templateKey: "creator", roleKey: "head_of_content", lead: true, mission: "Owns the publishing calendar and the voice of every video.", ownsKeyResultId: ids.keyResult1 },
+        { name: "Theo Park", title: "Editor", templateKey: "creator", roleKey: "editor", lead: false, mission: "Cuts every video and keeps the watch-through climbing.", ownsKeyResultId: ids.keyResult2 },
+        { name: "Ines Rao", title: "Community Manager", templateKey: "creator", roleKey: "community", lead: false, mission: "Answers every comment and brings the regulars back.", ownsKeyResultId: null },
+        { name: "Sam Okafor", title: "Growth Analyst", templateKey: "creator", roleKey: "growth", lead: false, mission: "Reads the numbers and says which videos to make next.", ownsKeyResultId: null },
+      ],
+    },
+    ...overrides,
+  });
+}
+
+/** The home page's one read (P10a): the Chief at the `okr` stage with a drafted board and no proposal yet. */
+export function chiefState(overrides: Partial<ChiefState> = {}): ChiefState {
+  return {
+    chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
+    conversationTaskId: ids.task1,
+    stage: "okr",
+    draftGoal: goalDetail({ keyResults: [keyResult(), keyResult({ id: ids.keyResult2, position: 1, metric: "Average watch-through", unit: "%", target: 55 })] }),
+    proposal: null,
+    liveRunId: null,
     ...overrides,
   };
 }

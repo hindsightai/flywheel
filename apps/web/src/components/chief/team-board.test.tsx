@@ -1,0 +1,114 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { api, chiefState, comment, ids, orgProposalApproval } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { benchMessage, TeamBoard } from "./team-board";
+
+const base = api(`/companies/${ids.company}`);
+const proposal = orgProposalApproval();
+
+function routes(): MockRoute[] {
+  return [
+    { method: "POST", path: `${base}/approvals/${proposal.id}/approve`, body: orgProposalApproval({ status: "approved" }) },
+    { method: "POST", path: `${base}/approvals/${proposal.id}/reject`, body: orgProposalApproval({ status: "rejected" }) },
+    { method: "POST", path: `${base}/chief/messages`, body: (sent: unknown) => comment({ body: (sent as { body: string }).body }) },
+  ];
+}
+
+const renderBoard = (onActed?: () => void) => renderWithProviders(<TeamBoard approval={proposal} companyId={ids.company} keyResults={chiefState().draftGoal!.keyResults} onActed={onActed} />);
+const hires = () => within(screen.getByRole("list", { name: "Hires" })).getAllByRole("listitem");
+const posts = (calls: { method: string }[]) => calls.filter((call) => call.method === "POST");
+
+describe("TeamBoard", () => {
+  it("shows the proposal as one approval: the budget, each hire with title, lead mark, mission and the key result it owns by name, and the count on the board", () => {
+    mockFetch(routes());
+    renderBoard();
+    const board = screen.getByTestId("team-board");
+    expect(board).toHaveTextContent("Team proposal");
+    expect(board).toHaveTextContent("one approval");
+    expect(screen.getByRole("heading", { name: "A team of 4 for the agreed objective" })).toBeInTheDocument();
+    expect(board).toHaveTextContent("$500.00/month");
+    const cards = hires();
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toHaveTextContent("Mara Quinn");
+    expect(cards[0]).toHaveTextContent("Head of Content");
+    expect(cards[0]).toHaveTextContent("Lead");
+    expect(cards[0]).toHaveTextContent("Owns the publishing calendar and the voice of every video.");
+    expect(cards[0]).toHaveTextContent("Owns Returning viewers per video");
+    expect(cards[1]).toHaveTextContent("Owns Average watch-through");
+    expect(cards[1]).not.toHaveTextContent("Lead");
+    expect(cards[2]).not.toHaveTextContent("Owns");
+    expect(board).toHaveTextContent("4 people on the board.");
+    expect(within(cards[0]!).getByRole("button", { name: "Bench" })).toBeInTheDocument();
+  });
+
+  it("says no budget when none is set and falls back to 'Owns a key result' without the draft's key results", () => {
+    mockFetch(routes());
+    const subject = { ...proposal.subject, budgetCents: 0 } as typeof proposal.subject;
+    renderWithProviders(<TeamBoard approval={orgProposalApproval({ subject })} companyId={ids.company} />);
+    expect(screen.getByTestId("team-board")).toHaveTextContent("No budget set");
+    expect(hires()[0]).toHaveTextContent("Owns a key result");
+  });
+
+  it("Bench dims the card and flips to Un-bench; the count follows", async () => {
+    mockFetch(routes());
+    renderBoard();
+    const cards = hires();
+    await userEvent.click(within(cards[1]!).getByRole("button", { name: "Bench" }));
+    expect(cards[1]).toHaveAttribute("data-benched", "true");
+    expect(within(cards[1]!).getByRole("button", { name: "Un-bench" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("team-board")).toHaveTextContent("3 people on the board. 1 benched");
+    await userEvent.click(within(cards[1]!).getByRole("button", { name: "Un-bench" }));
+    expect(cards[1]).toHaveAttribute("data-benched", "false");
+    expect(screen.getByTestId("team-board")).toHaveTextContent("4 people on the board.");
+  });
+
+  it("approving with nobody benched approves the proposal and tells the desk", async () => {
+    const calls = mockFetch(routes());
+    const onActed = jest.fn();
+    renderBoard(onActed);
+    await userEvent.click(screen.getByRole("button", { name: "Approve the team" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ url: `${base}/approvals/${proposal.id}/approve`, body: { decisionNote: "" } });
+    await waitFor(() => expect(onActed).toHaveBeenCalledTimes(1));
+  });
+
+  it("bench then approve sends the bench message to the Chief instead of approving, and clears the bench", async () => {
+    const calls = mockFetch(routes());
+    renderBoard();
+    const cards = hires();
+    await userEvent.click(within(cards[1]!).getByRole("button", { name: "Bench" }));
+    await userEvent.click(within(cards[2]!).getByRole("button", { name: "Bench" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve the team" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ url: `${base}/chief/messages`, body: { body: "Bench Theo Park and Ines Rao, Chief, and re-plan." } });
+    expect(calls.some((call) => call.url.endsWith("/approve"))).toBe(false);
+    await waitFor(() => expect(hires()[1]).toHaveAttribute("data-benched", "false"));
+    expect(hires()[2]).toHaveAttribute("data-benched", "false");
+  });
+
+  it("Decline opens a one-line reason and passes it as the decision note; Keep looking closes it", async () => {
+    const calls = mockFetch(routes());
+    renderBoard();
+    await userEvent.click(screen.getByRole("button", { name: "Decline, tell her why" }));
+    const reason = screen.getByRole("textbox", { name: "Why not?" });
+    expect(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
+    await userEvent.type(reason, "Too many people for a first month");
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ url: `${base}/approvals/${proposal.id}/reject`, body: { decisionNote: "Too many people for a first month" } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Keep looking" }));
+    expect(screen.queryByRole("textbox", { name: "Why not?" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve the team" })).toBeInTheDocument();
+  });
+});
+
+describe("benchMessage", () => {
+  it("lists the benched by name in the Boss's sentence", () => {
+    const template = (names: string) => `Bench ${names}, Chief, and re-plan.`;
+    expect(benchMessage(["Theo Park"], template)).toBe("Bench Theo Park, Chief, and re-plan.");
+    expect(benchMessage(["Theo Park", "Ines Rao", "Sam Okafor"], template)).toBe("Bench Theo Park, Ines Rao, and Sam Okafor, Chief, and re-plan.");
+  });
+});

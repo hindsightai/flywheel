@@ -213,5 +213,21 @@ describe("P7: the rules page the supervisor agent", () => {
     expect(pages[0]!.payload).toMatchObject({ stalls: [{ cause: "unproductive_streak" }] });
     expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_paged" });
   });
+
+  it("pages an active Chief of Staff the same way it pages a supervisor (D6: the role, not the preset)", async () => {
+    const { companyId, agentId, taskId } = await scene("Loops", "chief");
+    const chief = (await hireAgent(ctx, companyId, { role: "chief_of_staff" })) as { id: string };
+    for (let i = 0; i < 3; i += 1) {
+      const run = await startRun(ctx, companyId, agentId, taskId);
+      await ctx.runtime.runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: null, outcome: "no_progress", effects: null, failureCode: null, failureMessage: null, result: {} });
+    }
+    await ctx.db.execute(sql`update hindsight_os.tasks set blocked_reason_code = null, blocked_reason_params = null, blocked_since = null where id = ${taskId}`);
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${taskId} and resolved_at is null`);
+    await ctx.runtime.supervisor.sweep(new Date());
+    const pages = await page(companyId, chief.id);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.payload).toMatchObject({ supervisorAgentId: chief.id, stalls: [{ cause: "unproductive_streak" }] });
+    expect(await blocked(companyId, taskId)).toMatchObject({ code: "supervisor_paged" });
+  });
 });
 

@@ -16,7 +16,7 @@ import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { WakeService } from "./wakes";
-import type { SupervisionService } from "./supervision";
+import { SUPERVISING_ROLES, type SupervisionService } from "./supervision";
 
 /** Bounds from the plan's Decisions. Each one is the point at which waiting longer tells the operator nothing new. */
 export const RETRY_COOLDOWN_MS = 10 * 60_000;
@@ -177,13 +177,13 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
 
     /**
      * P7: the rules cannot resolve what they are about to list; they wake the supervisor agent with it. Per company
-     * with an active `supervisor`-preset agent: Needs-you stalls older than `pageAfterMinutes` with no operator
+     * with an active supervising agent (P10a D6: the `supervisor` or `chief_of_staff` role, whatever its preset): Needs-you stalls older than `pageAfterMinutes` with no operator
      * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
      * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
      * twice in an hour. A company with no supervisor is left exactly as P3 left it.
      */
     async pageSupervisors(now = new Date()): Promise<number> {
-      const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), sql`${agents.permissions}->>'preset' = 'supervisor'`));
+      const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), inArray(agents.role, [...SUPERVISING_ROLES])));
       let paged = 0;
       for (const supervisor of supervisors) {
         const companyId = supervisor.companyId;

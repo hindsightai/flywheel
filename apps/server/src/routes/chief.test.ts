@@ -1,0 +1,180 @@
+import { and, asc, eq } from "drizzle-orm";
+import { taskActivity } from "@hindsight-os/db";
+import type { ChiefState, GoalDetail, TaskComment, ThreadItem } from "@hindsight-os/shared";
+import { aChiefCompany, asAgent, createCompany, VIDEO_KEY_RESULTS, VIDEO_OBJECTIVE, wakesFor } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+beforeEach(() => ctx.reset());
+afterAll(() => ctx.close());
+
+const AGREEMENT = "That's right, Chief. The objective and key results are agreed. What team do we need to deliver them?";
+
+const state = (companyId: string) => ctx.request("GET", `/api/v1/companies/${companyId}/chief`);
+const message = (companyId: string, body: unknown) => ctx.request("POST", `/api/v1/companies/${companyId}/chief/messages`, body);
+const agree = (companyId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/chief/agree`);
+const draft = (token: string) => ctx.request("POST", "/api/v1/agents/me/okr-drafts", { objective: VIDEO_OBJECTIVE, keyResults: VIDEO_KEY_RESULTS }, asAgent(token));
+
+/** The conversation's comments, oldest first, as the operator's thread shows them. */
+async function comments(companyId: string, taskId: string): Promise<TaskComment[]> {
+  const res = await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/thread`);
+  expect(res.status).toBe(200);
+  const { items } = (await res.json()) as { items: ThreadItem[] };
+  return items.flatMap((item) => (item.type === "comment" ? [item.comment] : []));
+}
+
+const stageOf = async (companyId: string) => (await ctx.services.orientation.find(companyId))?.stage;
+
+describe("GET /companies/{id}/chief", () => {
+  it("answers the home page's state for a fresh chief company: objective, no boards, nobody typing", async () => {
+    const { company, chief, conversationTaskId } = await aChiefCompany(ctx);
+    const res = await state(company.id);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ChiefState;
+    expect(body.stage).toBe("objective");
+    expect(body.chief.id).toBe(chief.id);
+    expect(body.conversationTaskId).toBe(conversationTaskId);
+    expect(body.draftGoal).toBeNull();
+    expect(body.proposal).toBeNull();
+    expect(body.liveRunId).toBeNull();
+  });
+
+  it("is 404 for a company that never onboarded", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    expect((await state(company.id)).status).toBe(404);
+  });
+});
+
+describe("POST /companies/{id}/chief/messages", () => {
+  it("is the Boss's comment on the conversation task: the thread shows it, the Chief is woken, and the stage moves to details", async () => {
+    const { company, chief, conversationTaskId } = await aChiefCompany(ctx);
+    const res = await message(company.id, { body: "I run a video channel about trail running." });
+    expect(res.status).toBe(201);
+    const comment = (await res.json()) as TaskComment;
+    expect(comment).toMatchObject({ taskId: conversationTaskId, body: "I run a video channel about trail running.", author: { kind: "user", id: ctx.operator.id } });
+
+    const thread = await comments(company.id, conversationTaskId);
+    expect(thread.map((c) => c.id)).toContain(comment.id);
+
+    const wakes = await wakesFor(ctx, company.id, chief.id);
+    expect(wakes.filter((w) => w.reason === "commented")).toHaveLength(1);
+    expect(wakes.find((w) => w.reason === "commented")?.taskId).toBe(conversationTaskId);
+
+    expect(await stageOf(company.id)).toBe("details");
+  });
+
+  it("rejects an empty message, and a company without a Chief is 404", async () => {
+    const { company } = await aChiefCompany(ctx);
+    expect((await message(company.id, { body: "   " })).status).toBe(400);
+    const plain = (await createCompany(ctx)) as { id: string };
+    expect((await message(plain.id, { body: "Hello?" })).status).toBe(404);
+  });
+});
+
+describe("POST /companies/{id}/chief/agree", () => {
+  it("from okr: the goal goes active, the stage to team_pending, and the agreement sentence lands on the thread as the Boss's words", async () => {
+    const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
+    const drafted = await draft(token);
+    expect(drafted.status).toBe(201);
+    const { goal } = (await drafted.json()) as { goal: GoalDetail };
+
+    const res = await agree(company.id);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stage: "team_pending" });
+
+    const goals = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/goals/${goal.id}`)).json()) as GoalDetail;
+    expect(goals.status).toBe("active");
+
+    const thread = await comments(company.id, conversationTaskId);
+    const sentence = thread.filter((c) => c.body === AGREEMENT);
+    expect(sentence).toHaveLength(1);
+    expect(sentence[0]?.author).toEqual({ kind: "user", id: ctx.operator.id });
+
+    const wakes = await wakesFor(ctx, company.id, chief.id);
+    expect(wakes.some((w) => w.reason === "commented" && (w.payload as { commentIds?: string[] }).commentIds?.includes(sentence[0]!.id))).toBe(true);
+  });
+
+  it("is idempotent once agreed: a second call answers the stage and posts nothing", async () => {
+    const { company, token, conversationTaskId } = await aChiefCompany(ctx);
+    await draft(token);
+    expect((await agree(company.id)).status).toBe(200);
+    const before = await comments(company.id, conversationTaskId);
+
+    const again = await agree(company.id);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ stage: "team_pending" });
+    expect(await comments(company.id, conversationTaskId)).toHaveLength(before.length);
+    expect(before.filter((c) => c.body === AGREEMENT)).toHaveLength(1);
+  });
+
+  it("is 409 while nothing is on the desk, and 404 for a company without a Chief", async () => {
+    const { company, conversationTaskId } = await aChiefCompany(ctx);
+    // The onboarding already said its opening lines on the thread; the refusal adds nothing to them.
+    const before = await comments(company.id, conversationTaskId);
+    const res = await agree(company.id);
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(await res.json())).toContain("Nothing is on the desk to agree yet");
+    expect(await stageOf(company.id)).toBe("objective");
+    expect(await comments(company.id, conversationTaskId)).toHaveLength(before.length);
+
+    const plain = (await createCompany(ctx)) as { id: string };
+    expect((await agree(plain.id)).status).toBe(404);
+  });
+});
+
+describe("PATCH /companies/{id}/key-results/{krId} on the draft board", () => {
+  it("writes a key_result_edited activity on the conversation task, which the Chief's brief lists as a recent edit", async () => {
+    const { company, token, conversationTaskId } = await aChiefCompany(ctx);
+    const { goal } = (await (await draft(token)).json()) as { goal: GoalDetail };
+    const subscribers = goal.keyResults.find((kr) => kr.metric === "Subscribers");
+    expect(subscribers).toBeDefined();
+
+    const res = await ctx.request("PATCH", `/api/v1/companies/${company.id}/key-results/${subscribers!.id}`, { target: 2000 });
+    expect(res.status).toBe(200);
+
+    const rows = await ctx.db
+      .select()
+      .from(taskActivity)
+      .where(and(eq(taskActivity.taskId, conversationTaskId), eq(taskActivity.kind, "key_result_edited")))
+      .orderBy(asc(taskActivity.createdAt), asc(taskActivity.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorKind: "user", actorId: ctx.operator.id, data: { keyResultId: subscribers!.id, metric: "Subscribers", target: 2000 } });
+
+    const prompt = await ctx.services.orientation.forPrompt(company.id);
+    expect(prompt?.recentEdits).toEqual(["Subscribers target now 2,000"]);
+    // An edit is not a message: the stage does not move.
+    expect(await stageOf(company.id)).toBe("okr");
+  });
+
+  it("writes no activity for a key result off the draft board", async () => {
+    const { company, conversationTaskId } = await aChiefCompany(ctx);
+    const other = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/goals`, { title: "Something else entirely" })).json()) as { id: string };
+    const kr = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/goals/${other.id}/key-results`, { metric: "Sponsors", unit: "count", target: 3, dueDate: "2027-04-01" })).json()) as { id: string };
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/key-results/${kr.id}`, { target: 5 })).status).toBe(200);
+    const rows = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, conversationTaskId), eq(taskActivity.kind, "key_result_edited")));
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("the operator comment path and the orientation (D1)", () => {
+  it("a user comment on the conversation task moves objective to details; a question does not", async () => {
+    const { company, conversationTaskId } = await aChiefCompany(ctx);
+    const question = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "What do you need from me?" });
+    expect(question.status).toBe(201);
+    expect(await stageOf(company.id)).toBe("objective");
+
+    const answer = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "A channel runners come back to." });
+    expect(answer.status).toBe(201);
+    expect(await stageOf(company.id)).toBe("details");
+  });
+
+  it("a user comment on some other task leaves the orientation alone", async () => {
+    const { company } = await aChiefCompany(ctx);
+    const task = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/tasks`, { title: "Unrelated" })).json()) as { id: string };
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/comments`, { body: "Not for the Chief." })).status).toBe(201);
+    expect(await stageOf(company.id)).toBe("objective");
+  });
+});

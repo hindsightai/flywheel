@@ -25,6 +25,7 @@ import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import type { OrientationService } from "../services/orientation";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -73,6 +74,8 @@ export interface ExecutorDeps {
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
   skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
+  /** P10a: the Chief of Staff's staged brief (Task 4 renders it); absent for every company without a Chief and in older tests. */
+  orientation?: Pick<OrientationService, "forPrompt"> | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
@@ -308,6 +311,15 @@ export function createExecutor(deps: ExecutorDeps) {
           return [];
         })
       : [];
+    // P10a: the Chief's staged brief. Only her runs ask for it; `forPrompt` is null for a company with no orientation
+    // and once the walk is complete, and a read that fails leaves her with the charter alone rather than no run.
+    const orientation =
+      agent.role === "chief_of_staff" && deps.orientation
+        ? await deps.orientation.forPrompt(run.companyId).catch((err) => {
+            log.warn("orientation unavailable; prompt built without the brief", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+            return null;
+          })
+        : null;
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
@@ -325,7 +337,8 @@ export function createExecutor(deps: ExecutorDeps) {
       goal: goal ? { title: goal.title, slug: goal.slug } : null,
       wakeReason: run.invocationSource as WakeReason,
       wakeComments,
-      thread: thread.slice(-30),
+      // D7: the Chief's conversation is short turns, and the brief above carries the state, so twelve comments are enough.
+      thread: thread.slice(orientation ? -12 : -30),
       // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
@@ -335,6 +348,7 @@ export function createExecutor(deps: ExecutorDeps) {
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       wakePayload: payload as Record<string, unknown>,
+      orientation,
     });
     return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }
@@ -348,6 +362,8 @@ export function createExecutor(deps: ExecutorDeps) {
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
     // A watchdog kill is an abort too, but it is retryable (Decisions) and gets its own sentence.
     const failureCode = aborted ? (run.marks.watchdogKill ? "watchdog_killed" : "cancelled") : result.failureCode;
+    if (task && failureCode === null) await landConversationReply(run, agent, task, result.summary);
+    // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     if (result.sessionId && run.taskId && harness) {
@@ -373,6 +389,30 @@ export function createExecutor(deps: ExecutorDeps) {
     await deps.runs.setDeadline(runId, null);
     await releaseDeferred(run.companyId, run.taskId);
     deps.kick();
+  }
+
+  /**
+   * D9, the second belt: on a conversation task, the agent's words always land as a comment. The charter tells the
+   * Chief to post with `add_comment` (the first belt); when a run ends without having posted, its summary, which is
+   * the harness's final assistant text, is posted for it, so the Boss never watches a reply get typed and then vanish.
+   *
+   * The guard, all four parts of it: the run did not fail (a failure's summary is not a reply, and the task gets its
+   * own sentence from `settle`); the summary is non-empty; this run posted no comment of its own (a second copy of
+   * what the agent already said would read as a stutter); and the task is this agent's conversation
+   * (`conversationAgentId === agent.id`), so an ordinary task never grows a comment the agent did not write, and a
+   * scripted or fake run on one never lands "Done." as a line of dialogue.
+   */
+  async function landConversationReply(run: RunRow, agent: AgentRow, task: TaskRow, summary: string | null): Promise<void> {
+    const body = summary?.trim() ?? "";
+    if (!body || task.conversationAgentId !== agent.id) return;
+    const activity = await deps.tasks.activityForRun(run.companyId, task.id, run.id);
+    if (activity.some((a) => a.kind === "commented")) return;
+    try {
+      // Bound to the run so the `commented` activity carries its id and `countEffects` sees it.
+      await deps.tasks.addComment(run.companyId, task.id, { body }, { kind: "agent", id: agent.id, runId: run.id });
+    } catch (err) {
+      log.warn("could not land the run's reply as a comment", { runId: run.id, taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /** The status-specific writes of finalize; finish() is first in every branch, so a lost race writes nothing else. */

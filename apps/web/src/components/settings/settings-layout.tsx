@@ -36,7 +36,7 @@ export function SettingsLayout({ children }: { children: React.ReactNode }) {
           className="sticky top-3"
           groups={groups}
           header={
-            <Link href={`/c/${company.slug}/overview`} className="flex h-8 items-center gap-2 rounded-md px-3 text-[12px] text-muted-foreground hover:bg-accent/60 hover:text-foreground">
+            <Link href={`/c/${company.slug}`} className="flex h-8 items-center gap-2 rounded-md px-3 text-[12px] text-muted-foreground hover:bg-accent/60 hover:text-foreground">
               <ArrowLeft className="size-3.5" />
               <span className="truncate">{t("backToCompany", { company: company.name })}</span>
             </Link>

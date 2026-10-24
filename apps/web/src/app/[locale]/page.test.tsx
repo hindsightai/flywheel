@@ -10,14 +10,14 @@ describe("HomePage", () => {
     globalThis.__hosTestCookies = { "hos-last-company": "acme" };
     failingFetch();
     await HomePage({ params });
-    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme/overview", locale: "en" });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
   it("falls back to the first company when the cookie is missing or malformed", async () => {
     globalThis.__hosTestCookies = { "hos-last-company": "Not A Slug" };
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     await HomePage({ params });
-    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme/overview", locale: "en" });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
   it("sends a first run to onboarding, and an unreachable API there too", async () => {

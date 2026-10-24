@@ -1,8 +1,8 @@
-import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, harnessConfigForRole, pickDefaultManager } from "./roles";
+import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, harnessConfigForRole, pickDefaultManager } from "./roles";
 
 describe("agent roles", () => {
-  it("lists the thirteen presets, each with a name, a title, and a charter headed by the title", () => {
-    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
+  it("lists the fourteen presets, each with a name, a title, and a charter headed by the title", () => {
+    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"]);
     expect(AgentRole.parse("pm")).toBe("pm");
     expect(AgentRole.safeParse("intern").success).toBe(false);
     for (const role of AGENT_ROLES) {
@@ -13,6 +13,14 @@ describe("agent roles", () => {
     }
     expect(AGENT_ROLE_NAMES.ceo).toBe("CEO");
     expect(AGENT_ROLE_TITLES.ceo).toBe("Chief Executive Officer");
+  });
+
+  it("has a chief of staff who is called Chief and looks on a timer", () => {
+    expect(AGENT_ROLES).toContain("chief_of_staff");
+    expect(AGENT_ROLE_NAMES.chief_of_staff).toBe("Chief");
+    expect(AGENT_ROLE_TITLES.chief_of_staff).toBe("Chief of Staff");
+    expect(AGENT_ROLE_HEARTBEATS.chief_of_staff).toEqual({ intervalSec: 900, skipTimerWhenNoActionableWork: false });
+    expect(AGENT_ROLE_CHARTERS.chief_of_staff).toContain("Boss");
   });
 
   it("defaults the manager to the earliest non-retired CEO, to nobody for a CEO hire, and to nobody without one", () => {

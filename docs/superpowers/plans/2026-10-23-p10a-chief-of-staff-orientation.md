@@ -27,7 +27,8 @@
 - **D7. Cost control for a long conversation.** The Chief's prompt renders the last 12 thread comments plus the orientation state block, instead of the 30 other agents get. The harness session carries the rest.
 - **D8. Existing companies are untouched.** Companies with a CEO keep it; `company_onboarding.ceo_agent_id` becomes nullable and gains `chief_agent_id` and `conversation_task_id`. Nothing is migrated into a Chief.
 - **D9. The Chief's words always land as a comment.** Two belts: the charter and every stage brief tell her to answer the Boss with `add_comment` on the conversation task; and the executor, when a run's task has `conversationAgentId` set and the run posted no comment, writes the run's final `assistant` text as a comment by the agent (today nothing does this; `conversations.setState` has no callers). Without the second belt a reply she wrote but did not post would vanish.
-- **D10. Deliberate narrowings of the spec, for this plan only.** Key-result owners fill in on approval of the team, not when the proposal lands (the agents do not exist until approval). The proposal board offers Bench and Decline, not rename-a-role or edit-a-mission; those are a message to the Chief. The proposal is not linked to the conversation task, so no "waiting on approval" sentence sits over the home; the inbox row comes from the approvals list.
+- **D10. Deliberate narrowings of the spec, for this plan only.** Key-result owners fill in on approval of the team, not when the proposal lands (the agents do not exist until approval). The proposal board offers Bench and Decline, not rename-a-role or edit-a-mission; those are a message to the Chief. The OKR board's digit flag is informational (no one-click "move it down"); the Boss tells the Chief in words and she redrafts. The proposal is not linked to the conversation task, so no "waiting on approval" sentence sits over the home; the inbox row comes from the approvals list.
+- **D12. Four roles per template, by design.** The spec's Video Production list also names an Editor/Producer and the Social Media list a Voice & Positioning Writer. P10a ships four roles per template (lead plus three) so a Manager-level first team stays at three or four hires; the Chief folds editing into the Showrunner's brief and voice into the Head of Audience's. Adding the fifth role is a data change when Director scope (P10c) arrives.
 - **D11. No timer during orientation.** The Chief is hired with `heartbeat.intervalSec = 0`; `onTeamApproved` sets the role's working heartbeat (900 s, never skip). Otherwise the scheduler would wake her every fifteen minutes with an empty thread while the Boss is typing.
 
 ## File structure
@@ -470,6 +471,7 @@ z.object({
   kind: z.literal("org_proposal"),
   objective: z.string().trim().min(1).max(160),
   budgetCents: z.number().int().min(0),
+  templateKey: z.string().trim().max(40).nullable().default(null), // as built: the team's template once, null for a custom team; per-hire keys stay for mixed teams
   hires: z.array(z.object({
     name: z.string().trim().min(1).max(120),
     title: z.string().trim().min(1).max(120),

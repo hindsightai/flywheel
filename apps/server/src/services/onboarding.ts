@@ -1,34 +1,36 @@
 import { eq } from "drizzle-orm";
 import { companyOnboarding, newId, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_TITLES, type AgentHarness, type AgentHire, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
+import { AGENT_ROLE_TITLES, type Actor, type AgentHarness, type AgentHire, type AgentRole, type HeartbeatPolicy, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import { NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { renderCeoCharter, renderFirstTaskBrief, renderGreeting } from "../onboarding/assets";
+import { renderChiefCharter, renderChiefGreeting } from "../onboarding/assets";
+import { toAgent, updateAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findGoal, toGoal } from "../repos/goals";
 import { findProject, toProject } from "../repos/projects";
 import { insertComment } from "../repos/task-comments";
 import { findTask, toTask } from "../repos/tasks";
 import type { AgentService } from "./agents";
-import type { GoalService } from "./goals";
-import type { ProjectService } from "./projects";
+import { markConversation } from "./conversations";
+import type { OrientationService } from "./orientation";
 import type { TaskService } from "./tasks";
 
 export interface OnboardingServiceDeps {
   db: Database;
   log: Logger;
-  agents: AgentService;
-  goals: GoalService;
-  projects: ProjectService;
-  tasks: TaskService;
+  agents: Pick<AgentService, "hireWithin" | "get">;
+  tasks: Pick<TaskService, "createWithin">;
+  orientation: Pick<OrientationService, "createWithin">;
   /** The adapters that can run on this instance; a harness the wizard names is checked against it. */
   registry: AdapterRegistry;
+  /** What `agents.hire` runs after its transaction commits (the supervising skill grant); the Chief gets the same. */
+  afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
 }
 
-export const ONBOARDING_PROJECT = { name: "Onboarding", key: "ONB" } as const;
-export const FIRST_TASK_TITLE = "Getting started";
-export const DEFAULT_CEO_NAME = "CEO";
+/** P10a: the Chief's name and the title of the task that is her conversation with the Boss. */
+export const CHIEF_NAME = "Chief";
+export const CONVERSATION_TITLE = "Chief of Staff";
 
 type OnboardingRow = typeof companyOnboarding.$inferSelect;
 
@@ -40,16 +42,24 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
     return row ?? null;
   }
 
-  /** The records a previous Finish created, read fresh so the repeat answers with current state. */
+  /**
+   * The records a previous Finish created, read fresh so the repeat answers with current state. A row with a Chief is
+   * the P10a shape; a row with a CEO and no Chief was written before P10a and repeats as it did then (plan D8).
+   */
   async function present(row: OnboardingRow): Promise<OnboardingResult> {
     const companyId = row.companyId;
+    if (row.chiefAgentId) {
+      if (!row.conversationTaskId) throw new NotFoundError("This company's onboarding conversation was deleted; delete the company and onboard again", { companyId });
+      const chief = await deps.agents.get(companyId, row.chiefAgentId);
+      return { changed: false, chief, conversationTaskId: row.conversationTaskId };
+    }
     const [ceo, goal, project, task] = await Promise.all([
-      deps.agents.get(companyId, row.ceoAgentId),
+      row.ceoAgentId ? deps.agents.get(companyId, row.ceoAgentId) : null,
       row.goalId ? findGoal(db, companyId, row.goalId) : null,
       row.projectId ? findProject(db, companyId, row.projectId) : null,
       row.taskId ? findTask(db, companyId, row.taskId) : null,
     ]);
-    if (!goal || !project || !task) {
+    if (!ceo || !goal || !project || !task) {
       throw new NotFoundError("This company's onboarding records were deleted; delete the company and onboard again", { companyId });
     }
     return { changed: false, ceo, goal: toGoal(goal), project: toProject(project), task: toTask(task) };
@@ -58,8 +68,9 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
   return {
     /**
      * One transaction, keyed by company, and nothing in it for the operator to supply. The company row is locked, so
-     * two Finish clicks serialize and the second returns what the first created. Assigning the first task to the CEO
-     * is the wake the runtime starts a run from: by the time this returns, an agent is already working.
+     * two Finish clicks serialize and the second returns what the first created. The Chief is hired, her conversation
+     * with the Boss is opened with her greeting already in it, and nothing is woken: the Boss speaks first (plan D1),
+     * and her timer is off until the team is approved (D11).
      */
     async apply(companyId: string, input: OnboardingRequest, operatorId: string): Promise<OnboardingResult> {
       const company = await findCompanyById(db, companyId);
@@ -70,9 +81,9 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
           fields: [{ path: "harness.kind", message: `No adapter on this instance can run "${input.harness.kind}"` }],
         });
       }
-      const ceoName = input.ceoName?.trim() || DEFAULT_CEO_NAME;
       // Omitted: the hire takes the registry's recommendation, exactly as a hire made by hand does.
       const harness: AgentHarness | undefined = input.harness ? { kind: input.harness.kind, config: input.harness.model ? { model: input.harness.model } : {} } : undefined;
+      const actor: Actor = { kind: "user", id: operatorId };
 
       const outcome = await db.transaction(async (tx) => {
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -80,59 +91,57 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         if (done) return { created: false as const, row: done };
 
         const hire: AgentHire = {
-          name: ceoName,
-          role: "ceo",
-          title: AGENT_ROLE_TITLES.ceo,
-          // P0's static ceo template is the charter of a CEO hired by hand; onboarding writes its own, about this company.
-          charter: renderCeoCharter({ ceoName, companyName: company.name, companyDescription: company.description }),
+          name: CHIEF_NAME,
+          role: "chief_of_staff",
+          title: AGENT_ROLE_TITLES.chief_of_staff,
+          // The role's static charter is the short default of a hand hire; onboarding installs the full one, about this company.
+          charter: renderChiefCharter({ companyName: company.name }),
           status: "active",
           reportsToAgentId: null,
           ...(harness ? { harness } : {}),
         };
-        // P2 issues the agent's standing API key inside the hire; the key never leaves the server through this route.
-        const { apiKey: _apiKey, ...ceo } = await deps.agents.hireWithin(tx, companyId, hire, { kind: "user", id: operatorId });
-        const goal = await deps.goals.createWithin(tx, companyId, {
-          title: `Get ${company.name} running`,
-          description: "",
-          status: "active",
-          parentGoalId: null,
-          owner: { kind: "agent", id: ceo.id },
-          targetDate: null,
-        });
-        const project = await deps.projects.createWithin(tx, companyId, {
-          ...ONBOARDING_PROJECT,
-          summary: "",
-          status: "active",
-          goalId: goal.id,
-          lead: { kind: "agent", id: ceo.id },
-          startDate: null,
-          targetDate: null,
-        });
+        const hired = await deps.agents.hireWithin(tx, companyId, hire, actor);
+        // D11: the role's heartbeat would have her check in every fifteen minutes; during the orientation that would
+        // interrupt the Boss mid-sentence. `onTeamApproved` turns it on.
+        const heartbeat: HeartbeatPolicy = { ...hired.heartbeat, intervalSec: 0 };
+        const updated = await updateAgent(tx, companyId, hired.id, { heartbeat });
+        if (!updated) throw new Error("the Chief vanished inside her own hire transaction");
+        // Re-read through `toAgent` rather than merging by hand: `runtime.nextCheckInAt` is derived from the heartbeat,
+        // and a merged copy would still carry the fifteen-minute answer the 201 must not give.
+        const chief = { ...toAgent(updated), apiKey: hired.apiKey };
+
+        // Her conversation with the Boss is a task, as every conversation is; `silentAssign` keeps the assignment from
+        // waking her, because the Boss speaks first (D1).
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
-          {
-            title: FIRST_TASK_TITLE,
-            description: renderFirstTaskBrief({ companyName: company.name }),
-            status: "todo",
-            priority: 2,
-            assignee: { kind: "agent", id: ceo.id },
-            projectId: project.id,
-            goalId: goal.id,
-            parentTaskId: null,
-            dueDate: null,
-          },
-          { kind: "user", id: operatorId },
+          { title: CONVERSATION_TITLE, description: "", status: "in_review", priority: 0, assignee: { kind: "agent", id: chief.id }, projectId: null, parentTaskId: null, goalId: null, dueDate: null },
+          actor,
+          { silentAssign: true },
         );
-        // The first thing the operator reads, from the CEO, in the thread they land on.
-        await insertComment(tx, { id: newId(), companyId, taskId: task.id, authorKind: "agent", authorId: ceo.id, body: renderGreeting({ ceoName, companyName: company.name }) });
-        await tx.insert(companyOnboarding).values({ companyId, ceoAgentId: ceo.id, goalId: goal.id, projectId: project.id, taskId: task.id, harnessKind: ceo.harness?.kind ?? "none" });
-        return { created: true as const, result: { changed: true, ceo, goal, project, task } satisfies OnboardingResult };
+        await markConversation(tx, task.id, chief.id, operatorId);
+        // Three paragraphs as three comments, so the Boss reads messages rather than a block. Rows written in one
+        // transaction share `created_at`; the thread breaks the tie on the time-ordered id, so sequential inserts keep order.
+        for (const body of renderChiefGreeting()) {
+          await insertComment(tx, { id: newId(), companyId, taskId: task.id, authorKind: "agent", authorId: chief.id, body });
+        }
+        await deps.orientation.createWithin(tx, { companyId, chiefAgentId: chief.id, conversationTaskId: task.id });
+        await tx.insert(companyOnboarding).values({ companyId, chiefAgentId: chief.id, conversationTaskId: task.id, ceoAgentId: null, goalId: null, projectId: null, taskId: null, harnessKind: chief.harness?.kind ?? "none" });
+        return { created: true as const, chief, conversationTaskId: task.id };
       });
 
       if (!outcome.created) return present(outcome.row);
-      log.info("company onboarded", { companyId, ceoAgentId: outcome.result.ceo.id, taskId: outcome.result.task.id, harness: outcome.result.ceo.harness?.kind ?? null });
-      return outcome.result;
+      // After the commit, as `agents.hire` does: the skill grant reads committed rows and must not undo the onboarding if it fails.
+      if (deps.afterHire?.current) {
+        try {
+          await deps.afterHire.current(companyId, { id: outcome.chief.id, role: outcome.chief.role }, actor);
+        } catch (err) {
+          log.warn("after-hire step failed", { companyId, agentId: outcome.chief.id, role: outcome.chief.role, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      log.info("company onboarded", { companyId, chiefAgentId: outcome.chief.id, conversationTaskId: outcome.conversationTaskId, harness: outcome.chief.harness?.kind ?? null });
+      // The 201 carries the Chief's standing key, this once, as a hire's 201 does.
+      return { changed: true, chief: outcome.chief, conversationTaskId: outcome.conversationTaskId };
     },
   };
 }

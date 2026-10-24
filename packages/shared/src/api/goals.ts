@@ -2,9 +2,11 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
+import { KeyResult } from "./key-results";
 import { TaskStatus, TaskSummary } from "./tasks";
 
-export const GoalStatus = z.enum(["active", "achieved", "abandoned"]);
+/** P10a: `draft` is the Chief of Staff's OKR board before the Boss has agreed to it; "That's right, Chief" moves it to `active`. */
+export const GoalStatus = z.enum(["active", "achieved", "abandoned", "draft"]);
 export type GoalStatus = z.infer<typeof GoalStatus>;
 
 const GoalTitle = z.string().trim().min(1).max(200);
@@ -65,8 +67,8 @@ export type GoalList = z.infer<typeof GoalList>;
 export const TasksByStatus = z.record(TaskStatus, z.array(TaskSummary)).meta({ id: "TasksByStatus" });
 export type TasksByStatus = z.infer<typeof TasksByStatus>;
 
-/** Spec §6 goal `get`: the goal with its stage tasks (linked through `tasks.goal_id` only) grouped by status. */
-export const GoalDetail = z.object({ ...goalShape, tasks: TasksByStatus }).meta({ id: "GoalDetail" });
+/** Spec §6 goal `get`: the goal with its stage tasks (linked through `tasks.goal_id` only) grouped by status, and its key results in position order (P10a). */
+export const GoalDetail = z.object({ ...goalShape, tasks: TasksByStatus, keyResults: z.array(KeyResult) }).meta({ id: "GoalDetail" });
 export type GoalDetail = z.infer<typeof GoalDetail>;
 
 export const GoalTreeNode = z

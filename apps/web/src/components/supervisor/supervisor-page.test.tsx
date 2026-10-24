@@ -48,4 +48,17 @@ describe("the supervisor page", () => {
     expect(screen.queryByRole("link", { name: "Hire a supervisor" })).not.toBeInTheDocument();
     expect(screen.getByText("No findings yet.")).toBeInTheDocument();
   });
+
+  /** P10a: the Chief of Staff supervises too, so a company whose only supervising agent is its Chief is not offered a hire. */
+  it("lists the Chief of Staff as a supervisor", async () => {
+    mockFetch([
+      { path: `${base}/agents`, body: { items: [agent({ id: ids.ceo, name: "Chief", role: "chief_of_staff", title: "Chief of Staff" })] } },
+      { path: `${base}/supervisor-limits`, body: limits },
+      { path: `${base}/supervisor-findings`, body: { items: [] } },
+      { path: `${base}/supervisor-actions`, body: { items: [] } },
+    ]);
+    renderWithProviders(<SupervisorPage />, { company: co });
+    expect(await screen.findByRole("link", { name: "Chief" })).toHaveAttribute("href", `/c/acme/agents/${ids.ceo}`);
+    expect(screen.queryByRole("link", { name: "Hire a supervisor" })).not.toBeInTheDocument();
+  });
 });

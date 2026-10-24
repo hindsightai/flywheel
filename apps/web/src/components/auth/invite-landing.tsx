@@ -46,7 +46,7 @@ export function InviteLanding({ token }: { token: string }) {
     accept.mutate(signedIn ? {} : { displayName: displayName.trim(), password }, {
       onSuccess: (result) => {
         toast.success(t("joined", { company: result.companySlug ?? "" }));
-        router.push(result.companySlug ? `/c/${result.companySlug}/overview` : "/");
+        router.push(result.companySlug ? `/c/${result.companySlug}` : "/");
       },
     });
   };

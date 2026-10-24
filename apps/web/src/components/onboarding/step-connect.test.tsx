@@ -56,7 +56,7 @@ describe("StepConnect", () => {
     expect(within(tile).getByText("Sign-in unknown")).toBeInTheDocument();
     expect(within(tile).getByText(detail)).toBeInTheDocument();
     // There is no agent yet, so the next step named here is the one this screen has: carry on.
-    expect(within(tile).getByText("You can carry on; if it turns out not to be signed in, your CEO’s first task says so.")).toBeInTheDocument();
+    expect(within(tile).getByText("You can carry on; if it turns out not to be signed in, the Chief says so the first time you talk to her.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
     // The repair paths are still offered, and nothing claims a sign-in is missing.
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();

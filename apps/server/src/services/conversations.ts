@@ -1,5 +1,5 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { agents, newId, tasks, type Database } from "@hindsight-os/db";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { agents, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type { Task, User } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -11,6 +11,15 @@ export interface ConversationServiceDeps {
   db: Database;
   tasks: Pick<TaskService, "create">;
   instance: Pick<InstanceService, "settings">;
+}
+
+/**
+ * What makes a task a conversation: the agent, the person, and whose move it is (`waiting` for the agent's). One
+ * write, on the caller's executor, so `open` and P10a's onboarding (which opens the Chief's conversation inside its
+ * own transaction) set the triple the same way. The unique index on the pair is what refuses a second conversation.
+ */
+export async function markConversation(executor: Executor, taskId: string, agentId: string, userId: string): Promise<void> {
+  await executor.update(tasks).set({ conversationAgentId: agentId, conversationUserId: userId, conversationState: "waiting" }).where(eq(tasks.id, taskId));
 }
 
 /**
@@ -106,10 +115,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         { kind: "user", id: user.id },
       );
       try {
-        await db
-          .update(tasks)
-          .set({ conversationAgentId: agent.id, conversationUserId: user.id, conversationState: "waiting" })
-          .where(eq(tasks.id, created.id));
+        await markConversation(db, created.id, agent.id, user.id);
       } catch {
         // Somebody else opened it between the read and this write. Theirs is the conversation; drop ours.
         await db.delete(tasks).where(eq(tasks.id, created.id));
@@ -123,21 +129,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     },
 
     /**
-     * The board-room conversation: the same thing, with the company's CEO.
+     * The board-room conversation: the same thing, with whoever runs the company.
      *
-     * No code of its own, which is the point. A board chat is a conversation with whoever runs the company,
-     * and in this product that is an agent with the `ceo` role.
+     * No code of its own, which is the point. A company that started with a Chief of Staff (P10a) talks to her; one
+     * from before that talks to its CEO. The oldest active one of the preferred role, so the answer is stable.
      */
     async board(companyId: string, user: Pick<User, "id">): Promise<Task> {
       await requireEnabled();
-      const [ceo] = await db
+      const candidates = await db
         .select()
         .from(agents)
-        .where(and(eq(agents.companyId, companyId), eq(agents.role, "ceo"), eq(agents.status, "active")))
-        .orderBy(agents.id)
-        .limit(1);
-      if (!ceo) throw new NotFoundError("This company has no CEO to talk to");
-      return this.open(companyId, ceo.slug, user);
+        .where(and(eq(agents.companyId, companyId), inArray(agents.role, ["chief_of_staff", "ceo"]), eq(agents.status, "active")))
+        .orderBy(agents.id);
+      const head = candidates.find((agent) => agent.role === "chief_of_staff") ?? candidates.find((agent) => agent.role === "ceo");
+      if (!head) throw new NotFoundError("This company has no Chief of Staff or CEO to talk to");
+      return this.open(companyId, head.slug, user);
     },
 
     /** Whose move it is. Set to `answered` when the person writes, `waiting` when the agent does. */

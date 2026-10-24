@@ -26,7 +26,7 @@ export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused"
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal"]);
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(2) };

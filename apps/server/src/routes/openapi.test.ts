@@ -26,6 +26,9 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/hires",
       "/api/v1/agents/me/inbox",
       "/api/v1/agents/me/interactions/{id}/withdraw",
+      "/api/v1/agents/me/okr-drafts",
+      "/api/v1/agents/me/okr-drafts/agree",
+      "/api/v1/agents/me/org-proposals",
       "/api/v1/agents/me/secret-proposals",
       "/api/v1/agents/me/secrets",
       "/api/v1/agents/me/supervision/agents/{id}/clear-error",
@@ -147,6 +150,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/chat/endpoints/{id}/repositories",
       "/api/v1/companies/{companyId}/chats",
       "/api/v1/companies/{companyId}/chats/{agentRef}",
+      "/api/v1/companies/{companyId}/chief",
+      "/api/v1/companies/{companyId}/chief/agree",
+      "/api/v1/companies/{companyId}/chief/messages",
       "/api/v1/companies/{companyId}/comments/{id}",
       "/api/v1/companies/{companyId}/comments/{id}/reaction",
       "/api/v1/companies/{companyId}/connectors",
@@ -210,6 +216,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/goals",
       "/api/v1/companies/{companyId}/goals/by-slug/{slug}",
       "/api/v1/companies/{companyId}/goals/tree",
+      "/api/v1/companies/{companyId}/goals/{goalId}/key-results",
       "/api/v1/companies/{companyId}/goals/{id}",
       "/api/v1/companies/{companyId}/import-jobs",
       "/api/v1/companies/{companyId}/import-jobs/{jobId}",
@@ -225,6 +232,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/join-requests",
       "/api/v1/companies/{companyId}/join-requests/{requestId}/approve",
       "/api/v1/companies/{companyId}/join-requests/{requestId}/reject",
+      "/api/v1/companies/{companyId}/key-results/{id}",
       "/api/v1/companies/{companyId}/labels",
       "/api/v1/companies/{companyId}/labels/{labelId}",
       "/api/v1/companies/{companyId}/learnings",
@@ -630,6 +638,8 @@ describe("OpenAPI document", () => {
       "ChatSlackInstallStarted",
       "ChatTeamsInstallStart",
       "ChatTelegramInstallStart",
+      "ChiefMessageCreate",
+      "ChiefState",
       "ClaimInstanceRequest",
       "ClaudeLoginCode",
       "ClaudeLoginSession",
@@ -638,6 +648,7 @@ describe("OpenAPI document", () => {
       "CliAuthResult",
       "CloudStack",
       "CloudStackList",
+      "CommentReaction",
       "Company",
       "CompanyAccessEntry",
       "CompanyAccessList",
@@ -801,6 +812,10 @@ describe("OpenAPI document", () => {
       "InviteList",
       "JoinRequest",
       "JoinRequestList",
+      "KeyResult",
+      "KeyResultCreate",
+      "KeyResultList",
+      "KeyResultPatch",
       "Label",
       "LabelCreate",
       "LabelList",
@@ -816,10 +831,15 @@ describe("OpenAPI document", () => {
       "MemberList",
       "Membership",
       "MoveFolderItems",
+      "OkrAgreed",
+      "OkrDraft",
+      "OkrDraftResult",
       "OnboardingRequest",
       "OnboardingResult",
       "OrgChart",
       "OrgChartNode",
+      "OrgProposalRequest",
+      "OrgProposalResult",
       "Overview",
       "OverviewSeries",
       "OverviewSeriesDay",
@@ -986,7 +1006,6 @@ describe("OpenAPI document", () => {
       "TaskBrowserList",
       "TaskCheckout",
       "TaskComment",
-      "CommentReaction",
       "TaskCommentCreate",
       "TaskCommentPatch",
       "TaskCost",
@@ -1086,9 +1105,9 @@ describe("OpenAPI document", () => {
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
-    // Six kinds of decision reach the inbox; an approval shows one of seven subjects.
+    // Six kinds of decision reach the inbox; an approval shows one of eight subjects (P10a adds the Chief's team proposal).
     expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(6);
-    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(7);
+    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(8);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

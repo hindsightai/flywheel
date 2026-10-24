@@ -1,6 +1,7 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import type { Approval } from "@hindsight-os/shared";
 import { ApprovalSubject } from "./approval-subject";
-import { approval } from "@/test/fixtures";
+import { approval, orgProposalApproval } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 
 describe("ApprovalSubject", () => {
@@ -86,5 +87,33 @@ describe("ApprovalSubject", () => {
     );
     expect(screen.getByText("None")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Identifiers and references" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  /**
+   * P10a: the Chief's team proposal reads as one card — the objective, the budget, and one row per hire — so the
+   * Boss decides on the team, not on a title and an identifier. The metric a hire owns is not on the subject, so the
+   * row says only that it owns one; inventing a name here would be a second source for the OKR board.
+   */
+  it("renders a team proposal as the team: the objective, the budget, four hires, the lead, and who owns a key result", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
+    expect(screen.getByRole("heading", { name: "Become the channel runners come back to" })).toBeInTheDocument();
+    expect(screen.getByText("$500.00/month")).toBeInTheDocument();
+    const hires = screen.getAllByTestId("org-proposal-hire");
+    expect(hires).toHaveLength(4);
+    expect(hires[0]).toHaveTextContent("Mara Quinn");
+    expect(hires[0]).toHaveTextContent("Head of Content");
+    expect(hires[0]).toHaveTextContent("Owns the publishing calendar and the voice of every video.");
+    expect(screen.getAllByText("Lead")).toHaveLength(1);
+    expect(within(hires[0]!).getByText("Lead")).toBeInTheDocument();
+    expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
+    expect(within(hires[2]!).queryByText("Owns a key result")).toBeNull();
+    // The subject carries ids, not metric names; none may leak onto the card.
+    expect(screen.queryByText(/019a0f6e/)).not.toBeInTheDocument();
+  });
+
+  it("says plainly when a team proposal carries no budget", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...(orgProposalApproval().subject as Extract<Approval["subject"], { kind: "org_proposal" }>), budgetCents: 0 } })} />);
+    expect(screen.getByText("No budget set")).toBeInTheDocument();
+    expect(screen.queryByText(/\/month/)).not.toBeInTheDocument();
   });
 });

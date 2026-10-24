@@ -12,7 +12,7 @@ const companiesRoute = (items: ReturnType<typeof company>[] = []): MockRoute => 
 beforeEach(() => window.sessionStorage.clear());
 
 describe("OnboardingWizard", () => {
-  it("walks name → connect (Claude Code already selected) → review → the first task", async () => {
+  it("walks name → connect (Claude Code already selected) → review → the company", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       companiesRoute(),
@@ -25,7 +25,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByRole("heading", { name: "What should your CEO run on?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" })).toBeInTheDocument();
     const claude = await screen.findByRole("radio", { name: /Claude Code/ });
     expect(claude).toBeChecked();
     expect(within(claude).getByText("Signed in")).toBeInTheDocument();
@@ -35,10 +35,13 @@ describe("OnboardingWizard", () => {
 
     expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
     expect(screen.getByText("Acme Video", { selector: "dd" })).toBeInTheDocument();
-    expect(screen.getByText("Hired now, on Claude Code")).toBeInTheDocument();
-    expect(screen.getByText("Get Acme Video running")).toBeInTheDocument();
+    expect(screen.getByText("Chief of Staff", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.getByText("Chief")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code", { selector: "dd" })).toBeInTheDocument();
+    expect(screen.queryByText(/Get Acme Video running/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Finish" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ONB-1"));
+    // P10a: the company's home is the Chief's conversation.
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme"));
     expect(calls.find((c) => c.url.endsWith("/onboarding"))?.body).toEqual({ harness: { kind: "claude_local" } });
   });
 
@@ -52,7 +55,7 @@ describe("OnboardingWizard", () => {
     renderWithProviders(<OnboardingWizard />);
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByRole("heading", { name: "What should your CEO run on?" });
+    await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Acme Video", slug: "acme-video", taskKey: "ACMEVI" });
   });
 
@@ -70,7 +73,7 @@ describe("OnboardingWizard", () => {
     await user.type(screen.getByLabelText("Organization name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    await screen.findByRole("heading", { name: "What should your CEO run on?" });
+    await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryAllByRole("combobox")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -118,7 +121,7 @@ describe("OnboardingWizard", () => {
     const calls = mockFetch([
       companiesRoute(),{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
     renderWithProviders(<OnboardingWizard />);
-    expect(await screen.findByRole("heading", { name: "What should your CEO run on?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" })).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
@@ -128,7 +131,7 @@ describe("OnboardingWizard", () => {
     mockFetch([companiesRoute([company()])]);
     const first = renderWithProviders(<OnboardingWizard />);
     const back = await screen.findByRole("link", { name: "Back to Acme Video" });
-    expect(back).toHaveAttribute("href", "/c/acme/overview");
+    expect(back).toHaveAttribute("href", "/c/acme");
     first.unmount();
 
     mockFetch([companiesRoute([])]);

@@ -75,7 +75,8 @@
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
     "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}",
-    "learnings": "Learnings"
+    "learnings": "Learnings",
+    "chief": "Chief"
   },
   "palette": {
     "open": "Search",
@@ -138,8 +139,8 @@
       "creating": "Creating…"
     },
     "connect": {
-      "heading": "What should your CEO run on?",
-      "hint": "Your CEO runs on a coding agent already installed on this computer.",
+      "heading": "What should your Chief of Staff run on?",
+      "hint": "Your Chief of Staff runs on a coding agent already installed on this computer.",
       "detecting": "Looking for the coding agents installed on this computer…",
       "status": {
         "ready": "Signed in",
@@ -148,7 +149,7 @@
         "unknown": "Sign-in unknown"
       },
       "install": "Install it with",
-      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, your CEO’s first task says so.",
+      "probeTimeoutNext": "You can carry on; if it turns out not to be signed in, the Chief says so the first time you talk to her.",
       "checkAgain": "Check again",
       "signIn": "Sign in",
       "signingIn": "Signing in…",
@@ -172,18 +173,15 @@
     },
     "review": {
       "heading": "Ready to start?",
-      "hint": "Finish creates these, then opens the first task so you can reply to your CEO.",
+      "hint": "Finish hires your Chief of Staff, then opens her conversation so you can tell her what you want.",
       "company": "Company",
-      "ceo": "CEO",
-      "runsOn": "Runs on {harness}",
-      "firstTask": "First task",
-      "firstTaskDescription": "\"Getting started\": your CEO introduces itself, proposes a team, and asks what to do first.",
+      "chief": "Chief of Staff",
+      "chiefValue": "Chief",
+      "chiefDescription": "Your chief of staff. She opens the conversation and runs the orientation.",
+      "runsOn": "Runs on",
       "finish": "Finish",
       "finishing": "Finishing…",
-      "back": "Back",
-      "goal": "Goal",
-      "goalValue": "Get {company} running",
-      "ceoValue": "Hired now, on {harness}"
+      "back": "Back"
     },
     "back": "Back to {company}",
     "backHome": "Back"
@@ -286,6 +284,7 @@
     "sentence": {
       "hire_approval": "{requester} wants to hire {name}.",
       "generic_approval": "{requester} is asking you to approve: {title}.",
+      "org_proposal": "{requester} proposes a team of {count} for \"{objective}\".",
       "question": "{agent} is waiting on an answer about {identifier}: {title}",
       "confirmation": "{agent} needs a yes or no: {title}",
       "suggested_tasks": "{agent} suggested some follow-up tasks: {title}.",
@@ -765,6 +764,7 @@
       "promoted": "was promoted",
       "tool_call": "used a tool",
       "secret_proposal": "asked for a credential",
+      "key_result_edited": "edited a key result",
       "runtime": "The runtime",
       "outcome": {
         "advanced": "made progress",
@@ -1024,6 +1024,7 @@
     "empty": "No goals yet",
     "emptyHint": "Create a goal for one deliverable, such as one video, then add its stage tasks.",
     "status": {
+      "draft": "Draft",
       "active": "Active",
       "achieved": "Achieved",
       "abandoned": "Abandoned"
@@ -1130,6 +1131,12 @@
     "postAt": "Goes out {at}",
     "postNow": "Goes out as soon as you approve",
     "overrideAmounts": "Limit ${limit} · spent ${observed}",
+    "orgProposal": {
+      "budget": "{amount}/month",
+      "noBudget": "No budget set",
+      "lead": "Lead",
+      "ownsKeyResult": "Owns a key result"
+    },
     "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",
     "empty": "Nothing is waiting for a decision",
@@ -2077,6 +2084,10 @@
       "supervisor": {
         "label": "Supervisor",
         "description": "Reads what the agents did, finds where work has stopped or gone wrong, fixes what it may, and asks you one question when it must."
+      },
+      "chief_of_staff": {
+        "label": "Chief of Staff",
+        "description": "Turns what you want into objectives with key results, proposes the team that owns them, and keeps the company moving."
       }
     },
     "hireDialog": {
@@ -2552,7 +2563,7 @@
     "subtitle": "Talk to one agent directly. A chat is a task, so it keeps its own thread.",
     "off": "Chats are not turned on",
     "offHint": "An instance administrator can turn them on under This instance.",
-    "boardChat": "Talk to the CEO",
+    "boardChat": "Talk to the Chief of Staff",
     "yours": "Your chats",
     "start": "Start a chat",
     "talk": "Talk",
@@ -3341,6 +3352,60 @@
         "reassigned": "Reassigned",
         "finding": "Finding"
       }
+    }
+  },
+  "chief": {
+    "you": "You",
+    "typing": "{name} is typing…",
+    "transcript": "Conversation with {name}",
+    "empty": "{name} will open the conversation in a moment.",
+    "composerLabel": "Message {name}",
+    "composerPlaceholder": "Message {name}",
+    "send": "Send",
+    "sending": "Sending…",
+    "starters": {
+      "label": "Start with",
+      "linkedin": "Use LinkedIn to advance my career",
+      "youtube": "Create a YouTube channel to make money",
+      "somethingElse": "Something else"
+    },
+    "okr": {
+      "heading": "Objective and key results",
+      "draft": "draft",
+      "agreed": "agreed",
+      "digitFlag": "That reads like a key result. A number belongs below, where someone can own it.",
+      "keyResults": "Key results",
+      "progress": "{current} → {target} by {date}",
+      "ownerName": "owner: {name}",
+      "ownerTeam": "owner: the team you approve",
+      "owned": "owned",
+      "lower": "Lower the target for {metric}",
+      "raise": "Raise the target for {metric}",
+      "makeSmaller": "Make it smaller",
+      "makeSmallerMessage": "Make every target smaller, Chief.",
+      "agree": "That's right, Chief"
+    },
+    "team": {
+      "heading": "Team proposal",
+      "oneApproval": "one approval",
+      "budget": "{amount}/month",
+      "noBudget": "No budget set",
+      "hires": "Hires",
+      "lead": "Lead",
+      "ownsKeyResult": "Owns a key result",
+      "owns": "Owns {metric}",
+      "bench": "Bench",
+      "unbench": "Un-bench",
+      "benched": "Benched",
+      "onBoard": "{count, plural, =0 {Nobody is left on the board.} one {# person on the board.} other {# people on the board.}}",
+      "benchedCount": "{count, plural, one {# benched: approving sends them back to the Chief to re-plan.} other {# benched: approving sends them back to the Chief to re-plan.}}",
+      "approve": "Approve the team",
+      "benchMessage": "Bench {names}, Chief, and re-plan.",
+      "decline": "Decline, tell her why",
+      "reasonLabel": "Why not?",
+      "reasonPlaceholder": "What should change about this team",
+      "sendDecline": "Decline",
+      "keepLooking": "Keep looking"
     }
   }
 }

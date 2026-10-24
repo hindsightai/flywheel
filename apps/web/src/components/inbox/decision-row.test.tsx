@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
+import { api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, orgProposalApproval, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -107,5 +107,17 @@ describe("the ask in full, and the dismiss", () => {
     renderWithProviders(<InboxPage />, { company: co });
     await screen.findByText(/has spent its budget/);
     expect(screen.queryByRole("button", { name: "Dismiss this decision" })).toBeNull();
+  });
+});
+
+/** P10a: the Chief's team proposal is an ordinary `approval` decision with its own sentence, and the card under it is the team. */
+describe("the team proposal in the inbox", () => {
+  it("reads as one sentence naming the Chief, the count, and the objective, with the team under it", async () => {
+    withDecision(inboxDecision({ kind: "approval", sentence: "org_proposal", params: { requester: "Chief", count: 4, objective: "Become the channel runners come back to" }, actions: ["approve", "decline"], approval: orgProposalApproval(), tasks: [] }));
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByText('Chief proposes a team of 4 for "Become the channel runners come back to".')).toBeInTheDocument();
+    // The hires are a list inside the row, so the row is found by its sentence rather than as the only list item.
+    expect(screen.getAllByTestId("org-proposal-hire")).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: /^(Approve|Decline)$/ })).toHaveLength(2);
   });
 });
