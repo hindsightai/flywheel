@@ -124,7 +124,8 @@ export const TEAM_TEMPLATES: Record<TeamTemplateKey, TeamTemplate> = {
   },
 };
 
-const isTemplateKey = (key: string): key is TeamTemplateKey => (TEAM_TEMPLATE_KEYS as readonly string[]).includes(key);
+/** Exported because the orientation brief reads a template key off a proposal subject it did not validate. */
+export const isTemplateKey = (key: string): key is TeamTemplateKey => (TEAM_TEMPLATE_KEYS as readonly string[]).includes(key);
 
 /** The template's role, or null when either key is missing or names nothing: the proposal subject is read defensively. */
 export function templateRole(templateKey: string | null | undefined, roleKey: string | null | undefined): TemplateRole | null {

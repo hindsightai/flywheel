@@ -1,4 +1,4 @@
-import { TEAM_TEMPLATES, type OrientationStage, type TeamTemplateKey } from "@hindsight-os/shared";
+import { isTemplateKey, TEAM_TEMPLATES, type OrientationStage } from "@hindsight-os/shared";
 import type { OrientationPrompt } from "../services/orientation";
 
 /** The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick. */
@@ -15,10 +15,13 @@ const GENERIC_DELIVERABLE = "the lead's first deliverable (name it: the lead's r
  * Null for a custom team, or a key this build does not know, so the Chief adapts the clause herself.
  */
 export function firstDeliverable(templateKey: string | null | undefined): string | null {
-  const template = templateKey && templateKey in TEAM_TEMPLATES ? TEAM_TEMPLATES[templateKey as TeamTemplateKey] : undefined;
+  // `in` would say yes to "toString"; the key came off a proposal subject nobody validated.
+  const template = templateKey && isTemplateKey(templateKey) ? TEAM_TEMPLATES[templateKey] : undefined;
   if (!template) return null;
-  const analyst = template.roles.find((role) => !role.lead);
-  return (analyst ?? template.roles[0])?.firstDeliverable ?? null;
+  // Relies on role order: in both templates the analyst is the first role after the lead, and the Go line names the
+  // analyst's deliverable, not the lead's. Reorder a template and this changes with it.
+  const firstAfterLead = template.roles.find((role) => !role.lead);
+  return (firstAfterLead ?? template.roles[0])?.firstDeliverable ?? null;
 }
 
 const stageParagraph = (input: OrientationPrompt): string => {
