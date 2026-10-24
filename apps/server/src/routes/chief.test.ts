@@ -178,3 +178,10 @@ describe("the operator comment path and the orientation (D1)", () => {
     expect(await stageOf(company.id)).toBe("objective");
   });
 });
+
+it("the conversation itself never sits in the inbox as a review", async () => {
+  const { company } = await aChiefCompany(ctx);
+  const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { items: unknown[]; decisions: unknown[] };
+  expect(inbox.items).toHaveLength(0);
+  expect(inbox.decisions).toHaveLength(0);
+});

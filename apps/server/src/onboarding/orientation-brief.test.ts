@@ -72,3 +72,10 @@ describe("orientationBrief", () => {
     expect(orientationBrief(at("complete"))).toBe("");
   });
 });
+
+it("tells the Chief which template fits and to name people like people, once agreed", () => {
+  const b = orientationBrief({ stage: "team_pending", questionsAsked: 0, draft: null, proposal: null, recentEdits: [] });
+  expect(b).toMatch(/video_production/);
+  expect(b).toMatch(/social_media/);
+  expect(b).toMatch(/first and last/);
+});
