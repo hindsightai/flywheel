@@ -6,9 +6,9 @@
  * runtime, secret or instance — so a table added later fails until somebody decides whether it travels.
  */
 export const EXPECTED_TABLES = [
-  "agent_action_audit", "agent_api_keys", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
+  "access_requests", "agent_action_audit", "agent_api_keys", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
   "aggregator_accounts", "announcement_dismissals", "announcements", "approval_comments", "approvals", "artifacts",
-  "assets", "board_api_keys", "browser_identities",
+  "assets", "assumptions", "board_api_keys", "browser_identities",
   "browser_instances", "browser_runs", "browser_sessions", "browser_settings", "budget_incidents", "budget_policies", "budget_reservations", "case_attachments", "case_blockers", "case_events", "case_labels", "case_task_links", "cases",
   "chat_conversations",
   "chat_deliveries", "chat_endpoints", "chat_external_principals", "chat_identity_links", "chat_message_links", "chief_orientations",
@@ -18,9 +18,9 @@ export const EXPECTED_TABLES = [
   "decision_model_settings", "decision_queue_items", "decision_queues", "decision_retention",
   "decision_training_examples", "decision_triage", "decisions",
   "document_annotation_comments", "document_annotations",
-  "document_revisions", "documents", "environment_leases", "environments", "folder_items", "folders", "goals",
+  "document_revisions", "documents", "environment_leases", "environments", "findings", "folder_items", "folders", "goals",
   "hindsight_links", "instance_database_backups", "instance_settings", "instance_user_roles", "invites",
-  "join_requests", "key_results", "labels",
+  "join_requests", "key_result_progress", "key_results", "labels",
   "pipeline_automation_executions", "pipeline_stages", "pipeline_transitions", "pipelines",
   "plugin_company_settings", "plugin_config", "plugin_job_runs", "plugin_job_schedules", "plugin_lifecycle_acknowledgments",
   "plugin_logs", "plugin_managed_resources", "plugin_migrations", "plugin_state", "plugin_webhook_deliveries", "plugins",

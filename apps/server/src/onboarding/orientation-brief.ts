@@ -44,6 +44,14 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Never draft from the starter alone, never invent the Boss's situation, never ask a question they have already answered.",
       ].join(" ");
     }
+    case "research":
+      // P10b Task 8 writes this stage's real paragraph, with her research project and its two tasks. Nothing moves
+      // the orientation here until the handoff tool exists; the sentence is the stage's meaning, so a brief
+      // rendered in the meantime says what she is doing rather than nothing.
+      return [
+        "STAGE: finding out what the objective takes.",
+        "You have told the Boss to give you a few hours, and the work is yours: establish what delivering this actually requires, recording each fact with the source you read it from and the date you read it, and each thing you are guessing at with the task that will test it. Do not put a number on the desk until you have them.",
+      ].join(" ");
     case "okr":
       return [
         "STAGE: refining the key results.",

@@ -10,6 +10,7 @@ import {
   numeric,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -213,6 +214,28 @@ export const routineRunOutcome = hos.enum("routine_run_outcome", ["materialised"
 export const decisionStatus = hos.enum("decision_status", ["open", "decided", "dismissed", "cancelled"]);
 export const decisionUrgency = hos.enum("decision_urgency", ["whenever", "soon", "now"]);
 
+// ---- P10b: OKRs that hold ----
+/**
+ * What a key result is *for*. A `gate` is a yes or no the company has to pass before anything else counts; a
+ * `leading` number is one a team can move this week; a `lagging` number is the one that follows from the leading
+ * ones; an `outcome` is the Boss's own measure of whether it worked. The kind is what makes a review possible: a
+ * leading number on track while its lagging one sits flat is the company's theory being wrong, and a board of
+ * undifferentiated numbers cannot say that.
+ */
+export const keyResultKind = hos.enum("key_result_kind", ["gate", "leading", "lagging", "outcome"]);
+/**
+ * What a number rests on. Every key result names one, because a target with no source behind it is a wish: a
+ * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which
+ * is a perfectly good reason and the only one that needs no row.
+ */
+export const basisKind = hos.enum("basis_kind", ["finding", "assumption", "boss"]);
+/** Where a reading comes from: a connected platform, an agent's own report, or the Boss telling us the figure. */
+export const measurementKind = hos.enum("measurement_kind", ["platform", "agent_report", "boss"]);
+/** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
+export const assumptionStatus = hos.enum("assumption_status", ["open", "confirmed", "refuted"]);
+/** An ask for an account: `pending` until the operator connects it or says no. */
+export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -385,12 +408,38 @@ export const keyResults = hos.table(
     current: numeric("current", { precision: 20, scale: 4 }).notNull().default("0"),
     target: numeric("target", { precision: 20, scale: 4 }).notNull(),
     dueDate: date("due_date").notNull(),
+    /** P10b: what this number is for. Rows written before P10b read as `lagging`, which is what a board of three results was. */
+    kind: keyResultKind("kind").notNull().default("lagging"),
+    /**
+     * P10b: what the number rests on.
+     *
+     * `basis_id` has no foreign key on purpose: it points at a `findings` row when the kind is `finding` and an
+     * `assumptions` row when it is `assumption`, and one column cannot reference two tables. The service checks
+     * the row exists and belongs to the company. `basis_note` carries the Boss's words when the basis is `boss`,
+     * which is also how every row that existed before P10b reads — and that is true of them.
+     */
+    basisKind: basisKind("basis_kind").notNull().default("boss"),
+    basisId: uuid("basis_id"),
+    basisNote: text("basis_note").notNull().default(""),
+    /**
+     * P10b: how the number will be read, and how often. A `platform` measurement with no connection is the
+     * *unmeasured* state the Chief asks for an account to leave — derived from these two columns rather than
+     * stored, so there is nothing to keep in step (plan D8).
+     */
+    measurementKind: measurementKind("measurement_kind").notNull().default("boss"),
+    measurementCadence: text("measurement_cadence").notNull().default("weekly"),
+    connectionId: uuid("connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "set null" }),
     ownerKind: actorKind("owner_kind"),
     ownerId: uuid("owner_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("key_results_goal_idx").on(t.goalId), actorPair("key_results_owner_pair", t.ownerKind, t.ownerId)],
+  (t) => [
+    index("key_results_goal_idx").on(t.goalId),
+    /** P10b: the Chief reads every key result of a company at once (the brief, the stale marks); the goal index cannot serve that. */
+    index("key_results_company_id_idx").on(t.companyId),
+    actorPair("key_results_owner_pair", t.ownerKind, t.ownerId),
+  ],
 );
 
 export const documents = hos.table(
@@ -449,6 +498,8 @@ export const projects = hos.table(
     summary: text("summary").notNull().default(""),
     status: projectStatus("status").notNull().default("planned"),
     goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    /** P10b: the key result this project exists to move. Set when a hire is given the project that owns their number (plan D11). */
+    keyResultId: uuid("key_result_id").references(() => keyResults.id, { onDelete: "set null" }),
     leadKind: actorKind("lead_kind"),
     leadId: uuid("lead_id"),
     startDate: date("start_date"),
@@ -1164,8 +1215,16 @@ export const companyOnboarding = hos.table("company_onboarding", {
 });
 
 // ---- P10a: the Chief of Staff's orientation ----
-/** Where the conversation with the Boss stands. Transitions happen only in the Chief's tool routes and the Boss's board actions (plan D2). */
-export const orientationStage = hos.enum("orientation_stage", ["objective", "details", "okr", "team_pending", "team", "running", "complete"]);
+/**
+ * Where the conversation with the Boss stands. Transitions happen only in the Chief's tool routes and the Boss's
+ * board actions (plan D2).
+ *
+ * `research` (P10b) is the hours between the objective and the numbers: she has the Boss's words and is finding
+ * out what delivering them actually takes, as her own tasks in the company's machinery. It sits before `okr`
+ * because no key result may be drafted until the research task exists — research precedes numbers, enforced here
+ * rather than advised in a skill. Kept in step with OrientationStage in packages/shared/src/api/chief.ts.
+ */
+export const orientationStage = hos.enum("orientation_stage", ["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
 /** One row per company with a Chief: the stage machine's state, and the ids the home page is drawn from. */
 export const chiefOrientations = hos.table("chief_orientations", {
   companyId: uuid("company_id")
@@ -1180,7 +1239,11 @@ export const chiefOrientations = hos.table("chief_orientations", {
   stage: orientationStage("stage").notNull().default("objective"),
   questionsAsked: integer("questions_asked").notNull().default(0),
   draftGoalId: uuid("draft_goal_id").references(() => goals.id, { onDelete: "set null" }),
+  /** P10b: the project her own research and drafting tasks live in, opened at the handoff so the breakdown runs under the cost guards like any other work. */
+  objectiveProjectId: uuid("objective_project_id").references(() => projects.id, { onDelete: "set null" }),
   proposalApprovalId: uuid("proposal_approval_id").references(() => approvals.id, { onDelete: "set null" }),
+  /** P10b: when she told the Boss to give her a few hours. The `research` stage's clock, and what the stepper counts from. */
+  researchStartedAt: tz("research_started_at"),
   agreedAt: tz("agreed_at"),
   completedAt: tz("completed_at"),
   updatedAt: updatedAt(),
@@ -4915,3 +4978,132 @@ export const supervisorFindings = hos.table(
   ],
 );
 
+// ---- P10b: the evidence a number rests on, and the accounts the team needs ----
+
+/**
+ * Every reading of a key result, in order.
+ *
+ * `key_results.current` is one number and says nothing about how it got there; a review needs to know whether a
+ * figure moved or was moved, and by how much since last week. `source` is kept per reading because an agent's
+ * own report and a platform's figure are not the same evidence, and a history that mixes them without saying so
+ * is worse than none.
+ */
+export const keyResultProgress = hos.table(
+  "key_result_progress",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    keyResultId: uuid("key_result_id")
+      .notNull()
+      .references(() => keyResults.id, { onDelete: "cascade" }),
+    value: numeric("value", { precision: 20, scale: 4 }).notNull(),
+    source: measurementKind("source").notNull(),
+    note: text("note").notNull().default(""),
+    recordedByKind: actorKind("recorded_by_kind"),
+    recordedById: uuid("recorded_by_id"),
+    /** No FK: the reading outlives a pruned run row, as the cost ledger's `run_id` does. */
+    runId: uuid("run_id"),
+    recordedAt: tz("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("key_result_progress_key_result_idx").on(t.keyResultId, t.recordedAt),
+    actorPair("key_result_progress_recorder_pair", t.recordedByKind, t.recordedById),
+  ],
+);
+
+/**
+ * A fact the company has established, with where it was read and when.
+ *
+ * Evidence is company knowledge rather than a run's notes: a key result that rests on a finding can be checked
+ * again by anybody, and the Boss can read what the numbers were built on. A fact that has gone out of date is
+ * never edited in place — `superseded_by_id` points at the row that replaced it, which is what makes a key
+ * result resting on it read as *stale* and puts it in the Chief's brief (plan D9).
+ *
+ * `confidence` is 1..5 and is about a *fact*, not a guess: something the company does not know belongs in
+ * `assumptions`, not here with a 1.
+ */
+export const findings = hos.table(
+  "findings",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    statement: text("statement").notNull(),
+    sourceUrl: text("source_url").notNull().default(""),
+    sourceDocumentId: uuid("source_document_id").references(() => documents.id, { onDelete: "set null" }),
+    /** What the fact is about, in a few words, so a list of findings reads without opening each one. */
+    appliesTo: text("applies_to").notNull().default(""),
+    retrievedAt: tz("retrieved_at").notNull().defaultNow(),
+    confidence: smallint("confidence").notNull(),
+    establishedByKind: actorKind("established_by_kind"),
+    establishedById: uuid("established_by_id"),
+    /** No FK: the fact outlives the run that read it. */
+    runId: uuid("run_id"),
+    supersededById: uuid("superseded_by_id").references((): AnyPgColumn => findings.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("findings_confidence_range", sql`${t.confidence} between 1 and 5`),
+    index("findings_company_created_idx").on(t.companyId, t.createdAt),
+    actorPair("findings_establisher_pair", t.establishedByKind, t.establishedById),
+  ],
+);
+
+/**
+ * Something the company is acting on without knowing it, and the task that will find out.
+ *
+ * A key result may rest on one, and that is the honest thing to do: a target built on a guess the company has
+ * named and given a test is sturdier than one built on a source it does not really have. `test_task_id` is the
+ * work that settles it; resolving it records the finding that did, so the chain from number to evidence holds.
+ */
+export const assumptions = hos.table(
+  "assumptions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    statement: text("statement").notNull(),
+    testTaskId: uuid("test_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    status: assumptionStatus("status").notNull().default("open"),
+    resolvedByFindingId: uuid("resolved_by_finding_id").references(() => findings.id, { onDelete: "set null" }),
+    raisedByKind: actorKind("raised_by_kind"),
+    raisedById: uuid("raised_by_id"),
+    createdAt: createdAt(),
+    resolvedAt: tz("resolved_at"),
+  },
+  (t) => [actorPair("assumptions_raiser_pair", t.raisedByKind, t.raisedById)],
+);
+
+/**
+ * "Connect this account for me": an agent naming an account the work needs, and why.
+ *
+ * Its own table rather than an interaction or a secret proposal (plan D7). The ask is about an *account*, not a
+ * value, and it is answered through the two doors the product already has — a connector, or a saved login on the
+ * company's browser connection — which the web renders from `origins`. No credential passes through here, in
+ * this shape or any other: `company_secret_proposals` stays the only door for a value. `connection_id` records
+ * which connection answered it, so the key result that was waiting on the account can start reading its number.
+ */
+export const accessRequests = hos.table(
+  "access_requests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    account: text("account").notNull(),
+    purpose: text("purpose").notNull(),
+    /** The sign-in pages the account is used on, so the browser door opens on the right one. */
+    origins: jsonb("origins").$type<string[]>().notNull().default([]),
+    requestedByKind: actorKind("requested_by_kind"),
+    requestedById: uuid("requested_by_id"),
+    status: accessRequestStatus("status").notNull().default("pending"),
+    connectionId: uuid("connection_id").references(() => toolConnections.id, { onDelete: "set null" }),
+    decidedByKind: actorKind("decided_by_kind"),
+    decidedById: uuid("decided_by_id"),
+    decidedAt: tz("decided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    /** One open ask per account: an agent that asks twice is asking the same question twice (as the secret proposals' index says). */
+    uniqueIndex("access_requests_open_uq").on(t.companyId, t.account).where(sql`${t.status} = 'pending'`),
+    actorPair("access_requests_requester_pair", t.requestedByKind, t.requestedById),
+    actorPair("access_requests_decider_pair", t.decidedByKind, t.decidedById),
+  ],
+);

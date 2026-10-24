@@ -7,6 +7,7 @@ describe("claims", () => {
         "api:call", "api:discover", "cases:read", "cases:write", "company:admin",
         "delegation:agents:create", "delegation:tasks:assign", "delegation:tasks:create", "dependencies:write",
         "discovery:agents:read", "discovery:goals:read", "discovery:projects:read", "discovery:tasks:read",
+        "evidence:write",
         "governance:approvals:comment", "governance:approvals:decide", "governance:approvals:read", "governance:approvals:request",
         "objectives:write", "org:propose",
         "portability:export", "routines:read", "routines:write", "secrets:metadata:read", "secrets:values:read",

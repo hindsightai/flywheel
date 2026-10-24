@@ -27,7 +27,7 @@ const chief = {
 
 describe("OrientationStage", () => {
   it("lists the seven stages in order, and nothing else", () => {
-    expect(OrientationStage.options).toEqual(["objective", "details", "okr", "team_pending", "team", "running", "complete"]);
+    expect(OrientationStage.options).toEqual(["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
     expect(OrientationStage.safeParse("agreed").success).toBe(false);
   });
 });

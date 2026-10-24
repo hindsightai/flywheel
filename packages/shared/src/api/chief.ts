@@ -9,7 +9,7 @@ import { KeyResultCreate } from "./key-results";
  * P10a: where the Chief of Staff's orientation stands. The stage lives on the server (`chief_orientations.stage`) and
  * moves only through the orientation service, so the home page and the Chief's prompt read the same progression.
  */
-export const OrientationStage = z.enum(["objective", "details", "okr", "team_pending", "team", "running", "complete"]);
+export const OrientationStage = z.enum(["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
 export type OrientationStage = z.infer<typeof OrientationStage>;
 
 /** The home page's one read: the Chief, the stage, the two boards, and the run whose words are streaming. */

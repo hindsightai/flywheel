@@ -16,13 +16,15 @@ export type ProcessStep = (typeof PROCESS_STEPS)[number];
 
 /**
  * Which step the orientation stage is on. `details` is still the objective: the Chief is asking what she needs to
- * draft. `team_pending` is already the team step: the key results are agreed and she is composing the proposal.
+ * draft, and so is `research` (P10b), where she is finding out what the objective takes and no number exists yet;
+ * it stays here until the stepper gains its own Research step. `team_pending` is already the team step: the key results are agreed and she is composing the proposal.
  * `running` and `complete` map to Go, though the home shows the Chief of Staff view by then, not this process.
  */
 export function stepForStage(stage: OrientationStage): ProcessStep {
   switch (stage) {
     case "objective":
     case "details":
+    case "research":
       return "objective";
     case "okr":
       return "keyResults";

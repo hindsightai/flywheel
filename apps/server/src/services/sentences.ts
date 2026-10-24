@@ -47,6 +47,7 @@ export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "discovery:goals:read": "see the goals",
   "discovery:projects:read": "see the projects",
   "discovery:tasks:read": "see the tasks",
+  "evidence:write": "record what the company has found out",
   "governance:approvals:comment": "comment on an approval",
   "governance:approvals:decide": "decide approvals",
   "governance:approvals:read": "see approvals",
