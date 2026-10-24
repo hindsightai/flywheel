@@ -21,11 +21,12 @@ beforeAll(async () => {
   journal.entries.push({ idx: last.idx + 1, version: last.version, when: last.when + 1000, tag: "9999_boot_probe", breakpoints: true });
   await writeFile(journalPath, JSON.stringify(journal));
   await writeFile(join(dir, "9999_boot_probe.sql"), 'CREATE TABLE "hindsight_os"."boot_probe" ("id" integer PRIMARY KEY);');
-});
+  // A fresh database runs every migration there is; under a loaded shard that is longer than the default ten seconds.
+}, 120_000);
 
 afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-  await t.close();
+  if (dir) await rm(dir, { recursive: true, force: true });
+  await t?.close();
 });
 
 describe("migrateOnBoot", () => {
