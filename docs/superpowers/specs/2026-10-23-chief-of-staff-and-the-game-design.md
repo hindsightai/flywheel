@@ -19,24 +19,24 @@ The fix is a frame, not a set of screens. The person is **the Boss**. Their sing
 
 The wizard shrinks to two screens: the company name, and the harness. Finish opens the Chief of Staff conversation, which is the company's home until the first team is working. The script, with the Boss's replies as quick-reply chips plus a free-text box at every turn:
 
-1. **Hello.** "Hey Boss, I'm your new Chief of Staff. I'm excited to get started and learn what you want this company to achieve. Give me five minutes and we'll have a team and a number to aim at." (One line of what happens next, every turn.)
-2. **What are we building first?** Three cards: *Social Media Team* — raise your profile, establish authority, get a better job or more sales; *Video Production Team* — a YouTube, TikTok or Instagram channel with production automated end to end; *Something else* — a free-text description the Chief of Staff turns into a custom team. A fourth chip, "I've done this before", skips the Manager scope limits (see Levels).
-3. **Tell me about it.** One open question specific to the template: for Video Production, "What's the channel about, and who is it for?" The answer becomes the company description. No other company metadata is asked for.
-4. **Here's the number.** The Chief of Staff drafts the objective and up to three key results from the template and the answer, and shows them as an editable card (see OKRs). The Boss edits inline or says "looks right".
-5. **Here's the team.** One org proposal card (see Proposals): the roles, each with a one-line mission that names the key result it feeds, the budget, and the lead. Approve, adjust (remove a role, rename, change a mission), or ask a question. One approval, not one per hire.
+1. **Hello.** The first words are always exactly: "Hi, Boss. I'm your chief of staff. You can call me Chief." Then: "I'm excited to get started and learn about the company and the objectives you want to achieve." She calls the person Boss, always; there is no step that asks what to call them. (One line of what happens next, every turn.)
+2. **Tell me about the company.** One open question: "What is the company, and what would make the next six months a success?" Three hint chips (a YouTube channel, my profile on LinkedIn, inbound leads for my business) fill the box with an example answer the Boss can edit; the box is always free text. The answer becomes the company description. No other company metadata is asked for. The "I've done this before" chip lives here and skips the Manager scope limits (see Levels).
+3. **Here's the number.** The Chief of Staff drafts the objective and up to three key results from the answer, and shows them as an editable board (see OKRs): the objective has no digits, every key result has a digit, and every key result's owner reads "the team you approve" because nobody owns a number yet. The Boss edits inline, halves the targets with one button, or says "that's right". Nothing about the team is shown or asked for before this is agreed. The order is the point: you align on the objective and key results, and then you figure out the team you need to deliver them.
+4. **Here's the team to deliver it.** Only after the OKR is agreed does the Chief of Staff recognise which template the objective fits (Video Production, Social Media, or a custom team; see Templates) and put one proposal board on the desk: the roles, each with a mission that names the key result it owns and the target, the lead, and the budget. The owner slots on the OKR board fill in as the proposal lands. Approve them all, bench one and she re-plans, or decline with a reason she remembers. One approval, not one per hire.
+5. **Charters go out.** Each hire's charter is their mission from the proposal plus the agreed key result, not a template paragraph. The Boss reads the same words on the proposal and in the agent's charter.
 6. **Go.** "Approved. I'm briefing the team now. The first thing you'll see is the Channel Analyst's niche map, in about an hour. I'll check in here when there's something worth your time, and I'll send a scoreboard every Monday." The conversation stays as the home; the scoreboard card appears above it once the team is live.
 
 Timing rule: every wait has a sentence and an estimate. "Reading your answer, about a minute" is better than a dot in the sidebar.
 
 ## Templates
 
-A template is a team, its roles with charters written for that domain, and a starter OKR. Three ship. The roles are media and marketing roles, not a software org chart.
+A template is a team, its roles with charters written for that domain, and a starter OKR shape. Three ship. The Boss never picks a template; the Chief of Staff recognises which one the agreed objective fits and proposes that team, adapting the role missions to the agreed key results. The roles are media and marketing roles, not a software org chart.
 
 **Video Production Team** — Lead: Showrunner. Roles: Channel Analyst (studies what is winning in the niche and adjacent niches, which formats travel, where the gaps are; owns the topic pipeline), Writer (hooks, scripts, structure for retention), Thumbnail & Title Lead (packaging: thumbnails and titles tested against what the niche actually clicks), Editor/Producer (cuts, captions, publishing cadence). Starter objective: *Become the channel [niche] viewers come back to.* Key results: subscribers 0 → N by date; average view duration ≥ X% of video length; one published video per week for 12 weeks.
 
 **Social Media Team** — Lead: Head of Audience. Roles: Voice & Positioning Writer, Platform Analyst (what the audience is responding to on each platform), Community Manager (replies, DMs, follow-ups within a day), Scheduler/Publisher. Starter objective: *Be the person people in [field] recognise and recommend.* Key results: followers on the primary platform A → B by date; weekly inbound conversations (DMs, replies, intros) ≥ N; posts per week ≥ 5 for 8 weeks.
 
-**Something else** — the Chief of Staff drafts roles and an OKR from the description, using the same shape, and marks the proposal "custom" so the Boss knows it was invented, not pulled from a template.
+**Something else** — when the agreed objective fits neither team, the Chief of Staff drafts roles against the agreed key results, using the same shape, and marks the proposal "custom" so the Boss knows it was invented, not pulled from a template.
 
 Every template role carries: a title, a one-paragraph charter in the domain's words, the key result it typically owns, and the tools it needs (browser, a platform connection). Templates live in the repository as data, versioned, so new ones can be added without code.
 
@@ -100,7 +100,7 @@ The task system, runs, the inbox mechanics, approvals and decisions, budgets, en
 ## Open questions for the Boss
 
 1. Does the Chief of Staff replace the CEO entirely, or does a company at Director level hire a CEO under the Chief of Staff? (Spec assumes: replaces.)
-2. Should a template's starter OKR be editable before the team is proposed, or is "edit the proposal" enough? (Spec assumes: the OKR card is step 4, before the team.)
+2. Resolved by the Boss: the OKR is agreed before any team is shown (step 3), and the team is derived from it (step 4). Templates are the Chief of Staff's library, not a menu.
 3. What is the Manager budget by default, in dollars per month? (Spec leaves it to the cloud plan; open source defaults to no limit with the Chief of Staff reporting spend.)
 4. Is the weekly review on Monday fixed, or a setting? (Spec assumes: setting, default Monday 8 am in the Boss's timezone.)
 
