@@ -200,6 +200,8 @@ export const queryKeys = {
   companyPlugin: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "one", pluginKey] as const,
   pluginDashboard: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "dashboard", pluginKey] as const,
   pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
+  /** P10a: the Chief of Staff's state for the home page. Under the company, so every company-wide invalidation (a decision, a hire) refreshes it too. */
+  chief: (companyId: string) => ["company", companyId, "chief"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

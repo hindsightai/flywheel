@@ -1133,6 +1133,12 @@
     "postAt": "Goes out {at}",
     "postNow": "Goes out as soon as you approve",
     "overrideAmounts": "Limit ${limit} · spent ${observed}",
+  "orgProposal": {
+   "budget": "{amount}/month",
+   "noBudget": "No budget set",
+   "lead": "Lead",
+   "ownsKeyResult": "Owns a key result"
+  },
     "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",
     "empty": "Nothing is waiting for a decision",

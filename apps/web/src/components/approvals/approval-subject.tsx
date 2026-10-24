@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
 import { Badge, Card } from "@hindsight-os/ui";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 
@@ -143,6 +143,34 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
         <Card className="flex flex-col gap-1 p-[17px]">
           <p className="text-[13px] font-semibold text-foreground">{subject.scopeName}</p>
           <p className="text-[13px] text-foreground">{t("overrideAmounts", { limit: (subject.limitCents / 100).toFixed(2), observed: (subject.observedCents / 100).toFixed(2) })}</p>
+        </Card>
+      ) : null}
+
+      {/*
+        P10a: the Chief's team proposal as the team. The objective is the headline, the budget is one line, and each
+        hire is a row: who, with what title, the lead marked, the mission, and whether it owns a key result. The
+        metric's name is not on the subject — the OKR board is the one place it is written — so the row says only that
+        it owns one rather than inventing a second copy.
+      */}
+      {subject.kind === "org_proposal" ? (
+        <Card className="flex flex-col gap-3 p-[17px]">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-[13px] font-semibold text-foreground">{subject.objective}</h3>
+            <p className="text-[12px] text-muted-foreground">{subject.budgetCents > 0 ? t("orgProposal.budget", { amount: formatMoney(subject.budgetCents) }) : t("orgProposal.noBudget")}</p>
+          </div>
+          <ul className="flex flex-col divide-y divide-border/40">
+            {subject.hires.map((hire) => (
+              <li key={`${hire.name}-${hire.title}`} data-testid="org-proposal-hire" className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-semibold text-foreground">{hire.name}</span>
+                  <span className="text-[12px] text-muted-foreground">{hire.title}</span>
+                  {hire.lead ? <Badge variant="info">{t("orgProposal.lead")}</Badge> : null}
+                </div>
+                <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
+                {hire.ownsKeyResultId ? <p className="text-[12px] text-muted-foreground">{t("orgProposal.ownsKeyResult")}</p> : null}
+              </li>
+            ))}
+          </ul>
         </Card>
       ) : null}
 
