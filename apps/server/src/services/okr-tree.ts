@@ -3,6 +3,7 @@ import { GoalCreate, ObjectiveDecision, slugify, type Actor, type KeyResultCreat
 import { NotFoundError, ValidationError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { deleteGoals, findGoal, findGoalBySlug, listSubtreeGoals } from "../repos/goals";
+import { updateProject } from "../repos/projects";
 import type { EvidenceService } from "./evidence";
 import type { GoalService } from "./goals";
 import type { KeyResultService } from "./key-results";
@@ -183,6 +184,9 @@ export function createOkrTreeService(deps: OkrTreeServiceDeps) {
         }
       }
 
+      // The project her research ran in belongs to the objective it was research for; until the root exists there is
+      // nothing to point it at, so the handoff leaves it null and the first tree joins the two.
+      if (orientation.objectiveProjectId) await updateProject(tx, companyId, orientation.objectiveProjectId, { goalId: rootId });
       await deps.orientation.onDraft(companyId, rootId, tx);
       return rootId;
     },

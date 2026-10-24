@@ -466,3 +466,15 @@ describe("the desk is the Chief's alone", () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findingIds))).status).toBe(401);
   });
 });
+
+describe("the objective's project and the objective", () => {
+  it("the first tree joins the project her research ran in to the objective, so the goal page finds the work", async () => {
+    const { company, chief, token, project } = await aChiefAtResearch(ctx);
+    const findings = await recordVideoFindings(ctx, company.id, chief.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findings.map((f) => f.id)), asAgent(token));
+    expect(res.status).toBe(201);
+    const root = ((await res.json()) as { goal: { id: string } }).goal;
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/projects/${project.id}`)).json()) as { goalId: string | null };
+    expect(after.goalId).toBe(root.id);
+  });
+});
