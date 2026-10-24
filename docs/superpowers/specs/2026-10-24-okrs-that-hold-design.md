@@ -1,6 +1,6 @@
 # OKRs that hold — design spec (P10b)
 
-**Status: draft for the Boss's review, 2026-10-24.** Written after three live walks of the P10a orientation showed the Chief producing plausible numbers with no provenance, and after the Boss's direction: keep OKRs because people know and trust the vocabulary, but paper over the framework's real-world failures with a hierarchy, research before numbers, and a skill that encodes the procedure. Nothing here is built.
+**Status: approved by the Boss 2026-10-24; plan next.** Written after three live walks of the P10a orientation showed the Chief producing plausible numbers with no provenance, and after the Boss's direction: keep OKRs because people know and trust the vocabulary, but paper over the framework's real-world failures with a hierarchy, research before numbers, and a skill that encodes the procedure. Nothing here is built.
 
 ## Why
 
