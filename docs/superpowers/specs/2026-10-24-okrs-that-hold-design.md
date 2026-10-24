@@ -65,6 +65,25 @@ Team follows from the leaves: a Showrunner owns O1.2's cadence, a Channel Analys
 
 The orientation ends sooner. Objective in the Boss's words, with the Chief's take-clarify-scope-push-back move; discovery of where the Boss stands; then the Chief says the honest thing: "That's your objective. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it." The decomposition is her first job, done as research tasks whose findings she records. She comes back with the tree, each key result carrying its basis, as a proposal the Boss edits in words, and the team proposal follows from the leaves. The Boss sees the findings before the numbers.
 
+## She starts the machine, not a monologue
+
+The decomposition is not one long run in the conversation. At the handoff the Chief uses the company's own machinery, the same one every agent lives in:
+
+1. She creates a project for the objective (key from the Boss's words, the objective as its goal) and assigns herself its first tasks: "Find out what it takes to <objective>" (deliverable: findings), "Draft the objective tree with key results" (deliverable: the tree, each key result with its basis), "Propose the team" (deliverable: the org proposal). Each assignment wakes her through the normal `assigned` wake, so the work is runs on tasks, with transcripts, costs and the supervisor's eye on them like any other work, and the cost guards apply.
+2. She reports back in the conversation when a deliverable lands, in her voice, with the findings before the numbers. The conversation stays the Boss's surface; the tasks are how the work is done.
+3. When the Boss approves the team, she creates each hire's first project against the key result they own, with the first tasks, so the team starts the same hour and nobody idles until a timer. This replaces the idle-team gap found on the first walk.
+4. From then on the loop is the ordinary one: tasks move key results; the refresh routine re-checks findings; her hourly look reads the tree and raises only what needs the Boss.
+
+## Access is part of discovery
+
+Nothing gets measured or executed without the accounts. The Chief establishes, during discovery, which accounts the team will need and asks the Boss for them before the tree is final, because the measurement of every key result names the connection it reads from:
+
+- For a channel: YouTube Studio for analytics (watch hours, subscribers, retention) and for uploads; the affiliate programme's dashboard; a sponsor inbox.
+- For a profile: the platform itself (LinkedIn, X) for reach and inbound; the calendar or inbox where conversations land.
+- For a business: the CRM or inbox where leads land; the analytics behind the site.
+
+She asks in the conversation, in one message, with the reason for each ("the analyst reads watch hours from Studio; without it the gate is unmeasured"), and the conversation offers the two doors the product already has: connect the account as a connector (Composio or Arcade, through the Connectors page) or sign in to it once in the hosted browser as a saved login the team's browsers reuse. She records what is connected as a finding ("YouTube Studio connected as `youtube`, read and upload") and marks any key result whose measurement has no connection as *unmeasured* on the board, so an unconnected account is visible, not silent. She never asks for a credential in the conversation itself; `request_credential` and the Connectors page are the only doors. A hire whose charter needs an account the Boss has not connected is told so in its first task, and asks the Chief rather than the Boss.
+
 Everything the Chief does later is the same loop: progress updates lagging key results; a research routine refreshes findings; a changed finding flags the key results it supports; a leading key result on track while its lagging parent is not means the model is wrong, and that is what she tells the Boss.
 
 ## The skill
@@ -77,6 +96,7 @@ Everything the Chief does later is the same loop: progress updates lagging key r
 - `key_results` gain `kind` (gate | leading | lagging | outcome), `basis_kind` (finding | assumption | boss), `basis_id` (nullable; the Boss's words go in `basis_note`), `measurement` (platform | agent_report | boss, with a cadence), `progress` history (value, at, source).
 - New `findings` (id, company, statement, source_url, source_document_id, retrieved_at, established_by_run_id, confidence, applies_to, superseded_by) and `assumptions` (id, company, statement, test_task_id, status open | confirmed | refuted, resolved_by_finding_id).
 - `projects.key_result_id` (nullable) beside `goal_id`.
+- `key_results.measurement` names a connection (`connection_id`, nullable) beside the source kind; a null connection on a platform-measured key result renders as *unmeasured*.
 - Company tools for the Chief and researchers: `record_finding`, `record_assumption`, `resolve_assumption`, `draft_okr_tree` (replaces `draft_okr`: a tree of objectives with key results on leaves, each with kind and basis; the server refuses a key result without a basis), `propose_team` reads the leaves.
 - A `refresh-findings` routine per company, weekly by default.
 
@@ -94,6 +114,6 @@ The P10a orientation mechanics (the conversation, the stage machine, the team pr
 
 1. The skill, with the worked examples, and the Chief's charter pointing at it.
 2. Findings and assumptions: tables, tools, the research task deliverable.
-3. Key result kind, basis and measurement; `draft_okr_tree`; the tree board in the conversation; the orientation ending at objective and discovery with the decomposition as her first job.
+3. Key result kind, basis and measurement; `draft_okr_tree`; the tree board in the conversation; the orientation ending at objective and discovery; the Chief's self-assigned project and tasks at the handoff; the access ask with the connector and browser sign-in doors in the conversation.
 4. Projects targeting key results; the refresh routine; flagging on changed findings.
 5. Then the scoreboard, reading the tree.
