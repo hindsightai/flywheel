@@ -239,7 +239,17 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     // P10b: a hire owns a number, and the numbers are on the tree's leaves rather than on the root objective, so the
     // key results of the whole agreed tree are what a proposal may name — not the root's own (it has none).
     const keyResultIds = new Set((await treeKeyResults(p.companyId, orientation.draftGoalId)).map((kr) => kr.id));
-    const fields = body.hires.flatMap((hire, index) => (hire.ownsKeyResultId && !keyResultIds.has(hire.ownsKeyResultId) ? [{ path: `hires.${index}.ownsKeyResultId`, message: "Not a key result of the agreed objective" }] : []));
+    // One owner who can move it: a number owned twice has nobody answering for it, and approval would open two
+    // projects against the one key result. The doctrine says one, so the proposal is where that is held.
+    const claimed = new Set<string>();
+    const fields = body.hires.flatMap((hire, index) => {
+      const path = `hires.${index}.ownsKeyResultId`;
+      if (!hire.ownsKeyResultId) return [];
+      if (!keyResultIds.has(hire.ownsKeyResultId)) return [{ path, message: "Not a key result of the agreed objective" }];
+      if (claimed.has(hire.ownsKeyResultId)) return [{ path, message: "Another hire on this proposal already owns that key result" }];
+      claimed.add(hire.ownsKeyResultId);
+      return [];
+    });
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 
     const requestedBy: Actor = { kind: "agent", id: chief.id };

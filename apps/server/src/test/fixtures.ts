@@ -670,22 +670,23 @@ export type OwnableKeyResult = Pick<KeyResult, "id" | "metric" | "target" | "uni
 /**
  * The four `video_production` roles as hires, each owning one key result: the one its template hint names where the
  * tree has it, else the next number nobody has taken. One owner per number, which is the rule the product is about
- * — and with more roles than numbers the first one is owned twice rather than a role left with nothing.
+ * and which `propose_team` now refuses to break: with more roles than numbers the extra role owns nothing, and the
+ * Chief gives it its first work in conversation.
  */
 export function defaultTeamHires(keyResults: readonly OwnableKeyResult[]): OrgProposalHireInput[] {
   if (keyResults.length === 0) throw new Error("defaultTeamHires: the tree has no key results to own");
   const unclaimed = [...keyResults];
-  return TEAM_TEMPLATES.video_production.roles.map((role, index) => {
+  return TEAM_TEMPLATES.video_production.roles.map((role) => {
     const hinted = unclaimed.findIndex((kr) => kr.metric === role.ownsHint);
-    const owned = unclaimed.splice(hinted >= 0 ? hinted : 0, 1)[0] ?? keyResults[index % keyResults.length]!;
+    const owned = unclaimed.splice(hinted >= 0 ? hinted : 0, 1)[0] ?? null;
     return {
       name: role.title,
       title: role.title,
       templateKey: "video_production",
       roleKey: role.key,
       lead: role.lead === true,
-      mission: `Own ${owned.metric}: ${owned.target} ${owned.unit} by ${owned.dueDate}.`,
-      ownsKeyResultId: owned.id,
+      mission: owned ? `Own ${owned.metric}: ${owned.target} ${owned.unit} by ${owned.dueDate}.` : `${role.title}: the Chief says what this role owns.`,
+      ownsKeyResultId: owned?.id ?? null,
     };
   });
 }

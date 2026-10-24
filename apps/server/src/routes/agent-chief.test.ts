@@ -478,3 +478,18 @@ describe("the objective's project and the objective", () => {
     expect(after.goalId).toBe(root.id);
   });
 });
+
+describe("one owner per number", () => {
+  it("refuses a proposal where two hires own the same key result, naming the second", async () => {
+    const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+    const first = keyResults[0]!;
+    const hires = [
+      { name: "Ada Vance", title: "Showrunner", lead: true, mission: `Own ${first.metric}.`, ownsKeyResultId: first.id },
+      { name: "Bo Ferrer", title: "Channel Analyst", mission: `Own ${first.metric} too.`, ownsKeyResultId: first.id },
+    ];
+    const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { hires }, asAgent(token));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { details: { fields: [{ path: "hires.1.ownsKeyResultId" }] } } });
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals`)).json()) as { items: unknown[] }).items).toHaveLength(0);
+  });
+});
