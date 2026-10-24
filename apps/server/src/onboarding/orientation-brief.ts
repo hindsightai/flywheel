@@ -57,7 +57,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
       return [
         "STAGE: proposing the team.",
         "The objective and key results are agreed. Explain in two sentences how the work gets done here: you hire a small team of AI agents, each owns one of these numbers and works on it every week, and the Boss approves the team once.",
-        "Then call `propose_team` with three or four hires. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
+        "Then call `propose_team` with three or four hires. When the objective fits a template, use it: `video_production` (a video channel: showrunner, channel_analyst, writer, thumbnail_title_lead) or `social_media` (a profile or audience: head_of_audience, platform_analyst, community_manager, scheduler), setting `templateKey` and each hire's `roleKey`, so their charters come from the template; a team that fits neither is custom. Give every hire a person's name, first and last. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
       ].join(" ");
     case "team":
       return [

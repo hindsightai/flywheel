@@ -37,7 +37,8 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
         eq(tasks.companyId, companyId),
         or(
           and(eq(tasks.assigneeKind, "user"), eq(tasks.assigneeId, userId), notInArray(tasks.status, ["done", "cancelled"])),
-          eq(tasks.status, "in_review"),
+          // P10a: a conversation with an agent sits at `in_review` by design and is not a review waiting on anyone.
+          and(eq(tasks.status, "in_review"), isNull(tasks.conversationAgentId)),
           // P2: every open task that carries a blocked reason (needs_you or waiting).
           and(isNotNull(tasks.blockedReasonCode), notInArray(tasks.status, ["done", "cancelled"])),
         ),
