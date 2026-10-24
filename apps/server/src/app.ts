@@ -53,8 +53,8 @@ import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
 import { goalRoutes } from "./routes/goals";
-import { keyResultRoutes } from "./routes/key-results";
 import { harnessRoutes } from "./routes/harnesses";
+import { keyResultRoutes } from "./routes/key-results";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
@@ -136,12 +136,13 @@ import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./s
 import { createDocumentService } from "./services/documents";
 import { createEnvironmentService } from "./services/environments";
 import { createGoalService } from "./services/goals";
-import { createKeyResultService } from "./services/key-results";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
 import { createInteractionService } from "./services/interactions";
+import { createKeyResultService } from "./services/key-results";
 import { createMemoryService } from "./services/memory";
 import { createOnboardingService } from "./services/onboarding";
+import { createOrientationService } from "./services/orientation";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
@@ -333,6 +334,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const goals = createGoalService({ db: deps.db, log: deps.log, memory });
   // P10a: the three numbers under an objective, owned by an agent or a person.
   const keyResults = createKeyResultService({ db: deps.db });
+  // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
+  const orientation = createOrientationService({ db: deps.db, goals, keyResults, approvals, runs, agents });
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
@@ -626,7 +629,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, orientation, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

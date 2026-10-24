@@ -25,6 +25,7 @@ import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import type { OrientationService } from "../services/orientation";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -73,6 +74,8 @@ export interface ExecutorDeps {
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
   skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
+  /** P10a: the Chief of Staff's staged brief (Task 4 renders it); absent for every company without a Chief and in older tests. */
+  orientation?: Pick<OrientationService, "forPrompt"> | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
