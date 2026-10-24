@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** draft for the Boss's approval, 2026-10-23. Nothing here is built.
+**Status:** reviewed twice against the code, 2026-10-23; awaiting the Boss's approval. Nothing here is built.
 
 **Spec:** `docs/superpowers/specs/2026-10-23-chief-of-staff-and-the-game-design.md`. This plan is items 1 and 2 of the spec's "Order of work", plus the part of item 3 the orientation cannot do without (key results as real rows, with owners). Progress history, the scoreboard and the weekly review are **P10b**; levels are **P10c**; the voice setting and the dashboard card are **P10d**. Each gets its own plan once this one is walked.
 
@@ -105,7 +105,7 @@ Expected: FAIL (property `chief_of_staff` does not exist).
 
 - [ ] **Step 3: Add the role and preset**
 
-`roles.ts`: append `"chief_of_staff"` to `AGENT_ROLES`; `AGENT_ROLE_NAMES.chief_of_staff = "Chief"`; `AGENT_ROLE_TITLES.chief_of_staff = "Chief of Staff"`; `AGENT_ROLE_HEARTBEATS.chief_of_staff = { intervalSec: 900, skipTimerWhenNoActionableWork: false }`; `AGENT_ROLE_CAPABILITIES.chief_of_staff = { webAccess: false }`; `AGENT_ROLE_CHARTERS.chief_of_staff` is built with the file's `charter(role, owns)` helper (so it carries `# Chief of Staff` and `## How you work`, which `roles.test.ts:8-12` requires of every charter) with owns = ["the objectives the Boss sets", "the team that owns the numbers", "supervision of the company"]. Task 6 overrides it with the rendered asset at hire time. Update `roles.test.ts:5`, which asserts the exact `AGENT_ROLES` array.
+`roles.ts`: append `"chief_of_staff"` to `AGENT_ROLES`; `AGENT_ROLE_NAMES.chief_of_staff = "Chief"`; `AGENT_ROLE_TITLES.chief_of_staff = "Chief of Staff"`; `AGENT_ROLE_HEARTBEATS.chief_of_staff = { intervalSec: 900, skipTimerWhenNoActionableWork: false }`; `AGENT_ROLE_CAPABILITIES.chief_of_staff = { webAccess: false }`; `AGENT_ROLE_CHARTERS.chief_of_staff` is built with the file's `charter(role, owns)` helper (so it carries `# Chief of Staff` and `## How you work`, which `roles.test.ts:8-12` requires of every charter) with owns = ["the objectives the Boss sets", "the team that owns the numbers", "supervision of the company"]. Task 6 overrides it with the rendered asset at hire time. Update `roles.test.ts:5`, which asserts the exact `AGENT_ROLES` array and says "thirteen presets" in its title.
 
 `apps/server/src/services/trust.ts:85` keys low-trust handling on the preset: `if (next.preset === "standard" || next.preset === "supervisor") next.boundary = null;` — add `chief_of_staff` or the Chief gets a low-trust boundary.
 
@@ -207,7 +207,7 @@ export const KeyResult = z
     unit: KeyResultUnit,
     current: z.number(),
     target: z.number().positive(),
-    dueDate: z.string().date(),
+    dueDate: z.iso.date(),
     owner: Actor.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -313,7 +313,7 @@ Transitions to assert, each its own `it`:
 - Create: `apps/server/src/onboarding/orientation-brief.ts`
 - Modify: `apps/server/src/onboarding/assets.ts` (load the two files; `renderChiefCharter({ companyName })`, `renderChiefGreeting()`)
 - Modify: `apps/server/src/runtime/prompt.ts` (`PromptInput.orientation?: { stage, questionsAsked, draft, proposal, recentEdits }`; render `## Orientation` right after `## Why you were woken`)
-- Modify: `apps/server/src/runtime/executor.ts` `buildContext()` (:238-338): when `agent.role === "chief_of_staff"` and an orientation row exists and is not `complete`, attach `orientation`; the thread slice at `:328` becomes `thread.slice(orientation ? -12 : -30)`. In `finalize()`, when `task.conversationAgentId` is set and `effects.comments === 0` and the run has final `assistant` text, insert that text as a comment by the agent (D9) and count it as an effect.
+- Modify: `apps/server/src/runtime/executor.ts` `buildContext()` (:238-338): when `agent.role === "chief_of_staff"` and an orientation row exists and is not `complete`, attach `orientation`; the thread slice at `:328` becomes `thread.slice(orientation ? -12 : -30)`. In `finalize()` (`:342`), when `task.conversationAgentId` is set, `result.failureCode === null`, `result.summary?.trim()` is non-empty and the run posted no comment, insert `result.summary` as a comment by the agent (D9) **before** `countEffects` at `:351` so it counts as an effect. (`result.summary` is the adapter's last assistant text; the fake adapter answers "Done.", so a failed or scripted run must not land as a Chief line, hence the guards.)
 - Test: `apps/server/src/onboarding/orientation-brief.test.ts`, `apps/server/src/runtime/prompt.test.ts`, `apps/server/src/onboarding/assets.test.ts`
 
 - [ ] **Step 1: The charter asset.** `chief-charter.md`:
@@ -414,10 +414,10 @@ it("composes a charter from the role, the objective and the mission, in that ord
 ### Task 6: onboarding hires the Chief and opens the conversation
 
 **Files:**
-- Modify: `packages/shared/src/api/onboarding.ts` (`OnboardingRequest.ceoName` removed; `OnboardingResult = { changed, chief: Agent, conversationTaskId: Id }`; keep `ceo/goal/project/task` as `.optional()` for one release so an old web build still parses a repeat)
+- Modify: `packages/shared/src/api/onboarding.ts` (`OnboardingRequest.ceoName` removed; `OnboardingResult = { changed, chief: AgentHired, conversationTaskId: Id }` (the 201 carries the Chief's standing API key, as today's `ceo` did, so a test or a CLI can speak as her; `apiKey` is optional on the idempotent 200); keep `ceo/goal/project/task` as `.optional()` for one release so an old web build still parses a repeat)
 - Modify: `apps/server/src/services/onboarding.ts` (whole `finish`)
 - Modify: `apps/server/src/app.ts:519-525` (`afterHireRef`: `if (agent.role !== "supervisor" && agent.role !== "chief_of_staff") return;`)
-- Modify: `apps/server/src/services/agents.ts` `hireWithin` :220 — when `input.role === "chief_of_staff"` and no permissions are given, default `permissions.preset = "chief_of_staff"` (the supervisor role must already do the equivalent; mirror it)
+- Modify: `apps/server/src/services/agents.ts` `hireWithin` (the preset default at :261) — when `input.role === "chief_of_staff"` and no permissions are given, default `permissions.preset = "chief_of_staff"` (the supervisor role must already do the equivalent; mirror it)
 - Modify: `apps/server/src/services/tasks.ts` `createWithin` :347 — the `silentAssign` option (D1)
 - Modify: `apps/server/src/services/conversations.ts` `board()` :130-141 — talk to the company's `chief_of_staff` when there is one, else the CEO as today
 - Test: `apps/server/src/services/onboarding.test.ts` (rewrite), `apps/web/src/test/fixtures.ts:609 onboardingResult()`
@@ -434,8 +434,9 @@ it("hires a Chief of Staff, opens her conversation, posts the greeting, and crea
   const agents = await ctx.request("GET", `/api/v1/companies/${company.id}/agents`);
   expect(agents.body.items.map((a: { role: string }) => a.role)).toEqual(["chief_of_staff"]);
   const thread = await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${res.body.conversationTaskId}/thread`);
-  expect(thread.body.items[0].body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
-  expect(thread.body.items.filter((i: { type: string }) => i.type === "comment")).toHaveLength(3); // the thread also carries the `created` activity row
+  const comments = thread.body.items.filter((i: { type: string }) => i.type === "comment"); // the thread also carries the `created` activity row
+  expect(comments[0].comment.body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
+  expect(comments).toHaveLength(3);
   expect((await ctx.request("GET", `/api/v1/companies/${company.id}/goals`)).body.items).toHaveLength(0);
   expect(await wakesFor(ctx, company.id, res.body.chief.id)).toHaveLength(0); // the Boss speaks first (D1)
   expect(res.body.chief.heartbeat.intervalSec).toBe(0); // no timer during orientation (D11)
@@ -481,7 +482,7 @@ z.object({
 })
 ```
 
-- [ ] **Step 1: Failing route tests** (agent principal via `asAgent(chief.apiKey)` from fixtures; add to `apps/server/src/test/fixtures.ts`: `aChiefCompany(ctx)` runs onboarding with the fake harness and returns `{ company, chief, conversationTaskId }` with the chief's api key read from the onboarding response; `aChiefCompanyWithAgreedOkr(ctx)` adds a `draft_okr` and an agree through the chief's key; `proposeDefaultTeam(ctx, chief, draft)` posts the video template's four hires):
+- [ ] **Step 1: Failing route tests** (agent principal via `asAgent(chief.apiKey)` from fixtures; add to `apps/server/src/test/fixtures.ts`: `aChiefCompany(ctx)` runs onboarding with the fake harness and returns `{ company, chief, conversationTaskId }` with the chief's api key read from the 201 onboarding response (`chief.apiKey`); `aChiefCompanyWithAgreedOkr(ctx)` adds a `draft_okr` and an agree through the chief's key; `proposeDefaultTeam(ctx, chief, draft)` posts the video template's four hires):
 
 ```ts
 it("draft_okr writes a draft goal with key results and moves the orientation to okr", async () => {
@@ -521,7 +522,7 @@ it("a non-chief agent is refused with 403 even with the claim", …); // role ch
 
 - [ ] **Step 1: Failing tests** — the catalog list test gains `"draft_okr", "mark_okr_agreed", "propose_team"` in order; labels test expects `describeToolCall("mcp__hindsight_os__hos_draft_okr").label === "Put an objective and key results on the desk"`, `"Marked the objective agreed"`, `"Proposed a team"`.
 
-- [ ] **Step 2: Implement.** `draft_okr` (claim `objectives:write`, sideEffect `write`, input `{ objective: z.string(), keyResults: z.array(z.object({ metric, unit, current, target, dueDate })).min(1).max(3) }`, calls `POST /api/v1/agents/me/okr-drafts`); `mark_okr_agreed` (no input); `propose_team` (claim `org:propose`, input = `OrgProposalRequest`'s raw shape). Descriptions say when to use them, in the Chief's terms ("Only after the Boss has agreed the objective").
+- [ ] **Step 2: Implement.** `draft_okr` (claim `objectives:write`, sideEffect `write`, input `{ objective: z.string(), keyResults: z.array(z.object({ metric, unit, current, target, dueDate })).min(2).max(3) }` (same bounds as the route, so the model never gets a 400 the tool schema allowed), calls `POST /api/v1/agents/me/okr-drafts`); `mark_okr_agreed` (no input); `propose_team` (claim `org:propose`, input = `OrgProposalRequest`'s raw shape). Descriptions say when to use them, in the Chief's terms ("Only after the Boss has agreed the objective").
 
 - [ ] **Step 3: Run** `cd packages/agent-mcp && npx vitest run` and `cd packages/shared && npx vitest run`. **Commit** — `feat(agent-mcp): draft_okr, mark_okr_agreed, propose_team`
 
