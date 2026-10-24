@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Inter, JetBrains_Mono, Nunito } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { NextIntlClientProvider, hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -13,9 +13,6 @@ import "../globals.css";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono", display: "swap" });
-// P10a-ui: the game screen's faces. Loaded here with the others so the home never flashes a fallback.
-const gameDisplay = Bricolage_Grotesque({ subsets: ["latin"], weight: ["600", "800"], variable: "--font-game-display", display: "swap" });
-const gameBody = Nunito({ subsets: ["latin"], weight: ["500", "700", "800"], variable: "--font-game-body", display: "swap" });
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -33,7 +30,7 @@ export default async function LocaleLayout({ children, params }: { children: Rea
   setRequestLocale(locale);
 
   return (
-    <html lang={locale} className={`${inter.variable} ${mono.variable} ${gameDisplay.variable} ${gameBody.variable}`} suppressHydrationWarning>
+    <html lang={locale} className={`${inter.variable} ${mono.variable}`} suppressHydrationWarning>
       <body className="bg-background text-foreground">
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <QueryProvider>

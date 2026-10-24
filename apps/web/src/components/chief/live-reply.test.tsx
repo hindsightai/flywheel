@@ -6,24 +6,31 @@ jest.mock("@/lib/run-stream", () => ({ useRunStream: jest.fn() }));
 const useRunStream = jest.requireMock("@/lib/run-stream").useRunStream as jest.Mock;
 
 describe("LiveReply", () => {
-  it("subscribes to the Chief's run and shows the typing line before any words arrive", () => {
+  it("subscribes to the Chief's run and is her line with the caret; the eyebrow says she is speaking until a word arrives", () => {
     useRunStream.mockReturnValue({ events: [], transport: "sse" });
     render(<LiveReply companyId={ids.company} runId={ids.run1} chiefName="Chief" />);
     expect(useRunStream).toHaveBeenCalledWith(ids.company, ids.run1, { active: true });
-    expect(screen.getByText("Chief is typing…")).toBeInTheDocument();
-    expect(screen.getByTestId("live-reply").querySelector("p + div")).toBeNull();
+    const line = screen.getByTestId("live-reply");
+    expect(line).toHaveClass("line", "speaking");
+    expect(line).toHaveAttribute("aria-label", "Chief");
+    expect(line.querySelector(".who")).toHaveTextContent("Chief");
+    expect(screen.getByText("Chief is speaking…")).toHaveClass("eyebrow");
+    expect(line.querySelector(".say")).toBeNull();
+    expect(line.querySelector(".cursor")).toBeInTheDocument();
   });
 
-  it("shows the assistant frames, in order, as her words so far", () => {
+  it("shows the assistant frames, in order, as her words so far, with the caret and without the eyebrow", () => {
     useRunStream.mockReturnValue({
       events: [runEvent({ seq: 1, data: { text: "Good question." } }), runEvent({ id: ids.event2, seq: 2, kind: "tool_use", data: { tool: "draft_okr" } }), runEvent({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4ff2", seq: 3, data: { text: "Here is a first draft." } })],
       transport: "sse",
     });
     render(<LiveReply companyId={ids.company} runId={ids.run1} chiefName="Chief" />);
-    const reply = screen.getByTestId("live-reply");
-    expect(reply).toHaveTextContent("Good question.");
-    expect(reply).toHaveTextContent("Here is a first draft.");
-    expect(reply).not.toHaveTextContent("draft_okr");
+    const line = screen.getByTestId("live-reply");
+    expect(line.querySelector(".say")).toHaveTextContent("Good question.");
+    expect(line.querySelector(".say")).toHaveTextContent("Here is a first draft.");
+    expect(line).not.toHaveTextContent("draft_okr");
+    expect(screen.queryByText("Chief is speaking…")).toBeNull();
+    expect(line.querySelector(".say .cursor")).toBeInTheDocument();
   });
 });
 

@@ -2,16 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Agent, ChiefState, Company, KeyResult } from "@hindsight-os/shared";
-import { cn } from "@hindsight-os/ui";
-import { Link, useRouter } from "@/i18n/navigation";
+import type { Agent, ChiefState, Company, TaskComment, TaskThread } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useChiefState, useSendToChief } from "@/lib/api/chief";
 import { isApiError } from "@/lib/api/client";
 import { useHarnesses } from "@/lib/api/harnesses";
-import { useOverview } from "@/lib/api/overview";
 import { useThread } from "@/lib/api/tasks";
-import { formatMoney } from "@/lib/format";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -22,17 +19,8 @@ import { ChiefFigure } from "./game/chief-figure";
 import { Portrait } from "./game/person-portrait";
 import { hashSeed, mk, type Mood } from "./game/portrait";
 import { LiveReply } from "./live-reply";
-import { formatKeyResultValue, OkrBoard } from "./okr-board";
 import { Starters } from "./starters";
-import { TeamBoard } from "./team-board";
-import { Transcript } from "./transcript";
-
-/** From `team_pending` on, the OKR is agreed: the board stops asking. */
-const AGREED_STAGES: ReadonlySet<ChiefState["stage"]> = new Set(["team_pending", "team", "running", "complete"]);
-
-/** The HUD always shows three meters: the draft's key results, and "not set" for the slots she has not filled. */
-const METER_SLOTS = [0, 1, 2] as const;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+import { spokenTurns, Transcript } from "./transcript";
 
 /**
  * How long the Chief is polled every two seconds after the Boss acts. Her wake is pending when the send resolves and
@@ -40,43 +28,72 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
  */
 const BRISK_MS = 15_000;
 
-/** True for `BRISK_MS` after `arm()` is called; re-evaluated on every render and once more when the window closes. */
-function useBriskWindow(): { brisk: boolean; arm: () => void } {
-  const [briskUntil, setBriskUntil] = useState(0);
+/** How long she grins after the Boss agrees the objective or approves the team. */
+export const GRIN_MS = 6_000;
+
+/** How long after a live run ends a Chief comment is taken as the one just streamed, so it is not spoken twice. */
+const STREAMED_MS = 8_000;
+
+/** True for `ms` after `arm()` is called; re-evaluated on every render and once more when the window closes. */
+function useTimedWindow(ms: number): { open: boolean; until: number; arm: () => void } {
+  const [until, setUntil] = useState(0);
   const [, rerender] = useState(0);
-  const arm = useCallback(() => setBriskUntil(Date.now() + BRISK_MS), []);
+  const arm = useCallback(() => setUntil(Date.now() + ms), [ms]);
   useEffect(() => {
-    if (briskUntil === 0) return;
-    const timer = setTimeout(() => rerender((n) => n + 1), Math.max(0, briskUntil - Date.now()));
+    if (until === 0) return;
+    const timer = setTimeout(() => rerender((n) => n + 1), Math.max(0, until - Date.now()));
     return () => clearTimeout(timer);
-  }, [briskUntil]);
-  return { brisk: Date.now() < briskUntil, arm };
+  }, [until]);
+  return { open: Date.now() < until, until, arm };
 }
 
-/** Whole weeks the company has existed, from 0: the game's clock. */
-export function weeksSince(createdAt: string, now = Date.now()): number {
-  return Math.max(0, Math.floor((now - Date.parse(createdAt)) / WEEK_MS));
+/** The Boss's decision on a team, as the server writes it on the conversation, and her own stuck findings. */
+const DECLINE = /^(declined|sent the team proposal back)\b/i;
+const STUCK = /\b(stuck|needs you)\b/i;
+
+/**
+ * The Chief's face. Flat on a setback: the newest line is a decline of her team, or her own words say someone is stuck
+ * or something needs the Boss. Otherwise she grins while the team is at work and for `GRIN_MS` after an agreement or
+ * an approval (`grinUntil`), and smiles the rest of the time.
+ */
+export function moodFor({ stage, turns, grinUntil = 0, now = Date.now() }: { stage: ChiefState["stage"]; turns: readonly TaskComment[]; grinUntil?: number; now?: number }): Mood {
+  const newest = turns[turns.length - 1];
+  if (newest) {
+    const body = newest.body.trim();
+    if (DECLINE.test(body)) return "flat";
+    if (newest.author?.kind !== "user" && STUCK.test(body)) return "flat";
+  }
+  if (stage === "running" || stage === "complete" || now < grinUntil) return "grin";
+  return "smile";
 }
 
-/** The Chief's face for the stage (G1): she grins once the team is at work, and smiles until then. */
-export function moodFor(stage: ChiefState["stage"]): Mood {
-  return stage === "running" || stage === "complete" ? "grin" : "smile";
+/** Arms the grin when the stage moves to an agreement or an approval while the page is open; the first stage seen does not count. */
+function useGrinOnTransition(stage: ChiefState["stage"]): number {
+  const grin = useTimedWindow(GRIN_MS);
+  const previous = useRef(stage);
+  useEffect(() => {
+    if (previous.current === stage) return;
+    previous.current = stage;
+    if (stage === "team_pending" || stage === "running") grin.arm();
+  }, [stage, grin]);
+  return grin.until;
 }
 
 /**
- * P10a: the company's home is a conversation with the Chief of Staff. One read gives the Chief, the stage, the
- * drafted OKR, the open proposal, and the run whose words are streaming; the conversation task's thread is the
- * transcript. A company without a Chief keeps the dashboard as its landing.
+ * P10a: the company's home is a conversation with the Chief of Staff. One read gives the Chief, the stage and the run
+ * whose words are streaming; the conversation task's thread is the transcript. A company without a Chief keeps the
+ * dashboard as its landing.
  *
- * P10a-ui: the home is a game screen, not a page in the app — the shell steps aside for it (`AppShell bareOnRoot`)
- * and it paints its own world: a HUD with the company, the key results as meters and the Boss's pills; the team as a
- * strip of drawn faces; and the stage, with the Chief drawn on the left and her conversation and desk on the right.
+ * P10a-ui: the home is that conversation and nothing that is not yet real. Inside the app shell at the page width,
+ * painted from the product tokens so it follows the theme: the team as a strip of drawn faces, only once someone is
+ * hired; and the stage, with the Chief drawn on the left — breathing, blinking, her mood following the conversation —
+ * and her log, the Boss's box and the starter chips on the right. The boards she puts on the desk are the next view's.
  */
 export function ChiefHome() {
   const company = useCompany();
   const router = useRouter();
   const t = useTranslations("nav");
-  const { brisk, arm } = useBriskWindow();
+  const { open: brisk, arm } = useTimedWindow(BRISK_MS);
   const state = useChiefState(company.id, { brisk });
   const noChief = isApiError(state.error) && (state.error.status === 404 || state.error.code === "not_found");
 
@@ -93,96 +110,48 @@ export function ChiefHome() {
       </PageContainer>
     );
   }
-  return <GameScreen company={company} state={state.data} onActed={arm} />;
+  return <ChiefScreen company={company} state={state.data} onActed={arm} />;
 }
 
-/** The screen once the Chief is known: HUD, team strip, stage. */
-function GameScreen({ company, state, onActed }: { company: Company; state: ChiefState; onActed: () => void }) {
+/** The screen once the Chief is known: the team strip when there is a team, and the stage. */
+function ChiefScreen({ company, state, onActed }: { company: Company; state: ChiefState; onActed: () => void }) {
   const t = useTranslations("chief.game");
   const agents = useAgents(company.id);
-  const overview = useOverview(company.id);
   const harnesses = useHarnesses(company.id);
+  const thread = useThread(company.id, state.conversationTaskId);
+  const grinUntil = useGrinOnTransition(state.stage);
   // The strip is the working team: the general hires, not the Chief, and not anyone who has left.
   const team = (agents.data ?? []).filter((agent) => agent.role === "general" && agent.status !== "retired");
   const harness = state.chief.harness;
   const harnessLabel = harness ? (harnesses.data?.items.find((item) => item.kind === harness.kind)?.label ?? harness.kind) : null;
-  const budget = overview.data?.budgetMonthCents ?? null;
-  const keyResults = state.draftGoal?.keyResults ?? [];
+  const mood = moodFor({ stage: state.stage, turns: spokenTurns(thread.data?.items ?? []), grinUntil });
 
   return (
-    <div className={styles.game} data-testid="game-home" data-stage={state.stage}>
-      <header className={styles.hud} aria-label={t("hud")}>
-        <div className={styles.brand}>
-          <div className={styles.logo} aria-hidden="true">
-            {company.name.trim().charAt(0).toUpperCase()}
-          </div>
-          <div>
-            <h1>{company.name}</h1>
-            <small>{t("tagline")}</small>
-          </div>
-        </div>
-        <div className={styles.meters}>
-          {METER_SLOTS.map((slot) => (
-            <Meter key={slot} slot={slot} keyResult={keyResults[slot] ?? null} />
-          ))}
-        </div>
-        <div className={styles.boss}>
-          <div className={styles.pill}>
-            <span className={styles.eyebrow}>{t("week")}</span>
-            <b data-testid="week">{weeksSince(company.createdAt)}</b>
-          </div>
-          <div className={styles.pill} title={budget === null ? t("noBudget") : undefined}>
-            <span className={styles.eyebrow}>{t("budget")}</span>
-            <b data-testid="budget">{budget === null ? "—" : formatMoney(budget)}</b>
-          </div>
-          <div className={cn(styles.pill, styles.rank)} aria-label={t("rank")}>
-            <span className={styles.eyebrow}>{t("youTheBoss")}</span>
-            <b>{t("manager")}</b>
-          </div>
-          <Link href={`/c/${company.slug}/overview`} className={styles.btn}>
-            {t("backOffice")}
-          </Link>
-        </div>
-      </header>
+    <PageContainer>
+      <div className={styles.game} data-testid="game-home" data-stage={state.stage}>
+        {team.length > 0 ? (
+          <section className={styles.team} aria-label={t("yourTeam")}>
+            <span className={styles.eyebrow}>{t("yourTeam")}</span>
+            {team.map((member) => (
+              <Member key={member.id} agent={member} />
+            ))}
+          </section>
+        ) : null}
 
-      <section className={styles.team} aria-label={t("yourTeam")}>
-        <span className={styles.eyebrow}>{t("yourTeam")}</span>
-        {team.length === 0 ? <span className={styles.empty}>{t("nobodyYet")}</span> : team.map((member) => <Member key={member.id} agent={member} />)}
-      </section>
-
-      <section className={styles.stage} aria-live="polite">
-        <div className={styles.figure}>
-          <ChiefFigure mood={moodFor(state.stage)} />
-          <div className={styles.nametag}>
-            <h2>{state.chief.name}</h2>
-            <small>{harnessLabel ? t("nametag", { harness: harnessLabel }) : t("nametagPlain")}</small>
+        <section className={styles.stage} aria-live="polite" data-testid="stage">
+          <div className={styles.figure} data-testid="figure">
+            <ChiefFigure mood={mood} />
+            <div className={styles.nametag}>
+              <h2>{state.chief.name}</h2>
+              <small>{harnessLabel ? t("nametag", { harness: harnessLabel }) : t("nametagPlain")}</small>
+            </div>
           </div>
-        </div>
-        <div className={styles.right}>
-          <ChiefDesk companyId={company.id} state={state} onActed={onActed} />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/** One HUD meter: a key result's metric, where it stands against its target, and the gauge between them. */
-function Meter({ slot, keyResult }: { slot: number; keyResult: KeyResult | null }) {
-  const t = useTranslations("chief.game");
-  const share = keyResult ? Math.min(100, (keyResult.current / keyResult.target) * 100) : 0;
-  return (
-    <div className={styles.meter} data-testid="meter">
-      <div className={styles.eyebrow} title={keyResult?.metric}>
-        {keyResult ? keyResult.metric : t("keyResultN", { n: slot + 1 })}
+          <div className={styles.right}>
+            <Talk companyId={company.id} state={state} thread={thread.data} threadError={thread.error} retryThread={() => void thread.refetch()} onActed={onActed} />
+          </div>
+        </section>
       </div>
-      <div className={styles.val}>
-        <span>{keyResult ? formatKeyResultValue(keyResult.current, keyResult.unit) : "—"}</span>
-        <small>{keyResult ? `/ ${formatKeyResultValue(keyResult.target, keyResult.unit)}` : t("notSet")}</small>
-      </div>
-      <div className={styles.gauge} aria-hidden="true">
-        <i style={{ width: `${share}%` }} />
-      </div>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -197,19 +166,22 @@ function Member({ agent }: { agent: Agent }) {
 }
 
 /**
- * The right of the stage: her transcript and what she is saying right now, the box to answer her in (`.talk`), and
- * her boards (`.desk`). `onActed` fires after anything that wakes her — a message, a nudged target, an agreement, a
- * decision on the team — so the page polls briskly for the run that follows.
+ * The right of the stage: the log with her settled lines and the one she is saying right now, the box to answer her
+ * in, and the starter chips. `onActed` fires after anything that wakes her, so the page polls briskly for the run that
+ * follows.
  */
-function ChiefDesk({ companyId, state, onActed }: { companyId: string; state: ChiefState; onActed: () => void }) {
-  const thread = useThread(companyId, state.conversationTaskId);
+function Talk({ companyId, state, thread, threadError, retryThread, onActed }: { companyId: string; state: ChiefState; thread: TaskThread | undefined; threadError: Error | null; retryThread: () => void; onActed: () => void }) {
   const send = useSendToChief(companyId);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [startersDismissed, setStartersDismissed] = useState(false);
   const chiefName = state.chief.name;
   const live = state.liveRunId !== null;
+  // A line of hers that lands while, or just after, her run streamed in the log was already heard: it is not spoken again.
+  const liveSeenAt = useRef(0);
+  if (live) liveSeenAt.current = Date.now();
+  const speakNew = !live && Date.now() - liveSeenAt.current > STREAMED_MS;
   // The chips are for a Boss who has not said anything yet; once a word is sent, or a run is replying, they are gone.
-  const bossHasSpoken = (thread.data?.items ?? []).some((item) => item.type === "comment" && item.comment.author?.kind === "user");
+  const bossHasSpoken = (thread?.items ?? []).some((item) => item.type === "comment" && item.comment.author?.kind === "user");
   const showStarters = state.stage === "objective" && !startersDismissed && !bossHasSpoken && !live;
 
   const sendToChief = async (body: string) => {
@@ -227,17 +199,18 @@ function ChiefDesk({ companyId, state, onActed }: { companyId: string; state: Ch
   };
 
   return (
-    <>
-      <div className={styles.talk} data-testid="talk">
-        {thread.isPending ? <CardSkeleton className="h-40" /> : thread.error ? <ErrorState error={thread.error} onRetry={() => void thread.refetch()} /> : <Transcript items={thread.data.items} chiefName={chiefName} />}
-        {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
-        <Composer ref={composerRef} chiefName={chiefName} disabled={live} send={sendToChief} />
-        {showStarters ? <Starters onPick={pick} onSomethingElse={somethingElse} /> : null}
-      </div>
-      <div className={styles.desk} data-testid="desk">
-        {state.draftGoal ? <OkrBoard goal={state.draftGoal} agreed={AGREED_STAGES.has(state.stage)} companyId={companyId} onActed={onActed} /> : null}
-        {state.proposal ? <TeamBoard key={state.proposal.id} approval={state.proposal} companyId={companyId} keyResults={state.draftGoal?.keyResults} onActed={onActed} /> : null}
-      </div>
-    </>
+    <div className={styles.talk} data-testid="talk">
+      {thread ? (
+        <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew}>
+          {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
+        </Transcript>
+      ) : threadError ? (
+        <ErrorState error={threadError} onRetry={retryThread} />
+      ) : (
+        <CardSkeleton className="h-40" />
+      )}
+      <Composer ref={composerRef} chiefName={chiefName} disabled={live} send={sendToChief} />
+      {showStarters ? <Starters onPick={pick} onSomethingElse={somethingElse} /> : null}
+    </div>
   );
 }

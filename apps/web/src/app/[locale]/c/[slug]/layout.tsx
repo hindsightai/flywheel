@@ -7,7 +7,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
   const { locale, slug } = await params;
   setRequestLocale(locale);
   return (
-    <AppShell slug={slug} bareOnRoot>
+    <AppShell slug={slug}>
       {/* Nothing company-scoped renders before we know who is asking; local mode passes straight through. */}
       <RequireSession>
         <CompanyProvider slug={slug}>{children}</CompanyProvider>
