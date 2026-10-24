@@ -8,16 +8,21 @@
 //   node scripts/seed-demo-company.mjs                   # creates "Demo Studio" (slug demo-studio) or tops it up
 //   node scripts/seed-demo-company.mjs --slug=my-demo    # another slug (HOS_DEMO_SLUG=my-demo does the same)
 //
-// The company starts the way a P10a company does: onboarding hires the Chief of Staff on the fake harness (the dev
+// The company starts the way a P10b company does: onboarding hires the Chief of Staff on the fake harness (the dev
 // server offers it outside production), and the seed then walks her orientation with the same routes her desk tools
-// use — drafts the OKR board as the Chief, marks it agreed, proposes the Video Production Team with one hire owning
-// each key result, and approves the proposal as the operator. That leaves one active objective with three owned key
-// results, four hires reporting to the Chief, the orientation at `running`, and no CEO.
+// use — asks the Boss what he wants, takes the breakdown on (`start_decomposition`), records what the research found
+// and the one thing it is still guessing at, asks the Boss to connect YouTube Studio, puts the objective **tree** on
+// the desk with every number resting on one of those, marks it agreed, proposes the Video Production Team with one
+// hire owning each key result, and approves the proposal as the operator. That leaves one active objective three
+// nodes deep with three owned key results, two findings and an assumption behind them, one pending access request,
+// four hires reporting to the Chief, the orientation at `running`, and no CEO.
 //
-// Runs: the seed never comments on the Chief's conversation (every Boss comment would wake her). Approving the team
-// enqueues exactly one `approval_approved` wake for the Chief — one scripted run on the fake harness, accepted. The
-// assigned tasks wake their hires on the same fake harness; with HOS_RUNTIME=on the scheduler runs them within a few
-// seconds, which is what gives the dashboard its runs.
+// Runs: the seed never comments *as the Boss* on the Chief's conversation (every Boss comment would wake her); the
+// one comment it does post is hers, which is also what moves `objective → details`, as it does in a real walk. Her
+// own two breakdown tasks are closed by the seed once their work is in, so the demo company is not left holding
+// work that nothing will do. Approving the team enqueues one `approval_approved` wake for the Chief — one scripted
+// run on the fake harness, accepted. The assigned tasks wake their hires on the same fake harness; with
+// HOS_RUNTIME=on the scheduler runs them within a few seconds, which is what gives the dashboard its runs.
 //
 // A company seeded before P10a (a CEO and no Chief) is refused rather than converted: pick another slug or delete it.
 import { createRequire } from "node:module";
@@ -44,12 +49,79 @@ async function call(method, path, body, token) {
 }
 
 const OBJECTIVE = "Grow the channel into a business";
-// Three key results; the first three hires own one each (plan D10), in this order.
-const KEY_RESULTS = [
-  { metric: "Videos published", unit: "/wk", current: 1, target: 3 },
-  { metric: "Subscribers", unit: "count", current: 1200, target: 10000 },
-  { metric: "Watch hours", unit: "/mo", current: 400, target: 4000 },
+
+/** What she asks at `objective`, which is also what moves the stage: her question, not the Boss's answer. */
+const HER_QUESTION =
+  "Before I put a number anywhere: what is the channel about, who is it for, and what would make this year a win for you? If you have a figure and a date in mind, tell me and I will work to them.";
+
+/**
+ * What the research established, with where it was read and when. These are the rows the board's numbers rest on,
+ * so the demo shows a basis chip that reveals a real source rather than an empty one.
+ */
+const FINDINGS = [
+  {
+    key: "partnerProgramme",
+    statement: "YouTube pays a channel only once it is in the Partner Programme, and the long-form door asks for a thousand subscribers and four thousand public watch hours in the trailing twelve months",
+    appliesTo: "YouTube monetisation",
+    confidence: 5,
+    sourceUrl: "https://support.google.com/youtube/answer/72851",
+  },
+  {
+    key: "cadence",
+    statement: "Channels that publish weekly hold their watch time between uploads; the ones that slip to monthly lose it and have to win it back",
+    appliesTo: "Publishing cadence",
+    confidence: 3,
+    sourceUrl: "https://blog.youtube/news-and-events/",
+  },
 ];
+
+/** The one thing the board is still guessing at, named rather than hidden inside a target. */
+const ASSUMPTION = "Three videos a week is the most this team can sustain without the quality slipping; two may turn out to be the real ceiling";
+
+/** The account the work needs before a platform number can be read at all. */
+const ACCESS = {
+  account: "YouTube Studio",
+  purpose: "The analyst reads subscribers and public watch hours from Studio every week; without it both gate numbers are unmeasured",
+  origins: ["https://studio.youtube.com"],
+};
+
+/**
+ * The tree, as `draft_okr_tree` takes it: the Boss's objective as he said it, the two sub-objectives that are the
+ * road to it, and three key results on the leaves — the first three hires own one each (plan D10), in this order.
+ * `basis.id` is filled in at run time from the findings and the assumption recorded just above it.
+ */
+const tree = (dueDate, findingIds, assumptionId) => ({
+  objective: { title: OBJECTIVE, decision: "as_is", decisionNote: "" },
+  children: [
+    {
+      title: "Earn a place in the Partner Programme",
+      why: "Nothing the channel earns from YouTube itself is possible until it is through this door, so it comes first.",
+      keyResults: [
+        { metric: "Videos published", unit: "/wk", current: 1, target: 3, dueDate, kind: "leading", basis: { kind: "assumption", id: assumptionId, note: "Three a week is what we think the team can hold" }, measurement: { kind: "agent_report", cadence: "weekly", connectionId: null } },
+        { metric: "Subscribers", unit: "count", current: 1200, target: 10000, dueDate, kind: "gate", basis: { kind: "finding", id: findingIds.partnerProgramme, note: "The Programme asks for a thousand; ten thousand is the Boss's own mark past it" }, measurement: { kind: "platform", cadence: "weekly", connectionId: null } },
+      ],
+    },
+    {
+      title: "Keep the audience we win",
+      why: "Subscribers who stop watching do not pay for anything, so the watch time has to come with them.",
+      keyResults: [
+        { metric: "Watch hours", unit: "/mo", current: 400, target: 4000, dueDate, kind: "lagging", basis: { kind: "finding", id: findingIds.cadence, note: "Weekly publishing is what holds watch time between uploads" }, measurement: { kind: "platform", cadence: "monthly", connectionId: null } },
+      ],
+    },
+  ],
+  research: { findingIds: Object.values(findingIds), assumptionIds: [assumptionId] },
+});
+
+/** Every key result under a tree node, parents before children, which is board order: one per hire, in this order. */
+const keyResultsUnder = (node) => [...(node.keyResults ?? []), ...(node.children ?? []).flatMap(keyResultsUnder)];
+
+/** The company's goal tree, and the key results under one root of it in board order. */
+async function boardNumbers(c, rootGoalId) {
+  const { roots } = await call("GET", `${c}/goals/tree`);
+  const root = roots.find((node) => node.id === rootGoalId);
+  if (!root) throw new Error(`the goal tree has no root ${rootGoalId}`);
+  return keyResultsUnder(root);
+}
 const TEAM = [
   { name: "Priya Natarajan", title: "Showrunner", roleKey: "showrunner", lead: true, mission: "Take the channel from one video a week to three without the quality slipping; you answer for the videos-published number and for the week's plan being real." },
   { name: "Sasha Petrov", title: "Channel Analyst", roleKey: "channel_analyst", lead: false, mission: "Own the topic pipeline and the subscriber number: map the niche, back every topic with evidence, and say which ideas the data does not support." },
@@ -94,11 +166,46 @@ async function walkOrientation(c, chiefId, token) {
     if (!token) token = (await call("POST", `${c}/agents/${chiefId}/api-keys`, { name: "seed" })).token;
     return token;
   };
-  if (state.stage === "objective" || state.stage === "details") {
-    const dueDate = isoDate(Date.now() + 150 * DAY);
-    await call("POST", "/agents/me/okr-drafts", { objective: OBJECTIVE, keyResults: KEY_RESULTS.map((kr) => ({ ...kr, dueDate })) }, await asChief());
+  // `objective → details` is her asking, not the Boss answering: the one comment the seed posts is hers, and it is
+  // the same route her `add_comment` tool calls, so the stage moves for the reason it moves in a real walk.
+  if (state.stage === "objective") {
+    await call("POST", `${c}/tasks/${state.conversationTaskId}/comments`, { body: HER_QUESTION }, await asChief());
     state = await call("GET", `${c}/chief`);
-    console.log(`drafted the OKR board (${state.draftGoal.keyResults.length} key results)`);
+    console.log("she asked the Boss what he wants");
+  }
+  // She has the three things, so she takes the breakdown on: this opens the objective's project and gives her the
+  // research task and the drafting task behind it. No number may go down before it.
+  if (state.stage === "details") {
+    const started = await call("POST", "/agents/me/start-decomposition", {}, await asChief());
+    state = await call("GET", `${c}/chief`);
+    console.log(`breakdown started in ${started.project.key} (${started.tasks.length} tasks of her own)`);
+  }
+  if (state.stage === "research") {
+    const token = await asChief();
+    const retrievedAt = isoDate(Date.now() - 2 * DAY);
+    // Record only what is not already there, so a second run tops the company up instead of duplicating its evidence.
+    const already = await call("GET", "/agents/me/findings", undefined, token);
+    const findingIds = {};
+    for (const finding of FINDINGS) {
+      const existing = already.items.find((row) => row.statement === finding.statement);
+      const { key, ...body } = finding;
+      findingIds[key] = existing ? existing.id : (await call("POST", "/agents/me/findings", { ...body, retrievedAt }, token)).id;
+    }
+    const openAssumptions = await call("GET", "/agents/me/assumptions", undefined, token);
+    const assumption = openAssumptions.items.find((row) => row.statement === ASSUMPTION) ?? (await call("POST", "/agents/me/assumptions", { statement: ASSUMPTION }, token));
+    console.log(`recorded ${FINDINGS.length} findings and 1 assumption`);
+
+    // The account the numbers are read from. Left pending on purpose: the demo should show the Boss a question he owes her.
+    if (!state.accessRequests.some((row) => row.account === ACCESS.account)) {
+      await call("POST", "/agents/me/access-requests", ACCESS, token);
+      console.log(`asked the Boss to connect ${ACCESS.account}`);
+    }
+
+    const dueDate = isoDate(Date.now() + 150 * DAY);
+    await call("POST", "/agents/me/okr-tree", tree(dueDate, findingIds, assumption.id), token);
+    state = await call("GET", `${c}/chief`);
+    const numbers = await boardNumbers(c, state.draftGoal.id);
+    console.log(`drafted the objective tree (${numbers.length} key results on its leaves)`);
   }
   if (state.stage === "okr") {
     await call("POST", "/agents/me/okr-drafts/agree", undefined, await asChief());
@@ -106,7 +213,7 @@ async function walkOrientation(c, chiefId, token) {
     console.log("objective agreed");
   }
   if (state.stage === "team_pending") {
-    const krs = state.draftGoal.keyResults;
+    const krs = await boardNumbers(c, state.draftGoal.id);
     const hires = TEAM.map((hire, i) => ({ ...hire, templateKey: "video_production", ownsKeyResultId: krs[i]?.id ?? null }));
     await call("POST", "/agents/me/org-proposals", { templateKey: "video_production", hires }, await asChief());
     state = await call("GET", `${c}/chief`);
@@ -120,6 +227,14 @@ async function walkOrientation(c, chiefId, token) {
     console.log(`team approved; orientation at ${state.stage}`);
   }
   if (state.stage !== "running" && state.stage !== "complete") throw new Error(`the orientation stopped at ${state.stage}`);
+  // Her own breakdown work is done — the facts are in, the tree is agreed, the team is hired — so the tasks that
+  // carried it are closed. A demo company left holding three open Chief tasks reads as a company that stalled.
+  if (state.objectiveProjectId) {
+    const mine = await call("GET", `${c}/tasks?projectId=${state.objectiveProjectId}&assignee=agent:${chiefId}&limit=50`);
+    const open = mine.items.filter((task) => task.status !== "done" && task.status !== "cancelled");
+    for (const task of open) await call("PATCH", `${c}/tasks/${task.id}`, { status: "done" });
+    if (open.length > 0) console.log(`closed ${open.length} of her breakdown tasks`);
+  }
   return state;
 }
 
