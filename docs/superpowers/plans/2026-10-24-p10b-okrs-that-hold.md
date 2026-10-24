@@ -154,7 +154,7 @@ As P10a's: commits by Chris Latimer only, no AI trailer; never `pnpm db:reset`; 
 
 ### Task 12: the briefs and the charter
 
-**Files:** `apps/server/src/onboarding/orientation-brief.ts` (every stage rewritten to point at the skill: `objective` carries the four moves and the lock rule; `details` is discovery plus the access ask; `research` says what the three tasks are and that the conversation hears findings as they land; `okr` presents the tree with bases and asks what to change; `team_pending`/`team` unchanged in substance; `running` mentions the hires' first tasks and the refresh routine), `assets/chief-charter.md` (the desk section names `draft_okr_tree`, `record_fact`, `record_assumption`, `request_access`, `create_project`, `start_decomposition`; removes `draft_okr`), tests.
+**Files:** `apps/server/src/onboarding/orientation-brief.ts` (every stage rewritten to point at the skill: `objective` carries the four moves and the lock rule; `details` is discovery plus the access ask; `research` says what her two open tasks are, that the team task comes once the Boss agrees, and that the conversation hears findings as they land; `okr` presents the tree with bases and asks what to change; `team_pending`/`team` unchanged in substance; `running` mentions the hires' first tasks and the refresh routine), `assets/chief-charter.md` (the desk section names `draft_okr_tree`, `record_fact`, `record_assumption`, `request_access`, `create_project`, `start_decomposition`; removes `draft_okr`), tests.
 - [ ] Commit `feat(chief): the briefs follow the skill`.
 
 ### Task 13: the web
