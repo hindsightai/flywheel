@@ -38,6 +38,14 @@ describe("chief api", () => {
     expect(pollEvery(idle.client)).toBe(20000);
   });
 
+  it("polls every 2 seconds while brisk, whether or not a run is live", async () => {
+    mockFetch([{ path: `${base}/chief`, body: chiefState() }]);
+    const { client, wrapper } = harness();
+    const { result } = renderHook(() => useChiefState(ids.company, { brisk: true }), { wrapper });
+    await waitFor(() => expect(result.current.data?.liveRunId).toBeNull());
+    expect(pollEvery(client)).toBe(2000);
+  });
+
   it("sends a message as a comment on the conversation task and refreshes the Chief and the thread", async () => {
     const calls = mockFetch([
       { path: `${base}/chief`, body: chiefState() },

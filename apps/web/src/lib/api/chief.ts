@@ -6,7 +6,12 @@ import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
-/** Poll briskly while the Chief is mid-reply so her comment lands when the run ends; slowly otherwise, so a run she starts after the Boss's message is noticed. */
+/**
+ * Poll briskly while the Chief is mid-reply so her comment lands when the run ends; slowly otherwise, so a run she
+ * starts after the Boss's message is noticed. Right after the Boss acts, her wake is pending and the run row is not
+ * there yet, so the invalidation that follows the send sees no live run: `brisk` closes that gap for a few seconds.
+ */
+const BRISK_POLL_MS = 2_000;
 const LIVE_POLL_MS = 5_000;
 const IDLE_POLL_MS = 20_000;
 
@@ -28,12 +33,13 @@ export function decideProposal(companyId: string, approvalId: string, verb: "app
 }
 
 /** The home page's one read: the Chief, the stage, the OKR board, the proposal, and the run whose words are streaming. */
-export function useChiefState(companyId: string, options: { enabled?: boolean } = {}) {
+export function useChiefState(companyId: string, options: { enabled?: boolean; brisk?: boolean } = {}) {
+  const brisk = options.brisk ?? false;
   return useQuery({
     queryKey: queryKeys.chief(companyId),
     queryFn: ({ signal }) => fetchChiefState(companyId, signal),
     enabled: options.enabled ?? true,
-    refetchInterval: (query) => (query.state.data?.liveRunId ? LIVE_POLL_MS : IDLE_POLL_MS),
+    refetchInterval: (query) => (brisk ? BRISK_POLL_MS : query.state.data?.liveRunId ? LIVE_POLL_MS : IDLE_POLL_MS),
   });
 }
 

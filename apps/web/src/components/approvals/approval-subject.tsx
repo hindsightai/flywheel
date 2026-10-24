@@ -159,8 +159,8 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
             <p className="text-[12px] text-muted-foreground">{subject.budgetCents > 0 ? t("orgProposal.budget", { amount: formatMoney(subject.budgetCents) }) : t("orgProposal.noBudget")}</p>
           </div>
           <ul className="flex flex-col divide-y divide-border/40">
-            {subject.hires.map((hire) => (
-              <li key={`${hire.name}-${hire.title}`} data-testid="org-proposal-hire" className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+            {subject.hires.map((hire, index) => (
+              <li key={hire.roleKey ?? index} data-testid="org-proposal-hire" className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13px] font-semibold text-foreground">{hire.name}</span>
                   <span className="text-[12px] text-muted-foreground">{hire.title}</span>

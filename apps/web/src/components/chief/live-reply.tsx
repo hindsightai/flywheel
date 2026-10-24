@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { RunEvent } from "@hindsight-os/shared";
 import { useRunStream } from "@/lib/run-stream";
 import { Markdown } from "@/components/markdown";
+import { scrollToEnd } from "./transcript";
 
 /** Everything the Chief has said so far in this run, in order. Each `assistant` frame is a paragraph. */
 export function spokenSoFar(events: RunEvent[]): string {
@@ -22,13 +24,17 @@ export function LiveReply({ companyId, runId, chiefName }: { companyId: string; 
   const t = useTranslations("chief");
   const stream = useRunStream(companyId, runId, { active: true });
   const text = spokenSoFar(stream.events);
+  const endRef = useRef<HTMLDivElement>(null);
+  // Her words grow under the transcript; the reader follows them down.
+  useEffect(() => scrollToEnd(endRef.current), [text.length]);
   return (
-    <section aria-live="polite" aria-busy="true" data-testid="live-reply" className="flex max-w-[85%] flex-col items-start gap-1 self-start">
-      <p className="px-1 text-[12px] leading-[17px] text-muted-foreground">
+    <section data-testid="live-reply" className="flex max-w-[85%] flex-col items-start gap-1 self-start">
+      {/* Only the typing line is announced: `aria-busy` on the whole region would mute her words for assistive tech. */}
+      <p aria-live="polite" className="px-1 text-[12px] leading-[17px] text-muted-foreground">
         <span className="animate-pulse">{t("typing", { name: chiefName })}</span>
       </p>
       {text ? (
-        <div className="rounded-lg border border-border bg-card px-4 py-3">
+        <div ref={endRef} className="rounded-lg border border-border bg-card px-4 py-3">
           <Markdown>{text}</Markdown>
         </div>
       ) : null}

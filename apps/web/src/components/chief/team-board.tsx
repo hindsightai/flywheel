@@ -1,22 +1,148 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import type { Approval } from "@hindsight-os/shared";
-import { SectionLabel } from "@hindsight-os/ui";
+import type { Approval, KeyResult } from "@hindsight-os/shared";
+import { Badge, Button, cn, Input, Label, SectionLabel } from "@hindsight-os/ui";
+import { useApproveProposal, useDeclineProposal, useSendToChief } from "@/lib/api/chief";
+import { formatMoney } from "@/lib/format";
 
 export interface TeamBoardProps {
   /** The open `org_proposal` approval; its subject carries the hires. */
   approval: Approval;
   companyId: string;
+  /** The draft goal's key results, so a hire that owns one can say which. */
+  keyResults?: KeyResult[] | undefined;
+  /** Called when a board action has gone through; the desk uses it to poll briskly for the run it starts. */
+  onActed?: (() => void) | undefined;
 }
 
-/** The team proposal under the transcript. P10a Task 13 fills in the hires and the approve/decline pair; for now, the title. */
-export function TeamBoard(props: TeamBoardProps) {
+const names = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** "Bench Theo Park and Ines Rao, Chief, and re-plan." — the benched, named, in the Boss's words to her. */
+export function benchMessage(benched: string[], template: (names: string) => string): string {
+  return template(names.format(benched));
+}
+
+/**
+ * The team proposal under the transcript: one approval for the whole team. Approving hires everyone left on the
+ * board. Benching is said to the Chief rather than done here — she re-plans the team in words — and so is a decline,
+ * which carries the Boss's reason as the decision note (D4, D10).
+ */
+export function TeamBoard({ approval, companyId, keyResults = [], onActed }: TeamBoardProps) {
   const t = useTranslations("chief");
+  const approve = useApproveProposal(companyId);
+  const decline = useDeclineProposal(companyId);
+  const send = useSendToChief(companyId);
+  const [benched, setBenched] = useState<ReadonlySet<string>>(new Set());
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState("");
+  const busy = approve.isPending || decline.isPending || send.isPending;
+  const acted = () => onActed?.();
+
+  const subject = approval.subject;
+  if (subject.kind !== "org_proposal") return null;
+  const hires = subject.hires;
+  const hireKey = (index: number) => hires[index]?.roleKey ?? String(index);
+  const benchedNames = hires.filter((_, index) => benched.has(hireKey(index))).map((hire) => hire.name);
+  const onBoard = hires.length - benchedNames.length;
+
+  const toggleBench = (index: number) => {
+    setBenched((current) => {
+      const next = new Set(current);
+      const key = hireKey(index);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const approveTeam = () => {
+    if (benchedNames.length === 0) {
+      approve.mutate({ approvalId: approval.id }, { onSuccess: acted });
+      return;
+    }
+    send.mutate(benchMessage(benchedNames, (list) => t("team.benchMessage", { names: list })), {
+      onSuccess: () => {
+        setBenched(new Set());
+        acted();
+      },
+    });
+  };
+  const submitDecline = (event: FormEvent) => {
+    event.preventDefault();
+    const note = reason.trim();
+    if (!note) return;
+    decline.mutate({ approvalId: approval.id, decisionNote: note }, { onSuccess: acted });
+  };
+  const ownsLine = (ownsKeyResultId: string | null) => {
+    if (!ownsKeyResultId) return null;
+    const metric = keyResults.find((kr) => kr.id === ownsKeyResultId)?.metric;
+    return metric ? t("team.owns", { metric }) : t("team.ownsKeyResult");
+  };
+
   return (
     <section aria-labelledby="team-board" data-testid="team-board" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-      <SectionLabel id="team-board">{t("teamBoard")}</SectionLabel>
-      <h2 className="text-[15px] font-medium leading-[21px] text-foreground">{props.approval.title}</h2>
+      <SectionLabel id="team-board" action={<Badge variant="neutral">{t("team.oneApproval")}</Badge>}>
+        {t("team.heading")}
+      </SectionLabel>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-[15px] font-medium leading-[21px] text-foreground">{approval.title}</h2>
+        <p className="text-[12px] leading-[17px] text-muted-foreground">{subject.budgetCents > 0 ? t("team.budget", { amount: formatMoney(subject.budgetCents) }) : t("team.noBudget")}</p>
+      </div>
+      <ul aria-label={t("team.hires")} className="grid gap-2 sm:grid-cols-2">
+        {hires.map((hire, index) => {
+          const isBenched = benched.has(hireKey(index));
+          const owns = ownsLine(hire.ownsKeyResultId);
+          return (
+            <li key={hireKey(index)} data-testid="team-hire" data-benched={isBenched} className={cn("flex flex-col gap-2 rounded-lg border border-border p-3 transition-opacity", isBenched && "opacity-50")}>
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-semibold leading-[19px] text-foreground">{hire.name}</span>
+                  {hire.lead ? <Badge variant="info">{t("team.lead")}</Badge> : null}
+                  {isBenched ? <Badge variant="neutral">{t("team.benched")}</Badge> : null}
+                </div>
+                <span className="text-[12px] leading-[17px] text-muted-foreground">{hire.title}</span>
+              </div>
+              <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
+              <div className="flex items-center justify-between gap-2">
+                {owns ? <span className="text-[12px] leading-[17px] text-muted-foreground">{owns}</span> : <span />}
+                <Button type="button" variant="ghost" size="sm" disabled={busy} aria-pressed={isBenched} onClick={() => toggleBench(index)}>
+                  {t(isBenched ? "team.unbench" : "team.bench")}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <footer className="flex flex-col gap-2 pt-1">
+        <p className="text-[12px] leading-[17px] text-muted-foreground">
+          {t("team.onBoard", { count: onBoard })}
+          {benchedNames.length > 0 ? ` ${t("team.benchedCount", { count: benchedNames.length })}` : null}
+        </p>
+        {declining ? (
+          <form onSubmit={submitDecline} className="flex flex-col gap-2">
+            <Label htmlFor="team-decline-reason">{t("team.reasonLabel")}</Label>
+            <Input id="team-decline-reason" value={reason} onChange={(event) => setReason(event.target.value)} placeholder={t("team.reasonPlaceholder")} maxLength={500} autoFocus />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setDeclining(false)}>
+                {t("team.keepLooking")}
+              </Button>
+              <Button type="submit" variant="destructive" size="sm" disabled={busy || reason.trim().length === 0}>
+                {t("team.sendDecline")}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDeclining(true)}>
+              {t("team.decline")}
+            </Button>
+            <Button type="button" size="sm" disabled={busy} onClick={approveTeam}>
+              {t("team.approve")}
+            </Button>
+          </div>
+        )}
+      </footer>
     </section>
   );
 }

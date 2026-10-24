@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { QueryClient } from "@tanstack/react-query";
 import type { TaskThread } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
@@ -36,6 +37,13 @@ function routes(state = chiefState(), thread = greeting()): MockRoute[] {
 }
 
 const renderHome = () => renderWithProviders(<ChiefHome />, { company: company() });
+
+/** The poll interval is a function of the last data, so it is read back from the query the page registered. */
+const pollEvery = (client: QueryClient) => {
+  const query = client.getQueryCache().find({ queryKey: queryKeys.chief(ids.company) });
+  const interval = (query?.options as { refetchInterval?: number | false | ((q: never) => number | false | undefined) } | undefined)?.refetchInterval;
+  return typeof interval === "function" ? interval(query as never) : interval;
+};
 const objective = () => chiefState({ stage: "objective", draftGoal: null });
 
 describe("ChiefHome", () => {
@@ -132,6 +140,22 @@ describe("ChiefHome", () => {
     await userEvent.type(box, "{Enter}");
     await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: "Two videos\na week" }));
     await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  it("polls the Chief briskly once a message is sent, since her run lands a moment after the send", async () => {
+    mockFetch(routes(chiefState({ stage: "okr" })));
+    const { client } = renderHome();
+    const box = await screen.findByRole("textbox", { name: "Message Chief" });
+    expect(pollEvery(client)).toBe(20000);
+    await userEvent.type(box, "Two videos a week{Enter}");
+    await waitFor(() => expect(box).toHaveValue(""));
+    await waitFor(() => expect(pollEvery(client)).toBe(2000));
+  });
+
+  it("passes the draft's key results to the team board so a hire can say which it owns", async () => {
+    mockFetch(routes(chiefState({ stage: "team_pending", proposal: orgProposalApproval() })));
+    renderHome();
+    expect(await screen.findByTestId("team-board")).toHaveTextContent("Owns Returning viewers per video");
   });
 
   it("sends a company without a Chief on to the dashboard", async () => {
