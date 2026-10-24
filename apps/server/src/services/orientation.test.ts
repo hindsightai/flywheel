@@ -177,12 +177,15 @@ describe("orientation: onProposal", () => {
 });
 
 describe("orientation: onTeamApproved", () => {
-  it("moves team to running and turns the Chief's heartbeat on at the role's interval (D11)", async () => {
+  it("moves team to running and turns the Chief's heartbeat on at the role's interval, with the daily caps (D11)", async () => {
     await toTeam();
     expect((await ctx.services.agents.get(companyId, chiefId)).heartbeat.intervalSec).toBe(0);
     expect(await orientation().onTeamApproved(companyId)).toMatchObject({ stage: "running" });
     const chief = await ctx.services.agents.get(companyId, chiefId);
     expect(chief.heartbeat).toMatchObject(AGENT_ROLE_HEARTBEATS.chief_of_staff!);
+    // All four fields land: hourly, only when actionable, twelve runs and $5 a day. The first real Chief ran 75 times
+    // in seven hours on the supervisor's quarter-hour heartbeat, so this is the test that keeps the caps in place.
+    expect(chief.heartbeat).toMatchObject({ intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 12, maxDailyCostCents: 500 });
     expect(chief.heartbeat.enabled).toBe(true);
   });
 
