@@ -5,7 +5,7 @@ import type { AdapterRegistry } from "../adapters/registry";
 import { NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { renderChiefCharter, renderChiefGreeting } from "../onboarding/assets";
-import { updateAgent } from "../repos/agents";
+import { toAgent, updateAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findGoal, toGoal } from "../repos/goals";
 import { findProject, toProject } from "../repos/projects";
@@ -104,8 +104,11 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         // D11: the role's heartbeat would have her check in every fifteen minutes; during the orientation that would
         // interrupt the Boss mid-sentence. `onTeamApproved` turns it on.
         const heartbeat: HeartbeatPolicy = { ...hired.heartbeat, intervalSec: 0 };
-        await updateAgent(tx, companyId, hired.id, { heartbeat });
-        const chief = { ...hired, heartbeat };
+        const updated = await updateAgent(tx, companyId, hired.id, { heartbeat });
+        if (!updated) throw new Error("the Chief vanished inside her own hire transaction");
+        // Re-read through `toAgent` rather than merging by hand: `runtime.nextCheckInAt` is derived from the heartbeat,
+        // and a merged copy would still carry the fifteen-minute answer the 201 must not give.
+        const chief = { ...toAgent(updated), apiKey: hired.apiKey };
 
         // Her conversation with the Boss is a task, as every conversation is; `silentAssign` keeps the assignment from
         // waking her, because the Boss speaks first (D1).
