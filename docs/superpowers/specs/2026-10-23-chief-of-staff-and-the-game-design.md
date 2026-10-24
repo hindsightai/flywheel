@@ -1,6 +1,6 @@
 # The Boss, the Chief of Staff, and the game — design spec
 
-**Status: draft for alignment, 2026-10-23.** Written after an end-to-end walk of company creation on the dev stack (company "Summit Trail Films", wizard → first task → two CEO questions → three hires reviewed → first real task). The prototype that goes with this spec is a throwaway HTML page, not product code. Nothing here is built.
+**Status: items 1–2 of the order of work built as P10a and merged 2026-10-24 (`docs/superpowers/plans/2026-10-23-p10a-chief-of-staff-orientation.md`); items 3–5 pending as P10b–P10d.** Originally a draft for alignment, 2026-10-23. Written after an end-to-end walk of company creation on the dev stack (company "Summit Trail Films", wizard → first task → two CEO questions → three hires reviewed → first real task). The prototype that goes with this spec is a throwaway HTML page, not product code. Nothing here is built.
 
 ## Why
 
@@ -115,8 +115,8 @@ The task system, runs, the inbox mechanics, approvals and decisions, budgets, en
 
 ## Order of work, once agreed
 
-1. The Chief of Staff role and its home conversation surface, with today's supervisor tools and the CEO's onboarding tools under one agent.
-2. Templates as data, the orientation script, and the org proposal card replacing per-hire approvals; missions written into charters.
-3. Key results on goals, owners, progress, the scoreboard card and the weekly review.
-4. Levels: Manager and Director only, with the promotion moment.
-5. Voice setting and the dashboard card.
+1. ~~The Chief of Staff role and its home conversation surface, with today's supervisor tools and the CEO's onboarding tools under one agent.~~ P10a, built.
+2. ~~Templates as data, the orientation script, and the org proposal card replacing per-hire approvals; missions written into charters.~~ P10a, built (key results as rows with owners came with it).
+3. Progress on key results, the scoreboard card and the weekly review (if confirmed), `teams`. P10b.
+4. Levels: Manager and Director only, with the promotion moment. P10c.
+5. Voice setting, the dashboard card, renaming Settings → Supervisor. P10d.

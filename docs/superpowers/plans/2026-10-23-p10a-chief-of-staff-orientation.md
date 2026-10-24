@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** reviewed twice against the code, 2026-10-23; awaiting the Boss's approval. Nothing here is built.
+**Status: built and merged to `develop` 2026-10-24** (merge 2f30e0d, walk fixes 9ca1f97). Seventeen tasks on `p10a/chief-of-staff`, each with a spec and a quality review; gate green (typecheck, eslint, token lint, every package suite, three server shards, the full web suite, the build); the live walk below done on the dev stack with a real Claude Code harness.
 
 **Spec:** `docs/superpowers/specs/2026-10-23-chief-of-staff-and-the-game-design.md`. This plan is items 1 and 2 of the spec's "Order of work", plus the part of item 3 the orientation cannot do without (key results as real rows, with owners). Progress history, the scoreboard and the weekly review are **P10b**; levels are **P10c**; the voice setting and the dashboard card are **P10d**. Each gets its own plan once this one is walked.
 
@@ -684,7 +684,16 @@ Tests: stepper patches; digit flag; agree calls the hook; bench then approve sen
 
 ## Walk findings
 
-(filled in during Task 16)
+Walked 2026-10-24 on the dev stack as "Peak Trail Media", Claude Code harness, after `npm run db:migrate` applied 0053 and the API watcher restarted on the merge. Wizard (three screens, the review step reads Company / Chief of Staff / Runs on) → the home with the three greeting lines and the two starter chips → "Create a YouTube channel to make money" → "Chief is typing…" within seconds and one run in the sidebar → her reply taught key results in her own words and put a draft on the desk (objective with no digits; videos per week, subscribers, monthly revenue, each with a date) → the stepper raised Subscribers 1,000 → 1,100 → *That's right, Chief* → she explained how the work gets done and proposed three hires, one per key result, with the 1,100 carried into the Subscribers mission → *Approve the team* → three active `general` agents with `## Your mission` in their charters, reporting to the Chief, every key result owned, stage `running`, her heartbeat on, and the Go line in the thread. Three runs, 57 cents.
+
+Found and fixed the same day (9ca1f97):
+- The conversation task itself sat in the inbox as "awaiting review" (it is `in_review` by design). The inbox query now skips conversation tasks.
+- She built a custom team with one-word names (Reel, Beacon, Ledger) where the video template fit. The `team_pending` brief now names both templates and their role keys and asks for a person's name, first and last.
+
+Open:
+- After *That's right, Chief* the page scrolled to the top of the thread instead of staying at the board. Not reproduced in jsdom; repro is the walk above. Look at what unmounts when the board flips to agreed (the footer with the focused button) and at the two `scrollToEnd` effects. P10b.
+- She skipped the one clarifying question at `details` and drafted straight from the starter. Acceptable (the brief allows it when she can draft), but the "ask the ONE question" guidance at `objective` never fired because the Boss's first message moved the stage to `details` before her first run. If the question matters, the first Boss message should leave the stage at `objective` and the Chief's run should advance it. P10b.
+- The agents' heartbeat is 0 after approval (they wake on demand when the Chief delegates); nothing delegates yet, so the team is idle until the Chief's next timer tick. P10b's first week should have her create the first tasks on approval.
 
 ## What P10b–P10d pick up
 
