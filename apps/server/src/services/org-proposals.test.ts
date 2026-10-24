@@ -1,5 +1,5 @@
-import type { Agent, GoalTreeNode, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefCompanyWithAgreedOkr, proposeDefaultTeam, treeKeyResults, wakesFor } from "../test/fixtures";
+import type { Agent, GoalTreeNode, Project, Task, TaskComment, ThreadItem } from "@hindsight-os/shared";
+import { aChiefCompanyWithAgreedOkr, defaultTeamHires, proposeDefaultTeam, treeKeyResults, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -13,6 +13,10 @@ const decide = (companyId: string, approvalId: string, verb: "approve" | "reject
 const agentsOf = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()) as { items: Agent[] }).items;
 /** P10b: every number on the agreed tree, which is where the proposal's owners come from — the root carries none. */
 const keyResultsOf = (companyId: string, tree: GoalTreeNode) => treeKeyResults(ctx, companyId, tree);
+const projectsOf = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects`)).json()) as { items: Project[] }).items;
+const tasksIn = async (companyId: string, projectId: string) =>
+  ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks?projectId=${projectId}`)).json()) as { items: Task[] }).items;
+const assignedWakes = async (companyId: string, agentId: string) => (await wakesFor(ctx, companyId, agentId)).filter((w) => w.reason === "assigned");
 async function comments(companyId: string, taskId: string): Promise<TaskComment[]> {
   const res = await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/thread`);
   expect(res.status).toBe(200);
@@ -47,8 +51,71 @@ describe("the org proposal decision (P10a Task 10)", () => {
     const woke = wakes.find((w) => w.reason === "approval_approved");
     expect(woke).toBeDefined();
     expect(woke?.taskId).toBe(conversationTaskId);
-    // The hires got no wake: approval alone starts nobody's run.
-    for (const h of hires) expect(await wakesFor(ctx, company.id, h.id)).toHaveLength(0);
+    // D11: approval starts the team. This assertion used to be "the hires got no wake" — the first live walk of P10a
+    // approved a proposal and found an idle team, four agents on `intervalSec: 0` with nothing delegated to them,
+    // waiting for the Chief's next timer. Now each hire's first task wakes it, exactly once.
+    for (const h of hires) expect(await assignedWakes(company.id, h.id)).toHaveLength(1);
+  });
+
+  it("approving opens one project per owned number, led by its hire, with one first task that wakes it", async () => {
+    const { company, token, tree, keyResults, project: objectiveProject } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    expect((await decide(company.id, proposal.id, "approve", "Go.")).status).toBe(200);
+
+    const hires = (await agentsOf(company.id)).filter((a) => a.role === "general");
+    const krs = await keyResultsOf(company.id, tree);
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== objectiveProject.id);
+    expect(opened).toHaveLength(krs.length);
+    for (const kr of krs) {
+      const owner = kr.owner;
+      expect(owner?.kind).toBe("agent");
+      const project = opened.find((p) => p.keyResultId === kr.id);
+      expect(project, kr.metric).toBeDefined();
+      // Named after the number it exists to move, on that number's own objective, keyed off the name.
+      expect(project!.name).toBe(kr.metric);
+      expect(project!.goalId).toBe(kr.goalId);
+      expect(project!.key).toMatch(/^[A-Z]{2,6}$/);
+      expect(project!.status).toBe("active");
+      expect(project!.lead).toEqual({ kind: "agent", id: owner!.id });
+
+      const tasks = await tasksIn(company.id, project!.id);
+      expect(tasks, kr.metric).toHaveLength(1);
+      expect(tasks[0]!.assignee).toEqual({ kind: "agent", id: owner!.id });
+      expect(tasks[0]!.title).toBe(`Plan how you will move ${kr.metric}`);
+      expect(tasks[0]!.description).toContain(kr.metric);
+      expect(tasks[0]!.description).toContain("plan as a document");
+    }
+    // The numbers and the date are the key result's own, written the way a person reads them.
+    const subscribers = opened.find((p) => p.name === "Subscribers")!;
+    expect((await tasksIn(company.id, subscribers.id))[0]!.description).toBe(
+      "Move Subscribers from 0 to 1,000 by April 1, 2027. Read the objective tree and what the company has found out so far. Your first deliverable is a plan as a document, and the tasks for your first week.",
+    );
+    const gear = opened.find((p) => p.name === "Gear revenue")!;
+    const gearTask = (await tasksIn(company.id, gear.id))[0]!;
+    expect(gearTask.description).toContain("from $0 to $500 by April 1, 2027");
+
+    expect(hires).toHaveLength(krs.length);
+    for (const h of hires) expect(await assignedWakes(company.id, h.id)).toHaveLength(1);
+  });
+
+  it("a hire that owns no number gets no project, no task and no wake: the Chief gives it work in conversation", async () => {
+    const { company, token, keyResults, project: objectiveProject } = await aChiefCompanyWithAgreedOkr(ctx);
+    const owner = defaultTeamHires(keyResults)[0]!;
+    const floater = { name: "Rae", title: "Producer", templateKey: "video_production", mission: "Help wherever the Chief points you.", ownsKeyResultId: null };
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults, { hires: [owner, floater] });
+    expect((await decide(company.id, proposal.id, "approve", "Go.")).status).toBe(200);
+
+    const hires = (await agentsOf(company.id)).filter((a) => a.role === "general");
+    expect(hires).toHaveLength(2);
+    const rae = hires.find((h) => h.name === "Rae")!;
+    const led = hires.find((h) => h.name === owner.name)!;
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== objectiveProject.id);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.lead).toEqual({ kind: "agent", id: led.id });
+    expect(await assignedWakes(company.id, led.id)).toHaveLength(1);
+    expect(await wakesFor(ctx, company.id, rae.id)).toHaveLength(0);
+    const assigned = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks?assignee=agent:${rae.id}`)).json()) as { items: Task[] }).items;
+    expect(assigned).toHaveLength(0);
   });
 
   it("the hires' harness is the Chief's, and their titles and names are the proposal's", async () => {
@@ -70,7 +137,7 @@ describe("the org proposal decision (P10a Task 10)", () => {
   });
 
   it("declining creates nobody, keeps the stage at team, and gives the Chief the reason as a comment that wakes her", async () => {
-    const { company, chief, token, tree, keyResults, conversationTaskId } = await aChiefCompanyWithAgreedOkr(ctx);
+    const { company, chief, token, tree, keyResults, conversationTaskId, project } = await aChiefCompanyWithAgreedOkr(ctx);
     const proposal = await proposeDefaultTeam(ctx, token, keyResults);
     const before = (await wakesFor(ctx, company.id, chief.id)).length;
     const res = await decide(company.id, proposal.id, "reject", "Too many people for a first month.");
@@ -81,6 +148,8 @@ describe("the org proposal decision (P10a Task 10)", () => {
     expect((await agentsOf(company.id)).map((a) => a.id)).toEqual([chief.id]);
     expect((await ctx.services.orientation.find(company.id))?.stage).toBe("team");
     expect((await keyResultsOf(company.id, tree)).every((k) => k.owner === null)).toBe(true);
+    // D11 opens a project per owned number on approval only: a decline leaves the objective's project alone on the board.
+    expect((await projectsOf(company.id)).map((p) => p.id)).toEqual([project.id]);
 
     const thread = await comments(company.id, conversationTaskId);
     const decline = thread.find((c) => c.body.includes("Too many people for a first month."));

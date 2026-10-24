@@ -40,6 +40,7 @@ import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
 import { setCompanyPauseReason } from "./repos/companies";
+import { findKeyResult } from "./repos/key-results";
 import { setProjectPauseReason } from "./repos/projects";
 import { accessRequestRoutes } from "./routes/access-requests";
 import { activityRoutes } from "./routes/activity";
@@ -365,7 +366,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
   tasksRef.current = tasks;
-  const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks });
+  // P10b D11: the approval also opens each hire's first project and task, so the projects and the tasks are both
+  // built above this line — no holder needed, only the order.
+  const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks, projects, findKeyResult });
   orgProposalsRef.current = orgProposals;
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
