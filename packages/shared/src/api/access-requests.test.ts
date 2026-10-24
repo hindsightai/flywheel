@@ -1,0 +1,60 @@
+import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestView } from "./access-requests";
+
+const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
+const NOW = "2026-10-24T12:00:00.000Z";
+
+describe("AccessRequestCreate", () => {
+  it("names the account and why the work needs it, with no origins when there is no sign-in page to open", () => {
+    expect(AccessRequestCreate.parse({ account: "youtube", purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured" })).toEqual({
+      account: "youtube",
+      purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured",
+      origins: [],
+    });
+  });
+
+  it("rejects an empty account, an empty purpose, an origin that is not a url, and more origins than one account has", () => {
+    const base = { account: "youtube", purpose: "To read watch hours" };
+    expect(AccessRequestCreate.safeParse({ ...base, account: "  " }).success).toBe(false);
+    expect(AccessRequestCreate.safeParse({ ...base, purpose: "" }).success).toBe(false);
+    expect(AccessRequestCreate.safeParse({ ...base, origins: ["studio.youtube.com"] }).success).toBe(false);
+    expect(AccessRequestCreate.safeParse({ ...base, origins: Array.from({ length: 11 }, (_, i) => `https://example.com/${i}`) }).success).toBe(false);
+    expect(AccessRequestCreate.parse({ ...base, origins: ["https://studio.youtube.com"] }).origins).toEqual(["https://studio.youtube.com"]);
+  });
+});
+
+describe("AccessRequestDecide", () => {
+  it("refuses a connected decision that names no connection: the ask existed to leave that state", () => {
+    const refused = AccessRequestDecide.safeParse({ status: "connected" });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues[0]?.path).toEqual(["connectionId"]);
+  });
+
+  it("takes a connected decision with its connection, and a decline with none", () => {
+    expect(AccessRequestDecide.parse({ status: "connected", connectionId: ID })).toEqual({ status: "connected", connectionId: ID });
+    expect(AccessRequestDecide.parse({ status: "declined" })).toEqual({ status: "declined" });
+    expect(AccessRequestDecide.safeParse({ status: "pending" }).success).toBe(false);
+  });
+});
+
+describe("AccessRequestView", () => {
+  /** The Connectors href is the web's to build from the company slug; only the browser door is the server's to resolve. */
+  it("carries the browser door beside the requests, and nothing resembling a href or a credential", () => {
+    const request = {
+      id: ID,
+      companyId: ID,
+      account: "youtube",
+      purpose: "To read watch hours",
+      origins: ["https://studio.youtube.com"],
+      requestedBy: { kind: "agent", id: ID },
+      status: "pending",
+      connectionId: null,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: NOW,
+    };
+    expect(AccessRequest.parse(request).status).toBe("pending");
+    const view = AccessRequestView.parse({ items: [request], browserConnectionId: null });
+    expect(view.browserConnectionId).toBeNull();
+    expect(Object.keys(view)).toEqual(["items", "browserConnectionId"]);
+  });
+});

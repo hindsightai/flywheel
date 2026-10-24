@@ -33,8 +33,9 @@ export function toGoal(row: GoalRow): Goal {
   };
 }
 
+/** P10b: the node's key results and its owner's name are joined on by `services/goals.ts`; the row alone carries neither. */
 export function toGoalTreeNode(row: GoalRow, children: GoalTreeNode[]): GoalTreeNode {
-  return { id: row.id, slug: row.slug, title: row.title, status: row.status, targetDate: row.targetDate, children };
+  return { id: row.id, slug: row.slug, title: row.title, description: row.description, status: row.status, targetDate: row.targetDate, keyResults: [], children };
 }
 
 export async function listGoals(db: Executor, companyId: string): Promise<GoalRow[]> {

@@ -10,8 +10,70 @@ export type KeyResultUnit = z.infer<typeof KeyResultUnit>;
 const Metric = z.string().trim().min(1).max(60);
 
 /**
+ * P10b: what a key result is *for*. A `gate` is a yes or no the company has to pass before anything else counts; a
+ * `leading` number is one a team can move this week; a `lagging` number follows from the leading ones; an `outcome`
+ * is the Boss's own measure of whether it worked. The kind is what makes a review possible: a leading number on
+ * track while its lagging one sits flat is the company's theory being wrong, and a board of undifferentiated
+ * numbers cannot say that. Mirrors `key_result_kind` in packages/db/src/schema.ts.
+ */
+export const KeyResultKind = z.enum(["gate", "leading", "lagging", "outcome"]);
+export type KeyResultKind = z.infer<typeof KeyResultKind>;
+
+/**
+ * P10b: what a number rests on. Every key result names one, because a target with no source behind it is a wish: a
+ * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which is
+ * a perfectly good reason and the only one that needs no row.
+ */
+export const BasisKind = z.enum(["finding", "assumption", "boss"]);
+export type BasisKind = z.infer<typeof BasisKind>;
+
+/** P10b: where a reading comes from — a connected platform, an agent's own report, or the Boss telling us the figure. */
+export const MeasurementKind = z.enum(["platform", "agent_report", "boss"]);
+export type MeasurementKind = z.infer<typeof MeasurementKind>;
+
+/**
+ * How often the number is read. The column is `text` so a cadence can be added without a migration, but the wire
+ * keeps the set closed, as `unit` does: a board whose cadences are free text cannot be reviewed on a schedule.
+ */
+export const MeasurementCadence = z.enum(["daily", "weekly", "monthly", "quarterly"]);
+export type MeasurementCadence = z.infer<typeof MeasurementCadence>;
+
+/** The Boss's words, or the sentence that says why the finding supports this target. */
+const BasisNote = z.string().trim().max(1000);
+
+/**
+ * What the number rests on, as the three columns read together. Nested rather than flat because `kind`, `id` and
+ * `note` only mean anything as a set, and inlined rather than given a component id of its own because it is never
+ * read apart from the key result that carries it.
+ */
+const KeyResultBasis = z.object({
+  kind: BasisKind,
+  /** The `findings` or `assumptions` row, by kind; null when the basis is the Boss's word. No foreign key, so the server checks it belongs to the company. */
+  id: Id.nullable(),
+  note: BasisNote,
+});
+
+/** How the number will be read, and how often. `connectionId` is the tool connection a `platform` reading comes from. */
+const KeyResultMeasurement = z.object({
+  kind: MeasurementKind,
+  cadence: MeasurementCadence,
+  connectionId: Id.nullable(),
+});
+
+/**
+ * D3 at the shape, so a key result without a source behind it never reaches the service: `boss` is a perfectly good
+ * reason but it has to carry the words, and a finding or an assumption has to name its row.
+ */
+const basisHolds = (basis: { kind: BasisKind; id: string | null; note: string }): boolean =>
+  basis.kind === "boss" ? basis.note.length > 0 : basis.id !== null;
+const BASIS_MESSAGE = "A basis of 'boss' carries the Boss's words in note; a finding or assumption basis names its id";
+
+/**
  * P10a: a goal carries at most three of these, in `position` order. The spec's rule is that a key result is not
  * saveable without a number and a date, so `target` and `dueDate` are required everywhere; `current` starts at 0.
+ *
+ * P10b adds what the number is for, what it rests on, how it will be read, and the two marks the board shows
+ * without storing: *unmeasured* and *stale*.
  */
 export const KeyResult = z
   .object({
@@ -23,13 +85,56 @@ export const KeyResult = z
     current: z.number(),
     target: z.number().positive(),
     dueDate: CalendarDate,
+    kind: KeyResultKind,
+    basis: KeyResultBasis,
+    measurement: KeyResultMeasurement,
     owner: Actor.nullable(),
+    /** D8: derived, never stored — a `platform` reading with no connection cannot be taken, so the board says so instead of showing a number nobody is reading. */
+    unmeasured: z.boolean(),
+    /** D9: derived, never stored — the finding this number rests on has been superseded, so the target may no longer follow from it. */
+    stale: z.boolean(),
+    /** The last reading from `key_result_progress`, with where it came from; null until somebody reports one. `current` is the same number without its provenance. */
+    latestProgress: z.object({ value: z.number(), at: z.iso.datetime(), source: MeasurementKind }).nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
   .meta({ id: "KeyResult" });
 export type KeyResult = z.infer<typeof KeyResult>;
 
+/**
+ * P10b: a key result as the goal tree carries it — enough to render a leaf's numbers, its kind and its two warning
+ * marks, without the basis prose and the progress reading the goal page opens for.
+ */
+export const KeyResultSummary = z
+  .object({
+    id: Id,
+    metric: Metric,
+    unit: KeyResultUnit,
+    kind: KeyResultKind,
+    current: z.number(),
+    target: z.number().positive(),
+    dueDate: CalendarDate,
+    unmeasured: z.boolean(),
+    stale: z.boolean(),
+  })
+  .meta({ id: "KeyResultSummary" });
+export type KeyResultSummary = z.infer<typeof KeyResultSummary>;
+
+/** The basis as a writer sends it: the kind is the decision, the id and the note are what the kind needs. */
+const KeyResultBasisInput = z.object({
+  kind: BasisKind,
+  id: Id.nullable().default(null),
+  note: BasisNote.default(""),
+});
+
+/** Measurement defaults to what the row defaults to: the Boss tells us the figure, weekly, from no connection. */
+const KeyResultMeasurementInput = z.object({
+  kind: MeasurementKind.default("boss"),
+  cadence: MeasurementCadence.default("weekly"),
+  connectionId: Id.nullable().default(null),
+});
+
+/** P10b D3: `kind` and `basis` are required, so no key result is created without saying what it is for and what it rests on. */
 export const KeyResultCreate = z
   .object({
     metric: Metric,
@@ -37,12 +142,19 @@ export const KeyResultCreate = z
     current: z.number().default(0),
     target: z.number().positive(),
     dueDate: CalendarDate,
+    kind: KeyResultKind,
+    basis: KeyResultBasisInput,
+    measurement: KeyResultMeasurementInput.default({ kind: "boss", cadence: "weekly", connectionId: null }),
   })
+  .refine((input) => basisHolds(input.basis), { path: ["basis"], message: BASIS_MESSAGE })
   .meta({ id: "KeyResultCreate" });
 export type KeyResultCreate = z.infer<typeof KeyResultCreate>;
 export type KeyResultCreateInput = z.input<typeof KeyResultCreate>;
 
-/** `.strict()` turns an unknown key (the goal, the position) into a 400. */
+/**
+ * `.strict()` turns an unknown key (the goal, the position) into a 400. A basis or a measurement is replaced whole,
+ * never half: sending `kind: "finding"` without its id would leave the row saying it rests on something it does not.
+ */
 export const KeyResultPatch = z
   .object({
     metric: Metric.optional(),
@@ -50,12 +162,31 @@ export const KeyResultPatch = z
     current: z.number().optional(),
     target: z.number().positive().optional(),
     dueDate: CalendarDate.optional(),
+    kind: KeyResultKind.optional(),
+    basis: KeyResultBasisInput.optional(),
+    measurement: KeyResultMeasurementInput.optional(),
     owner: Actor.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
+  .refine((patch) => patch.basis === undefined || basisHolds(patch.basis), { path: ["basis"], message: BASIS_MESSAGE })
   .meta({ id: "KeyResultPatch" });
 export type KeyResultPatch = z.infer<typeof KeyResultPatch>;
+export type KeyResultPatchInput = z.input<typeof KeyResultPatch>;
+
+/**
+ * P10b: one reading of the number. `source` is kept per reading because an agent's own report and a platform's
+ * figure are not the same evidence; `value` may fall, because a number that only ever rises is not a measurement.
+ */
+export const KeyResultProgressCreate = z
+  .object({
+    value: z.number(),
+    source: MeasurementKind,
+    note: z.string().trim().max(2000).default(""),
+  })
+  .meta({ id: "KeyResultProgressCreate" });
+export type KeyResultProgressCreate = z.infer<typeof KeyResultProgressCreate>;
+export type KeyResultProgressCreateInput = z.input<typeof KeyResultProgressCreate>;
 
 export const KeyResultList = z.object({ items: z.array(KeyResult) }).meta({ id: "KeyResultList" });
 export type KeyResultList = z.infer<typeof KeyResultList>;

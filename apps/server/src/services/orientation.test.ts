@@ -223,7 +223,7 @@ describe("orientation: state", () => {
 
   it("carries the draft goal with its key results, the pending proposal, and the Chief's running run on the conversation task", async () => {
     const { goalId, approvalId } = await toTeam();
-    await ctx.services.keyResults.create(companyId, goalId, { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" });
+    await ctx.services.keyResults.create(companyId, goalId, { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", id: null, note: "You said a thousand by April" }, measurement: { kind: "boss", cadence: "weekly", connectionId: null } });
     const unrelated = await startRun(ctx, companyId, chiefId, null);
     const run = await startRun(ctx, companyId, chiefId, conversationTaskId);
     const state = await orientation().state(companyId);
@@ -253,7 +253,7 @@ describe("orientation: forPrompt", () => {
 
   it("lists the draft's objective and key results, and the proposal's hires by name and title", async () => {
     const goalId = await toTeamPending();
-    await ctx.services.keyResults.create(companyId, goalId, { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01" });
+    await ctx.services.keyResults.create(companyId, goalId, { metric: "Subscribers", unit: "count", current: 0, target: 1000, dueDate: "2027-04-01", kind: "lagging", basis: { kind: "boss", id: null, note: "You said a thousand by April" }, measurement: { kind: "boss", cadence: "weekly", connectionId: null } });
     const approval = await anOrgProposal({
       kind: "org_proposal",
       objective: "Become the channel runners come back to",

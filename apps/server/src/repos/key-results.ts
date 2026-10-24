@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { keyResults, type Executor } from "@hindsight-os/db";
-import type { ActorKind, KeyResult, KeyResultUnit } from "@hindsight-os/shared";
+import type { ActorKind, KeyResult, KeyResultUnit, MeasurementCadence } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type KeyResultRow = typeof keyResults.$inferSelect;
@@ -17,7 +17,14 @@ export interface KeyResultChanges {
   ownerId?: string | null;
 }
 
-/** `numeric` columns come back as strings; the API speaks numbers. `unit` is `text` in the table and an enum on the wire. */
+/**
+ * `numeric` columns come back as strings; the API speaks numbers. `unit` and `measurement_cadence` are `text` in
+ * the table and enums on the wire.
+ *
+ * D8: *unmeasured* is derived from the row and nothing else — a `platform` reading with no connection cannot be
+ * taken. *Stale* and the latest reading need rows this function does not have (the basis finding, the progress
+ * history), so they read false and null here; P10b Task 5 joins them on in the service that owns the brief.
+ */
 export function toKeyResult(row: KeyResultRow): KeyResult {
   return {
     id: row.id,
@@ -28,7 +35,13 @@ export function toKeyResult(row: KeyResultRow): KeyResult {
     current: Number(row.current),
     target: Number(row.target),
     dueDate: row.dueDate,
+    kind: row.kind,
+    basis: { kind: row.basisKind, id: row.basisId, note: row.basisNote },
+    measurement: { kind: row.measurementKind, cadence: row.measurementCadence as MeasurementCadence, connectionId: row.connectionId },
     owner: toActor(row.ownerKind, row.ownerId),
+    unmeasured: row.measurementKind === "platform" && row.connectionId === null,
+    stale: false,
+    latestProgress: null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

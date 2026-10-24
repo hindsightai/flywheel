@@ -290,7 +290,19 @@ export function createOrientationService(deps: OrientationServiceDeps) {
         pendingProposal(companyId, row.proposalApprovalId),
         liveRunId(row),
       ]);
-      return { chief, conversationTaskId: row.conversationTaskId, stage: row.stage, draftGoal, proposal, liveRunId: runId };
+      // P10b: the evidence and the access asks are read here too, by Tasks 8 and 10; the fields are present and empty until then.
+      return {
+        chief,
+        conversationTaskId: row.conversationTaskId,
+        stage: row.stage,
+        draftGoal,
+        proposal,
+        liveRunId: runId,
+        objectiveProjectId: row.objectiveProjectId,
+        findings: [],
+        assumptions: [],
+        accessRequests: [],
+      };
     },
 
     /**

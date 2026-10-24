@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
+import { AccessRequest } from "./access-requests";
 import { Agent } from "./agents";
 import { Approval, OrgProposalHire } from "./approvals";
+import { Assumption } from "./assumptions";
+import { Finding } from "./findings";
 import { GoalDetail } from "./goals";
 import { KeyResultCreate } from "./key-results";
 
@@ -24,6 +27,14 @@ export const ChiefState = z
     proposal: Approval.nullable(),
     /** The Chief's running (or queued) run on the conversation task, for the typing stream; null when she is not mid-reply. */
     liveRunId: Id.nullable(),
+    /** P10b: the project her own research and drafting tasks live in, opened at the handoff. Null before she has asked for her few hours. */
+    objectiveProjectId: Id.nullable(),
+    /** P10b: what she found, so the Boss can read the board and the evidence under it on one page. Newest first. */
+    findings: z.array(Finding),
+    /** What she is acting on without knowing it, with the task that will settle each one. */
+    assumptions: z.array(Assumption),
+    /** The accounts she is waiting on, pending only: a decided ask is no longer a thing the Boss has to do. */
+    accessRequests: z.array(AccessRequest),
   })
   .meta({ id: "ChiefState" });
 export type ChiefState = z.infer<typeof ChiefState>;

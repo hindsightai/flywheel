@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
-import { KeyResult } from "./key-results";
+import { KeyResult, KeyResultSummary } from "./key-results";
 import { TaskStatus, TaskSummary } from "./tasks";
 
 /** P10a: `draft` is the Chief of Staff's OKR board before the Boss has agreed to it; "That's right, Chief" moves it to `active`. */
@@ -71,13 +71,23 @@ export type TasksByStatus = z.infer<typeof TasksByStatus>;
 export const GoalDetail = z.object({ ...goalShape, tasks: TasksByStatus, keyResults: z.array(KeyResult) }).meta({ id: "GoalDetail" });
 export type GoalDetail = z.infer<typeof GoalDetail>;
 
+/**
+ * P10b: the tree is the board now, so a node carries what a board row shows — the description the decision and its
+ * note live in, the numbers on the leaves, and the name of whoever owns it. `ownerName` is resolved by the service
+ * because the tree is read whole and a client cannot look up four actors per node; it is absent, not null, when the
+ * node has no owner, which is the common case while the board is still a draft.
+ */
 export const GoalTreeNode = z
   .object({
     id: Id,
     slug: Slug,
     title: GoalTitle,
+    description: GoalDescription,
     status: GoalStatus,
     targetDate: CalendarDate.nullable(),
+    ownerName: z.string().max(200).optional(),
+    /** Empty on every node that has children: key results belong on the leaves (P10b). */
+    keyResults: z.array(KeyResultSummary),
     get children(): z.ZodArray<typeof GoalTreeNode> {
       return z.array(GoalTreeNode);
     },
