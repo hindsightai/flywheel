@@ -111,7 +111,7 @@ The task system, runs, the inbox mechanics, approvals and decisions, budgets, en
 1. Does the Chief of Staff replace the CEO entirely, or does a company at Director level hire a CEO under the Chief of Staff? (Spec assumes: replaces.)
 2. Resolved by the Boss: the OKR is agreed before any team is shown (step 3), and the team is derived from it (step 4). Templates are the Chief of Staff's library, not a menu.
 3. What is the Manager budget by default, in dollars per month? (Spec leaves it to the cloud plan; open source defaults to no limit with the Chief of Staff reporting spend.)
-4. Is the weekly review on Monday fixed, or a setting? (Spec assumes: setting, default Monday 8 am in the Boss's timezone.)
+4. The weekly review (one Monday message from the Chief with each key result's current, target and trend, the one decision needed this week, and what she did alone) is the author's proposal, not something the Boss asked for. The Boss has not confirmed it wants it; decide before P10b, where it would land.
 
 ## Order of work, once agreed
 
