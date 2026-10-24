@@ -116,6 +116,11 @@ export const PRESET_CLAIMS: Readonly<Record<TrustPresetName, readonly Claim[]>> 
     "supervision:act",
     "objectives:write",
     "org:propose",
+    // P10b: asking the Boss to connect an account is her job, not a privilege an operator grants her one agent at a
+    // time. Every number she writes names how it will be measured, and a platform number is unmeasured until the
+    // account behind it is connected; `request_access` is how she says so. A value still goes the other way, through
+    // `request_credential` and the vault, and that is the same claim.
+    "tools:request",
   ],
 });
 
