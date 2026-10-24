@@ -137,7 +137,10 @@ export function createGoalService(deps: GoalServiceDeps) {
   /**
    * Rows → nested tree nodes, with every node's key results and its owner's name. Three reads for the whole tree
    * however many nodes it has: the key results of all of them, the *stale* ids of the company, and the owners'
-   * names. Siblings read in `listGoals` order (title, then slug), the same at every level and in every tree.
+   * names. Siblings read in the order they were written, not alphabetically: a tree of objectives is a road, and
+   * the Chief writes it in the order it has to be travelled (the gate, then what gets you through it, then what
+   * pays before it). Ids are time-ordered, so creation order costs nothing to recover. The flat goals list stays
+   * alphabetical, because a list is browsed and a tree is read.
    */
   async function treeNodes(companyId: string, rows: readonly repo.GoalRow[]): Promise<GoalTreeNode[]> {
     const [keyResultRows, stale, names] = await Promise.all([
@@ -152,7 +155,7 @@ export function createGoalService(deps: GoalServiceDeps) {
       summaries.push(toKeyResultSummary(row, staleIds.has(row.id)));
       byGoal.set(row.goalId, summaries);
     }
-    const linked = rows.map((row) => ({ ...row, parentId: row.parentGoalId }));
+    const linked = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((row) => ({ ...row, parentId: row.parentGoalId }));
     return nest(linked, (row, children) => repo.toGoalTreeNode(row, children, byGoal.get(row.id) ?? [], row.ownerKind && row.ownerId ? names.get(`${row.ownerKind}:${row.ownerId}`) : undefined));
   }
 

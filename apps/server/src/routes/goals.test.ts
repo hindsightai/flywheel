@@ -131,14 +131,15 @@ describe("PATCH .../goals/{id}", () => {
 });
 
 describe("GET .../goals/tree", () => {
-  it("nests goals under their parents in title order and 404s for an unknown company", async () => {
+  it("nests goals under their parents in the order they were written, and 404s for an unknown company", async () => {
     const channel = await createGoal(ctx, companyId, { title: "Channel" });
     await createGoal(ctx, companyId, { title: "Video 2", parentGoalId: channel.id });
     await createGoal(ctx, companyId, { title: "Video 1", parentGoalId: channel.id });
     await createGoal(ctx, companyId, { title: "Admin" });
     const res = await ctx.request("GET", `${base()}/tree`);
     expect(res.status).toBe(200);
-    expect((await res.json()).roots.map(shape)).toEqual([{ admin: [] }, { channel: [{ "video-1": [] }, { "video-2": [] }] }]);
+    // A tree is a road: the order the goals were written is the order they are read, at every level.
+    expect((await res.json()).roots.map(shape)).toEqual([{ channel: [{ "video-2": [] }, { "video-1": [] }] }, { admin: [] }]);
     expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN_ID}/goals/tree`)).status).toBe(404);
   });
 });
