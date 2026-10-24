@@ -1,4 +1,4 @@
-import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
+import { aChiefCompany, asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -101,6 +101,28 @@ describe("the decisions inbox", () => {
     const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200" }, asAgent(agent.apiKey.token))).json()) as { id: string };
     await ctx.request("POST", `/api/v1/companies/${company.id}/approvals/${approval.id}/approve`, {});
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()).decisions as unknown[]).toHaveLength(0);
+  });
+
+  /**
+   * P10b D7: the account ask, which is neither an approval nor a credential.
+   *
+   * `connect` and `decline`, not `approve`: the operator goes and connects the account on the Connectors page,
+   * and the row is the thing that tells them to. The sentence names the asker and the account and nothing else.
+   */
+  it("lists an agent's account ask with connect and decline, and drops it once it is answered", async () => {
+    const { company, chief, token } = await aChiefCompany(ctx);
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${chief.id}/trust`, { extraClaims: ["tools:request"] });
+    const asked = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }, asAgent(token));
+    expect(asked.status).toBe(201);
+    const request = (await asked.json()) as { id: string };
+
+    const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
+    const row = (inbox.decisions as Record<string, unknown>[]).find((d) => d.kind === "access_request");
+    expect(row).toMatchObject({ sentence: "access_request", params: { requester: chief.name, account: "YouTube Studio" }, actions: ["connect", "decline"] });
+
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/decide`, { status: "declined" })).status).toBe(200);
+    const after = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
+    expect((after.decisions as { kind: string }[]).filter((d) => d.kind === "access_request")).toEqual([]);
   });
 
   it("uses the hire sentence for a hire approval and offers approve and decline", async () => {

@@ -92,6 +92,19 @@ const KEY_HEADER = "headers.X-Browser-Use-API-Key";
 
 /** The self-hosted connection's address: not a server, a marker the direct-connect card writes. */
 export const LOCAL_BROWSER_URL = "hindsight://browser";
+/**
+ * Which browser a connection is, read from the one field that says so.
+ *
+ * Module scope and exported, because it is the answer to "is this the company's browser?" and that question is
+ * asked outside this service too — P10b's access requests resolve the browser door with it, and a second copy of
+ * the two URLs would be a second place to forget one. Null for a connection that is not a browser at all.
+ */
+export function providerOf(row: Pick<ToolConnectionRow, "config">): BrowserProvider | null {
+  const url = String(row.config.url ?? "");
+  if (url.startsWith("https://api.browser-use.com")) return "browser_use_cloud";
+  if (url === LOCAL_BROWSER_URL) return "self_hosted";
+  return null;
+}
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 const Ref = z.string().regex(/^e\d{1,4}$/, "a ref looks like e12");
 const LocalStartArgs = z.object({ url: z.string().url().optional(), identityId: z.string().min(1).max(200).optional(), profileId: z.string().min(1).max(200).optional() });
@@ -301,12 +314,6 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     await insertActivity(db, { id: newId(), companyId: s.companyId, taskId: s.taskId, actorKind: "agent", actorId: s.agentId, kind: "tool_call", data: { browser: true, sessionId: s.id, event: kind, ...data } });
   }
   const touch = (patch: Partial<typeof browserSessions.$inferInsert>) => ({ ...patch, updatedAt: new Date() });
-  function providerOf(row: Pick<ToolConnectionRow, "config">): BrowserProvider | null {
-    const url = String(row.config.url ?? "");
-    if (url.startsWith("https://api.browser-use.com")) return "browser_use_cloud";
-    if (url === LOCAL_BROWSER_URL) return "self_hosted";
-    return null;
-  }
   function requireLocal(): LocalBrowserHost {
     if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
     return deps.local;

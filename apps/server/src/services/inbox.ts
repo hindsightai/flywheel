@@ -20,6 +20,7 @@ import { clearDismissal, listArchivedRows, listInboxRows, upsertDismissal, upser
 import { listPendingInteractions, toTaskInteraction } from "../repos/interactions";
 import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { findUserById } from "../repos/users";
+import type { AccessRequestService } from "./access-requests";
 import type { ApprovalService } from "./approvals";
 import type { BudgetService } from "./budgets";
 import type { SecretProposalService } from "./secret-proposals";
@@ -33,6 +34,8 @@ export interface InboxServiceDeps {
   trust: Pick<TrustService, "promotions">;
   /** P5a: an agent asking for a credential it has not got, one row with one sentence and two buttons. */
   secretProposals: Pick<SecretProposalService, "pending">;
+  /** P10b D7: an agent asking for an *account* the work needs. The sibling row, and the other side of the same question. */
+  accessRequests: Pick<AccessRequestService, "pending">;
 }
 
 const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, assigned_to_you: 2, waiting: 3 };
@@ -170,6 +173,24 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
       since: proposal.createdAt,
       actions: ["answer", "decline"],
       proposal,
+    });
+  }
+
+  /**
+   * P10b D7: an account the work needs, which the Boss connects in their own interface.
+   *
+   * `connect` rather than `approve`, because nothing is approved here: the operator goes and connects the account,
+   * and the row's first button takes them to the page that does it. Declining is the decision, and stays one.
+   */
+  for (const request of await deps.accessRequests.pending(companyId)) {
+    const requester = await actorLabel(db, companyId, request.requestedBy);
+    decisions.push({
+      kind: "access_request",
+      sentence: "access_request",
+      params: { requester, account: request.account },
+      since: request.createdAt,
+      actions: ["connect", "decline"],
+      request,
     });
   }
 

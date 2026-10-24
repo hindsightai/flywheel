@@ -25,6 +25,12 @@ import type { Capability } from "@hindsight-os/shared";
 export const COMPANY_ITSELF = ".";
 
 export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: string, capability: Capability])[] = [
+  /**
+   * P10b D7: answering an agent's ask for an *account*. `tools:configure` and not `secrets:write`: nothing here is
+   * a credential — the decision binds a `tool_connections` row to the ask, which is the same hand that made the
+   * connection in the first place.
+   */
+  ["POST", "access-requests/{id}/decide", "tools:configure"],
   ["PATCH", COMPANY_ITSELF, "company:configure"],
   ["DELETE", COMPANY_ITSELF, "company:delete"],
   ["POST", "agents", "agents:hire"],

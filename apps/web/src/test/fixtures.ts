@@ -56,6 +56,7 @@ import type {
   TasksByStatus,
 } from "@hindsight-os/shared";
 import {
+  AccessRequest,
   CompanySecretBinding,
   CompanySecretDetail,
   CompanySecretDetailList,
@@ -124,6 +125,8 @@ export const ids = {
   invocation2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1c",
   proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1d",
   actionRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1e",
+  /** P10b D7: an agent's ask for an account the work needs. */
+  accessRequest: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f1f",
   // P4a: the places work runs, and the leases taken on them. Every one of these is parsed by `z.uuid()` on the
   // way back in through `apiFetch`, so a readable-but-invalid id like `e1111111-…` is not an option.
   environment: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f20",
@@ -1072,6 +1075,24 @@ export function secretProposal(overrides: Partial<CompanySecretProposal> = {}): 
   });
 }
 
+/** P10b D7: an agent asking the Boss to connect an account the work needs. Not a credential, and not a task. */
+export function accessRequest(overrides: Partial<AccessRequest> = {}): AccessRequest {
+  return AccessRequest.parse({
+    id: ids.accessRequest,
+    companyId: ids.company,
+    account: "YouTube Studio",
+    purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured.",
+    origins: ["https://studio.youtube.com"],
+    requestedBy: { kind: "agent", id: ids.writer },
+    status: "pending",
+    connectionId: null,
+    decidedBy: null,
+    decidedAt: null,
+    createdAt: at,
+    ...overrides,
+  });
+}
+
 /**
  * One inbox decision of any kind, parsed through the discriminated union so a row that is missing a member of its
  * own variant fails here rather than inside the component. `kind` picks the defaults; everything else is yours.
@@ -1085,6 +1106,7 @@ export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Recor
     promotion: { sentence: "promotion", task: null },
     tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },
     secret_proposal: { sentence: "secret_proposal", proposal: secretProposal() },
+    access_request: { sentence: "access_request", request: accessRequest() },
   };
   return InboxDecision.parse({ ...shared, ...perKind[overrides.kind], ...overrides });
 }

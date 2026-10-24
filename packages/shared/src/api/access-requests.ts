@@ -57,6 +57,14 @@ export const AccessRequestDecide = z
   .object({
     status: z.enum(["connected", "declined"]),
     connectionId: Id.optional(),
+    /**
+     * The operator's sentence, said back on the Chief's conversation beside the decision itself.
+     *
+     * It matters most on a decline: "we are not connecting this" is an answer she can act on, and "we are not
+     * connecting this, use the public API instead" is the one she can act on *well*. Optional, because a decision
+     * with nothing to add is still a decision, and never a place for a credential — the note is a sentence.
+     */
+    note: z.string().trim().max(600).optional(),
   })
   .refine((decision) => decision.status !== "connected" || decision.connectionId !== undefined, {
     path: ["connectionId"],
@@ -82,3 +90,12 @@ export const AccessRequestView = z
   })
   .meta({ id: "AccessRequestView" });
 export type AccessRequestView = z.infer<typeof AccessRequestView>;
+
+/**
+ * The asks, with no doors beside them: what the agent reads to see what is still outstanding.
+ *
+ * Neither door is on it, because neither is the agent's to walk through — the Boss connects the account in their
+ * own interface, and an agent that was told which connection to use would be an agent asked to configure one.
+ */
+export const AccessRequestList = z.object({ items: z.array(AccessRequest) }).meta({ id: "AccessRequestList" });
+export type AccessRequestList = z.infer<typeof AccessRequestList>;

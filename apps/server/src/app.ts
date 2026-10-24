@@ -41,6 +41,7 @@ import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
 import { setCompanyPauseReason } from "./repos/companies";
 import { setProjectPauseReason } from "./repos/projects";
+import { accessRequestRoutes } from "./routes/access-requests";
 import { activityRoutes } from "./routes/activity";
 import { agentChiefRoutes } from "./routes/agent-chief";
 import { agentEvidenceRoutes } from "./routes/agent-evidence";
@@ -140,6 +141,7 @@ import { createGovernanceBlockers } from "./services/governance-blockers";
 import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./services/claude-login";
 import { createDocumentService } from "./services/documents";
 import { createEnvironmentService } from "./services/environments";
+import { createAccessRequestService } from "./services/access-requests";
 import { createEvidenceService } from "./services/evidence";
 import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
@@ -515,8 +517,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
-  // Built after approvals, budgets, trust, and the proposals: the decisions list reads all four, and the overview's awaiting figure reads it.
-  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals });
+  // P10b Task 9: the sibling door, for an *account* rather than a value. A decision is said on the Chief's
+  // conversation, so it takes the orientation (which task that is) and the task service (the comment that wakes her).
+  const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks });
+  // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
+  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const attention = createAttentionService({ db: deps.db, inbox, browsers });
@@ -662,7 +667,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -688,7 +693,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -784,6 +789,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", chatUnknownProviderRoute());
   app.route("/", connectorRoutes({ connectors, connectorConnect, connectorDirect, connectorApps, currentUser: deps.currentUser }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
+  // P10b Task 9: the account ask — the agent's door and the operator's answer, beside the credential's.
+  app.route("/", accessRequestRoutes({ principal, currentActor, trust, accessRequests }));
   app.route("/", toolApplicationRoutes({ toolConnections }));
   app.route("/", toolConnectionRoutes({ toolConnections, currentActor }));
   app.route("/", toolProfileRoutes({ toolProfiles }));

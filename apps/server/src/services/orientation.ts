@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { chiefOrientations, taskActivity, type Database, type Executor } from "@hindsight-os/db";
 import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type Assumption, type ChiefState, type Finding, type GoalDetail, type KeyResult, type OrientationStage, type TaskCreate } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
+import { listPendingAccessRequests, toAccessRequest } from "../repos/access-requests";
 import { ConflictError, NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
 import { findApproval } from "../repos/approvals";
@@ -393,15 +394,18 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     /** The home page's read: the Chief, the stage, both boards, and the run whose words are streaming. */
     async state(companyId: string): Promise<ChiefState> {
       const row = await require(db, companyId);
-      const [chief, draftGoal, proposal, runId, findings, assumptions] = await Promise.all([
+      const [chief, draftGoal, proposal, runId, findings, assumptions, accessRequests] = await Promise.all([
         deps.agents.get(companyId, row.chiefAgentId),
         row.draftGoalId ? deps.goals.get(companyId, row.draftGoalId) : Promise.resolve<GoalDetail | null>(null),
         pendingProposal(companyId, row.proposalApprovalId),
         liveRunId(row),
         // P10b Task 8: the board and the evidence under it on one page, newest first — which is the order the two
-        // lists already come back in. The access asks stay empty until Task 9 opens them.
+        // lists already come back in.
         deps.evidence.listFindings(companyId) as Promise<Finding[]>,
         deps.evidence.listAssumptions(companyId) as Promise<Assumption[]>,
+        // Task 9: the accounts she is waiting on, pending only — a decided ask is no longer something the Boss owes
+        // her. Read from the repo rather than through the access service, which reads the orientation itself.
+        listPendingAccessRequests(db, companyId),
       ]);
       return {
         chief,
@@ -413,7 +417,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
         objectiveProjectId: row.objectiveProjectId,
         findings,
         assumptions,
-        accessRequests: [],
+        accessRequests: accessRequests.map(toAccessRequest),
       };
     },
 

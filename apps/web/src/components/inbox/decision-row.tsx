@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
 import { Button, Checkbox, IconButton, Input, Label } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useDeclineAccessRequest } from "@/lib/api/access-requests";
 import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { useDismissInboxTask } from "@/lib/api/inbox";
@@ -37,8 +38,17 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const rejectTool = useRejectToolAction(companyId);
   const answerSecret = useAnswerSecretProposal(companyId);
   const declineSecret = useDeclineSecretProposal(companyId);
+  const declineAccess = useDeclineAccessRequest(companyId);
   const pending =
-    approve.isPending || reject.isPending || resolveIncident.isPending || decidePromotion.isPending || approveTool.isPending || rejectTool.isPending || answerSecret.isPending || declineSecret.isPending;
+    approve.isPending ||
+    reject.isPending ||
+    resolveIncident.isPending ||
+    decidePromotion.isPending ||
+    approveTool.isPending ||
+    rejectTool.isPending ||
+    answerSecret.isPending ||
+    declineSecret.isPending ||
+    declineAccess.isPending;
 
   // The second step the two P5a rows have, and the only one either of them has: a tick box before a yes, and a
   // field before a credential. Neither is a page, a dialog, or a name to invent.
@@ -71,6 +81,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
       if (action === "answer") return setValue("");
       return declineSecret.mutate(decision.proposal.id);
     }
+    // `connect` is a link, not a request (it is rendered as one below): only the decline is answered from here.
+    if (decision.kind === "access_request" && action === "decline") return declineAccess.mutate(decision.request.id);
   };
 
   const confirmTool = () => {
@@ -87,7 +99,14 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   };
 
   // Where the decision lands: the task an answer unblocks, or the tasks an approval is holding up.
-  const tasks = decision.kind === "approval" || decision.kind === "tool_approval" ? decision.tasks : decision.kind === "budget_incident" || decision.kind === "secret_proposal" ? [] : decision.task ? [decision.task] : [];
+  const tasks =
+    decision.kind === "approval" || decision.kind === "tool_approval"
+      ? decision.tasks
+      : decision.kind === "budget_incident" || decision.kind === "secret_proposal" || decision.kind === "access_request"
+        ? []
+        : decision.task
+          ? [decision.task]
+          : [];
   const answerAt = decision.kind === "question" ? decision.task : null;
 
   /**
@@ -104,9 +123,11 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
       ? decision.approval.rationale
       : decision.kind === "secret_proposal"
         ? decision.proposal.justification
-        : decision.kind === "promotion"
-          ? decision.promotion.title
-          : "";
+        : decision.kind === "access_request"
+          ? decision.request.purpose
+          : decision.kind === "promotion"
+            ? decision.promotion.title
+            : "";
   const dismissable = decision.kind === "question" ? decision.task : decision.kind === "promotion" ? decision.task : decision.kind === "approval" || decision.kind === "tool_approval" ? (decision.tasks[0] ?? null) : null;
 
   return (
@@ -126,6 +147,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
       ) : null}
       {decision.kind === "promotion" ? <p className="text-[13px] leading-[19px] text-foreground">{decision.promotion.title}</p> : null}
       {decision.kind === "secret_proposal" ? <p className="text-[13px] leading-[19px] text-muted-foreground">{decision.proposal.justification}</p> : null}
+      {/* What the work reads from the account, in the asker's own words: it is the whole of what an operator decides from. */}
+      {decision.kind === "access_request" ? <p className="text-[13px] leading-[19px] text-muted-foreground">{decision.request.purpose}</p> : null}
 
       {decision.kind === "tool_approval" && remember !== null ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -190,6 +213,12 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
           action === "answer" && answerAt ? (
             <Button key={action} variant="outline" size="sm" asChild>
               <Link href={`/c/${slug}/tasks/${answerAt.identifier}`}>{t(`action.${action}`)}</Link>
+            </Button>
+          ) : // An account is connected on the Connectors page, which is where the product already does it. The row
+          // takes the operator there rather than growing a second connector flow inside a list item.
+          action === "connect" ? (
+            <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" asChild>
+              <Link href={`/c/${slug}/connectors`}>{t(`action.${action}`)}</Link>
             </Button>
           ) : (
             <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" disabled={pending} onClick={() => run(action)}>

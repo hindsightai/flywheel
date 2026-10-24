@@ -33,6 +33,12 @@ it("names the P10b evidence tools and the reading of a number", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_create_project").label).toBe("Created a project");
 });
 
+/** P10b D7: the two doors read as what they are — one asks for a value, the other for an account. */
+it("names the account ask beside the credential ask", () => {
+  expect(describeToolCall("mcp__hindsight_os__hos_request_credential").label).toBe("Asked for a credential");
+  expect(describeToolCall("hos_request_access")).toEqual({ label: "Asked for access to an account", known: true, raw: "hos_request_access" });
+});
+
 it("names the Chief of Staff's desk tools as what they put in front of the Boss", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_draft_okr_tree").label).toBe("Put the objective tree on the desk");
   expect(describeToolCall("mcp__hindsight_os__hos_start_decomposition").label).toBe("Started the breakdown");

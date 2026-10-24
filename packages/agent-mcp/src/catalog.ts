@@ -121,6 +121,15 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     const task = a.taskId ?? env.taskId;
     return api("POST", "/api/v1/agents/me/secret-proposals", { kind: a.kind, key: a.key, name: a.name, justification: a.justification, ...(a.connectionId ? { targetConnectionId: a.connectionId } : {}), ...(task ? { taskId: task } : {}) });
   } }),
+  /**
+   * The other door: an *account* the team needs, not a value.
+   *
+   * `request_credential` is for an API key or token the operator types in. This is for a sign-in the company
+   * holds — a YouTube Studio, a Stripe, an Ahrefs — which the Boss connects in their own interface, through a
+   * connector or a saved login on the company's browser. Nothing a credential could travel in exists on this
+   * call, and there is no sibling that reads one back.
+   */
+  define({ name: "request_access", title: "Ask for access to an account", description: "Ask the Boss to connect an account the team needs — a YouTube Studio, a Stripe, an ad account. Name the account as the team names it and say in one sentence what the work reads from it and what goes unmeasured without it. Give the sign-in pages in origins where you know them. The Boss connects it in their own interface, as a connector or a saved login; you are told when it is done. A credential value never travels through the conversation, and never through this call — `request_credential` is the door for a key or a token.", input: { account: z.string().min(1).max(80), purpose: z.string().min(1).max(600), origins: z.array(z.string().url().max(2048)).max(10).default([]) }, claims: ["tools:request"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/access-requests", { account: a.account, purpose: a.purpose, origins: a.origins }) }),
   // ---- P7: the supervisor's view of the company. Every call is refused without supervision:read; the routes are agent-facing. ----
   define({ name: "company_status", title: "Company status", description: "The whole company in one call: every agent's state and last outcome, every open task with its stall, how long it has been stopped, its last run and the tail of its thread, the live runs, and what the system already tried. Read this first when supervising; then task_history for the ones that look wrong.", input: {}, claims: ["supervision:read"], sideEffect: "read", call: (_a, api) => api("GET", "/api/v1/agents/me/supervision/company") }),
   define({ name: "task_history", title: "Task history", description: "Everything that happened on one task, oldest first: the thread, its runs with their outcomes, its stalls, its wakes and refusals, its questions, and what the system did. Read it before judging a task.", input: { taskId: Id }, claims: ["supervision:read"], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/supervision/tasks/${a.taskId}/history`) }),

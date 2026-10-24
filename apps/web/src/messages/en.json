@@ -291,7 +291,8 @@
       "budget_incident": "{scope} has spent its budget for the {window} and is paused.",
       "promotion": "{agent} wrote something while under review: {title}.",
       "tool_approval": "{agent} wants to run {tool} on {connection}.",
-      "secret_proposal": "{agent} needs a credential: {key}."
+      "secret_proposal": "{agent} needs a credential: {key}.",
+      "access_request": "{requester} needs access to {account}."
     },
     "agedYesterday": "Waiting since yesterday.",
     "agedDays": "Waiting {days} days.",
@@ -302,7 +303,8 @@
       "keep_paused": "Keep paused",
       "raise_budget": "Raise the budget",
       "publish": "Publish",
-      "keep_hidden": "Keep hidden"
+      "keep_hidden": "Keep hidden",
+      "connect": "Connect it"
     },
     "page": {
       "title": "Decisions",

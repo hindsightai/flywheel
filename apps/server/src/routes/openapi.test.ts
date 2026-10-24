@@ -18,6 +18,7 @@ describe("OpenAPI document", () => {
       "/api/v1/admin/users/{userId}/demote",
       "/api/v1/admin/users/{userId}/promote",
       "/api/v1/agents/me",
+      "/api/v1/agents/me/access-requests",
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/approvals/{id}/comments",
       "/api/v1/agents/me/approvals/{id}/resubmit",
@@ -79,6 +80,8 @@ describe("OpenAPI document", () => {
       "/api/v1/cli-auth/collect",
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
+      "/api/v1/companies/{companyId}/access-requests",
+      "/api/v1/companies/{companyId}/access-requests/{id}/decide",
       "/api/v1/companies/{companyId}/activity",
       "/api/v1/companies/{companyId}/agents",
       "/api/v1/companies/{companyId}/agents/{id}",
@@ -500,6 +503,10 @@ describe("OpenAPI document", () => {
       "AcceptInviteRequest",
       "AcceptInviteResponse",
       "AccessRequest",
+      "AccessRequestCreate",
+      "AccessRequestDecide",
+      "AccessRequestList",
+      "AccessRequestView",
       "ActivityFeedItem",
       "ActivityHub",
       "Actor",
@@ -1125,8 +1132,8 @@ describe("OpenAPI document", () => {
     expect(doc.components.schemas.GoalTreeNode.properties.children.items).toEqual({ $ref: "#/components/schemas/GoalTreeNode" });
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
-    // Six kinds of decision reach the inbox; an approval shows one of eight subjects (P10a adds the Chief's team proposal).
-    expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(6);
+    // Seven kinds of decision reach the inbox (P10b adds the account ask); an approval shows one of eight subjects.
+    expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(7);
     expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(8);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });

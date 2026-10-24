@@ -1,4 +1,4 @@
-import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestView } from "./access-requests";
+import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestView } from "./access-requests";
 
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const NOW = "2026-10-24T12:00:00.000Z";
@@ -34,6 +34,12 @@ describe("AccessRequestDecide", () => {
     expect(AccessRequestDecide.parse({ status: "declined" })).toEqual({ status: "declined" });
     expect(AccessRequestDecide.safeParse({ status: "pending" }).success).toBe(false);
   });
+
+  /** The operator's sentence travels with the decision, because "no, use the public API instead" is the useful half of a decline. */
+  it("carries an optional note, which is a sentence and not a place for a value", () => {
+    expect(AccessRequestDecide.parse({ status: "declined", note: "  Use the public API instead.  " })).toEqual({ status: "declined", note: "Use the public API instead." });
+    expect(AccessRequestDecide.safeParse({ status: "declined", note: "x".repeat(601) }).success).toBe(false);
+  });
 });
 
 describe("AccessRequestView", () => {
@@ -56,5 +62,7 @@ describe("AccessRequestView", () => {
     const view = AccessRequestView.parse({ items: [request], browserConnectionId: null });
     expect(view.browserConnectionId).toBeNull();
     expect(Object.keys(view)).toEqual(["items", "browserConnectionId"]);
+    // The agent's own read carries no door at all: neither is an agent's to walk through.
+    expect(Object.keys(AccessRequestList.parse({ items: [request] }))).toEqual(["items"]);
   });
 });

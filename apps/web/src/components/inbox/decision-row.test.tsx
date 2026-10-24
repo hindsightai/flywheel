@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, orgProposalApproval, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
+import { accessRequest, api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, orgProposalApproval, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -18,6 +18,7 @@ function withDecision(decision: Inbox["decisions"][number]): { calls: RecordedCa
     { method: "POST", path: `${base}/tool-action-requests/${ids.actionRequest}/reject`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/secret-proposals/${ids.proposal}/approve`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/secret-proposals/${ids.proposal}/reject`, status: 200, body: () => ((answered = true), { ok: true }) },
+    { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: () => ((answered = true), { ok: true }) },
   ]);
   return { calls };
 }
@@ -106,6 +107,46 @@ describe("the ask in full, and the dismiss", () => {
     withDecision(inboxDecision({ kind: "budget_incident", sentence: "budget_incident", params: { scope: "Acme", window: "month" }, actions: ["keep_paused", "raise_budget"], incident: budgetIncident() }));
     renderWithProviders(<InboxPage />, { company: co });
     await screen.findByText(/has spent its budget/);
+    expect(screen.queryByRole("button", { name: "Dismiss this decision" })).toBeNull();
+  });
+});
+
+/**
+ * P10b D7: the account ask. The other half of "I cannot do this without something a person has" — and the half
+ * where the thing is a sign-in rather than a value, so the row sends the operator to the page that connects one.
+ */
+describe("the account ask in the inbox", () => {
+  const accessDecision = (over: Record<string, unknown> = {}) =>
+    inboxDecision({ kind: "access_request", sentence: "access_request", params: { requester: "Chief", account: "YouTube Studio" }, actions: ["connect", "decline"], request: accessRequest(), ...over });
+
+  it("reads as one sentence naming the asker and the account, with what the work needs it for under it", async () => {
+    withDecision(accessDecision());
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByText("Chief needs access to YouTube Studio.")).toBeInTheDocument();
+    expect(screen.getByText("The analyst reads watch hours from Studio; without it the gate is unmeasured.")).toBeInTheDocument();
+  });
+
+  /** Connecting is not a request: the Connectors page is where the product already does it, so the row links there. */
+  it("sends the operator to the company's Connectors page rather than deciding the connection inline", async () => {
+    withDecision(accessDecision());
+    renderWithProviders(<InboxPage />, { company: co });
+    const connect = await screen.findByRole("link", { name: "Connect it" });
+    expect(connect).toHaveAttribute("href", `/c/${co.slug}/connectors`);
+  });
+
+  it("declines through the decide route and the row goes", async () => {
+    const { calls } = withDecision(accessDecision());
+    renderWithProviders(<InboxPage />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(screen.queryByText("Chief needs access to YouTube Studio.")).not.toBeInTheDocument());
+    expect(calls.find((call) => call.url.endsWith(`/access-requests/${ids.accessRequest}/decide`))?.body).toEqual({ status: "declined" });
+  });
+
+  /** An account ask is not a task: a × there would be a button that does nothing. */
+  it("offers no × and ages like every other decision", async () => {
+    withDecision(accessDecision({ params: { requester: "Chief", account: "YouTube Studio", days: 2 } }));
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByText("Chief needs access to YouTube Studio. Waiting 2 days.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dismiss this decision" })).toBeNull();
   });
 });
