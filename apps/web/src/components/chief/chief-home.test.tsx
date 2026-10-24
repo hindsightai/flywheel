@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { TaskThread } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
-import { activity, api, chiefState, comment, company, ids, orgProposalApproval, runEvent } from "@/test/fixtures";
+import { activity, agent, api, chiefState, comment, company, harnessList, ids, orgProposalApproval, overview, retiredAgent, runEvent, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ChiefHome } from "./chief-home";
@@ -28,15 +28,21 @@ function greeting(): TaskThread {
   };
 }
 
-function routes(state = chiefState(), thread = greeting()): MockRoute[] {
+/** The working team as the strip should read it: one general hire; the writer is an engineer and Old Hand has retired. */
+const team = () => [agent({ id: ids.writer, slug: "mara", role: "general", name: "Mara Quinn", title: "Head of Content" }), writer({ id: ids.retired, slug: "wren" }), retiredAgent()];
+
+function routes(state = chiefState(), thread = greeting(), agents = team()): MockRoute[] {
   return [
     { path: `${base}/chief`, body: state },
     { path: `${base}/tasks/${ids.task1}/thread`, body: thread },
+    { path: `${base}/agents`, body: { items: agents } },
+    { path: `${base}/overview`, body: overview({ budgetMonthCents: 2500 }) },
+    { path: api(`/instance/harnesses?companyId=${ids.company}`), body: harnessList() },
     { method: "POST", path: `${base}/chief/messages`, body: (sent: unknown) => comment({ body: (sent as { body: string }).body, createdAt: "2026-10-18T10:05:00.000Z" }) },
   ];
 }
 
-const renderHome = () => renderWithProviders(<ChiefHome />, { company: company() });
+const renderHome = (co = company()) => renderWithProviders(<ChiefHome />, { company: co });
 
 /** The poll interval is a function of the last data, so it is read back from the query the page registered. */
 const pollEvery = (client: QueryClient) => {
@@ -47,9 +53,102 @@ const pollEvery = (client: QueryClient) => {
 const objective = () => chiefState({ stage: "objective", draftGoal: null });
 
 describe("ChiefHome", () => {
+  // jsdom has no canvas: the figure and the portraits draw nothing here, and must cope with a context of null.
+  beforeAll(() => {
+    HTMLCanvasElement.prototype.getContext = jest.fn(() => null) as unknown as HTMLCanvasElement["getContext"];
+  });
   beforeEach(() => {
     useRunStream.mockReset();
     useRunStream.mockReturnValue({ events: [], transport: "sse" });
+  });
+
+  it("is a game screen: the HUD names the company, the stage names the Chief and what she runs on, the Back office link leads to the dashboard", async () => {
+    mockFetch(routes(chiefState({ chief: chiefState().chief, stage: "okr" })));
+    renderHome();
+    expect(await screen.findByRole("heading", { level: 1, name: "Acme Video" })).toBeInTheDocument();
+    const hud = screen.getByRole("banner", { name: "Status" });
+    expect(hud).toHaveTextContent("Hotsauce · your company");
+    expect(screen.getByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
+    expect(screen.getByText("Chief of Staff")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back office" })).toHaveAttribute("href", "/c/acme/overview");
+    expect(screen.getByTestId("chief-figure")).toHaveAttribute("data-mood", "smile");
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("names the harness the Chief runs on when she has one, by the registry's label", async () => {
+    const state = chiefState();
+    mockFetch(routes({ ...state, chief: { ...state.chief, harness: { kind: "claude_local", config: {} } } }));
+    renderHome();
+    expect(await screen.findByText("Chief of Staff · runs on Claude Code")).toBeInTheDocument();
+  });
+
+  it("HUD meters: the draft's key results with current / target and a gauge, and 'not set' for the slot she has not filled", async () => {
+    mockFetch(routes());
+    renderHome();
+    await screen.findByRole("heading", { level: 1, name: "Acme Video" });
+    const meters = screen.getAllByTestId("meter");
+    expect(meters).toHaveLength(3);
+    expect(meters[0]).toHaveTextContent("Returning viewers per video");
+    expect(meters[0]).toHaveTextContent("0/ 500");
+    expect(meters[1]).toHaveTextContent("Average watch-through");
+    expect(meters[1]).toHaveTextContent("0%/ 55%");
+    expect(meters[2]).toHaveTextContent("Key result 3");
+    expect(meters[2]).toHaveTextContent("—not set");
+    expect(meters[0]?.querySelector("i")).toHaveStyle({ width: "0%" });
+  });
+
+  it("before a draft exists all three meters read Key result N · not set", async () => {
+    mockFetch(routes(objective()));
+    renderHome();
+    await screen.findByRole("heading", { level: 1, name: "Acme Video" });
+    expect(screen.getAllByTestId("meter").map((m) => m.textContent)).toEqual(["Key result 1—not set", "Key result 2—not set", "Key result 3—not set"]);
+  });
+
+  it("the Boss's pills: whole weeks since the company began, the month budget, and the gold rank", async () => {
+    mockFetch(routes());
+    renderHome(company({ createdAt: new Date(Date.now() - 22 * 24 * 60 * 60 * 1000).toISOString() }));
+    expect(await screen.findByTestId("week")).toHaveTextContent("3");
+    await waitFor(() => expect(screen.getByTestId("budget")).toHaveTextContent("$25.00"));
+    const rank = screen.getByLabelText("Your rank");
+    expect(rank).toHaveTextContent("You, the Boss");
+    expect(rank).toHaveTextContent("Manager");
+  });
+
+  it("shows a dash for the budget, titled No budget set, when the company has no monthly policy", async () => {
+    const list = routes();
+    list.splice(list.findIndex((r) => r.path === `${base}/overview`), 1, { path: `${base}/overview`, body: overview({ budgetMonthCents: null }) });
+    mockFetch(list);
+    renderHome();
+    await waitFor(() => expect(screen.getByTestId("budget")).toHaveTextContent("—"));
+    expect(screen.getByTestId("budget").parentElement).toHaveAttribute("title", "No budget set");
+  });
+
+  it("the team strip lists the general hires by first name, with a drawn face each; not the engineer, not the retired", async () => {
+    mockFetch(routes());
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Your team" });
+    await waitFor(() => expect(within(strip).getAllByTestId("member")).toHaveLength(1));
+    expect(within(strip).getByTestId("member")).toHaveTextContent("Mara");
+    expect(within(strip).getByTestId("portrait")).toBeInTheDocument();
+    expect(strip).not.toHaveTextContent("Wren");
+    expect(strip).not.toHaveTextContent("Old");
+  });
+
+  it("with nobody hired the strip says so", async () => {
+    mockFetch(routes(chiefState(), greeting(), []));
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Your team" });
+    await waitFor(() => expect(strip).toHaveTextContent("Nobody yet. The objective comes first; the team follows it."));
+  });
+
+  it("the Chief grins once the team is running, and the boards sit on the desk under the talk", async () => {
+    mockFetch(routes(chiefState({ stage: "running", proposal: orgProposalApproval() })));
+    renderHome();
+    expect(await screen.findByTestId("chief-figure")).toHaveAttribute("data-mood", "grin");
+    const desk = screen.getByTestId("desk");
+    expect(within(desk).getByTestId("okr-board")).toBeInTheDocument();
+    expect(within(desk).getByTestId("team-board")).toBeInTheDocument();
+    expect(within(screen.getByTestId("talk")).getByRole("textbox", { name: "Message Chief" })).toBeInTheDocument();
   });
 
   it("renders the thread as a transcript: the Chief on the left, the Boss on the right under You, activity left out, in order", async () => {
@@ -63,7 +162,7 @@ describe("ChiefHome", () => {
     expect(turns.map((turn) => turn.getAttribute("data-side"))).toEqual(["left", "left", "left", "right"]);
     expect(turns.map((turn) => turn.textContent)).toEqual([expect.stringContaining("Hello. I am your Chief of Staff."), expect.stringContaining("We will set one objective together."), expect.stringContaining("What do you want to do?"), expect.stringContaining("Create a YouTube channel to make money")]);
     expect(screen.queryByText(/status/i)).toBeNull();
-    expect(screen.getByRole("heading", { name: "Chief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
   });
 
   it("at the objective stage offers the two starters and Something else under the composer; a starter is sent as written and the chips go", async () => {

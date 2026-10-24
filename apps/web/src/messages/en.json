@@ -3406,6 +3406,23 @@
       "reasonPlaceholder": "What should change about this team",
       "sendDecline": "Decline",
       "keepLooking": "Keep looking"
+    },
+    "game": {
+      "hud": "Status",
+      "tagline": "Hotsauce · your company",
+      "yourTeam": "Your team",
+      "nobodyYet": "Nobody yet. The objective comes first; the team follows it.",
+      "week": "Week",
+      "budget": "Budget",
+      "noBudget": "No budget set",
+      "rank": "Your rank",
+      "youTheBoss": "You, the Boss",
+      "manager": "Manager",
+      "backOffice": "Back office",
+      "keyResultN": "Key result {n}",
+      "notSet": "not set",
+      "nametag": "Chief of Staff · runs on {harness}",
+      "nametagPlain": "Chief of Staff"
     }
   }
 }

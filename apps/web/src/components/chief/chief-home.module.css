@@ -1,0 +1,447 @@
+/*
+ * P10a-ui: the game screen. One visual world, deliberately — a management sim at dusk — painted entirely from the
+ * --game-* tokens in packages/ui/src/tokens.css; no theme switch. The shapes are the approved prototype's, class for
+ * class, so the pieces that follow (the typewriter speech in .talk, the boards in .desk as .doc) land in named slots.
+ */
+
+.game {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100vh;
+  background: var(--game-night);
+  color: var(--game-ink);
+  font-family: var(--font-game-body), "Nunito", "Trebuchet MS", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+.game *,
+.game *::before,
+.game *::after {
+  box-sizing: border-box;
+}
+.game h1,
+.game h2,
+.game h3,
+.display {
+  font-family: var(--font-game-display), "Bricolage Grotesque", "Avenir Next", sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 0;
+  text-wrap: balance;
+}
+.game button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+.game button:focus-visible,
+.game input:focus-visible,
+.game textarea:focus-visible,
+.game a:focus-visible {
+  outline: 2px solid var(--game-gold);
+  outline-offset: 2px;
+}
+.eyebrow {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--game-ink-3);
+  font-weight: 800;
+}
+
+/* HUD */
+.hud {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: center;
+  background: var(--game-panel);
+  border: 1px solid var(--game-edge);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(160deg, var(--game-sauce-2), var(--game-sauce));
+  display: grid;
+  place-items: center;
+  font-family: var(--font-game-display), "Bricolage Grotesque", "Avenir Next", sans-serif;
+  font-weight: 800;
+  font-size: 20px;
+  color: var(--game-ink);
+  flex: none;
+}
+.brand h1 {
+  display: block;
+  font-size: 1.05rem;
+  line-height: 1.15;
+}
+.brand small {
+  color: var(--game-ink-3);
+  font-size: 0.78rem;
+}
+.meters {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.meter {
+  background: var(--game-night);
+  border: 1px solid var(--game-edge);
+  border-radius: 10px;
+  padding: 8px 12px;
+  min-width: 150px;
+}
+.meter .eyebrow {
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.val {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+.val small {
+  color: var(--game-ink-3);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+.gauge {
+  height: 6px;
+  background: var(--game-raise);
+  border-radius: 99px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+.gauge i {
+  display: block;
+  height: 100%;
+  background: var(--game-mint);
+  width: 0;
+  transition: width 0.6s ease;
+}
+.gauge.warn i {
+  background: var(--game-gold);
+}
+.boss {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pill {
+  background: var(--game-night);
+  border: 1px solid var(--game-edge);
+  border-radius: 10px;
+  padding: 8px 12px;
+  text-align: center;
+  line-height: 1.15;
+  min-width: 72px;
+}
+.pill b {
+  display: block;
+  font-size: 1rem;
+}
+.pill.rank {
+  border-color: var(--game-gold);
+  color: var(--game-gold);
+}
+
+/* The team strip */
+.team {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 68px;
+  padding: 0 4px;
+  flex-wrap: wrap;
+}
+.team > .eyebrow {
+  width: 84px;
+}
+.member {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 76px;
+}
+.member canvas {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid var(--game-edge-2);
+  background: var(--game-panel-2);
+  display: block;
+}
+.member.busy canvas {
+  border-color: var(--game-mint);
+}
+.member small {
+  font-size: 0.72rem;
+  color: var(--game-ink-2);
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bub {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--game-ink);
+  color: var(--game-night);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  margin-bottom: 8px;
+}
+.bub::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  background: var(--game-ink);
+  transform: translateX(-50%) rotate(45deg);
+}
+.bub.stuck {
+  background: var(--game-gold);
+}
+.bub.stuck::after {
+  background: var(--game-gold);
+}
+.empty {
+  color: var(--game-ink-3);
+  font-size: 0.92rem;
+}
+
+/* The stage: the Chief on the left; the conversation and whatever she puts on the desk on the right */
+.stage {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  background: var(--game-panel);
+  border: 1px solid var(--game-edge);
+  border-radius: 14px;
+  overflow: hidden;
+  min-height: 560px;
+}
+.figure {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--game-sauce) 16%, var(--game-panel-2)) 0%, var(--game-panel-2) 55%, var(--game-panel) 100%);
+  border-right: 1px solid var(--game-edge);
+}
+.figure canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 560px;
+}
+.nametag {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  background: var(--game-sauce);
+  color: var(--game-ink);
+  border-radius: 9px;
+  padding: 6px 12px;
+  line-height: 1.2;
+}
+.nametag h2 {
+  font-size: 0.95rem;
+  display: block;
+}
+.nametag small {
+  font-size: 0.72rem;
+  opacity: 0.9;
+}
+.right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The conversation: the transcript, her live words, the Boss's box and the starter chips */
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--game-edge);
+}
+.you {
+  align-self: flex-end;
+  font-size: 0.76rem;
+  color: var(--game-ink-3);
+}
+.you b {
+  color: var(--game-ink-2);
+}
+.log {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 300px;
+  padding-right: 6px;
+  scroll-behavior: smooth;
+}
+.line .who {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: var(--game-gold);
+  text-transform: uppercase;
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+.line.boss {
+  align-self: flex-end;
+  max-width: 80%;
+}
+.line.boss .who {
+  color: var(--game-sky);
+  text-align: right;
+}
+.say {
+  font-size: 1.08rem;
+  line-height: 1.5;
+}
+.line.boss .say {
+  text-align: right;
+  color: var(--game-ink-2);
+}
+.cursor {
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  background: var(--game-gold);
+  vertical-align: -0.15em;
+  margin-left: 2px;
+  animation: blink 0.9s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choice {
+  background: var(--game-panel-2);
+  border: 1px solid var(--game-edge-2);
+  color: var(--game-ink);
+  border-radius: 99px;
+  padding: 9px 16px;
+  font-weight: 700;
+}
+.choice:hover {
+  border-color: var(--game-gold);
+  color: var(--game-gold);
+}
+.choice.alt {
+  color: var(--game-ink-2);
+}
+.btn {
+  display: inline-block;
+  background: var(--game-panel-2);
+  border: 1px solid var(--game-edge-2);
+  color: var(--game-ink);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-weight: 800;
+  text-decoration: none;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.btn:hover {
+  border-color: var(--game-ink-3);
+}
+.btn.go {
+  background: var(--game-sauce);
+  border-color: var(--game-sauce);
+  color: var(--game-ink);
+}
+.btn.go:hover {
+  background: var(--game-sauce-2);
+}
+.btn.gold {
+  background: var(--game-gold);
+  border-color: var(--game-gold);
+  color: var(--game-night);
+}
+.btn.quiet {
+  background: transparent;
+}
+
+/* The desk: what she has put in front of you */
+.desk {
+  padding: 18px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desk:empty {
+  display: none;
+}
+.doc {
+  background: var(--game-panel-2);
+  border: 1px solid var(--game-edge-2);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor {
+    animation: none;
+  }
+  .gauge i {
+    transition: none;
+  }
+}
+@media (max-width: 820px) {
+  .hud {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    grid-template-columns: 1fr;
+  }
+  .figure canvas {
+    min-height: 240px;
+    height: 240px;
+  }
+  .figure {
+    border-right: 0;
+    border-bottom: 1px solid var(--game-edge);
+  }
+}

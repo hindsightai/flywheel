@@ -3,6 +3,7 @@ import { AnnouncementsBanner } from "@/components/announcements-banner";
 import { AppHeader } from "@/components/app-header";
 import { CommandPalette } from "@/components/command-palette";
 import { HindsightBanner } from "@/components/hindsight-banner";
+import { BareOnRoot } from "@/components/shell/bare-on-root";
 import { ShellProvider } from "@/components/shell/shell-context";
 import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 
@@ -12,8 +13,11 @@ export { PageHeader, type Crumb, type PageHeaderProps } from "@/components/shell
  * P9 W1. Inside a company: the sidebar on the left (it carries the company, the navigation and the viewer), the two
  * banners, and a scrolling main area; no global header — each page brings its own 48px one. Outside a company
  * (onboarding, the instance pages, /companies/new): a bare header with the wordmark and the theme toggle over the page.
+ *
+ * P10a-ui: with `bareOnRoot`, the company's root (`/c/[slug]` exactly) renders the children alone in a full-viewport
+ * container, because the home is a game screen that brings its own world; every deeper route keeps the shell.
  */
-export function AppShell({ slug, bare = false, children }: { slug?: string | undefined; bare?: boolean; children: React.ReactNode }) {
+export function AppShell({ slug, bare = false, bareOnRoot = false, children }: { slug?: string | undefined; bare?: boolean; bareOnRoot?: boolean; children: React.ReactNode }) {
   if (!slug) {
     return (
       <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -24,7 +28,7 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
       </div>
     );
   }
-  return (
+  const shell = (
     /*
       `overflow-hidden` so the window itself never scrolls. The shell is exactly one viewport tall and `main` below
       does the scrolling; without this, anything that outgrows its box makes the document taller than the viewport
@@ -49,6 +53,10 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
       </div>
     </ShellProvider>
   );
+  if (!bareOnRoot) return shell;
+  // The game paints its own ground; the document scrolls as a page does, since there is no `main` to scroll inside.
+  const bareHome = <div className="min-h-dvh w-full bg-[var(--game-night)] text-[var(--game-ink)]">{children}</div>;
+  return <BareOnRoot slug={slug} bare={bareHome} shell={shell} />;
 }
 
 /** Content width staircase (1024 / 1280 / 1440) with 24px side padding; the page header pulls itself to the edges. */
