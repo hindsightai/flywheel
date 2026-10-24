@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { RunEvent } from "@hindsight-os/shared";
+import { cn } from "@hindsight-os/ui";
 import { useRunStream } from "@/lib/run-stream";
-import { Markdown } from "@/components/markdown";
+import styles from "./chief-home.module.css";
 import { scrollToEnd } from "./transcript";
 
 /** Everything the Chief has said so far in this run, in order. Each `assistant` frame is a paragraph. */
@@ -17,27 +18,32 @@ export function spokenSoFar(events: RunEvent[]): string {
 }
 
 /**
- * While the Chief's run is live: the "typing" line, and her words as they stream. The run's status frame refreshes
- * the Chief's state, `liveRunId` goes null, this unmounts, and the finished comment is already in the transcript.
+ * While the Chief's run is live: her newest line in the log, with the caret, filling as her words stream; until the
+ * first word, the eyebrow says she is speaking. The run's status frame refreshes the Chief's state, `liveRunId` goes
+ * null, this unmounts, and the finished comment is already in the transcript.
  */
 export function LiveReply({ companyId, runId, chiefName }: { companyId: string; runId: string; chiefName: string }) {
   const t = useTranslations("chief");
   const stream = useRunStream(companyId, runId, { active: true });
   const text = spokenSoFar(stream.events);
-  const endRef = useRef<HTMLDivElement>(null);
-  // Her words grow under the transcript; the reader follows them down.
-  useEffect(() => scrollToEnd(endRef.current), [text.length]);
+  const sayRef = useRef<HTMLDivElement>(null);
+  // Her words grow at the end of the log; the reader follows them down.
+  useEffect(() => scrollToEnd(sayRef.current), [text.length]);
   return (
-    <section data-testid="live-reply" className="flex max-w-[85%] flex-col items-start gap-1 self-start">
-      {/* Only the typing line is announced: `aria-busy` on the whole region would mute her words for assistive tech. */}
-      <p aria-live="polite" className="px-1 text-[12px] leading-[17px] text-muted-foreground">
-        <span className="animate-pulse">{t("typing", { name: chiefName })}</span>
-      </p>
+    <article data-testid="live-reply" aria-label={chiefName} data-side="left" className={cn(styles.line, styles.speaking)}>
+      <div className={styles.who}>{chiefName}</div>
       {text ? (
-        <div ref={endRef} className="rounded-lg border border-border bg-card px-4 py-3">
-          <Markdown>{text}</Markdown>
+        <div ref={sayRef} className={styles.say}>
+          {text}
+          <span className={styles.cursor} aria-hidden="true" />
         </div>
-      ) : null}
-    </section>
+      ) : (
+        // Only the eyebrow is announced: `aria-busy` on the whole line would mute her words for assistive tech.
+        <p aria-live="polite" className={styles.eyebrow}>
+          {t("typing", { name: chiefName })}
+          <span className={styles.cursor} aria-hidden="true" />
+        </p>
+      )}
+    </article>
   );
 }

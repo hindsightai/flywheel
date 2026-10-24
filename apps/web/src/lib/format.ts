@@ -1,3 +1,4 @@
+import type { KeyResultUnit } from "@hindsight-os/shared";
 /**
  * An instant, in the reader's own clock. No `timeZone`, so `Intl` uses the runtime's — the browser's, for every
  * caller: nothing in this app fetches on the server, so a component that shows a time has no data until the client
@@ -32,4 +33,21 @@ const dateOnly = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZon
 /** A `CalendarDate` (`YYYY-MM-DD`, no zone) rendered as "Nov 1, 2026". */
 export function formatDate(calendarDate: string): string {
   return dateOnly.format(new Date(`${calendarDate}T00:00:00Z`));
+}
+
+const count = new Intl.NumberFormat("en-US");
+
+/** A key result's number in its unit: `500`, `55%`, `3/wk`, `12/mo`, `$1,000.00`. The OKR board and the goal page read it the same. */
+export function formatKeyResultValue(value: number, unit: KeyResultUnit): string {
+  switch (unit) {
+    case "%":
+      return `${count.format(value)}%`;
+    case "/wk":
+    case "/mo":
+      return `${count.format(value)}${unit}`;
+    case "usd":
+      return formatMoney(value * 100);
+    case "count":
+      return count.format(value);
+  }
 }

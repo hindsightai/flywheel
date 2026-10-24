@@ -3,9 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import type { Approval, KeyResult } from "@hindsight-os/shared";
-import { Badge, Button, cn, Input, Label, SectionLabel } from "@hindsight-os/ui";
+import { Badge, Button, Card, cn, Input, Label, SectionLabel } from "@hindsight-os/ui";
 import { useApproveProposal, useDeclineProposal, useSendToChief } from "@/lib/api/chief";
 import { formatMoney } from "@/lib/format";
+import { Portrait } from "./game/person-portrait";
+import { hashSeed, mk } from "./game/portrait";
 
 export interface TeamBoardProps {
   /** The open `org_proposal` approval; its subject carries the hires. */
@@ -25,9 +27,11 @@ export function benchMessage(benched: string[], template: (names: string) => str
 }
 
 /**
- * The team proposal under the transcript: one approval for the whole team. Approving hires everyone left on the
- * board. Benching is said to the Chief rather than done here — she re-plans the team in words — and so is a decline,
- * which carries the Boss's reason as the decision note (D4, D10).
+ * The team proposal, the step under the stage once it is on the desk: one approval for the whole team. Each hire is
+ * a card with the drawn face, name, title, the Lead mark, the mission and the key result owned, marked Hired until
+ * the Boss benches them. Approving hires everyone left on the board. Benching is said to the Chief rather than done
+ * here — she re-plans the team in words — and so is a decline, which carries the Boss's reason as the decision note
+ * (D4, D10).
  */
 export function TeamBoard({ approval, companyId, keyResults = [], onActed }: TeamBoardProps) {
   const t = useTranslations("chief");
@@ -81,27 +85,32 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
   };
 
   return (
-    <section aria-labelledby="team-board" data-testid="team-board" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+    <Card aria-labelledby="team-board" data-testid="team-board" className="flex flex-col gap-3 p-[17px]">
       <SectionLabel id="team-board" action={<Badge variant="neutral">{t("team.oneApproval")}</Badge>}>
         {t("team.heading")}
       </SectionLabel>
       <div className="flex flex-col gap-1">
         <h2 className="text-[15px] font-medium leading-[21px] text-foreground">{approval.title}</h2>
-        <p className="text-[12px] leading-[17px] text-muted-foreground">{subject.budgetCents > 0 ? t("team.budget", { amount: formatMoney(subject.budgetCents) }) : t("team.noBudget")}</p>
+        {subject.budgetCents > 0 ? <p className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">{t("team.budget", { amount: formatMoney(subject.budgetCents) })}</p> : null}
       </div>
       <ul aria-label={t("team.hires")} className="grid gap-2 sm:grid-cols-2">
         {hires.map((hire, index) => {
           const isBenched = benched.has(hireKey(index));
           const owns = ownsLine(hire.ownsKeyResultId);
           return (
-            <li key={hireKey(index)} data-testid="team-hire" data-benched={isBenched} className={cn("flex flex-col gap-2 rounded-lg border border-border p-3 transition-opacity", isBenched && "opacity-50")}>
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-semibold leading-[19px] text-foreground">{hire.name}</span>
-                  {hire.lead ? <Badge variant="info">{t("team.lead")}</Badge> : null}
-                  {isBenched ? <Badge variant="neutral">{t("team.benched")}</Badge> : null}
+            <li key={hireKey(index)} data-testid="team-hire" data-benched={isBenched} className={cn("flex flex-col gap-3 rounded-lg border border-border bg-background p-3 transition-opacity", isBenched && "opacity-60")}>
+              <div className="flex items-start gap-3">
+                <Portrait person={mk(hashSeed(hire.name))} size={64} className="shrink-0 rounded-lg border border-border bg-muted" />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold leading-[19px] text-foreground">{hire.name}</span>
+                    {hire.lead ? <Badge variant="info">{t("team.lead")}</Badge> : null}
+                  </div>
+                  <span className="text-[12px] leading-[17px] text-muted-foreground">{hire.title}</span>
+                  <Badge variant={isBenched ? "neutral" : "success"} className="self-start" data-testid="hire-mark">
+                    {t(isBenched ? "team.benched" : "team.hired")}
+                  </Badge>
                 </div>
-                <span className="text-[12px] leading-[17px] text-muted-foreground">{hire.title}</span>
               </div>
               <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
               <div className="flex items-center justify-between gap-2">
@@ -115,7 +124,7 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
         })}
       </ul>
       <footer className="flex flex-col gap-2 pt-1">
-        <p className="text-[12px] leading-[17px] text-muted-foreground">
+        <p className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">
           {t("team.onBoard", { count: onBoard })}
           {benchedNames.length > 0 ? ` ${t("team.benchedCount", { count: benchedNames.length })}` : null}
         </p>
@@ -143,6 +152,6 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
           </div>
         )}
       </footer>
-    </section>
+    </Card>
   );
 }

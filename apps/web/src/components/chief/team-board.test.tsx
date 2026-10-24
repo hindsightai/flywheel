@@ -21,7 +21,12 @@ const hires = () => within(screen.getByRole("list", { name: "Hires" })).getAllBy
 const posts = (calls: { method: string }[]) => calls.filter((call) => call.method === "POST");
 
 describe("TeamBoard", () => {
-  it("shows the proposal as one approval: the budget, each hire with title, lead mark, mission and the key result it owns by name, and the count on the board", () => {
+  // jsdom has no canvas: the portraits draw nothing here, and must cope with a context of null.
+  beforeAll(() => {
+    HTMLCanvasElement.prototype.getContext = jest.fn(() => null) as unknown as HTMLCanvasElement["getContext"];
+  });
+
+  it("shows the proposal as one approval: the budget, each hire with a drawn face, title, lead mark, Hired badge, mission and the key result it owns by name, and the count on the board", () => {
     mockFetch(routes());
     renderBoard();
     const board = screen.getByTestId("team-board");
@@ -34,6 +39,8 @@ describe("TeamBoard", () => {
     expect(cards[0]).toHaveTextContent("Mara Quinn");
     expect(cards[0]).toHaveTextContent("Head of Content");
     expect(cards[0]).toHaveTextContent("Lead");
+    expect(within(cards[0]!).getByTestId("portrait")).toHaveStyle({ width: "64px", height: "64px" });
+    expect(within(cards[0]!).getByTestId("hire-mark")).toHaveTextContent("Hired");
     expect(cards[0]).toHaveTextContent("Owns the publishing calendar and the voice of every video.");
     expect(cards[0]).toHaveTextContent("Owns Returning viewers per video");
     expect(cards[1]).toHaveTextContent("Owns Average watch-through");
@@ -47,7 +54,7 @@ describe("TeamBoard", () => {
     mockFetch(routes());
     const subject = { ...proposal.subject, budgetCents: 0 } as typeof proposal.subject;
     renderWithProviders(<TeamBoard approval={orgProposalApproval({ subject })} companyId={ids.company} />);
-    expect(screen.getByTestId("team-board")).toHaveTextContent("No budget set");
+    expect(screen.getByTestId("team-board")).not.toHaveTextContent("budget"); // nothing unset is shown
     expect(hires()[0]).toHaveTextContent("Owns a key result");
   });
 
@@ -57,10 +64,12 @@ describe("TeamBoard", () => {
     const cards = hires();
     await userEvent.click(within(cards[1]!).getByRole("button", { name: "Bench" }));
     expect(cards[1]).toHaveAttribute("data-benched", "true");
+    expect(within(cards[1]!).getByTestId("hire-mark")).toHaveTextContent("Benched");
     expect(within(cards[1]!).getByRole("button", { name: "Un-bench" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("team-board")).toHaveTextContent("3 people on the board. 1 benched");
     await userEvent.click(within(cards[1]!).getByRole("button", { name: "Un-bench" }));
     expect(cards[1]).toHaveAttribute("data-benched", "false");
+    expect(within(cards[1]!).getByTestId("hire-mark")).toHaveTextContent("Hired");
     expect(screen.getByTestId("team-board")).toHaveTextContent("4 people on the board.");
   });
 
