@@ -30,6 +30,13 @@ describe("orientationBrief", () => {
     const b = orientationBrief(at("objective"));
     expect(b).toMatch(/Do not draft key results yet/);
     expect(b).toMatch(/Use LinkedIn to advance my career/);
+    // P10b: the four moves she has on the Boss's words, and the one thing she may never do with them.
+    expect(b).toMatch(/take it as it is; clarify it/);
+    expect(b).toMatch(/scope it/);
+    expect(b).toMatch(/push back/);
+    expect(b).toMatch(/Never hand the Boss a menu of rewrites/);
+    expect(b).toMatch(/those words are the objective and they stay the objective/);
+    expect(b).toMatch(/okrs-that-hold/);
   });
 
   it("runs discovery until the three things are known, names the gate for the Boss's kind of objective, and never drafts from the starter", () => {
@@ -38,7 +45,10 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/already earning or monetized/);
     expect(b).toMatch(/who it is for/);
     expect(b).toMatch(/how much, by when/);
+    // The gate has a name and that name is durable; its thresholds are not, and reciting them is what the skill forbids.
     expect(b).toMatch(/Partner Program/);
+    expect(b).not.toMatch(/1,000 subscribers|4,000 public watch hours|10 million Shorts/);
+    expect(b).toMatch(/Name it, never quote it/);
     // The stage ends by handing the work over, not by drafting: no number goes down until the research exists.
     expect(b).toMatch(/When you have the three things, call `start_decomposition`/);
     expect(b).not.toMatch(/draft_okr_tree` with the objective/);
