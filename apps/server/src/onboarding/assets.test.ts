@@ -1,4 +1,4 @@
-import { renderCeoCharter, renderFirstTaskBrief, renderGreeting } from "./assets";
+import { renderCeoCharter, renderChiefCharter, renderChiefGreeting, renderFirstTaskBrief, renderGreeting } from "./assets";
 
 describe("onboarding assets", () => {
   it("renders the CEO charter with the name, the company, and the description section only when there is one", () => {
@@ -22,7 +22,26 @@ describe("onboarding assets", () => {
       renderCeoCharter({ ceoName: "CEO", companyName: "A", companyDescription: "A thing." }),
       renderFirstTaskBrief({ companyName: "A" }),
       renderGreeting({ ceoName: "CEO", companyName: "A" }),
+      renderChiefCharter({ companyName: "A" }),
+      ...renderChiefGreeting(),
     ].join("\n");
     expect(all).not.toMatch(/\b(bank|retain|reflect|recall|mental model|disposition|Hindsight)\b/i);
+  });
+
+  /** P10a: the Chief's charter names the company and the tools she speaks and drafts with; nothing else is templated. */
+  it("renders the Chief's charter with the company name and no leftover placeholders", () => {
+    const charter = renderChiefCharter({ companyName: "Acme" });
+    expect(charter).toContain("# Chief of Staff of Acme");
+    expect(charter).not.toMatch(/\{\{/);
+    for (const tool of ["add_comment", "draft_okr", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
+    expect(charter.endsWith("\n")).toBe(true);
+  });
+
+  it("returns the Chief's greeting as three paragraphs, the first word for word", () => {
+    const paragraphs = renderChiefGreeting();
+    expect(paragraphs).toHaveLength(3);
+    expect(paragraphs[0]).toBe("Hi, Boss. I'm your chief of staff. You can call me Chief.");
+    expect(paragraphs[2]).toContain('"Use LinkedIn to advance my career" or "Create a YouTube channel to make money"');
+    for (const p of paragraphs) expect(p).not.toContain("\n");
   });
 });

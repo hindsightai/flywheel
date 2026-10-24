@@ -142,9 +142,15 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     }
   }
 
+  /**
+   * The proposal on the desk is the one `onProposal` recorded, and only while it is still pending. No fallback to
+   * another open `org_proposal`: the orientation only shows what it put on the desk, so a proposal some other agent
+   * raised (or one the Boss already decided) never appears as the Chief's.
+   */
   async function pendingProposal(companyId: string, proposalApprovalId: string | null): Promise<Approval | null> {
-    const open = (await deps.approvals.list(companyId, "pending")).items.filter((approval) => approval.kind === "org_proposal");
-    return open.find((approval) => approval.id === proposalApprovalId) ?? open[0] ?? null;
+    if (!proposalApprovalId) return null;
+    const open = (await deps.approvals.list(companyId, "pending")).items;
+    return open.find((approval) => approval.id === proposalApprovalId && approval.kind === "org_proposal") ?? null;
   }
 
   async function liveRunId(row: OrientationRow): Promise<string | null> {
@@ -226,7 +232,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       return within(executor, async (tx) => {
         if (!(await findApproval(tx, companyId, approvalId))) throw new NotFoundError("Approval not found", { companyId, approvalId });
         return transition(tx, companyId, ["team_pending", "team"], "team", { proposalApprovalId: approvalId }, (stage) =>
-          stage === "okr" || DRAFTABLE.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
+          DRAFTABLE.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
         );
       });
     },

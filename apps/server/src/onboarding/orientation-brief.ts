@@ -1,0 +1,79 @@
+import type { OrientationStage } from "@hindsight-os/shared";
+import type { OrientationPrompt } from "../services/orientation";
+
+/** The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick. */
+export const STARTER_OBJECTIVES = ["Use LinkedIn to advance my career", "Create a YouTube channel to make money"] as const;
+
+/** Said in these words at `running`; the deliverable clause is adapted when the team is not a video team. */
+const APPROVED_LINE = (deliverable: string) => `Approved. I'm briefing the team now. The first thing you'll see is ${deliverable}, in about an hour. I'll check in here when there's something worth your time.`;
+
+const stageParagraph = (input: OrientationPrompt): string => {
+  switch (input.stage) {
+    case "objective":
+      return [
+        "STAGE: choosing the objective.",
+        `The Boss has just been offered two starter objectives (${STARTER_OBJECTIVES.map((o) => `"${o}"`).join(" and ")}) or their own. Their message is their objective, or a question about how this works.`,
+        "If it is an objective: say in one sentence what you heard, then ask the ONE question that makes key results concrete (LinkedIn: what move are you after and in what field; YouTube: what is the channel about and who watches it; anything else: what does success look like in six months). Do not draft key results yet.",
+        "If it is a question, answer it in two sentences and offer the starters again.",
+      ].join(" ");
+    case "details": {
+      const n = input.questionsAsked;
+      const asked = `You have asked ${n} question${n === 1 ? "" : "s"}.`;
+      const next =
+        n >= 2
+          ? "That is enough; do not ask another. Draft now:"
+          : "You may ask ONE more only if you truly cannot draft without it; otherwise draft now:";
+      return [
+        "STAGE: learning enough to draft.",
+        asked,
+        next,
+        "first explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), then call `draft_okr` with one objective and two or three key results, then say in one or two sentences why you chose these and invite the Boss to change anything or tell you it's right.",
+      ].join(" ");
+    }
+    case "okr":
+      return [
+        "STAGE: refining the key results.",
+        "A draft is on the desk. Help the Boss adjust it; every change goes through `draft_okr`, never prose. Do not mention or propose a team yet.",
+        "If the Boss says the draft is right or good enough, call `mark_okr_agreed`, then go straight on with the team stage in the same reply.",
+      ].join(" ");
+    case "team_pending":
+      return [
+        "STAGE: proposing the team.",
+        "The objective and key results are agreed. Explain in two sentences how the work gets done here: you hire a small team of AI agents, each owns one of these numbers and works on it every week, and the Boss approves the team once.",
+        "Then call `propose_team` with three or four hires. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
+      ].join(" ");
+    case "team":
+      return [
+        "STAGE: the proposal is on the desk.",
+        "Answer questions about hires; if the Boss benches someone or asks for a different shape, re-plan with `propose_team`. Do not reopen the key results unless asked.",
+      ].join(" ");
+    case "running": {
+      const video = input.proposal?.templateKey === "video";
+      const deliverable = video ? "the Channel Analyst's niche map" : "the lead's first deliverable (name it: the lead's role and what they hand over first)";
+      return [
+        "STAGE: the team is approved and charters are going out with the missions the Boss read.",
+        `Say, in these words: "${APPROVED_LINE(deliverable)}"${video ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
+        "Do not propose anything new.",
+      ].join(" ");
+    }
+    case "complete":
+      return "";
+  }
+};
+
+/**
+ * P10a Task 4: the per-stage brief under `## Orientation`. One paragraph of instructions for the stage the orientation
+ * is at, then the boards as data, so the Chief reads the state she is acting on rather than reconstructing it from the
+ * thread. `complete` renders nothing: the executor passes no orientation once the walk is over.
+ */
+export function orientationBrief(input: OrientationPrompt): string {
+  if (input.stage === "complete") return "";
+  const state = {
+    stage: input.stage satisfies OrientationStage,
+    questionsAsked: input.questionsAsked,
+    draft: input.draft,
+    proposal: input.proposal && { ...input.proposal, template: input.proposal.templateKey ?? "custom" },
+    recentEdits: input.recentEdits,
+  };
+  return `${stageParagraph(input)}\n\nCurrent state (JSON):\n${JSON.stringify(state)}`;
+}
