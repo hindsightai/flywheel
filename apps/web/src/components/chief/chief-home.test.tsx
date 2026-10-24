@@ -120,7 +120,7 @@ describe("ChiefHome", () => {
     expect(screen.queryByTestId("game-home")).toBeNull();
     expect(screen.getByRole("navigation", { name: "Getting started" })).toHaveTextContent("2 of 4");
     expect(screen.getByTestId("stage")).toBeInTheDocument();
-    expect(screen.getByTestId("okr-board")).toBeInTheDocument();
+    expect(await screen.findByTestId("okr-board")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Your team" })).toBeNull());
     expect(screen.getByTestId("chief-figure")).toHaveAttribute("data-mood", "smile");
   });

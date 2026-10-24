@@ -46,6 +46,8 @@ export interface ChiefStageProps {
   grinUntil?: number | undefined;
   /** Fires after anything that wakes her, so the page polls briskly for the run that follows. */
   onActed: () => void;
+  /** A board the Chief has put on the desk, shown inside the conversation after her newest words. */
+  desk?: React.ReactNode;
 }
 
 /**
@@ -54,7 +56,7 @@ export interface ChiefStageProps {
  * process puts a stepper above it and the current step's board below it; the Chief of Staff view puts the team
  * strip above it and nothing else.
  */
-export function ChiefStage({ companyId, state, grinUntil = 0, onActed }: ChiefStageProps) {
+export function ChiefStage({ companyId, state, grinUntil = 0, onActed, desk }: ChiefStageProps) {
   const t = useTranslations("chief.game");
   const harnesses = useHarnesses(companyId);
   const thread = useThread(companyId, state.conversationTaskId);
@@ -72,7 +74,7 @@ export function ChiefStage({ companyId, state, grinUntil = 0, onActed }: ChiefSt
         </div>
       </div>
       <div className={styles.right}>
-        <Talk companyId={companyId} state={state} thread={thread.data} threadError={thread.error} retryThread={() => void thread.refetch()} onActed={onActed} />
+        <Talk companyId={companyId} state={state} thread={thread.data} threadError={thread.error} retryThread={() => void thread.refetch()} onActed={onActed} desk={desk} />
       </div>
     </section>
   );
@@ -82,7 +84,7 @@ export function ChiefStage({ companyId, state, grinUntil = 0, onActed }: ChiefSt
  * The right of the stage: the log with her settled lines and the one she is saying right now, the box to answer her
  * in, and the starter chips.
  */
-function Talk({ companyId, state, thread, threadError, retryThread, onActed }: { companyId: string; state: ChiefState; thread: TaskThread | undefined; threadError: Error | null; retryThread: () => void; onActed: () => void }) {
+function Talk({ companyId, state, thread, threadError, retryThread, onActed, desk }: { companyId: string; state: ChiefState; thread: TaskThread | undefined; threadError: Error | null; retryThread: () => void; onActed: () => void; desk?: React.ReactNode }) {
   const send = useSendToChief(companyId);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [startersDismissed, setStartersDismissed] = useState(false);
@@ -115,6 +117,8 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed }: {
       {thread ? (
         <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew}>
           {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
+          {/* What she put on the desk sits in the conversation where she said so, not in a panel beside it. */}
+          {desk ? <div data-testid="desk" className="pt-1">{desk}</div> : null}
         </Transcript>
       ) : threadError ? (
         <ErrorState error={threadError} onRetry={retryThread} />

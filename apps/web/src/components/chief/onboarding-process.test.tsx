@@ -65,16 +65,15 @@ describe("OnboardingProcess", () => {
     expect(screen.queryByTestId("okr-board")).toBeNull();
   });
 
-  it("at okr: step one done, step two current, the draft board under the stage with its controls", () => {
+  it("at okr: step one done, step two current, the draft board in the conversation with its controls", async () => {
     mockFetch(routes());
     renderProcess(chiefState({ stage: "okr" }));
     expect(screen.getByTestId("process-stepper")).toHaveTextContent("2 of 4");
     expect(stepStates()).toEqual(["done", "current", "todo", "todo"]);
-    const board = screen.getByTestId("okr-board");
+    const board = await screen.findByTestId("okr-board");
     expect(board).toHaveAttribute("data-agreed", "false");
     expect(board).not.toHaveAttribute("data-compact");
     expect(within(board).getByRole("button", { name: "That's right, Chief" })).toBeInTheDocument();
-    expect(within(board).getByRole("button", { name: "Make it smaller" })).toBeInTheDocument();
     expect(within(board).getByRole("button", { name: "Lower the target for Returning viewers per video" })).toBeInTheDocument();
     expect(screen.getByTestId("stage").compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("team-board")).toBeNull();
@@ -88,11 +87,11 @@ describe("OnboardingProcess", () => {
     expect(screen.getByTestId("onboarding-process")).not.toHaveTextContent(PLACEHOLDER);
   });
 
-  it("at team_pending: the team step is current and the agreed board is read-only and compact — objective and the lines, no owners, no controls", () => {
+  it("at team_pending: the team step is current and the agreed board is read-only and compact — objective and the lines, no owners, no controls", async () => {
     mockFetch(routes());
     renderProcess(chiefState({ stage: "team_pending" }));
     expect(stepStates()).toEqual(["done", "done", "current", "todo"]);
-    const board = screen.getByTestId("okr-board");
+    const board = await screen.findByTestId("okr-board");
     expect(board).toHaveAttribute("data-agreed", "true");
     expect(board).toHaveAttribute("data-compact", "true");
     expect(board).toHaveTextContent("agreed");
@@ -104,7 +103,7 @@ describe("OnboardingProcess", () => {
     expect(screen.queryByTestId("team-board")).toBeNull();
   });
 
-  it("at team: the proposal under the stage with the agreed objective folded into one line above it", () => {
+  it("at team: the proposal in the conversation with the agreed objective folded into one line above it", async () => {
     mockFetch(routes());
     renderProcess(chiefState({ stage: "team", proposal: orgProposalApproval() }));
     expect(screen.getByTestId("process-stepper")).toHaveTextContent("3 of 4");
@@ -113,7 +112,7 @@ describe("OnboardingProcess", () => {
     expect(summary).toHaveTextContent("Agreed objective");
     expect(summary).toHaveTextContent("Launch video 1");
     expect(summary).toHaveTextContent("2 key results");
-    const board = screen.getByTestId("team-board");
+    const board = await screen.findByTestId("team-board");
     expect(summary.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(board).getAllByTestId("team-hire")).toHaveLength(4);
     expect(within(board).getAllByTestId("team-hire")[0]).toHaveTextContent("Owns Returning viewers per video");

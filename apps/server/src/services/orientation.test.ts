@@ -71,21 +71,21 @@ describe("orientation: create", () => {
 });
 
 describe("orientation: onBossMessage", () => {
-  it("moves objective to details on a statement", async () => {
+  it("the Boss's words never move the stage on their own: the Chief must ask first", async () => {
     await begin();
     const row = await orientation().onBossMessage(companyId, "I want to be the channel runners come back to.");
-    expect(row).toMatchObject({ stage: "details", questionsAsked: 0 });
+    expect(row).toMatchObject({ stage: "objective", questionsAsked: 0 });
   });
 
-  it("stays at objective when the Boss asks a question (trailing whitespace included)", async () => {
+  it("the Chief asking moves objective to details, once", async () => {
     await begin();
-    const row = await orientation().onBossMessage(companyId, "What can you actually do for me?  ");
-    expect(row).toMatchObject({ stage: "objective", questionsAsked: 0 });
+    expect(await orientation().onChiefAsked(companyId)).toMatchObject({ stage: "details", questionsAsked: 0 });
+    expect(await orientation().onChiefAsked(companyId)).toMatchObject({ stage: "details", questionsAsked: 0 });
   });
 
   it("counts a question answered for every Boss message in details", async () => {
     await begin();
-    await orientation().onBossMessage(companyId, "Running videos.");
+    await orientation().onChiefAsked(companyId);
     await orientation().onBossMessage(companyId, "About 400 subscribers today.");
     const row = await orientation().onBossMessage(companyId, "Why does that matter?");
     expect(row).toMatchObject({ stage: "details", questionsAsked: 2 });
@@ -246,6 +246,7 @@ describe("orientation: forPrompt", () => {
   it("renders the stage and the count with empty boards at the start, and no edits yet", async () => {
     await begin();
     await orientation().onBossMessage(companyId, "Running videos.");
+    await orientation().onChiefAsked(companyId);
     await orientation().onBossMessage(companyId, "About 400 subscribers.");
     expect(await orientation().forPrompt(companyId)).toEqual({ stage: "details", questionsAsked: 1, draft: null, proposal: null, recentEdits: [] });
   });

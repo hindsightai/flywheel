@@ -56,8 +56,7 @@ export function OnboardingProcess({ company, state, grinUntil, onActed }: Onboar
     <PageContainer>
       <div className={cn(styles.game, styles.process)} data-testid="onboarding-process" data-stage={state.stage}>
         <ProcessStepper stage={state.stage} />
-        <ChiefStage companyId={company.id} state={state} grinUntil={grinUntil} onActed={onActed} />
-        <StepBoard companyId={company.id} state={state} onActed={onActed} />
+        <ChiefStage companyId={company.id} state={state} grinUntil={grinUntil} onActed={onActed} desk={<StepBoard companyId={company.id} state={state} onActed={onActed} />} />
       </div>
     </PageContainer>
   );

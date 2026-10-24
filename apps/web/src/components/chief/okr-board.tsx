@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import type { GoalDetail, KeyResult, KeyResultUnit } from "@hindsight-os/shared";
 import { Badge, Button, Card, cn, IconButton, SectionLabel } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
-import { useAgreeOkr, useSendToChief } from "@/lib/api/chief";
+import { useAgreeOkr } from "@/lib/api/chief";
 import { usePatchKeyResult } from "@/lib/api/key-results";
 import { formatDate, formatKeyResultValue } from "@/lib/format";
 
@@ -49,7 +49,7 @@ export function steppedTarget(target: number, unit: KeyResultUnit, direction: -1
 
 /**
  * The key results board, the step under the stage while they are being settled. While the draft is open the Boss
- * can nudge a target and either agree or send the whole thing back smaller; the objective's words are changed in
+ * can nudge a target or say it is right; anything else the Boss wants changed is said to the Chief in words, and she redrafts. The objective's words are changed in
  * conversation, not here. Once agreed the board is the record: fixed targets, and the owners the approved team
  * brought. It is the product's card: the section label with its badge, the title, a divided list, the actions on
  * the right.
@@ -57,23 +57,22 @@ export function steppedTarget(target: number, unit: KeyResultUnit, direction: -1
 export function OkrBoard({ goal, agreed, compact = false, companyId, onActed }: OkrBoardProps) {
   const t = useTranslations("chief");
   const patch = usePatchKeyResult(companyId);
-  const send = useSendToChief(companyId);
   const agree = useAgreeOkr(companyId);
   // Owners are agents once the team is hired. The company's agents are one list, fetched only when there is a name to look up.
   const hasAgentOwner = !compact && goal.keyResults.some((kr) => kr.owner?.kind === "agent");
   const agents = useAgents(companyId, { enabled: hasAgentOwner });
-  const busy = patch.isPending || send.isPending || agree.isPending;
+  const busy = patch.isPending || agree.isPending;
   const acted = () => onActed?.();
 
-  const ownerLine = (kr: KeyResult): string => {
-    if (!kr.owner) return t(agreed ? "okr.owned" : "okr.ownerTeam");
+  // A number with nobody on it says nothing about an owner; the line appears once a real agent owns it.
+  const ownerLine = (kr: KeyResult): string | null => {
+    if (!kr.owner) return null;
     const name = kr.owner.kind === "agent" ? agents.data?.find((agent) => agent.id === kr.owner?.id)?.name : undefined;
-    return name ? t("okr.ownerName", { name }) : t("okr.owned");
+    return name ? t("okr.ownerName", { name }) : null;
   };
   const nudge = (kr: KeyResult, direction: -1 | 1) => {
     patch.mutate({ keyResultId: kr.id, patch: { target: steppedTarget(kr.target, kr.unit, direction) } }, { onSuccess: acted });
   };
-  const smaller = () => send.mutate(t("okr.makeSmallerMessage"), { onSuccess: acted });
   const thatsRight = () => agree.mutate(undefined, { onSuccess: acted });
 
   return (
@@ -97,7 +96,7 @@ export function OkrBoard({ goal, agreed, compact = false, companyId, onActed }: 
               <span className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">
                 {t("okr.progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
               </span>
-              {!compact ? <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span> : null}
+              {!compact && ownerLine(kr) ? <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span> : null}
             </div>
             {!agreed ? (
               <div className="flex shrink-0 items-center gap-1" role="group" aria-label={kr.metric}>
@@ -114,9 +113,7 @@ export function OkrBoard({ goal, agreed, compact = false, companyId, onActed }: 
       </ul>
       {!agreed ? (
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={smaller}>
-            {t("okr.makeSmaller")}
-          </Button>
+          <p className="mr-auto text-[12px] leading-[17px] text-muted-foreground">{t("okr.yourCall")}</p>
           <Button type="button" size="sm" disabled={busy} onClick={thatsRight}>
             {t("okr.agree")}
           </Button>

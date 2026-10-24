@@ -21,7 +21,7 @@ function routes(): MockRoute[] {
 const draft = () => ({ ...chiefState().draftGoal!, title: "Become the channel runners come back to" });
 
 describe("OkrBoard", () => {
-  it("names the objective as a draft, lists each key result with its numbers, date and the team as owner, and does not flag a digit-free title", () => {
+  it("names the objective as a draft, lists each key result with its numbers and date, says nothing about an owner, and does not flag a digit-free title", () => {
     mockFetch(routes());
     renderWithProviders(<OkrBoard goal={draft()} agreed={false} companyId={ids.company} />);
     const board = screen.getByTestId("okr-board");
@@ -33,7 +33,7 @@ describe("OkrBoard", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Returning viewers per video");
     expect(rows[0]).toHaveTextContent("0 → 500 by Dec 31, 2026");
-    expect(rows[0]).toHaveTextContent("owner: the team you approve");
+    expect(rows[0]).not.toHaveTextContent(/owner/i);
     expect(rows[1]).toHaveTextContent("0% → 55% by Dec 31, 2026");
     expect(screen.queryByTestId("okr-digit-flag")).toBeNull();
   });
@@ -60,13 +60,12 @@ describe("OkrBoard", () => {
     expect(calls[1]).toMatchObject({ url: `${base}/key-results/${ids.keyResult2}`, body: { target: 60 } });
   });
 
-  it("Make it smaller sends the exact words to the Chief and does not agree", async () => {
-    const calls = mockFetch(routes());
+  it("offers no menu: the only button is the confirmation, the rest is said to the Chief in words, and no owner is shown while nobody owns a number", () => {
+    mockFetch(routes());
     renderWithProviders(<OkrBoard goal={draft()} agreed={false} companyId={ids.company} />);
-    await userEvent.click(screen.getByRole("button", { name: "Make it smaller" }));
-    await waitFor(() => expect(calls.some((call) => call.url === `${base}/chief/messages`)).toBe(true));
-    expect(calls.find((call) => call.url === `${base}/chief/messages`)?.body).toEqual({ body: "Make every target smaller, Chief." });
-    expect(calls.some((call) => call.url === `${base}/chief/agree`)).toBe(false);
+    expect(screen.queryByRole("button", { name: "Make it smaller" })).toBeNull();
+    expect(screen.getByText("Tell Chief what to change, in your words, and she redrafts.")).toBeInTheDocument();
+    expect(screen.queryByText(/owner/i)).toBeNull();
   });
 
   it("That's right, Chief agrees the OKR and tells the desk", async () => {
@@ -90,7 +89,7 @@ describe("OkrBoard", () => {
     expect(screen.queryByTestId("okr-digit-flag")).toBeNull();
     const rows = within(screen.getByRole("list", { name: "Key results" })).getAllByRole("listitem");
     await waitFor(() => expect(rows[0]).toHaveTextContent("owner: Mara Quinn"));
-    expect(rows[1]).toHaveTextContent("owned");
+    expect(rows[1]).not.toHaveTextContent(/owner|owned/i);
   });
 });
 

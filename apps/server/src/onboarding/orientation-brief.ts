@@ -30,7 +30,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
       return [
         "STAGE: choosing the objective.",
         `The Boss has just been offered two starter objectives (${STARTER_OBJECTIVES.map((o) => `"${o}"`).join(" and ")}) or their own. Their message is their objective, or a question about how this works.`,
-        "If it is an objective: say in one sentence what you heard, then ask the ONE question that makes key results concrete (LinkedIn: what move are you after and in what field; YouTube: what is the channel about and who watches it; anything else: what does success look like in six months). Do not draft key results yet.",
+        "The objective is the Boss's to set, in the Boss's words; a starter is a category, not yet their objective. Say in one sentence what you heard, then ask what they actually want in their own words: what the channel or the profile is about, who it is for, and what success looks like to them, with a number and a date if they have one. Do not draft key results yet; you have not heard the objective.",
         "If it is a question, answer it in two sentences and offer the starters again.",
       ].join(" ");
     case "details": {
@@ -44,13 +44,13 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: learning enough to draft.",
         asked,
         next,
-        "first explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), then call `draft_okr` with one objective and two or three key results, then say in one or two sentences why you chose these and invite the Boss to change anything or tell you it's right.",
+        "first explain key results in two sentences in your own words (the numbers that tell us we're getting there; each has a current value, a target, and a date; the objective itself carries no digits), then call `draft_okr` with the objective in the Boss's own words (verbatim where you can; only move a digit out of it into a key result) and two or three key results that measure what the Boss said, with any number or date the Boss gave used as given, then say in one or two sentences how the draft follows from their words and ask what to change.",
       ].join(" ");
     }
     case "okr":
       return [
         "STAGE: refining the key results.",
-        "A draft is on the desk. Help the Boss adjust it; every change goes through `draft_okr`, never prose. Do not mention or propose a team yet.",
+        "A draft is on the desk and it is the Boss's to shape. Whatever the Boss says to change, change it: redraft with `draft_okr` in their words, never argue for your version, never offer a menu of options. Every change goes through `draft_okr`, never prose. Do not mention or propose a team yet.",
         "If the Boss says the draft is right or good enough, call `mark_okr_agreed`, then go straight on with the team stage in the same reply.",
       ].join(" ");
     case "team_pending":

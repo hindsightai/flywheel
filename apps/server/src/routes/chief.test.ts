@@ -49,7 +49,7 @@ describe("GET /companies/{id}/chief", () => {
 });
 
 describe("POST /companies/{id}/chief/messages", () => {
-  it("is the Boss's comment on the conversation task: the thread shows it, the Chief is woken, and the stage moves to details", async () => {
+  it("is the Boss's comment on the conversation task: the thread shows it, the Chief is woken, and the stage waits for her question", async () => {
     const { company, chief, conversationTaskId } = await aChiefCompany(ctx);
     const res = await message(company.id, { body: "I run a video channel about trail running." });
     expect(res.status).toBe(201);
@@ -63,7 +63,7 @@ describe("POST /companies/{id}/chief/messages", () => {
     expect(wakes.filter((w) => w.reason === "commented")).toHaveLength(1);
     expect(wakes.find((w) => w.reason === "commented")?.taskId).toBe(conversationTaskId);
 
-    expect(await stageOf(company.id)).toBe("details");
+    expect(await stageOf(company.id)).toBe("objective");
   });
 
   it("rejects an empty message, and a company without a Chief is 404", async () => {
@@ -160,15 +160,16 @@ describe("PATCH /companies/{id}/key-results/{krId} on the draft board", () => {
 });
 
 describe("the operator comment path and the orientation (D1)", () => {
-  it("a user comment on the conversation task moves objective to details; a question does not", async () => {
-    const { company, conversationTaskId } = await aChiefCompany(ctx);
-    const question = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "What do you need from me?" });
-    expect(question.status).toBe(201);
+  it("the Boss's comment leaves objective alone; the Chief's own comment there (her question) moves it to details", async () => {
+    const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
+    const first = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "A channel runners come back to." });
+    expect(first.status).toBe(201);
     expect(await stageOf(company.id)).toBe("objective");
 
-    const answer = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "A channel runners come back to." });
-    expect(answer.status).toBe(201);
+    const asked = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "What is the channel about, Boss, and who is it for?" }, asAgent(token));
+    expect(asked.status).toBe(201);
     expect(await stageOf(company.id)).toBe("details");
+    expect(chief.role).toBe("chief_of_staff");
   });
 
   it("a user comment on some other task leaves the orientation alone", async () => {

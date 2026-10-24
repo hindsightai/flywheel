@@ -208,16 +208,23 @@ export function createOrientationService(deps: OrientationServiceDeps) {
      * A Boss message moves `objective → details`, unless it ends with a question mark (a question is not an objective);
      * in `details` it counts one more question answered. Elsewhere, and for a company with no Chief, it changes nothing.
      */
-    async onBossMessage(companyId: string, text: string, executor: Executor = db): Promise<OrientationRow | null> {
-      const isQuestion = text.trim().endsWith("?");
+    async onBossMessage(companyId: string, _text: string, executor: Executor = db): Promise<OrientationRow | null> {
+      // The Boss's words never move the stage on their own: at `objective` the Chief must ask first (see `onChiefAsked`),
+      // so her first run is told to listen, not to draft. In `details` a Boss message is an answer to count.
       const [row] = await executor
         .update(chiefOrientations)
-        .set({
-          stage: isQuestion ? sql`${chiefOrientations.stage}` : sql`case when ${chiefOrientations.stage} = 'objective' then 'details'::hindsight_os.orientation_stage else ${chiefOrientations.stage} end`,
-          questionsAsked: sql`case when ${chiefOrientations.stage} = 'details' then ${chiefOrientations.questionsAsked} + 1 else ${chiefOrientations.questionsAsked} end`,
-          updatedAt: sql`now()`,
-        })
-        .where(and(eq(chiefOrientations.companyId, companyId), inArray(chiefOrientations.stage, ["objective", "details"])))
+        .set({ questionsAsked: sql`${chiefOrientations.questionsAsked} + 1`, updatedAt: sql`now()` })
+        .where(and(eq(chiefOrientations.companyId, companyId), eq(chiefOrientations.stage, "details")))
+        .returning();
+      return row ?? (await find(executor, companyId));
+    },
+
+    /** The Chief spoke at `objective`: she has asked what the Boss wants, so the next Boss message is the answer to draft from. */
+    async onChiefAsked(companyId: string, executor: Executor = db): Promise<OrientationRow | null> {
+      const [row] = await executor
+        .update(chiefOrientations)
+        .set({ stage: "details", updatedAt: sql`now()` })
+        .where(and(eq(chiefOrientations.companyId, companyId), eq(chiefOrientations.stage, "objective")))
         .returning();
       return row ?? (await find(executor, companyId));
     },
