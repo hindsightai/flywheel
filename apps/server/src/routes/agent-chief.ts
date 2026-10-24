@@ -160,7 +160,8 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       // The lock makes "one proposal on the desk" true under two calls at once: the second waits, then sees the first.
       if (!(await lockCompany(tx, p.companyId))) throw new NotFoundError("Company not found", { companyId: p.companyId });
       // One proposal on the desk at a time: whatever the Chief put there before and the Boss has not decided is withdrawn.
-      const open = (await deps.approvals.list(p.companyId, "pending")).items.filter((a) => a.kind === "org_proposal" && a.requestedBy?.kind === "agent" && a.requestedBy.id === chief.id);
+      // A proposal sent back for revision is still decidable, so it is withdrawn too; otherwise an old one could hire a second team.
+      const open = (await deps.approvals.list(p.companyId, "all")).items.filter((a) => a.kind === "org_proposal" && (a.status === "pending" || a.status === "revision_requested") && a.requestedBy?.kind === "agent" && a.requestedBy.id === chief.id);
       for (const earlier of open) await deps.approvals.cancelWithin(tx, p.companyId, earlier.id, requestedBy);
       // D10: not linked to the conversation task, so the Boss's thread never shows an "approval pending" sentence on her own conversation.
       const created = await deps.approvals.createWithin(

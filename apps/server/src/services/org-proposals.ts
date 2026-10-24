@@ -20,9 +20,10 @@ export interface OrgProposalServiceDeps {
 type OrgProposalSubject = Extract<ApprovalSubject, { kind: "org_proposal" }>;
 
 /** What a declined (or sent-back) proposal says on the Chief's conversation, so she reads the reason where she talks to the Boss. */
-export function declineComment(decisionNote: string): string {
+export function declineComment(decisionNote: string, next: "rejected" | "revision_requested" = "rejected"): string {
   const note = decisionNote.trim();
-  return note ? `Declined the team proposal: ${note}` : "Declined the team proposal.";
+  const verb = next === "revision_requested" ? "Sent the team proposal back" : "Declined the team proposal";
+  return note ? `${verb}: ${note}` : `${verb}.`;
 }
 
 /**
@@ -93,7 +94,7 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
         log.warn("org proposal declined with no conversation task to tell the Chief on", { companyId: approval.companyId, approvalId: approval.id });
         return [];
       }
-      await deps.tasks.addCommentInTx(tx, approval.companyId, taskId, { body: declineComment(decisionNote) }, by);
+      await deps.tasks.addCommentInTx(tx, approval.companyId, taskId, { body: declineComment(decisionNote, next === "revision_requested" ? "revision_requested" : "rejected") }, by);
       return [];
     },
 

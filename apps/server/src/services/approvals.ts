@@ -13,6 +13,7 @@ import type {
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { lockCompany } from "../repos/companies";
 import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
@@ -122,6 +123,10 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
     }
     const { approval, wake } = await db.transaction(async (tx) => {
+      // Approving a team hires under the company lock; the Chief's propose route takes the company lock and then the
+      // earlier proposal's row. Same order here, or the two meet head-on the moment the Boss approves while she re-plans.
+      const peek = await repo.findApproval(tx, companyId, id);
+      if (peek?.kind === "org_proposal" && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
