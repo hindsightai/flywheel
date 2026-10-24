@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import { keyResults as keyResultsTable } from "@hindsight-os/db";
-import type { Approval, GoalDetail, GoalTree, GoalTreeNode, KeyResult } from "@hindsight-os/shared";
+import type { Approval, DecompositionStarted, GoalDetail, GoalTree, GoalTreeNode, KeyResult, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import { decisionOf } from "../services/okr-tree";
 import {
+  aChiefAtResearch,
   aChiefCompany,
   aChiefCompanyWithAgreedOkr,
   asAgent,
@@ -12,7 +13,9 @@ import {
   hireAgent,
   proposeDefaultTeam,
   recordVideoFindings,
+  startDecomposition,
   treeKeyResults,
+  wakesFor,
   UNKNOWN_ID,
   VIDEO_FINDINGS,
   VIDEO_KEY_RESULTS,
@@ -29,6 +32,7 @@ beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
 const draft = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/okr-tree", body, asAgent(token));
+const start = (token: string) => ctx.request("POST", "/api/v1/agents/me/start-decomposition", undefined, asAgent(token));
 const agree = (token: string) => ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(token));
 const propose = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/org-proposals", body, asAgent(token));
 
@@ -43,12 +47,136 @@ const tree = async (companyId: string) => ((await (await ctx.request("GET", `/ap
 const allKeyResultIds = async (companyId: string) => (await ctx.db.select({ id: keyResultsTable.id }).from(keyResultsTable).where(eq(keyResultsTable.companyId, companyId))).map((row) => row.id);
 const pendingProposals = async (companyId: string) => (await ctx.services.approvals.list(companyId, "pending")).items.filter((a) => a.kind === "org_proposal");
 
-/** A fresh chief company with the two research findings already on its record, so a tree may rest a number on one. */
+/**
+ * A chief company at `research` with the two findings already on its record, so a tree may rest a number on one —
+ * which is where a tree may first be drafted at all now (P10b Task 8).
+ */
 async function aChiefWithFindings() {
-  const base = await aChiefCompany(ctx);
+  const base = await aChiefAtResearch(ctx);
   const findings = await recordVideoFindings(ctx, base.company.id, base.chief.id);
   return { ...base, findingIds: findings.map((finding) => finding.id) };
 }
+
+
+/** What the Boss answered when she asked, which is where the project's name and the research task's title come from. */
+const BOSS_ANSWER = "Trail running videos for runners training for their first ultra.";
+
+/** The sentence she says at the handoff, pinned here: the Boss hears the same words every time. */
+const HANDOFF_LINE =
+  "That's your objective, Boss. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it. I'll post what I find as I find it.";
+
+/** A chief company at `details`: she asked what the Boss wants (her question moves the stage), and he answered. */
+async function aChiefAtDetails() {
+  const base = await aChiefCompany(ctx);
+  const comment = (body: string, token?: string) => ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body }, token ? asAgent(token) : undefined);
+  expect((await comment("What is the channel about, Boss, and who is it for?", base.token)).status).toBe(201);
+  expect((await comment(BOSS_ANSWER)).status).toBe(201);
+  expect(await ctx.services.orientation.find(base.company.id)).toMatchObject({ stage: "details" });
+  return base;
+}
+
+/** The conversation's comments, oldest first. */
+async function comments(companyId: string, taskId: string): Promise<TaskComment[]> {
+  const { items } = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/thread`)).json()) as { items: ThreadItem[] };
+  return items.flatMap((item) => (item.type === "comment" ? [item.comment] : []));
+}
+
+describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
+  it("opens the objective's project and her two tasks, the second blocked by the first, with exactly one wake, and says her line on the conversation", async () => {
+    const { company, chief, token, conversationTaskId } = await aChiefAtDetails();
+    const before = await wakesFor(ctx, company.id, chief.id);
+
+    const res = await start(token);
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as DecompositionStarted;
+
+    // The project is the objective in the Boss's own words, hers to lead, with a letter key derived from them.
+    expect(body.project).toMatchObject({ name: BOSS_ANSWER, status: "active", lead: { kind: "agent", id: chief.id }, goalId: null, keyResultId: null });
+    expect(body.project.key).toMatch(/^[A-Z]{2,6}$/);
+
+    // Two tasks of her own, both in that project, the research first and the drafting behind it, each with its
+    // deliverable and the tool that hands it over in the description.
+    expect(body.tasks).toHaveLength(2);
+    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what it takes to ${BOSS_ANSWER}`, "Draft the objective tree"]);
+    for (const task of body.tasks) expect(task).toMatchObject({ projectId: body.project.id, assignee: { kind: "agent", id: chief.id }, status: "todo" });
+    expect(body.tasks[0]?.description).toBe("Record each fact with `record_fact` and each guess with `record_assumption`.");
+    expect(body.tasks[1]?.description).toBe("Draft the objective tree with `draft_okr_tree`; every key result needs a basis.");
+    expect(body.tasks.map((task) => task.identifier.split("-")[0])).toEqual([body.project.key, body.project.key]);
+
+    // The chain is a `blocks` relation, which is what frees the second when the first closes.
+    const drafting = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${body.tasks[1]!.id}`)).json()) as TaskDetail;
+    expect(drafting.relations.map((relation) => [relation.kind, relation.taskId, relation.relatedTaskId])).toEqual([["blocks", body.tasks[0]!.id, body.tasks[1]!.id]]);
+
+    // Exactly one wake: the research is assigned, the drafting is not, and her own sentence wakes nobody.
+    const added = (await wakesFor(ctx, company.id, chief.id)).filter((wake) => !before.some((earlier) => earlier.id === wake.id));
+    expect(added.map((wake) => [wake.reason, wake.taskId])).toEqual([["assigned", body.tasks[0]!.id]]);
+
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "research", objectiveProjectId: body.project.id });
+
+    // The line is hers, on the conversation, in the words the product promises.
+    expect(body.line).toBe(HANDOFF_LINE);
+    const hers = (await comments(company.id, conversationTaskId)).filter((comment) => comment.body === HANDOFF_LINE);
+    expect(hers).toHaveLength(1);
+    expect(hers[0]?.author).toEqual({ kind: "agent", id: chief.id });
+  });
+
+  it("frees the drafting task with a dependency_cleared wake once the research closes", async () => {
+    const { company, chief, token } = await aChiefAtDetails();
+    const { tasks } = await startDecomposition(ctx, token);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${tasks[0]!.id}`, { status: "done" })).status).toBe(200);
+    const wakes = await wakesFor(ctx, company.id, chief.id);
+    expect(wakes.filter((wake) => wake.reason === "dependency_cleared").map((wake) => wake.taskId)).toEqual([tasks[1]!.id]);
+  });
+
+  it("is refused from objective, writing no project and no task", async () => {
+    const { company, token } = await aChiefCompany(ctx);
+    const res = await start(token);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("the breakdown starts from details");
+    expect(await ctx.services.projects.list(company.id)).toEqual([]);
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "objective", objectiveProjectId: null });
+  });
+
+  it("is refused a second time: the objective already has a project", async () => {
+    const { company, chief, token } = await aChiefAtDetails();
+    const first = await startDecomposition(ctx, token);
+    const again = await start(token);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: { message: string } }).error.message).toContain("already started");
+    // Nothing was written twice: one project, two tasks, one wake.
+    expect((await ctx.services.projects.list(company.id)).map((project) => project.id)).toEqual([first.project.id]);
+    const inProject = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks?projectId=${first.project.id}`)).json()) as { items: { id: string }[] }).items;
+    expect(inProject.map((task) => task.id).sort()).toEqual(first.tasks.map((task) => task.id).sort());
+    expect((await wakesFor(ctx, company.id, chief.id)).filter((wake) => wake.reason === "assigned")).toHaveLength(1);
+  });
+
+  it("refuses draft_okr_tree from details: research precedes numbers", async () => {
+    const { company, token } = await aChiefAtDetails();
+    const res = await draft(token, aTree());
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("start_decomposition");
+    expect(await goals(company.id)).toHaveLength(0);
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "details", draftGoalId: null });
+  });
+
+  it("is the Chief's alone, and needs the claim", async () => {
+    const { company, token } = await aChiefAtDetails();
+    const general = (await hireAgent(ctx, company.id, { role: "general", name: "Helper", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${general.id}/trust`, { preset: "chief_of_staff" })).status).toBe(200);
+    const refused = await start(general.apiKey.token);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("not the Chief of Staff");
+
+    const plain = (await hireAgent(ctx, company.id, { role: "engineer", name: "Builder", harness: { kind: "fake", config: {} } })) as { apiKey: { token: string } };
+    expect(((await (await start(plain.apiKey.token)).json()) as { error: { code: string } }).error.code).toBe("missing_claim");
+    // The operator's own session is not an agent at all, and nothing was written by any of them.
+    expect((await ctx.request("POST", "/api/v1/agents/me/start-decomposition")).status).toBe(401);
+    expect(await ctx.services.projects.list(company.id)).toEqual([]);
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "details", objectiveProjectId: null });
+    // And it is still hers to call.
+    expect((await start(token)).status).toBe(201);
+  });
+});
 
 describe("POST /agents/me/okr-tree (draft_okr_tree)", () => {
   it("lands the objective, its two sub-objectives and the numbers on them, and moves the orientation to okr", async () => {
@@ -93,16 +221,16 @@ describe("POST /agents/me/okr-tree (draft_okr_tree)", () => {
   });
 
   it("refuses a number on a sub-objective that has children of its own, naming the field", async () => {
-    const { company, token } = await aChiefCompany(ctx);
+    const { company, token } = await aChiefAtResearch(ctx);
     const res = await draft(token, aTree({ children: [aNode({ keyResults: [aKeyResult()], children: [aNode({ title: "Ship a gear review a week" })] })] }));
     expect(res.status).toBe(400);
     expect(JSON.stringify(await res.json())).toContain("Key results belong on a sub-objective with no children of its own");
     expect(await goals(company.id)).toHaveLength(0);
-    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "objective", draftGoalId: null });
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "research", draftGoalId: null });
   });
 
   it("refuses a fourth level, and a digit in any title", async () => {
-    const { company, token } = await aChiefCompany(ctx);
+    const { company, token } = await aChiefAtResearch(ctx);
     const fourDeep = aTree({ children: [aNode({ children: [aNode({ title: "Ship a gear review a week", children: [aNode({ title: "Film on the trail" })] })] })] });
     expect((await draft(token, fourDeep)).status).toBe(400);
     expect((await draft(token, aTree({ objective: { title: "Reach 1000 subscribers", decision: "as_is" } }))).status).toBe(400);
@@ -132,7 +260,7 @@ describe("POST /agents/me/okr-tree (draft_okr_tree)", () => {
     // Nothing was written by any of them.
     expect(await goals(company.id)).toHaveLength(0);
     expect(await allKeyResultIds(company.id)).toEqual([]);
-    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "objective", draftGoalId: null });
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "research", draftGoalId: null });
   });
 
   it("replaces the subtree on a redraft, leaving no orphan goal or key result behind", async () => {
@@ -186,6 +314,21 @@ describe("POST /agents/me/okr-drafts/agree (mark_okr_agreed)", () => {
     expect(rows.every((row) => row.status === "active")).toBe(true);
     expect(rows.map((row) => row.id)).toContain(goal.id);
     expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "team_pending" });
+  });
+
+  it("opens her propose-team task in the objective's project, with its wake, because propose_team is refused before agreement", async () => {
+    const { company, chief, token, findingIds, project } = await aChiefWithFindings();
+    await draft(token, videoTree(findingIds));
+    const before = await wakesFor(ctx, company.id, chief.id);
+    expect((await agree(token)).status).toBe(200);
+
+    const inProject = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks?projectId=${project.id}`)).json()) as { items: { id: string; title: string; description: string; assignee: unknown; status: string }[] }).items;
+    const propose = inProject.filter((task) => task.title === "Propose the team");
+    expect(propose).toHaveLength(1);
+    expect(propose[0]).toMatchObject({ assignee: { kind: "agent", id: chief.id }, status: "todo", description: "Propose the team with `propose_team`; one owner per leading key result." });
+
+    const added = (await wakesFor(ctx, company.id, chief.id)).filter((wake) => !before.some((earlier) => earlier.id === wake.id));
+    expect(added.map((wake) => [wake.reason, wake.taskId])).toEqual([["assigned", propose[0]!.id]]);
   });
 
   it("leaves a draft goal that is not on the tree alone", async () => {
@@ -312,7 +455,7 @@ describe("the desk is the Chief's alone", () => {
     expect((await propose(general.apiKey.token, { hires: defaultTeamHires(invented) })).status).toBe(403);
     // Nothing moved.
     expect(await goals(company.id)).toHaveLength(0);
-    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "objective", draftGoalId: null });
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "research", draftGoalId: null });
 
     // And without the claim, the refusal is the claim's, before the role is looked at.
     const plain = (await hireAgent(ctx, company.id, { role: "engineer", name: "Builder", harness: { kind: "fake", config: {} } })) as { apiKey: { token: string } };

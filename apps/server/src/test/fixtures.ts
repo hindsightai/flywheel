@@ -4,6 +4,7 @@ import {
   type Agent,
   type AgentApiKeyIssued,
   type Approval,
+  type DecompositionStarted,
   type Finding,
   type FindingCreate,
   type GoalDetail,
@@ -11,9 +12,11 @@ import {
   type KeyResult,
   type OkrTreeDraftInput,
   type OrgProposalHireInput,
+  type Project,
   type Run,
   type RunOutcome,
   type RunUsage,
+  type Task,
   type WakeReason,
   type WakeupRequest,
 } from "@hindsight-os/shared";
@@ -616,15 +619,42 @@ export async function aChiefCompany(ctx: TestContext, companyBody: Record<string
 }
 
 /**
+ * P10b Task 8: the Chief at `research`, which is where the board can first be drafted — she asked the Boss what he
+ * wanted (her own comment moves `objective → details`), he answered, and she took the breakdown on, which opens the
+ * objective's project and her two tasks.
+ *
+ * `project` is that project and `tasks` her two, the research first and the drafting blocked behind it.
+ */
+export async function aChiefAtResearch(ctx: TestContext, companyBody?: Record<string, unknown>): Promise<AChiefCompany & { project: Project; tasks: Task[] }> {
+  const base = companyBody ? await aChiefCompany(ctx, companyBody) : await aChiefCompany(ctx);
+  const ask = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: "What is the channel about, Boss, and who is it for?" }, asAgent(base.token));
+  if (ask.status !== 201) throw new Error(`aChiefAtResearch: the Chief's question answered ${ask.status}: ${await ask.text()}`);
+  const answered = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: VIDEO_OBJECTIVE });
+  if (answered.status !== 201) throw new Error(`aChiefAtResearch: the Boss's answer answered ${answered.status}: ${await answered.text()}`);
+  const started = await startDecomposition(ctx, base.token);
+  return { ...base, project: started.project, tasks: started.tasks };
+}
+
+/** `start_decomposition` as the Chief calls it: the project, her two tasks, and the sentence she said to the Boss. */
+export async function startDecomposition(ctx: TestContext, token: string): Promise<DecompositionStarted> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/start-decomposition", undefined, asAgent(token));
+  if (res.status !== 201) throw new Error(`startDecomposition: answered ${res.status}: ${await res.text()}`);
+  return (await res.json()) as DecompositionStarted;
+}
+
+/**
  * The Chief did her research, drafted the objective tree and the Boss agreed it: two findings on the company's
  * record, a root objective with two sub-objectives and four numbers between them, every node `active`, and the
  * orientation at `team_pending`.
  *
+ * P10b Task 8: the walk starts at `research` rather than `objective`, because a tree cannot be drafted before the
+ * research task that pays for it exists — so the fixture takes the handoff first, like the Chief does.
+ *
  * `draft` is the root as the goal page reads it (its description carries the decision); `tree` is the whole board;
  * `keyResults` are the numbers on its leaves, which is what a team proposal hands out to owners.
  */
-export async function aChiefCompanyWithAgreedOkr(ctx: TestContext): Promise<AChiefCompany & { draft: GoalDetail; tree: GoalTreeNode; keyResults: KeyResult[]; findings: Finding[] }> {
-  const base = await aChiefCompany(ctx);
+export async function aChiefCompanyWithAgreedOkr(ctx: TestContext): Promise<AChiefCompany & { draft: GoalDetail; tree: GoalTreeNode; keyResults: KeyResult[]; findings: Finding[]; project: Project }> {
+  const base = await aChiefAtResearch(ctx);
   const findings = await recordVideoFindings(ctx, base.company.id, base.chief.id);
   const drafted = await ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findings.map((f) => f.id)), asAgent(base.token));
   if (drafted.status !== 201) throw new Error(`aChiefCompanyWithAgreedOkr: draft answered ${drafted.status}: ${await drafted.text()}`);

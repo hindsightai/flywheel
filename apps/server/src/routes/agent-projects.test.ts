@@ -54,8 +54,9 @@ describe("an agent opens a project for the work that moves one key result", () =
       nextTaskNumber: 1,
     });
 
-    // It is the company's project, and the number it moves is on the row the Boss reads.
-    const listed = await listProjects(chief.company.id);
+    // It is the company's project, and the number it moves is on the row the Boss reads. (Task 8's handoff opened
+    // one before it — the project the Chief's own breakdown ran in — which is not against a number at all.)
+    const listed = (await listProjects(chief.company.id)).filter((row) => row.id !== chief.project.id);
     expect(listed.map((row) => ({ id: row.id, goalId: row.goalId, keyResultId: row.keyResultId }))).toEqual([
       { id: project.id, goalId: keyResult.goalId, keyResultId: keyResult.id },
     ]);
@@ -121,8 +122,8 @@ describe("an agent opens a project for the work that moves one key result", () =
     expect(mismatch.status).toBe(400);
     expect((await mismatch.json()).error.details.fields).toEqual([{ path: "keyResultId", message: "Not a key result of this goal" }]);
 
-    // Nothing was written by any of the refusals.
-    expect(await listProjects(chief.company.id)).toEqual([]);
+    // Nothing was written by any of the refusals: only the project Task 8's handoff opened is there.
+    expect((await listProjects(chief.company.id)).map((row) => row.id)).toEqual([chief.project.id]);
   });
 
   it("is the agent's own door: an operator session and an unknown key are both refused", async () => {

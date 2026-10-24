@@ -159,7 +159,7 @@ describe("P7: the supervisor's brief and the supervisor's instructions", () => {
 
   /** P10a: the Chief's staged brief sits right under the wake reason, and only when an orientation is passed. */
   it("renders the Orientation section after the wake reason when an orientation is set, and not otherwise", () => {
-    const { prompt } = buildRunPrompt({ ...base, orientation: { stage: "objective", questionsAsked: 0, draft: null, proposal: null, recentEdits: [] } });
+    const { prompt } = buildRunPrompt({ ...base, orientation: { stage: "objective", questionsAsked: 0, draft: null, proposal: null, recentEdits: [], evidence: { findings: 0, assumptions: 0 } } });
     const at = prompt.indexOf("## Orientation");
     expect(at).toBeGreaterThan(prompt.indexOf("## Why you were woken"));
     expect(at).toBeLessThan(prompt.indexOf("Shorter please"));

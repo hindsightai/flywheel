@@ -1,8 +1,29 @@
 import { TEAM_TEMPLATES } from "@hindsight-os/shared";
-import type { OrientationPrompt } from "../services/orientation";
+import type { OrientationPrompt, OrientationPromptKeyResult } from "../services/orientation";
 import { orientationBrief } from "./orientation-brief";
 
-const at = (stage: OrientationPrompt["stage"], rest: Partial<OrientationPrompt> = {}): OrientationPrompt => ({ stage, questionsAsked: 0, draft: null, proposal: null, recentEdits: [], ...rest });
+const at = (stage: OrientationPrompt["stage"], rest: Partial<OrientationPrompt> = {}): OrientationPrompt => ({
+  stage,
+  questionsAsked: 0,
+  draft: null,
+  proposal: null,
+  recentEdits: [],
+  evidence: { findings: 0, assumptions: 0 },
+  ...rest,
+});
+
+/** A number on the draft board, for the marks the okr paragraph counts. */
+const aNumber = (over: Partial<OrientationPromptKeyResult> = {}): OrientationPromptKeyResult => ({
+  metric: "Subscribers",
+  current: 0,
+  target: 1000,
+  unit: "count",
+  dueDate: "2027-04-01",
+  owner: null,
+  stale: false,
+  unmeasured: false,
+  ...over,
+});
 
 describe("orientationBrief", () => {
   it("teaches the frame and forbids drafting at the objective stage", () => {
@@ -18,9 +39,43 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/who it is for/);
     expect(b).toMatch(/how much, by when/);
     expect(b).toMatch(/Partner Program/);
-    expect(b).toMatch(/Draft only when you have all three/);
+    // The stage ends by handing the work over, not by drafting: no number goes down until the research exists.
+    expect(b).toMatch(/When you have the three things, call `start_decomposition`/);
+    expect(b).not.toMatch(/draft_okr_tree` with the objective/);
     expect(b).toMatch(/Never draft from the starter alone/);
     expect(b).not.toMatch(/do not ask another/);
+  });
+
+  it("at research: her two tasks, the team task that is not hers yet, and the standing instruction not to go quiet", () => {
+    const b = orientationBrief(at("research"));
+    expect(b).toMatch(/two tasks/);
+    expect(b).toMatch(/blocked by the first/);
+    expect(b).toMatch(/proposing the team, comes once the Boss has agreed/);
+    expect(b).toMatch(/record_fact/);
+    expect(b).toMatch(/record_assumption/);
+    expect(b).toMatch(/post what you find as you find it/);
+    expect(b).toMatch(/Do not go quiet/);
+  });
+
+  it("at okr: how much evidence the draft rests on, and the stale and unmeasured marks it carries", () => {
+    const bare = orientationBrief(at("okr", { evidence: { findings: 0, assumptions: 0 } }));
+    expect(bare).toContain("rests on 0 facts and 0 named guesses");
+    expect(bare).toMatch(/That is nothing at all/);
+    expect(bare).not.toMatch(/stale/);
+
+    const b = orientationBrief(
+      at("okr", {
+        evidence: { findings: 2, assumptions: 1 },
+        draft: { objective: "Become the channel runners come back to", keyResults: [aNumber({ stale: true }), aNumber({ metric: "Watch hours", unmeasured: true }), aNumber({ metric: "Gear revenue" })] },
+      }),
+    );
+    expect(b).toContain("rests on 2 facts and 1 named guess");
+    expect(b).not.toMatch(/That is nothing at all/);
+    expect(b).toContain("1 number on the board rests on a fact that has since been replaced (stale)");
+    expect(b).toContain("1 number has nobody reading it (unmeasured)");
+    // Every change still goes through the tree tool, which is the board's only writer.
+    expect(b).toMatch(/draft_okr_tree/);
+    expect(b).not.toMatch(/`draft_okr`/);
   });
 
   it("never mentions a team before the OKR is agreed", () => {
@@ -35,7 +90,7 @@ describe("orientationBrief", () => {
     const b = orientationBrief(
       at("okr", {
         questionsAsked: 1,
-        draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null }] },
+        draft: { objective: "Become the channel runners come back to", keyResults: [aNumber()] },
         recentEdits: ["Subscribers target now 2,000"],
       }),
     );
@@ -82,7 +137,7 @@ describe("orientationBrief", () => {
 });
 
 it("tells the Chief which template fits and to name people like people, once agreed", () => {
-  const b = orientationBrief({ stage: "team_pending", questionsAsked: 0, draft: null, proposal: null, recentEdits: [] });
+  const b = orientationBrief(at("team_pending"));
   expect(b).toMatch(/video_production/);
   expect(b).toMatch(/social_media/);
   expect(b).toMatch(/first and last/);

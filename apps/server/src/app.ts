@@ -161,7 +161,7 @@ import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type ChannelPublishSeam } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam, type TaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -352,13 +352,17 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const orientationRef: { current: Pick<OrientationService, "find"> | null } = { current: null };
   const keyResults = createKeyResultService({ db: deps.db, evidence, orientation: orientationRef });
   // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
-  const orientation = createOrientationService({ db: deps.db, goals, approvals, runs, agents });
+  // P10b Task 8: `onAgreed` opens the Chief's propose-team task, and the task service is built below this one —
+  // so it arrives through a holder, the way the key-result service takes the orientation.
+  const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
+  const orientation = createOrientationService({ db: deps.db, goals, approvals, runs, agents, evidence, tasks: tasksRef });
   orientationRef.current = orientation;
   // P10b: the objective tree, which is the board. The only writer of it (D12), and the only place that knows how a
   // decision and a `why` are carried in a goal's description.
   const okrTree = createOkrTreeService({ db: deps.db, goals, keyResults, orientation, evidence });
   const projects = createProjectService({ db: deps.db, log: deps.log });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
+  tasksRef.current = tasks;
   const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks });
   orgProposalsRef.current = orgProposals;
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
@@ -736,7 +740,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentEvidenceRoutes({ principal, trust, evidence }));
   // P10b Task 7: an agent opens a project against a key result; the same claim as creating a task.
   app.route("/", agentProjectRoutes({ principal, trust, projects }));
-  app.route("/", agentChiefRoutes({ principal, trust, agents, orientation, goals, keyResults, okrTree, approvals, db: deps.db }));
+  app.route("/", agentChiefRoutes({ principal, trust, agents, orientation, goals, keyResults, okrTree, approvals, projects, tasks, db: deps.db }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));

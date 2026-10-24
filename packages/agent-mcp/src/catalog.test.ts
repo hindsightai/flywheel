@@ -9,7 +9,7 @@ describe("tool catalog", () => {
       "request_credential",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "record_finding",
-      "draft_okr_tree", "mark_okr_agreed", "propose_team",
+      "draft_okr_tree", "start_decomposition", "mark_okr_agreed", "propose_team",
       "record_fact", "record_assumption", "resolve_assumption", "report_key_result",
       "create_project",
       "api_request",

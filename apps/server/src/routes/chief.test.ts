@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
 import type { ChiefState, GoalDetail, GoalTreeNode, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefCompany, asAgent, createCompany, recordVideoFindings, treeKeyResults, videoTree, wakesFor } from "../test/fixtures";
+import { aChiefAtResearch, aChiefCompany, asAgent, createCompany, recordVideoFindings, startDecomposition, treeKeyResults, videoTree, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -19,8 +19,14 @@ const agree = (companyId: string) => ctx.request("POST", `/api/v1/companies/${co
 /**
  * P10b: the board is a tree, so the fixture's draft is one — the objective, two sub-objectives, and the numbers on
  * them, resting on the two facts the Chief's research established first.
+ *
+ * Task 8: and the walk to it goes through the handoff, because a tree cannot be drafted before the research task
+ * that pays for it exists — her question moves the orientation to `details`, `start_decomposition` to `research`.
  */
-async function draft(companyId: string, chiefId: string, token: string) {
+async function draft(companyId: string, chiefId: string, token: string, conversationTaskId: string) {
+  const asked = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${conversationTaskId}/comments`, { body: "What is the channel about, Boss, and who is it for?" }, asAgent(token));
+  expect(asked.status).toBe(201);
+  await startDecomposition(ctx, token);
   const findings = await recordVideoFindings(ctx, companyId, chiefId);
   return ctx.request("POST", "/api/v1/agents/me/okr-tree", videoTree(findings.map((f) => f.id)), asAgent(token));
 }
@@ -84,7 +90,7 @@ describe("POST /companies/{id}/chief/messages", () => {
 describe("POST /companies/{id}/chief/agree", () => {
   it("from okr: the goal goes active, the stage to team_pending, and the agreement sentence lands on the thread as the Boss's words", async () => {
     const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
-    const drafted = await draft(company.id, chief.id, token);
+    const drafted = await draft(company.id, chief.id, token, conversationTaskId);
     expect(drafted.status).toBe(201);
     const { goal } = (await drafted.json()) as { goal: GoalDetail };
 
@@ -106,7 +112,7 @@ describe("POST /companies/{id}/chief/agree", () => {
 
   it("is idempotent once agreed: a second call answers the stage and posts nothing", async () => {
     const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
-    await draft(company.id, chief.id, token);
+    await draft(company.id, chief.id, token, conversationTaskId);
     expect((await agree(company.id)).status).toBe(200);
     const before = await comments(company.id, conversationTaskId);
 
@@ -135,7 +141,7 @@ describe("POST /companies/{id}/chief/agree", () => {
 describe("PATCH /companies/{id}/key-results/{krId} on the draft board", () => {
   it("writes a key_result_edited activity on the conversation task, which the Chief's brief lists as a recent edit", async () => {
     const { company, chief, token, conversationTaskId } = await aChiefCompany(ctx);
-    const { tree } = (await (await draft(company.id, chief.id, token)).json()) as { tree: GoalTreeNode };
+    const { tree } = (await (await draft(company.id, chief.id, token, conversationTaskId)).json()) as { tree: GoalTreeNode };
     // The numbers are on the tree's leaves now, not on the root objective; the Boss's edit to one is still her edit.
     const subscribers = (await treeKeyResults(ctx, company.id, tree)).find((kr) => kr.metric === "Subscribers");
     expect(subscribers).toBeDefined();
@@ -178,6 +184,24 @@ describe("the operator comment path and the orientation (D1)", () => {
     expect(asked.status).toBe(201);
     expect(await stageOf(company.id)).toBe("details");
     expect(chief.role).toBe("chief_of_staff");
+  });
+
+  /**
+   * P10b Task 8: `research` is where she works for a few hours and posts what she finds, and the Boss answers in
+   * the same thread. Neither side of that conversation may move the stage, or the breakdown would end the moment
+   * somebody said something.
+   */
+  it("leaves the stage alone at research: her findings posts and the Boss's replies move nothing", async () => {
+    const { company, token, conversationTaskId } = await aChiefAtResearch(ctx);
+    expect(await stageOf(company.id)).toBe("research");
+    const hers = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${conversationTaskId}/comments`, { body: "The Partner Programme asks for a thousand subscribers." }, asAgent(token));
+    expect(hers.status).toBe(201);
+    expect(await stageOf(company.id)).toBe("research");
+
+    expect((await message(company.id, { body: "Good to know." })).status).toBe(201);
+    expect(await stageOf(company.id)).toBe("research");
+    // The one Boss answer that was counted is the one he gave at `details`; nothing here is a question answered.
+    expect((await ctx.services.orientation.find(company.id))?.questionsAsked).toBe(1);
   });
 
   it("a user comment on some other task leaves the orientation alone", async () => {

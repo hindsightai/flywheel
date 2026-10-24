@@ -35,6 +35,7 @@ it("names the P10b evidence tools and the reading of a number", () => {
 
 it("names the Chief of Staff's desk tools as what they put in front of the Boss", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_draft_okr_tree").label).toBe("Put the objective tree on the desk");
+  expect(describeToolCall("mcp__hindsight_os__hos_start_decomposition").label).toBe("Started the breakdown");
   expect(describeToolCall("mcp__hindsight_os__hos_mark_okr_agreed").label).toBe("Marked the objective agreed");
   expect(describeToolCall("mcp__hindsight_os__hos_propose_team")).toMatchObject({ label: "Proposed a team", known: true });
 });

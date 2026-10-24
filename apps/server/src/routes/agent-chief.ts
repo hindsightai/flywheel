@@ -1,17 +1,22 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { Database } from "@hindsight-os/db";
-import { OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage } from "@hindsight-os/shared";
+import { newId, type Database } from "@hindsight-os/db";
+import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { listSubtreeGoals } from "../repos/goals";
+import { listProjects } from "../repos/projects";
+import { listCommentsForTask } from "../repos/task-comments";
+import { insertRelation } from "../repos/task-relations";
 import type { AgentService } from "../services/agents";
 import type { ApprovalService } from "../services/approvals";
 import type { GoalService } from "../services/goals";
 import type { KeyResultService } from "../services/key-results";
 import type { OkrTreeService } from "../services/okr-tree";
-import type { OrientationRow, OrientationService } from "../services/orientation";
+import { chiefOwnTask, DRAFT_TREE_TASK, RESEARCH_TASK, type OrientationRow, type OrientationService } from "../services/orientation";
+import { deriveProjectKey, type ProjectService } from "../services/projects";
+import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import { errorResponse } from "./responses";
 
@@ -47,6 +52,20 @@ const agreeRoute = createRoute({
   },
 });
 
+const startDecompositionRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/start-decomposition",
+  tags,
+  summary: "start_decomposition: open the objective's project, take the research and the drafting as her own tasks, and tell the Boss to give her a few hours; the orientation moves to research",
+  responses: {
+    201: { description: "The project, her two tasks, and the sentence she said to the Boss", content: { "application/json": { schema: DecompositionStarted } } },
+    401: errorResponse("No or invalid agent key"),
+    403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
+    404: errorResponse("The company has no orientation"),
+    409: errorResponse("The orientation is not at details, or the breakdown has already started"),
+  },
+});
+
 const proposeRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/org-proposals",
@@ -67,17 +86,48 @@ export interface AgentChiefRouteDeps {
   principal: PrincipalResolver;
   trust: TrustService;
   agents: Pick<AgentService, "get">;
-  orientation: Pick<OrientationService, "find" | "onAgreed" | "onProposal">;
+  orientation: Pick<OrientationService, "find" | "onAgreed" | "onProposal" | "onResearchStarted">;
   goals: Pick<GoalService, "get">;
   keyResults: Pick<KeyResultService, "list">;
   /** P10b: the board is a tree now, and this service is the whole of how one is written (D12). */
   okrTree: Pick<OkrTreeService, "draft">;
   approvals: Pick<ApprovalService, "createWithin" | "cancelWithin" | "list">;
+  /** P10b Task 8: the handoff opens a project of her own and two tasks in it, all inside one transaction. */
+  projects: Pick<ProjectService, "createWithin">;
+  tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
   db: Database;
 }
 
 const AGREED: readonly OrientationStage[] = ["team_pending", "team", "running", "complete"];
 const DEFAULT_RATIONALE = "The team to deliver the agreed objective";
+
+/**
+ * P10b Task 8: what she says to the Boss at the handoff, in these words every time. The sentence is here rather
+ * than in a model's reply because it is a promise the product makes — a few hours, then the breakdown and the team
+ * — and a promise that is reworded every run is not one the Boss can hold us to.
+ */
+export const DECOMPOSITION_LINE =
+  "That's your objective, Boss. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it. I'll post what I find as I find it.";
+
+/** The longest the Boss's own words run in a project name or a task title before they are cut. */
+const OBJECTIVE_WORDS_MAX = 80;
+
+/**
+ * The objective in the Boss's words, for the project's name and the research task's title.
+ *
+ * The orientation has no objective text of its own yet — the tree that carries one is what this handoff goes on to
+ * produce — so the best available source is what the Boss last said on the conversation: his latest message, on one
+ * line, cut at a word boundary. A company whose Boss has somehow said nothing falls back to its own name, so the
+ * project is still recognisable rather than named after an empty string.
+ */
+export function objectiveWords(companyName: string, latestBossMessage: string | null): string {
+  const collapsed = (latestBossMessage ?? "").replace(/\s+/g, " ").trim();
+  if (!collapsed) return `${companyName} objective`.slice(0, OBJECTIVE_WORDS_MAX);
+  if (collapsed.length <= OBJECTIVE_WORDS_MAX) return collapsed;
+  const cut = collapsed.slice(0, OBJECTIVE_WORDS_MAX);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > OBJECTIVE_WORDS_MAX / 2 ? cut.slice(0, lastSpace) : cut).trimEnd();
+}
 
 /**
  * P10a Task 7: the three routes behind the Chief of Staff's desk tools (`draft_okr_tree`, `mark_okr_agreed`, `propose_team`).
@@ -120,6 +170,60 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     await requireChief(p);
     const row = await deps.orientation.onAgreed(p.companyId);
     return c.json({ stage: row.stage }, 200);
+  });
+
+
+  /**
+   * P10b Task 8: the handoff. The breakdown is her own work, so it is a project and tasks like anything else the
+   * company does — one transaction: the project under the company lock (so the derived key cannot collide with a
+   * project somebody else is opening), the research task with its `assigned` wake, the drafting task behind it with
+   * none (a `blocks` relation frees it with `dependency_cleared` when the research closes), the stage, and her
+   * sentence to the Boss. A refused transition takes the whole lot with it.
+   */
+  app.openapi(startDecompositionRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["objectives:write"]);
+    const { chief, orientation } = await requireChief(p);
+    // Said in her words before anything is written; the transition inside the transaction is the race guard.
+    // The project is checked first because it is the sharper answer to the common mistake: calling it twice. By
+    // then the stage has moved on, and "the breakdown starts from details" would tell her to go back rather than
+    // that the thing she asked for already exists.
+    if (orientation.objectiveProjectId) throw new ConflictError("The breakdown has already started; the objective has a project", { stage: orientation.stage, projectId: orientation.objectiveProjectId });
+    if (orientation.stage !== "details") throw new ConflictError(`The orientation is at ${orientation.stage}; the breakdown starts from details`, { stage: orientation.stage });
+    const actor: Actor = { kind: "agent", id: chief.id };
+
+    const { project, tasks } = await deps.db.transaction(async (tx) => {
+      const company = await lockCompany(tx, p.companyId);
+      if (!company) throw new NotFoundError("Company not found", { companyId: p.companyId });
+      const latest = (await listCommentsForTask(tx, p.companyId, orientation.conversationTaskId)).filter((comment) => comment.authorKind === "user").at(-1);
+      const objective = objectiveWords(company.name, latest?.body ?? null);
+      const taken = new Set((await listProjects(tx, p.companyId)).map((row) => row.key));
+      const opened = await deps.projects.createWithin(tx, p.companyId, {
+        key: deriveProjectKey(objective, taken, company.taskKey),
+        name: objective,
+        summary: "",
+        // The work starts now: she is woken for the research task in the same breath.
+        status: "active",
+        // The objective this project is about does not exist yet — `draft_okr_tree` writes it next — so there is no
+        // goal to name here, and `draftWithin` does not come back to set one.
+        goalId: null,
+        keyResultId: null,
+        lead: actor,
+        startDate: null,
+        targetDate: null,
+      });
+      const research = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, RESEARCH_TASK(objective)), actor);
+      // Silent on purpose: without it the second task's `assigned` wake would put her on the drafting before she has
+      // a single fact, and two wakes at the handoff is two runs where the product promised one.
+      const drafting = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, DRAFT_TREE_TASK), actor, { silentAssign: true });
+      await insertRelation(tx, { id: newId(), companyId: p.companyId, taskId: research.id, relatedTaskId: drafting.id, kind: "blocks" });
+      await deps.orientation.onResearchStarted(p.companyId, opened.id, tx);
+      // Her own comment on her own conversation, so the self-comment rule means the sentence wakes nobody — and the
+      // stage is already `research`, where neither comment hook moves anything.
+      await deps.tasks.addCommentInTx(tx, p.companyId, orientation.conversationTaskId, { body: DECOMPOSITION_LINE }, actor);
+      return { project: opened, tasks: [research, drafting] satisfies Task[] };
+    });
+    return c.json({ project, tasks, line: DECOMPOSITION_LINE }, 201);
   });
 
   app.openapi(proposeRoute, async (c) => {

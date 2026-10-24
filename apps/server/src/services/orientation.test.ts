@@ -1,6 +1,6 @@
-import { AGENT_ROLE_HEARTBEATS, type ApprovalSubject } from "@hindsight-os/shared";
+import { AGENT_ROLE_HEARTBEATS, type ApprovalSubject, type Task } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
-import { createCompany, createGoal, createTask, hireAgent, startRun } from "../test/fixtures";
+import { createCompany, createGoal, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -28,9 +28,22 @@ const aDraft = async () => (await createGoal(ctx, companyId, { title: "Become th
 const anOrgProposal = (subject: Record<string, unknown> = { kind: "org_proposal", hires: [] }) =>
   ctx.services.approvals.create(companyId, { kind: "org_proposal", title: "Team proposal", rationale: "", payload: {}, subject: subject as unknown as ApprovalSubject, taskIds: [] }, { kind: "agent", id: chiefId });
 
+/** The project the handoff opens for her own breakdown; the orientation records it when it moves to `research`. */
+const aProject = async (key = "OBJ") =>
+  (await ctx.services.projects.create(companyId, { key, name: "The objective", summary: "", status: "active", goalId: null, keyResultId: null, lead: { kind: "agent", id: chiefId }, startDate: null, targetDate: null })).id;
+
+/** Walks the machine to `research`, which is where a tree may first be drafted; returns the project id. */
+async function toResearch(): Promise<string> {
+  await begin();
+  await orientation().onChiefAsked(companyId);
+  const projectId = await aProject();
+  await orientation().onResearchStarted(companyId, projectId);
+  return projectId;
+}
+
 /** Walks the machine to `okr` with a draft goal; returns the goal id. */
 async function toOkr(): Promise<string> {
-  await begin();
+  await toResearch();
   const goalId = await aDraft();
   await orientation().onDraft(companyId, goalId);
   return goalId;
@@ -101,18 +114,25 @@ describe("orientation: onBossMessage", () => {
 });
 
 describe("orientation: onDraft", () => {
-  it("moves objective, details, and okr to okr and records the draft goal", async () => {
-    await begin();
+  it("moves research and okr to okr and records the draft goal", async () => {
+    await toResearch();
     const first = await aDraft();
     expect(await orientation().onDraft(companyId, first)).toMatchObject({ stage: "okr", draftGoalId: first });
     const second = (await createGoal(ctx, companyId, { title: "Second draft", status: "draft" })).id;
     expect(await orientation().onDraft(companyId, second)).toMatchObject({ stage: "okr", draftGoalId: second });
   });
 
-  it("moves details to okr too", async () => {
+  /**
+   * P10b Task 8: research precedes numbers, enforced. A tree drafted at `objective` or `details` would rest on
+   * nothing the company had established, which is the whole failure the research stage exists to prevent.
+   */
+  it("refuses a draft before the research task exists, at objective and at details, and says to start the breakdown", async () => {
     await begin();
-    await orientation().onBossMessage(companyId, "Running videos.");
-    expect(await orientation().onDraft(companyId, await aDraft())).toMatchObject({ stage: "okr" });
+    const goalId = await aDraft();
+    await expect(orientation().onDraft(companyId, goalId)).rejects.toThrow(/start_decomposition/);
+    await orientation().onChiefAsked(companyId);
+    await expect(orientation().onDraft(companyId, goalId)).rejects.toBeInstanceOf(ConflictError);
+    expect(await orientation().find(companyId)).toMatchObject({ stage: "details", draftGoalId: null });
   });
 
   it("refuses once the objective is agreed, in every later stage", async () => {
@@ -141,11 +161,54 @@ describe("orientation: onAgreed", () => {
   });
 
   it("refuses from every other stage", async () => {
-    await begin();
+    await toResearch();
     await expect(orientation().onAgreed(companyId)).rejects.toBeInstanceOf(ConflictError);
     await orientation().onDraft(companyId, await aDraft());
     await orientation().onAgreed(companyId);
     await expect(orientation().onAgreed(companyId)).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  /**
+   * P10b Task 8: the third task of her own work. It cannot be opened at the handoff with the other two, because
+   * `propose_team` refuses until the Boss has agreed — so agreement is what puts it on her desk, with the wake that
+   * makes her act on it.
+   */
+  it("opens the propose-team task in the objective's project, assigned to the Chief, with its assigned wake", async () => {
+    const projectId = await toResearch();
+    await orientation().onDraft(companyId, await aDraft());
+    const before = await wakesFor(ctx, companyId, chiefId);
+    await orientation().onAgreed(companyId);
+
+    const { items } = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()) as { items: Task[] };
+    const propose = items.filter((task) => task.title === "Propose the team");
+    expect(propose).toHaveLength(1);
+    expect(propose[0]).toMatchObject({ projectId, assignee: { kind: "agent", id: chiefId }, status: "todo" });
+    expect(propose[0]?.description).toBe("Propose the team with `propose_team`; one owner per leading key result.");
+
+    const added = (await wakesFor(ctx, companyId, chiefId)).filter((wake) => !before.some((earlier) => earlier.id === wake.id));
+    expect(added.map((wake) => [wake.reason, wake.taskId])).toEqual([["assigned", propose[0]!.id]]);
+  });
+});
+
+describe("orientation: onResearchStarted", () => {
+  it("moves details to research, recording the project and the moment the clock started", async () => {
+    await begin();
+    await orientation().onChiefAsked(companyId);
+    const projectId = await aProject();
+    const row = await orientation().onResearchStarted(companyId, projectId);
+    expect(row).toMatchObject({ stage: "research", objectiveProjectId: projectId });
+    expect(row.researchStartedAt).toBeInstanceOf(Date);
+  });
+
+  it("refuses from objective, and a second time once the breakdown has started", async () => {
+    await begin();
+    const projectId = await aProject();
+    await expect(orientation().onResearchStarted(companyId, projectId)).rejects.toThrow(/has not told you what he wants yet/);
+    await orientation().onChiefAsked(companyId);
+    await orientation().onResearchStarted(companyId, projectId);
+    const again = await aProject("OBJB");
+    await expect(orientation().onResearchStarted(companyId, again)).rejects.toBeInstanceOf(ConflictError);
+    expect(await orientation().find(companyId)).toMatchObject({ stage: "research", objectiveProjectId: projectId });
   });
 });
 
@@ -218,7 +281,7 @@ describe("orientation: state", () => {
     await begin();
     const state = await orientation().state(companyId);
     expect(state.chief.id).toBe(chiefId);
-    expect(state).toMatchObject({ conversationTaskId, stage: "objective", draftGoal: null, proposal: null, liveRunId: null });
+    expect(state).toMatchObject({ conversationTaskId, stage: "objective", draftGoal: null, proposal: null, liveRunId: null, objectiveProjectId: null, findings: [], assumptions: [], accessRequests: [] });
   });
 
   it("carries the draft goal with its key results, the pending proposal, and the Chief's running run on the conversation task", async () => {
@@ -235,6 +298,18 @@ describe("orientation: state", () => {
     expect(state.liveRunId).not.toBe(unrelated.id);
   });
 
+  /** P10b Task 8: the desk reads the board and the evidence under it in one request, newest first. */
+  it("carries the facts and the named guesses the company has recorded, newest first", async () => {
+    await begin();
+    const first = await ctx.services.evidence.recordFinding(companyId, { statement: "The Partner Programme asks for a thousand subscribers", appliesTo: "YouTube monetisation", confidence: 5 }, { actor: { kind: "agent", id: chiefId } });
+    const second = await ctx.services.evidence.recordFinding(companyId, { statement: "Sponsors pay on views, not subscribers", appliesTo: "Sponsorship", confidence: 3 }, { actor: { kind: "agent", id: chiefId } });
+    const guess = await ctx.services.evidence.recordAssumption(companyId, { statement: "The Boss can film one video a week" }, { actor: { kind: "agent", id: chiefId } });
+    const state = await orientation().state(companyId);
+    expect(state.findings.map((finding) => finding.id)).toEqual([second.id, first.id]);
+    expect(state.assumptions.map((assumption) => assumption.id)).toEqual([guess.id]);
+    expect(state.accessRequests).toEqual([]);
+  });
+
   it("drops the proposal once it is decided", async () => {
     const { approvalId } = await toTeam();
     await ctx.services.approvals.reject(companyId, approvalId, "Not yet", { kind: "user", id: ctx.operator.id });
@@ -248,7 +323,7 @@ describe("orientation: forPrompt", () => {
     await orientation().onBossMessage(companyId, "Running videos.");
     await orientation().onChiefAsked(companyId);
     await orientation().onBossMessage(companyId, "About 400 subscribers.");
-    expect(await orientation().forPrompt(companyId)).toEqual({ stage: "details", questionsAsked: 1, draft: null, proposal: null, recentEdits: [] });
+    expect(await orientation().forPrompt(companyId)).toEqual({ stage: "details", questionsAsked: 1, draft: null, proposal: null, recentEdits: [], evidence: { findings: 0, assumptions: 0 } });
   });
 
   it("lists the draft's objective and key results, and the proposal's hires by name and title", async () => {
@@ -267,9 +342,10 @@ describe("orientation: forPrompt", () => {
     expect(await orientation().forPrompt(companyId)).toEqual({
       stage: "team",
       questionsAsked: 0,
-      draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null }] },
+      draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null, stale: false, unmeasured: false }] },
       proposal: { hires: [{ name: "Mara", role: "Showrunner", benched: false }, { name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" },
       recentEdits: [],
+      evidence: { findings: 0, assumptions: 0 },
     });
   });
 

@@ -6,6 +6,8 @@ import { Approval, OrgProposalHire } from "./approvals";
 import { Assumption } from "./assumptions";
 import { Finding } from "./findings";
 import { GoalDetail } from "./goals";
+import { Project } from "./projects";
+import { Task } from "./tasks";
 
 /**
  * P10a: where the Chief of Staff's orientation stands. The stage lives on the server (`chief_orientations.stage`) and
@@ -50,6 +52,22 @@ export type ChiefMessageCreate = z.infer<typeof ChiefMessageCreate>;
 // P10b: the board the Chief writes is a *tree*, so what she sends and gets back lives in `./okr-tree` beside the
 // rules that make a tree hold (`OkrTreeDraft`, `OkrTreeResult`). P10a's single-objective `OkrDraft` is gone with
 // its route (D12): one writer of the board, and it is the tree.
+
+/**
+ * P10b Task 8: the handoff, as `start_decomposition` answers it — the project the breakdown runs in, the two tasks
+ * it is made of (the research first, the draft blocked behind it), and the sentence she said to the Boss, so a
+ * caller can read back what the Boss is now looking at without a second request.
+ */
+export const DecompositionStarted = z
+  .object({
+    project: Project,
+    /** The research task first, then the draft that is blocked by it: the order the work happens in. */
+    tasks: z.array(Task),
+    /** Her own words on the conversation, posted by the same call. Fixed, so the Boss hears the same sentence every time. */
+    line: z.string(),
+  })
+  .meta({ id: "DecompositionStarted" });
+export type DecompositionStarted = z.infer<typeof DecompositionStarted>;
 
 /** "That's right, Chief" recorded: the stage the orientation moved to. */
 export const OkrAgreed = z.object({ stage: OrientationStage }).meta({ id: "OkrAgreed" });
