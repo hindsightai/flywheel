@@ -96,7 +96,8 @@ describe("POST /api/v1/companies", () => {
       mission: acme.mission,
       description: "",
       taskKey: "ACMEVI",
-      nextTaskNumber: 1,
+      // The Chief of Staff is hired with the company and her conversation is a task, so ACMEVI-1 is already taken.
+      nextTaskNumber: 2,
       hindsightBankId: "hos-acme-video",
       settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
     });

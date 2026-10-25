@@ -148,7 +148,15 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
       const outcome = await db.transaction(async (tx) => {
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const done = await findRecord(tx, companyId);
-        if (done) return { created: false as const, row: done };
+        if (done) {
+          /**
+           * She is hired when the company is created, so by the time the wizard's Finish arrives she already
+           * exists. The one thing Finish still carries that the create could not is the harness the Boss picked,
+           * so it is applied here. Without this the picker on the wizard's second step would do nothing.
+           */
+          if (harness && done.chiefAgentId) await updateAgent(tx, companyId, done.chiefAgentId, { harness });
+          return { created: false as const, row: done };
+        }
 
         const hire: AgentHire = {
           name: CHIEF_NAME,

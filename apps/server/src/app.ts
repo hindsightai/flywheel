@@ -283,7 +283,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
   const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments });
+  /** Filled in once the onboarding service exists, so a company created by any path hires its Chief of Staff. */
+  const onboardingRef: { current: { apply(companyId: string, input: Record<string, never>, operatorId: string): Promise<unknown> } | null } = { current: null };
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments, onboarding: onboardingRef });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.
@@ -615,6 +617,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10b Task 11: the Chief's weekly refresh of the findings is created after Finish commits, so the routine service
   // is a dependency here. It is built above, before this line, so no ref holder is needed for it.
   const onboarding = createOnboardingService({ db: deps.db, log: deps.log, agents, tasks, orientation, budgets, routines, registry, afterHire: afterHireRef });
+  onboardingRef.current = onboarding;
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService, orientation }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;

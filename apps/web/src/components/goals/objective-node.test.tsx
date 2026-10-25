@@ -37,7 +37,7 @@ describe("ObjectiveNode", () => {
   it("says in words when a sub-objective has numbers but no work on them", () => {
     mockFetch(routes());
     renderNode({ ...firstNode(), projects: [] });
-    expect(screen.getByText("No project is pointed at this sub-objective yet.")).toBeInTheDocument();
+    expect(screen.getByText("No project points at this sub-objective yet.")).toBeInTheDocument();
   });
 
   it("says in words when a sub-objective has work but no number to prove it", () => {

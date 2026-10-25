@@ -1,3 +1,4 @@
+import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -9,7 +10,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await ctx.reset();
-  companyId = (await (await ctx.request("POST", "/api/v1/companies", { name: "Acme", slug: "acme" })).json()).id;
+  // The fixture, not the route: these tests count the agents in a company and mean one with none in it.
+  companyId = (await createCompany(ctx)).id;
 });
 afterAll(() => ctx.close());
 

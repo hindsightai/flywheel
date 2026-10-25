@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, companyOnboarding } from "@hindsight-os/db";
 import { MANAGER_MONTHLY_BUDGET_CENTS, type Routine } from "@hindsight-os/shared";
-import { createCompany, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
+import { createCompanyWithChief, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -11,7 +11,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await ctx.reset();
-  companyId = (await createCompany(ctx, { name: "Acme Video", slug: "acme-video", description: "Short videos." })).id;
+  companyId = (await createCompanyWithChief(ctx, { name: "Acme Video", slug: "acme-video", description: "Short videos." })).id;
 });
 afterAll(() => ctx.close());
 
@@ -24,16 +24,21 @@ const thread = async (taskId: string) =>
   };
 
 describe("POST /companies/{id}/onboarding", () => {
-  it("hires a Chief of Staff, opens her conversation, posts the greeting, and creates no CEO, goal, project or task of work", async () => {
+  /**
+   * The Chief of Staff arrives with the company, not with Finish. A company without her opens on a redirect and
+   * can never be given an objective, and the Boss found three of them: one from an abandoned wizard, one built
+   * through the API, and one from a script. So every path that makes a company hires her, and Finish is left with
+   * the one thing it alone knows — the harness the Boss picked.
+   */
+  it("already has her by the time Finish arrives, and Finish settles the harness the Boss picked", async () => {
     const res = await onboard({ harness: { kind: "fake" } });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.changed).toBe(true);
+    expect(body.changed).toBe(false);
     expect(body.chief).toMatchObject({ name: "Chief", role: "chief_of_staff", title: "Chief of Staff", status: "active", reportsToAgentId: null, harness: { kind: "fake" } });
     expect(body.chief.charter).toContain("# Chief of Staff of Acme Video");
-    // The 201 carries her standing key, this once, as a hire's 201 does.
-    expect(typeof body.chief.apiKey.token).toBe("string");
-    expect(body.chief.apiKey.token).toMatch(/^hos_ak_/);
+    // Her standing key was handed over once, when the company was made. Finish does not mint a second one.
+    expect(body.chief.apiKey).toBeUndefined();
     // D11: no timer during the orientation; the role's heartbeat is turned on when the team is approved.
     expect(body.chief.heartbeat).toMatchObject({ intervalSec: 0, enabled: true });
     // Her own preset, the way a supervisor hire gets its own.
@@ -65,9 +70,9 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(row).toMatchObject({ chiefAgentId: body.chief.id, conversationTaskId: body.conversationTaskId, ceoAgentId: null, goalId: null, projectId: null, taskId: null, harnessKind: "fake" });
   });
 
-  it("asks for nothing: an empty request lands the Chief on the harness the instance recommends", async () => {
+  it("asks for nothing: a company made with no harness named takes the one the instance recommends", async () => {
     const res = await onboard();
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.chief).toMatchObject({ name: "Chief", harness: { kind: "fake" } });
     const keys = await ctx.db.select().from(agentApiKeys).where(eq(agentApiKeys.agentId, body.chief.id));
@@ -79,7 +84,7 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(body.chief.harness).toMatchObject({ kind: "fake", config: { model: "fast" } });
   });
 
-  it("repeats idempotently: a second Finish is 200 with the same ids, no key, and nothing new", async () => {
+  it("repeats idempotently: every Finish is 200 with the same ids, no key, and nothing new", async () => {
     const first = await (await onboard()).json();
     const res = await onboard();
     expect(res.status).toBe(200);
@@ -97,7 +102,8 @@ describe("POST /companies/{id}/onboarding", () => {
   it("two Finish clicks at once onboard the company once", async () => {
     const [a, b] = await Promise.all([onboard(), onboard()]);
     const bodies = await Promise.all([a.json(), b.json()]);
-    expect(bodies.map((x: { changed: boolean }) => x.changed).sort()).toEqual([false, true]);
+    // She was hired when the company was made, so neither click hires anybody.
+    expect(bodies.map((x: { changed: boolean }) => x.changed)).toEqual([false, false]);
     expect(new Set(bodies.map((x: { chief: { id: string } }) => x.chief.id)).size).toBe(1);
     expect(await items("/agents")).toHaveLength(1);
   });
@@ -152,8 +158,7 @@ describe("POST /companies/{id}/onboarding", () => {
   /** The Manager level: every company starts with a small monthly budget and a hard stop, so a Boss who steps away comes back to a bill with a ceiling. */
   it("gives the company a $25 monthly budget with a hard stop, once, and the overview's HUD reads it", async () => {
     const policies = async () => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as Record<string, unknown>[]);
-    expect(await policies()).toHaveLength(0);
-    expect((await onboard()).status).toBe(201);
+    // Written when the company was made, with the Chief of Staff, so the Boss is covered from the first run.
     const after = await policies();
     expect(after).toHaveLength(1);
     expect(MANAGER_MONTHLY_BUDGET_CENTS).toBe(2500);
@@ -164,9 +169,9 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(await policies()).toHaveLength(1);
   });
 
-  it("leaves a monthly budget the Boss set before Finish exactly as they set it", async () => {
+  it("leaves a monthly budget the Boss changed before Finish exactly as they set it", async () => {
     expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/budgets`, { scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: 50_000, hardStopEnabled: false })).status).toBe(200);
-    expect((await onboard()).status).toBe(201);
+    expect((await onboard()).status).toBe(200);
     const policies = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).policies as Record<string, unknown>[];
     expect(policies).toHaveLength(1);
     expect(policies[0]).toMatchObject({ amountCents: 50_000, hardStopEnabled: false });
@@ -183,6 +188,9 @@ describe("POST /companies/{id}/onboarding", () => {
 
   /** D8: a company onboarded before P10a has a CEO, a goal, the Onboarding project and ONB-1; its repeat still answers with them. */
   it("repeats a company onboarded before the Chief with what it was given then", async () => {
+    // A database from before P10a: a CEO and no Chief of Staff. The record this company was born with is removed
+    // first, because that shape cannot be reached through the API any more.
+    await ctx.db.delete(companyOnboarding).where(eq(companyOnboarding.companyId, companyId));
     const ceo = (await hireAgent(ctx, companyId, { role: "ceo", name: "CEO" })) as { id: string };
     const goal = (await createGoal(ctx, companyId, { title: "Get Acme Video running", owner: { kind: "agent", id: ceo.id } })) as { id: string };
     const project = (await createProject(ctx, companyId, { key: "ONB", name: "Onboarding", goalId: goal.id })) as { id: string };
@@ -193,17 +201,18 @@ describe("POST /companies/{id}/onboarding", () => {
     const body = await res.json();
     expect(body).toMatchObject({ changed: false, ceo: { id: ceo.id }, goal: { id: goal.id }, project: { id: project.id }, task: { id: task.id } });
     expect(body.chief).toBeUndefined();
-    // Nothing was hired for it.
-    expect((await items("/agents")).map((a) => a.role)).toEqual(["ceo"]);
+    // Nothing new was hired for it: the Chief of Staff the company was made with, and the CEO of the old shape.
+    expect((await items("/agents")).map((a) => a.role).sort()).toEqual(["ceo", "chief_of_staff"]);
   });
 
   it("rejects a harness no adapter on this instance can run, and an unknown company is 404", async () => {
     const res = await onboard({ harness: { kind: "cursor" } });
     expect(res.status).toBe(400);
     expect((await res.json()).error.details.fields[0].path).toBe("harness.kind");
-    // Nothing was created by the rejected call.
-    expect(await items("/agents")).toHaveLength(0);
-    expect(await ctx.services.orientation.find(companyId)).toBeNull();
+    // The rejected call changed nothing: the Chief of Staff the company was made with keeps the harness she had.
+    const agents = await items("/agents");
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).toMatchObject({ role: "chief_of_staff", harness: { kind: "fake" } });
     expect((await ctx.request("POST", `/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50/onboarding`)).status).toBe(404);
   });
 });

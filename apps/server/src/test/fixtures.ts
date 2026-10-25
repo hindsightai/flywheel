@@ -1,4 +1,5 @@
-import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { agents, budgetPolicies, chiefOrientations, companies, companyOnboarding, connectionGrants, newId, routines, skills, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
 import {
   TEAM_TEMPLATES,
   type Agent,
@@ -32,7 +33,47 @@ async function created(ctx: TestContext, path: string, body: unknown) {
   return res.json();
 }
 
-export const createCompany = (ctx: TestContext, body: Record<string, unknown> = { name: "Acme", slug: "acme" }) => created(ctx, "/api/v1/companies", body);
+/** The route, exactly as the Boss meets it: the company comes with its Chief of Staff, her conversation and a budget. */
+export const createCompanyWithChief = (ctx: TestContext, body: Record<string, unknown> = { name: "Acme", slug: "acme" }) => created(ctx, "/api/v1/companies", body);
+
+/**
+ * A company with nothing in it, which is what almost every suite below means by "a company".
+ *
+ * Creating a company hires its Chief of Staff, opens her conversation and writes the month budget, because a
+ * company without her opens on a redirect and can never be given an objective. That is right for the product and
+ * wrong for a unit test of tasks, budgets or channels, which counts rows and reads identifiers. So this strips
+ * what the create just made. Use `createCompanyWithChief` to test the company as it really arrives.
+ */
+export const createCompany = (ctx: TestContext, body: Record<string, unknown> = { name: "Acme", slug: "acme" }) => createCompanyWithoutChief(ctx, body);
+
+/**
+ * A company with no Chief of Staff, which the product no longer lets anybody make.
+ *
+ * Creating a company hires her, because a company without her opens on a redirect and can never be given an
+ * objective. A handful of unit tests drive the orientation state machine themselves and need the state before she
+ * exists, so this removes what the create just made. Use it only for those; anything testing the product as the
+ * Boss meets it should use `createCompany`.
+ */
+export async function createCompanyWithoutChief(ctx: TestContext, body: Record<string, unknown> = { name: "Acme", slug: "acme" }): Promise<{ id: string; slug: string }> {
+  const company = (await createCompanyWithChief(ctx, body)) as { id: string; slug: string };
+  const record = await ctx.services.orientation.find(company.id);
+  if (record) {
+    await ctx.db.delete(chiefOrientations).where(eq(chiefOrientations.companyId, company.id));
+    await ctx.db.delete(companyOnboarding).where(eq(companyOnboarding.companyId, company.id));
+    await ctx.db.delete(tasks).where(eq(tasks.id, record.conversationTaskId));
+    await ctx.db.delete(agents).where(eq(agents.id, record.chiefAgentId));
+    // Her conversation took the first identifier, and the counter never goes back on its own, by design. Here it
+    // does, so a company this fixture hands over is empty in the way these tests mean: the next task is -1.
+    await ctx.db.update(companies).set({ nextTaskNumber: 1 }).where(eq(companies.id, company.id));
+    // The month budget is written with her, for the same reason: nothing should be able to run up a bill before
+    // the Boss has seen anything. A suite that counts budget policies means a company with none.
+    await ctx.db.delete(budgetPolicies).where(eq(budgetPolicies.companyId, company.id));
+    await ctx.db.delete(routines).where(eq(routines.companyId, company.id));
+    // The doctrine she is hired with. A suite that counts a company's skills means a company with none.
+    await ctx.db.delete(skills).where(eq(skills.companyId, company.id));
+  }
+  return company;
+}
 export const hireAgent = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/agents`, body);
 export const createGoal = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/goals`, body);
 export const createProject = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/projects`, body);
@@ -609,13 +650,15 @@ export async function treeKeyResults(ctx: TestContext, companyId: string, root: 
  * she is waiting in. The orientation is at `objective`; nothing has been drafted or proposed.
  */
 export async function aChiefCompany(ctx: TestContext, companyBody: Record<string, unknown> = { name: "Acme Video", slug: "acme-video" }): Promise<AChiefCompany> {
-  const company = (await createCompany(ctx, companyBody)) as { id: string; slug: string };
+  // Creating the company hires her. Finish only settles the harness, so the fixture asks for the fake one and
+  // then mints a key, because the key is handed over once at the hire and the 200 does not carry it.
+  const company = (await createCompanyWithChief(ctx, companyBody)) as { id: string; slug: string };
   const res = await ctx.request("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: "fake" } });
-  if (res.status !== 201) throw new Error(`aChiefCompany: onboarding answered ${res.status}: ${await res.text()}`);
+  if (res.status !== 200 && res.status !== 201) throw new Error(`aChiefCompany: onboarding answered ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as { chief: Agent & { apiKey?: AgentApiKeyIssued }; conversationTaskId: string };
-  if (!body.chief.apiKey) throw new Error("aChiefCompany: the onboarding 201 carried no API key for the Chief");
+  const token = body.chief.apiKey?.token ?? ((await created(ctx, `/api/v1/companies/${company.id}/agents/${body.chief.id}/api-keys`, { name: "test" })) as { token: string }).token;
   const chief = body.chief as Agent & { apiKey: AgentApiKeyIssued };
-  return { company, chief, token: chief.apiKey.token, conversationTaskId: body.conversationTaskId };
+  return { company, chief, token, conversationTaskId: body.conversationTaskId };
 }
 
 /**

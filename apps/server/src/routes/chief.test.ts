@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
 import type { ChiefState, GoalDetail, GoalTreeNode, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefAtResearch, aChiefCompany, asAgent, createCompany, recordVideoFindings, startDecomposition, treeKeyResults, videoTree, wakesFor } from "../test/fixtures";
+import { aChiefAtResearch, aChiefCompany, asAgent, createCompanyWithoutChief, recordVideoFindings, startDecomposition, treeKeyResults, videoTree, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -56,7 +56,7 @@ describe("GET /companies/{id}/chief", () => {
   });
 
   it("is 404 for a company that never onboarded", async () => {
-    const company = (await createCompany(ctx)) as { id: string };
+    const company = (await createCompanyWithoutChief(ctx)) as { id: string };
     expect((await state(company.id)).status).toBe(404);
   });
 });
@@ -82,7 +82,7 @@ describe("POST /companies/{id}/chief/messages", () => {
   it("rejects an empty message, and a company without a Chief is 404", async () => {
     const { company } = await aChiefCompany(ctx);
     expect((await message(company.id, { body: "   " })).status).toBe(400);
-    const plain = (await createCompany(ctx)) as { id: string };
+    const plain = (await createCompanyWithoutChief(ctx)) as { id: string };
     expect((await message(plain.id, { body: "Hello?" })).status).toBe(404);
   });
 });
@@ -133,7 +133,7 @@ describe("POST /companies/{id}/chief/agree", () => {
     expect(await stageOf(company.id)).toBe("objective");
     expect(await comments(company.id, conversationTaskId)).toHaveLength(before.length);
 
-    const plain = (await createCompany(ctx)) as { id: string };
+    const plain = (await createCompanyWithoutChief(ctx)) as { id: string };
     expect((await agree(plain.id)).status).toBe(404);
   });
 });

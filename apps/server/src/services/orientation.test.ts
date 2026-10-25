@@ -1,6 +1,6 @@
 import { AGENT_ROLE_HEARTBEATS, ProjectCreate, type ApprovalSubject, type Task } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
-import { createCompany, createGoal, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { createCompanyWithoutChief, createGoal, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -13,7 +13,9 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await ctx.reset();
-  companyId = (await createCompany(ctx)).id;
+  // These tests drive the state machine itself, so they start before the Chief of Staff exists and build her by
+  // hand. A company the Boss makes is born with her; see `createCompanyWithoutChief`.
+  companyId = (await createCompanyWithoutChief(ctx)).id;
   const chief = await hireAgent(ctx, companyId, { role: "chief_of_staff", name: "Chief" });
   chiefId = chief.id;
   // D11: the wizard hires the Chief with her timer off so it cannot interrupt the Boss mid-sentence; the fixture mirrors that.
@@ -108,7 +110,7 @@ describe("orientation: onBossMessage", () => {
     await toOkr();
     const row = await orientation().onBossMessage(companyId, "Looks good.");
     expect(row).toMatchObject({ stage: "okr", questionsAsked: 0 });
-    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    const other = (await createCompanyWithoutChief(ctx, { name: "Other", slug: "other" })).id;
     expect(await orientation().onBossMessage(other, "Hello")).toBeNull();
   });
 });
@@ -145,7 +147,7 @@ describe("orientation: onDraft", () => {
 
   it("is not found for a goal outside the company", async () => {
     await begin();
-    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    const other = (await createCompanyWithoutChief(ctx, { name: "Other", slug: "other" })).id;
     const foreign = (await createGoal(ctx, other, { title: "Theirs" })).id;
     await expect(orientation().onDraft(companyId, foreign)).rejects.toBeInstanceOf(NotFoundError);
   });

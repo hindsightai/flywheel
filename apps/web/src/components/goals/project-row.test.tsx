@@ -69,7 +69,7 @@ describe("ProjectRow", () => {
     renderRow(structureProject({ startDate: null, targetDate: null, deliverable: "", tasksByStatus: emptyTaskCounts() }));
     const row = screen.getByTestId("objective-project");
     expect(row).toHaveTextContent("No dates set");
-    expect(row).toHaveTextContent("Nothing named as the deliverable yet");
+    expect(row).toHaveTextContent("No deliverable set");
     expect(row).toHaveTextContent("No tasks yet");
     expect(row).not.toHaveTextContent("—");
   });

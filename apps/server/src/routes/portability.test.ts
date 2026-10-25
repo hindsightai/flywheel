@@ -183,10 +183,15 @@ describe("import", () => {
     const labels = await (await ctx.request("GET", `/api/v1/companies/${target}/tasks/${plan.id}/labels`)).json();
     expect(labels.items.map((l: { name: string }) => l.name)).toEqual(["Urgent"]);
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${target}/skills`)).json()).items;
-    expect(skills.map((s: { slug: string; agentCount: number }) => [s.slug, s.agentCount])).toEqual([["house-style", 1]]);
+    // The imported skill, plus the two the target's own Chief of Staff was hired with: every company has her, so
+    // every company has her doctrine.
+    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "okrs-that-hold", "supervising-the-company"]);
+    expect(skills.find((s: { slug: string }) => s.slug === "house-style")).toMatchObject({ agentCount: 1 });
     const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
-    expect(routines[0]).toMatchObject({ name: "Weekly digest", enabled: false, agentId: wren.id });
-    expect(routines[0].triggers[0]).toMatchObject({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } });
+    // By name, not by position: the target's own Chief of Staff brings her weekly refresh of the findings.
+    const digest = routines.find((r: { name: string }) => r.name === "Weekly digest");
+    expect(digest).toMatchObject({ name: "Weekly digest", enabled: false, agentId: wren.id });
+    expect(digest.triggers[0]).toMatchObject({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } });
     const pipelines = (await (await ctx.request("GET", `/api/v1/companies/${target}/pipelines`)).json()).items;
     expect(pipelines[0].transitions).toHaveLength(1);
     expect(pipelines[0].transitions[0].requiresApproval).toBe(true);

@@ -15,7 +15,7 @@ describe("GET /api/v1/me", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.user).toEqual(ctx.operator);
-    expect(body.user.displayName).toBe("Operator");
+    expect(body.user.displayName).toBe("Boss");
     expect(body.memberships).toEqual([]);
   });
 

@@ -554,6 +554,15 @@ export function createPortabilityService(deps: PortabilityDeps) {
               continue;
             }
             const harness = agent.harness && deps.registry.get(agent.harness.kind) ? { kind: agent.harness.kind, config: agent.harness.config } : undefined;
+            /**
+             * A company has exactly one Chief of Staff, and it is hired when the company is made. A bundle from
+             * another company carries its own, so importing it would leave two, both claiming the same
+             * conversation. The target keeps the one it was born with and the bundle's is recorded as skipped.
+             */
+            if (agent.role === "chief_of_staff") {
+              result.agents.push({ ref: agent.slug, id: null, action: "skipped", plannedRef: agent.slug, reason: "the company already has a Chief of Staff" });
+              continue;
+            }
             const hired = await deps.agents.hire(tid, { role: agent.role as never, name: request.nameOverrides[agent.slug] ?? agent.name, slug: p.plannedRef, title: agent.title, charter: agent.charter, status: "active", reportsToAgentId: null, ...(harness ? { harness } : {}) } as never, actor);
             agentIdBySlug.set(agent.slug, hired.id);
             if (agent.status === "paused" || request.pauseAutomations) await deps.agents.pause(tid, hired.id, "manual");
