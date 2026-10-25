@@ -386,6 +386,13 @@
       "when": 1792863988153,
       "tag": "0054_okrs_that_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1792891299966,
+      "tag": "0055_the_work_takes_shape",
+      "breakpoints": true
     }
   ]
 }

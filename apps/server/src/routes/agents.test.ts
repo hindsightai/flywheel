@@ -1,5 +1,5 @@
 import { AGENT_ROLE_CHARTERS } from "@hindsight-os/shared";
-import { hireAgent } from "../test/fixtures";
+import { aChiefCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -283,5 +283,36 @@ describe("hires by an agent", () => {
   it("an operator's hire is active as before, and nobody can ask for pending_approval by hand", async () => {
     expect((await hire({ name: "Writer" })).body.status).toBe("active");
     expect((await hire({ name: "Pending", status: "pending_approval" })).res.status).toBe(400);
+  });
+});
+
+/**
+ * P10c R1 to R5. The Chief of Staff is never paused.
+ *
+ * The Boss sent three messages to a paused Chief of Staff in one evening and got silence each time. A pause also
+ * saves nothing: an agent that does not run costs nothing, and her runs are capped already. So the pause is gone,
+ * and the two halves are proved separately. The route answers a person. The service answers every other caller.
+ */
+describe("the Chief of Staff and pause", () => {
+  it("answers 409 on the route and leaves her active", async () => {
+    const { company, chief } = await aChiefCompany(ctx);
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${chief.id}/pause`, {});
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toContain("Chief of Staff");
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${chief.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+  });
+
+  it("stays active when a budget stop or the supervisor pauses her, and the call does not fail", async () => {
+    const { company, chief } = await aChiefCompany(ctx);
+    for (const reason of ["budget", "supervisor"] as const) {
+      await expect(ctx.services.agents.pause(company.id, chief.id, reason)).resolves.toMatchObject({ status: "active", pauseReason: null });
+    }
+  });
+
+  it("still pauses the hires, so a budget stop still stops the work", async () => {
+    const { company } = await aChiefCompany(ctx);
+    const hire = await hireAgent(ctx, company.id, { role: "general", name: "Juno Hale" });
+    await ctx.services.agents.pause(company.id, hire.id, "budget");
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${hire.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
   });
 });

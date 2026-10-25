@@ -15,7 +15,7 @@
   },
   "shell": {
     "home": "Home",
-    "operator": "Local operator",
+    "operator": "Boss",
     "noCompany": "No company yet",
     "chooseCompany": "Choose a company",
     "switchCompany": "Switch company",
@@ -42,7 +42,7 @@
     "cases": "Cases",
     "pipelines": "Pipelines",
     "projects": "Projects",
-    "goals": "Goals",
+    "goals": "Objectives",
     "artifacts": "Artifacts",
     "status": "Status",
     "activity": "Activity",
@@ -1084,7 +1084,7 @@
       "draft": "Draft",
       "progress": "{current} → {target}",
       "due": "by {date}",
-      "unowned": "Unowned",
+      "unowned": "unowned",
       "kind": {
         "gate": "gate",
         "leading": "leading",
@@ -1124,6 +1124,66 @@
       "projectsLabel": "Work on it",
       "noProjects": "No project is pointed at this number yet.",
       "none": "No key results on this objective."
+    },
+    "objective": {
+      "eyebrow": "Objective",
+      "stat": {
+        "subObjectives": "Sub-objectives",
+        "keyResults": "Numbers",
+        "projects": "Work",
+        "openWithBoss": "Waiting on you"
+      },
+      "basisSplit": "{facts} on facts · {guesses} on named guesses",
+      "projectStatus": {
+        "planned": "{count} planned",
+        "active": "{count} active",
+        "completed": "{count} completed",
+        "cancelled": "{count} cancelled"
+      },
+      "decision": {
+        "as_is": "As you said it",
+        "clarified": "Clarified",
+        "scoped": "Scoped",
+        "pushed_back": "Pushed back"
+      },
+      "decisionMeans": {
+        "as_is": "Your own sentence, unchanged.",
+        "clarified": "The Chief of Staff read your words a particular way and says here how.",
+        "scoped": "The Chief of Staff narrowed what you asked for, and says here to what.",
+        "pushed_back": "The Chief of Staff disagreed with what you asked for, and says here why."
+      },
+      "horizon": "Horizon {date}",
+      "by": "By {date}",
+      "targetOnly": "{target} target, not read yet",
+      "unownedMeans": "Nobody holds this number, so nobody will report it.",
+      "meterLabel": "{metric} against its target",
+      "ownWork": "Before the sub-objectives",
+      "ownWorkHint": "Work that serves the objective itself rather than any one number. This is where a question gets answered before it costs you a season.",
+      "work": "Work",
+      "noWork": "No project is pointed at this sub-objective yet.",
+      "noNodes": "No sub-objectives yet",
+      "noNodesHint": "The Chief of Staff breaks an objective into the sub-objectives that reach it and the numbers that prove them. Ask her for the breakdown on her own page.",
+      "notFound": "Objective not found",
+      "notFoundHint": "There is no objective {slug} in this company.",
+      "backToObjectives": "Back to objectives",
+      "delivers": "Delivers",
+      "noDeliverable": "Nothing named as the deliverable yet",
+      "dateRange": "{start} → {target}",
+      "startsOn": "Starts {date}",
+      "dueOn": "Due {date}",
+      "noDates": "No dates set",
+      "taskCount": "{count} {status}",
+      "noTasks": "No tasks yet",
+      "temp": "temp",
+      "tempMeans": "Hired for this project only, and released when it closes.",
+      "rail": "What needs you, and what is moving",
+      "openWithYou": "Open with you",
+      "nothingOpen": "Nothing is waiting on you.",
+      "inFlight": "In flight now",
+      "nothingInFlight": "Nobody is working on this objective right now.",
+      "held": "{days, plural, =0 {held since today} one {held 1 day} other {held # days}}",
+      "askChief": "Ask {name}",
+      "askChiefHint": "She reads this page before she answers."
     }
   },
   "documents": {

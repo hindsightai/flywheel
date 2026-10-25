@@ -33,6 +33,7 @@ describe("OnboardingResult", () => {
     pauseReason: null,
     reportsToAgentId: null,
     hiredByAgentId: null,
+    hiredForProjectId: null,
     harness: null,
     environmentId: null,
     heartbeat: { enabled: true, intervalSec: 0, wakeOnDemand: true, maxConcurrentRuns: 1, skipTimerWhenNoActionableWork: true, maxDailyRuns: null, maxDailyCostCents: null },

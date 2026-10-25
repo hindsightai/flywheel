@@ -16,6 +16,7 @@ const chief = {
   pauseReason: null,
   reportsToAgentId: null,
   hiredByAgentId: null,
+  hiredForProjectId: null,
   harness: null,
   environmentId: null,
   heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },

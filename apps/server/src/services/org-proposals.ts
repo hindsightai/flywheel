@@ -49,6 +49,41 @@ function formatDueDate(date: string): string {
   return Number.isNaN(parsed.getTime()) ? date : DUE_DATE.format(parsed);
 }
 
+/** P10c R18: how long a hire's first project gets when the number it moves is due further out than that. */
+const FIRST_PROJECT_DAYS = 28;
+
+/**
+ * P10c R17, R18: when a hire's first project starts and when it ends.
+ *
+ * The walk on 2026-10-24 opened four of these with `startDate: null` and `targetDate: null`, and twenty-eight tasks
+ * went into them in one evening. A project with no end is a folder: nothing is late, nothing is finished, and the
+ * Boss cannot tell from the row what he is owed.
+ *
+ * It starts the day the Boss said yes. It ends four weeks later, or on the number's own due date when that is
+ * sooner — a project cannot sensibly outlast the thing it moves, and a number due in April is not a project, it is
+ * the reason for several. A number that is already past would end the project before it began, so the start is the
+ * floor (R14 holds here too).
+ */
+export function hireProjectBounds(approvedOn: Date, keyResultDueDate: string): { startDate: string; targetDate: string } {
+  const startDate = approvedOn.toISOString().slice(0, 10);
+  const horizon = new Date(`${startDate}T00:00:00Z`);
+  horizon.setUTCDate(horizon.getUTCDate() + FIRST_PROJECT_DAYS);
+  const latest = horizon.toISOString().slice(0, 10);
+  const targetDate = keyResultDueDate > latest ? latest : keyResultDueDate;
+  return { startDate, targetDate: targetDate < startDate ? startDate : targetDate };
+}
+
+/**
+ * P10c R19: what a hire's first project hands over.
+ *
+ * Named after the number rather than the activity, because the first thing missing from a number nobody has
+ * measured is a reading of it: on the walk not one of the four key results had a current value, and no project said
+ * whose job it was to get one.
+ */
+export function firstProjectDeliverable(metric: string): string {
+  return `The first reading of ${metric}, and the week-one work that moves it`;
+}
+
 /**
  * P10b D11: the first task of a hire that owns a number — a plan, not line work, because the hire is a lead and the
  * first thing a lead owes is how they intend to move the figure they were given.
@@ -113,6 +148,7 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     const name = keyResult.metric;
     const key = deriveProjectKey(name, taken, companyTaskKey);
     taken.add(key);
+    const bounds = hireProjectBounds(new Date(), keyResult.dueDate);
     const project = await deps.projects.createWithin(tx, companyId, {
       key,
       name,
@@ -122,8 +158,12 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
       goalId: keyResult.goalId,
       keyResultId: keyResult.id,
       lead,
-      startDate: null,
-      targetDate: null,
+      // P10c R17, R18, R19: today, four weeks (or the number's own date when that is sooner), and something it hands over.
+      startDate: bounds.startDate,
+      targetDate: bounds.targetDate,
+      parentProjectId: null,
+      deliverable: firstProjectDeliverable(keyResult.metric),
+      deliverableArtifactId: null,
     });
     const text = firstTaskText(keyResult);
     // Not silent: the `assigned` wake is the whole point of D11 — it is what starts the hire's first run.

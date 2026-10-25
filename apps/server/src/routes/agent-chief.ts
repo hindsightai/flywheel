@@ -212,6 +212,10 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
         goalId: null,
         keyResultId: null,
         lead: actor,
+        // P10c R11: this project has an end like any other — it is finished when the Boss has agreed a board.
+        parentProjectId: null,
+        deliverable: "An objective tree the Boss has agreed",
+        deliverableArtifactId: null,
         startDate: null,
         targetDate: null,
       });

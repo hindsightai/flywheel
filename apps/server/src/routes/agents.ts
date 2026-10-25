@@ -2,7 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { ForbiddenError } from "../errors";
+import { ConflictError, ForbiddenError } from "../errors";
 import type { RunService } from "../runtime/runs";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
@@ -175,7 +175,7 @@ const pauseRoute = createRoute({
   tags,
   summary: "Pause the agent: its runs are cancelled and new wakes are refused until resumed; idempotent",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: agentJson("Paused"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found"), 409: errorResponse("Retired") },
+  responses: { 200: agentJson("Paused"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found"), 409: errorResponse("Retired, or the Chief of Staff, who is never paused") },
 });
 
 const resumeRoute = createRoute({
@@ -267,6 +267,14 @@ export function agentRoutes(deps: AgentRouteDeps) {
   });
   app.openapi(pauseRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    /**
+     * P10c R2: a person who asks to pause the Chief of Staff gets a sentence, not a silent no-op. The service
+     * skips her for every caller; the route is where someone is waiting for an answer, so the answer is here.
+     */
+    const agent = await deps.agents.get(companyId, id);
+    if (agent.role === "chief_of_staff") {
+      throw new ConflictError("The Chief of Staff cannot be paused. Pause the work instead.", { companyId, agentId: id, role: agent.role });
+    }
     return c.json(await deps.agents.pause(companyId, id), 200);
   });
   app.openapi(resumeRoute, async (c) => {

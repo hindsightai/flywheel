@@ -21,7 +21,11 @@ export function AgentControls({ agent }: { agent: Agent }) {
           {t("clearError")}
         </Button>
       ) : null}
-      {agent.status === "paused" ? (
+      {/*
+        P10c R8: no pause control for the Chief of Staff. The server refuses the pause for every caller, so a
+        button here would be a control that does nothing. She is how the Boss learns that anything else stopped.
+      */}
+      {agent.role === "chief_of_staff" ? null : agent.status === "paused" ? (
         <Button variant="ghost" disabled={resume.isPending} onClick={() => resume.mutate(undefined, { onSuccess: () => toast.success(t("resumed", { name: agent.name })) })}>
           {t("resume")}
         </Button>

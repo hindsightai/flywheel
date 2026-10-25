@@ -53,7 +53,6 @@ import type {
   TaskComment,
   TaskDetail,
   TaskInteraction,
-  TaskStatus,
   SessionResponse,
   TaskSummary,
   TaskThread,
@@ -71,11 +70,13 @@ import {
   InboxDecision,
   PRESET_CLAIMS,
   SecretProviderConfig,
+  TaskStatus,
   ToolCatalogEntry,
   ToolConnection,
   ToolInvocationSummary,
   ToolPolicy,
 } from "@hindsight-os/shared";
+import type { ObjectiveStructure, StructureNode, StructureProject } from "@/lib/api/structure";
 import type { MockRoute } from "./mock-fetch";
 
 export const ids = {
@@ -152,6 +153,10 @@ export const ids = {
   finding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f20",
   finding2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f21",
   assumption: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f22",
+  // P10c: the work the objective page draws — two more projects, and the temp hired for one of them.
+  project2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f30",
+  project3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f31",
+  temp: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f32",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -192,6 +197,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     pauseReason: null,
     reportsToAgentId: null,
     hiredByAgentId: null,
+    /** P10c R20: null is permanent staff. A temp names the one project it was hired for. */
+    hiredForProjectId: null,
     harness: null,
     environmentId: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
@@ -315,6 +322,10 @@ export function project(overrides: Partial<Project> = {}): Project {
     lead: { kind: "agent", id: ids.cmo },
     startDate: "2026-10-01",
     targetDate: null,
+    /** P10c R9–R12: a project that predates the phase has no parent, hands nothing over, and names no artifact. */
+    parentProjectId: null,
+    deliverable: "",
+    deliverableArtifactId: null,
     nextTaskNumber: 2,
     createdAt: at,
     updatedAt: at,
@@ -1391,5 +1402,178 @@ export function statefulEnvironments(initial: Environment[] = [environment()]): 
       },
     },
     { path: new RegExp(`/companies/${ids.company}/environments/[^/]+/leases$`), body: { items: [] } },
+  ];
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// P10c: the objective page's one read (spec §7.2). The shape is in `@/lib/api/structure` until it reaches shared
+// with the endpoint; these fixtures are the Alpine Pass Media walk, trimmed to the cases the page has to get
+// right — a number with a reading and one nobody has read, an unowned number, a temp on a project, a project
+// pointed at nothing, and an item held with no agent holding it.
+// ------------------------------------------------------------------------------------------------------------
+
+export function emptyTaskCounts(): Record<TaskStatus, number> {
+  const out = {} as Record<TaskStatus, number>;
+  for (const status of TaskStatus.options) out[status] = 0;
+  return out;
+}
+
+export function structureProject(overrides: Partial<StructureProject> = {}): StructureProject {
+  return {
+    ...project(),
+    agents: [{ id: ids.cmo, name: "Casey Morgan", temporary: false }],
+    tasksByStatus: emptyTaskCounts(),
+    ...overrides,
+  };
+}
+
+/** The gate the platform sets, read from Studio: a number that has an owner and a reading. */
+export function measuredKeyResult(overrides: Partial<KeyResult> = {}): KeyResult {
+  return keyResult({
+    id: ids.keyResult1,
+    goalId: ids.childGoal,
+    metric: "Subscribers",
+    kind: "gate",
+    unit: "count",
+    current: 120,
+    target: 500,
+    dueDate: "2027-04-30",
+    basis: { kind: "finding", id: ids.finding, note: "YouTube's published fan-funding tier" },
+    measurement: { kind: "platform", cadence: "weekly", connectionId: ids.connection },
+    owner: { kind: "agent", id: ids.cmo },
+    latestProgress: { value: 120, at, source: "platform" },
+    ...overrides,
+  });
+}
+
+/** The number nobody holds and nobody is reading, resting on a guess whose fact has since moved. */
+export function unownedKeyResult(overrides: Partial<KeyResult> = {}): KeyResult {
+  return keyResult({
+    id: ids.keyResult2,
+    goalId: ids.childGoal,
+    position: 1,
+    metric: "Average watch-through",
+    kind: "leading",
+    unit: "%",
+    current: 0,
+    target: 55,
+    dueDate: "2027-04-30",
+    basis: { kind: "assumption", id: ids.assumption, note: "Ten hours a week yields one finished video" },
+    measurement: { kind: "platform", cadence: "weekly", connectionId: null },
+    owner: null,
+    unmeasured: true,
+    stale: true,
+    latestProgress: null,
+    ...overrides,
+  });
+}
+
+function structureNode(over: Partial<StructureNode> & { goal: StructureNode["goal"] }): StructureNode {
+  return { keyResults: [], projects: [], ...over };
+}
+
+const treeNode = (over: Partial<GoalTreeNode> & Pick<GoalTreeNode, "id" | "slug" | "title">): GoalTreeNode => ({
+  description: "",
+  status: "active",
+  targetDate: null,
+  keyResults: [],
+  children: [],
+  ...over,
+});
+
+export function objectiveStructure(overrides: Partial<ObjectiveStructure> = {}): ObjectiveStructure {
+  return {
+    objective: goalDetail({ title: "Launch video 1", targetDate: "2026-12-01", description: DRAFT_DECISION }),
+    decision: { decision: "clarified", note: "You said a channel runners come back to; I read that as subscribers who watch more than one video." },
+    counts: {
+      subObjectives: 2,
+      keyResults: 3,
+      keyResultsOnFindings: 1,
+      projectsByStatus: { planned: 1, active: 1, completed: 1, cancelled: 0 },
+      openWithBoss: 2,
+    },
+    nodes: [
+      structureNode({
+        goal: treeNode({
+          id: ids.childGoal,
+          slug: "partner-programme",
+          title: "Earn a place in the Partner Programme",
+          description: "The channel cannot pay for itself until the platform lets it",
+          targetDate: "2027-04-30",
+        }),
+        keyResults: [measuredKeyResult(), unownedKeyResult()],
+        projects: [
+          structureProject({
+            name: "Launch the channel",
+            status: "active",
+            goalId: ids.childGoal,
+            keyResultId: ids.keyResult1,
+            startDate: "2026-10-27",
+            targetDate: "2026-11-12",
+            deliverable: "A live channel and video one",
+            tasksByStatus: { ...emptyTaskCounts(), done: 1, in_progress: 1, blocked: 2 },
+          }),
+        ],
+      }),
+      structureNode({
+        goal: treeNode({ id: ids.leafGoal, slug: "a-week-in-hand", title: "Keep a week of videos in hand", description: "Nothing slips when next week is already shot" }),
+        keyResults: [keyResult({ id: ids.keyResult3, goalId: ids.leafGoal, metric: "Videos published", unit: "/wk", target: 2, kind: "lagging", owner: null })],
+        projects: [
+          structureProject({
+            id: ids.project2,
+            key: "PITCH",
+            name: "Pitch the ten brands",
+            status: "planned",
+            goalId: ids.leafGoal,
+            keyResultId: null,
+            startDate: null,
+            targetDate: null,
+            deliverable: "A media kit, ten named contacts and what each will pay",
+            agents: [
+              { id: ids.cmo, name: "Casey Morgan", temporary: false },
+              { id: ids.temp, name: "Rafa Linde", temporary: true },
+            ],
+            tasksByStatus: { ...emptyTaskCounts(), todo: 3 },
+          }),
+        ],
+      }),
+    ],
+    objectiveProjects: [
+      structureProject({
+        id: ids.project3,
+        key: "MON",
+        name: "What it takes to monetise this channel",
+        status: "completed",
+        goalId: null,
+        keyResultId: null,
+        startDate: "2026-10-24",
+        targetDate: "2026-10-24",
+        deliverable: "Nine facts with sources and five named guesses",
+        tasksByStatus: { ...emptyTaskCounts(), done: 2 },
+      }),
+    ],
+    openWithBoss: [
+      { kind: "task", id: ids.task1, identifier: "ACME-3", title: "YouTube Studio access", agentName: "Casey Morgan", blockedCode: "question_pending", sinceDays: 3 },
+      { kind: "project", id: ids.project2, identifier: "PITCH", title: "Your route inventory", agentName: null, blockedCode: null, sinceDays: 0 },
+    ],
+    inFlight: [
+      { taskId: ids.task2, identifier: "ACME-2", title: "Lock the 20-video slate", agentName: "Casey Morgan", dueDate: "2026-10-30" },
+      { taskId: ids.task3, identifier: "OPS-1", title: "Size the search demand", agentName: "Rafa Linde", dueDate: null },
+    ],
+    ...overrides,
+  };
+}
+
+/**
+ * Everything the objective page asks for: the slug resolved to an id, the structure under that id, and the two
+ * company reads an owner chip makes. `GET /goals/by-slug/{slug}` is how the route's slug becomes the id the
+ * structure endpoint is addressed by.
+ */
+export function objectiveStructureRoutes(body: ObjectiveStructure = objectiveStructure()): MockRoute[] {
+  return [
+    { path: api(`/companies/${ids.company}/goals/by-slug/${body.objective.slug}`), body: body.objective },
+    { path: api(`/companies/${ids.company}/goals/${body.objective.id}/structure`), body },
+    { path: api(`/companies/${ids.company}/agents`), body: { items: [cmo(), writer()] } },
+    { path: api("/me"), body: me() },
   ];
 }

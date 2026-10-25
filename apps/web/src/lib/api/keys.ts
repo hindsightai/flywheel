@@ -211,6 +211,8 @@ export const queryKeys = {
   accessRequests: (companyId: string) => ["company", companyId, "access-requests"] as const,
   /** A goal's key results in full — the basis and the measurement the tree's summaries leave out. */
   goalKeyResults: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId, "key-results"] as const,
+  /** P10c R25: everything the objective page draws, in one call. Under the goal, so a hire or a closed project refreshes it. */
+  goalStructure: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId, "structure"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

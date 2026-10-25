@@ -1,18 +1,28 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Project, ProjectCreate, ProjectPatch } from "@hindsight-os/shared";
+import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
+import { findActiveAgentByRole, listAgentsHiredForProject } from "../repos/agents";
+import { artifactExists } from "../repos/artifacts";
 import { findKeyResult } from "../repos/key-results";
 import * as repo from "../repos/projects";
+import { listOpenTasksForAgent } from "../repos/tasks";
 import { validateActor } from "./actors";
 import { requireGoal } from "./goals";
 
 export interface ProjectServiceDeps {
   db: Database;
   log: Logger;
+  /**
+   * P10c R21, R22: closing a project retires its temps, and the order is the point. `reassignWithin` hands their
+   * open tasks on first; `retireWithin` is what makes a temp stop existing. Both take the caller's transaction, so
+   * a project that closes and a temp that goes are one write or neither.
+   */
+  agents: { retireWithin(tx: Executor, companyId: string, id: string): Promise<unknown> };
+  tasks: { reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor): Promise<void> };
 }
 
 /**
@@ -22,6 +32,9 @@ export interface ProjectServiceDeps {
 const CONNECTIVES: ReadonlySet<string> = new Set(["A", "AN", "AND", "AT", "BY", "FOR", "IN", "OF", "ON", "OR", "THE", "TO", "WITH"]);
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/** P10c R21: the two statuses that mean the work is over, and that a temp hired for it has nothing left to do. */
+const CLOSED_STATUSES: readonly ProjectStatus[] = ["completed", "cancelled"];
 
 /** The name's letters, accents folded and everything else dropped, as upper-case ASCII words. */
 function keyWords(name: string): string[] {
@@ -73,13 +86,26 @@ export function deriveProjectKey(name: string, taken: Set<string>, companyTaskKe
   throw new ConflictError("Every project key of two to six letters is taken in this company", { field: "key" });
 }
 
-/** P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left to the defaults. */
-export interface AgentProjectCreate {
+/**
+ * P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left
+ * to the defaults.
+ *
+ * P10c R13: the deliverable and both dates are required here and optional on `ProjectCreate`, which is the whole
+ * difference between the agent door and the person's. Named `AgentProjectInput` rather than `AgentProjectCreate`
+ * because the shared shape of that name is the HTTP body, and this is what the route hands on after resolving the
+ * lead from the principal.
+ */
+export interface AgentProjectInput {
   name: string;
   /** Absent: derived from the name under the company lock, so two creates at once cannot land on the same letters. */
   key?: string | undefined;
+  /** P10c R11: what the work hands over, named as a thing. One to six hundred characters; the shape enforces it. */
+  deliverable: string;
+  startDate: string;
+  targetDate: string;
   goalId?: string | null | undefined;
   keyResultId?: string | null | undefined;
+  parentProjectId?: string | null | undefined;
   lead: Actor | null;
 }
 
@@ -94,6 +120,66 @@ export function createProjectService(deps: ProjectServiceDeps) {
 
   const keyTaken = (key: string) => new ConflictError(`Project key "${key}" is already in use in this company`, { field: "key" });
 
+  const parentNotOneLevel = () =>
+    new ValidationError("Request validation failed", { fields: [{ path: "parentProjectId", message: "Sub-projects are one level deep: a project that has a parent cannot be one" }] });
+
+  /**
+   * P10c R9, R10: the project a new or edited project may sit inside.
+   *
+   * R9: the parent is this company's or it is not found — another company's id is not a parent and is not a hint
+   * that the id exists. R10: two levels is a hierarchy the Boss can read on one page; three is a filing cabinet,
+   * which is the thing this phase is undoing. So a project that already has a parent cannot be given children.
+   */
+  /**
+   * P10c R12: the artifact that satisfies the deliverable has to be this company's own.
+   *
+   * Checked here rather than left to the foreign key, because the key answers a stranger's id with a Postgres error
+   * and the caller deserves the field name.
+   */
+  async function requireDeliverableArtifact(tx: Executor, companyId: string, artifactId: string): Promise<void> {
+    if (!(await artifactExists(tx, companyId, artifactId))) {
+      throw new NotFoundError("Artifact not found in this company", { field: "deliverableArtifactId", artifactId });
+    }
+  }
+
+  async function requireParentProject(tx: Executor, companyId: string, parentProjectId: string): Promise<repo.ProjectRow> {
+    const parent = await repo.findProject(tx, companyId, parentProjectId);
+    if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
+    if (parent.parentProjectId) throw parentNotOneLevel();
+    return parent;
+  }
+
+  /**
+   * P10c R21, R22: the project closed, so its temps go — and their open work goes back to somebody who stays.
+   *
+   * The order is the whole requirement. `decideAdmission` drops wakes for a retired agent, so a temp retired while
+   * it still holds open tasks takes that work out of the company silently: the rows stay, nobody is woken for
+   * them, and nobody is told. So every open task of every temp is handed on first, and the temps are retired after.
+   *
+   * The work goes to the project lead. When the project has no lead it goes to the Chief of Staff, because she is
+   * the one who can tell the Boss that a closed project left something behind. With neither, the tasks are left
+   * where they are and the temps are left alone — losing the work would be worse than keeping an agent.
+   *
+   * R23: only the temps go. An agent that merely worked in the project keeps its job and its tasks.
+   */
+  async function retireTempsOf(tx: Executor, companyId: string, project: repo.ProjectRow): Promise<void> {
+    const temps = await listAgentsHiredForProject(tx, companyId, project.id);
+    if (temps.length === 0) return;
+    const lead = project.leadKind && project.leadId ? ({ kind: project.leadKind, id: project.leadId } as Actor) : null;
+    const chief = lead ? null : await findActiveAgentByRole(tx, companyId, "chief_of_staff");
+    const heir: Actor | null = lead ?? (chief ? { kind: "agent", id: chief.id } : null);
+    if (!heir) {
+      log.warn("project closed with temps and nobody to hand their work to; the temps stay", { companyId, projectId: project.id, temps: temps.map((temp) => temp.id) });
+      return;
+    }
+    for (const temp of temps) {
+      const open = await listOpenTasksForAgent(tx, companyId, temp.id);
+      for (const task of open) await deps.tasks.reassignWithin(tx, companyId, task.id, heir);
+      await deps.agents.retireWithin(tx, companyId, temp.id);
+      log.info("temp retired with its project", { companyId, projectId: project.id, agentId: temp.id, handedOn: open.length, heir });
+    }
+  }
+
   /**
    * Everything a project create does inside its transaction: the key checks, the lead and goal checks, the insert.
    * P1's onboarding calls it inside its own transaction.
@@ -107,6 +193,8 @@ export function createProjectService(deps: ProjectServiceDeps) {
     }
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, companyId, input.lead, "lead");
+    if (input.parentProjectId) await requireParentProject(tx, companyId, input.parentProjectId);
+    if (input.deliverableArtifactId) await requireDeliverableArtifact(tx, companyId, input.deliverableArtifactId);
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     // P10b D11: the number this project exists to move. It must be the company's own, and when a goal is named too
     // the two must agree — a project on one objective moving another objective's number is a mistake, not a shape.
@@ -133,6 +221,9 @@ export function createProjectService(deps: ProjectServiceDeps) {
         leadId: lead.id,
         startDate: input.startDate,
         targetDate: input.targetDate,
+        parentProjectId: input.parentProjectId,
+        deliverable: input.deliverable,
+        deliverableArtifactId: input.deliverableArtifactId,
       });
     } catch (err) {
       // Lost a race with a concurrent create of the same key; the pre-check above handles the common case.
@@ -160,7 +251,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
      * they did not — and the derivation reads the taken keys inside the transaction, under the company lock, so two
      * agents naming the same project at the same moment get `TTL` and `TTLA` rather than one conflict.
      */
-    async createDerivingKey(companyId: string, input: AgentProjectCreate): Promise<Project> {
+    async createDerivingKey(companyId: string, input: AgentProjectInput): Promise<Project> {
       return db.transaction(async (tx) => {
         const company = await lockCompany(tx, companyId);
         if (!company) throw new NotFoundError("Company not found", { companyId });
@@ -173,8 +264,12 @@ export function createProjectService(deps: ProjectServiceDeps) {
           goalId: input.goalId ?? null,
           keyResultId: input.keyResultId ?? null,
           lead: input.lead,
-          startDate: null,
-          targetDate: null,
+          // P10c R13: the agent door required all three, so none of them is null here.
+          startDate: input.startDate,
+          targetDate: input.targetDate,
+          parentProjectId: input.parentProjectId ?? null,
+          deliverable: input.deliverable,
+          deliverableArtifactId: null,
         });
       });
     },
@@ -207,8 +302,25 @@ export function createProjectService(deps: ProjectServiceDeps) {
           if (patch.goalId !== null) await requireGoal(tx, companyId, patch.goalId);
           changes.goalId = patch.goalId;
         }
+        if (patch.deliverable !== undefined) changes.deliverable = patch.deliverable;
+        if (patch.deliverableArtifactId !== undefined) {
+          if (patch.deliverableArtifactId !== null) await requireDeliverableArtifact(tx, companyId, patch.deliverableArtifactId);
+          changes.deliverableArtifactId = patch.deliverableArtifactId;
+        }
+        if (patch.parentProjectId !== undefined) {
+          if (patch.parentProjectId !== null) {
+            // A project inside itself is a cycle of one, and the same page would draw it forever.
+            if (patch.parentProjectId === id) throw parentNotOneLevel();
+            await requireParentProject(tx, companyId, patch.parentProjectId);
+            // R10 the other way round: this project already holds sub-projects, so it cannot become one.
+            if ((await repo.countChildProjects(tx, companyId, id)) > 0) throw parentNotOneLevel();
+          }
+          changes.parentProjectId = patch.parentProjectId;
+        }
         const updated = await repo.updateProject(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
+        // P10c R21, R22: the work is over, so the hands hired for it go — after their open tasks are handed back.
+        if (CLOSED_STATUSES.includes(updated.status) && !CLOSED_STATUSES.includes(current.status)) await retireTempsOf(tx, companyId, updated);
         return updated;
       });
       return repo.toProject(row);

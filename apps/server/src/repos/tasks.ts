@@ -47,6 +47,26 @@ export async function listTasksByGoal(db: Executor, companyId: string, goalId: s
   return db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goalId))).orderBy(asc(tasks.id));
 }
 
+/**
+ * P10c R25: every task the objective page accounts for — the tasks inside its projects and the stage tasks hung
+ * straight off its goals — in creation order, in one query.
+ *
+ * Both links, because a task reaches an objective either way: a project's tasks are its work, and a goal's own
+ * tasks are the stages that produce it (spec §5). An empty list on either side simply contributes no rows rather
+ * than matching everything, which is what `inArray` with no values would do.
+ */
+export async function listTasksForProjectsAndGoals(db: Executor, companyId: string, projectIds: readonly string[], goalIds: readonly string[]): Promise<TaskRow[]> {
+  const links: SQL[] = [];
+  if (projectIds.length > 0) links.push(inArray(tasks.projectId, [...projectIds]));
+  if (goalIds.length > 0) links.push(inArray(tasks.goalId, [...goalIds]));
+  if (links.length === 0) return [];
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), links.length === 1 ? links[0] : or(...links)))
+    .orderBy(asc(tasks.id));
+}
+
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface TaskChanges {
   title?: string;

@@ -354,6 +354,11 @@ export const agents = hos.table(
     lastRunAt: tz("last_run_at"),
     /** Paperclip's agents.lastHeartbeatAt: the last timer consideration; the next check-in is derived as lastCheckInAt + intervalSec. */
     lastCheckInAt: tz("last_check_in_at"),
+    /**
+     * P10c R20: a temporary agent. The company hires it for one project and retires it when that project closes.
+     * Null for every permanent agent. No new role and no new claims: a temp is a lifespan, not a kind of worker.
+     */
+    hiredForProjectId: uuid("hired_for_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -504,6 +509,12 @@ export const projects = hos.table(
     leadId: uuid("lead_id"),
     startDate: date("start_date"),
     targetDate: date("target_date"),
+    /** P10c R9/R10: the project this one is part of. One level only; the service refuses a parent that has a parent. */
+    parentProjectId: uuid("parent_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    /** P10c R11: what the project hands over. Empty on the projects that this phase did not create. */
+    deliverable: text("deliverable").notNull().default(""),
+    /** P10c R12: the artifact that satisfies the deliverable, when the deliverable is a document. */
+    deliverableArtifactId: uuid("deliverable_artifact_id").references((): AnyPgColumn => artifacts.id, { onDelete: "set null" }),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     pauseReason: pauseReason("pause_reason"),
     createdAt: createdAt(),

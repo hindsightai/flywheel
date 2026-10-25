@@ -1,4 +1,4 @@
-import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, notInArray, sql } from "drizzle-orm";
 import { projects, tasks, type Executor } from "@hindsight-os/db";
 import type { ActorKind, Project, ProjectStatus } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -16,6 +16,11 @@ export interface ProjectChanges {
   leadId?: string | null;
   startDate?: string | null;
   targetDate?: string | null;
+  /** P10c R9, R10: the project this one is part of. The one-level rule is the service's; this only writes it. */
+  parentProjectId?: string | null;
+  /** P10c R11, R12: what the project hands over, and the artifact that satisfies it. */
+  deliverable?: string;
+  deliverableArtifactId?: string | null;
 }
 
 export function toProject(row: ProjectRow): Project {
@@ -32,6 +37,9 @@ export function toProject(row: ProjectRow): Project {
     lead: toActor(row.leadKind, row.leadId),
     startDate: row.startDate,
     targetDate: row.targetDate,
+    parentProjectId: row.parentProjectId,
+    deliverable: row.deliverable,
+    deliverableArtifactId: row.deliverableArtifactId,
     nextTaskNumber: row.nextTaskNumber,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -46,6 +54,15 @@ export async function listProjects(db: Executor, companyId: string): Promise<Pro
 export async function findProject(db: Executor, companyId: string, id: string): Promise<ProjectRow | null> {
   const [row] = await db.select().from(projects).where(and(eq(projects.companyId, companyId), eq(projects.id, id))).limit(1);
   return row ?? null;
+}
+
+/** P10c R10: how many projects name this one as their parent — a project that holds sub-projects may not be put inside one. */
+export async function countChildProjects(db: Executor, companyId: string, parentProjectId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(projects)
+    .where(and(eq(projects.companyId, companyId), eq(projects.parentProjectId, parentProjectId)));
+  return row?.n ?? 0;
 }
 
 export async function findProjectByKey(db: Executor, companyId: string, key: string): Promise<ProjectRow | null> {

@@ -1,5 +1,5 @@
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Id, Project, TaskKey } from "@hindsight-os/shared";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { AgentProjectCreate, Project } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ProjectService } from "../services/projects";
@@ -9,30 +9,23 @@ import { errorResponse } from "./responses";
 const tags = ["Agent (projects)"];
 
 /**
- * The key is optional because a model should not have to invent one: left out, the server derives it from the name
- * (`deriveProjectKey`). The lead is optional for the same reason — a project an agent opens is the agent's unless it
- * says otherwise.
+ * P10c R13: `AgentProjectCreate` is the body, so the deliverable and both dates are the door's own requirement
+ * rather than a sentence in the tool description that a model may skip. The key is still optional because a model
+ * should not have to invent one: left out, the server derives it from the name (`deriveProjectKey`). The lead is
+ * optional for the same reason — a project an agent opens is the agent's unless it says otherwise.
  */
-const CreateProjectBody = z.object({
-  name: z.string().trim().min(1).max(120),
-  key: TaskKey.optional(),
-  goalId: Id.nullable().optional(),
-  keyResultId: Id.nullable().optional(),
-  leadAgentId: Id.optional(),
-});
-
 const createProjectRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/projects",
   tags,
-  summary: "create_project: open a project for the work that moves one key result; an omitted key is derived from the name",
-  request: { body: { required: true, content: { "application/json": { schema: CreateProjectBody } } } },
+  summary: "create_project: open a project for a bounded piece of work — what it hands over, when it starts, when it ends",
+  request: { body: { required: true, content: { "application/json": { schema: AgentProjectCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: Project } } },
-    400: errorResponse("Validation failed, or the key result is not on the named goal"),
+    400: errorResponse("Validation failed, the target date is before the start date, the parent already has a parent, or the key result is not on the named goal"),
     401: errorResponse("No agent key"),
     403: errorResponse("Missing claim"),
-    404: errorResponse("The goal, the key result, or the lead is not this company's"),
+    404: errorResponse("The goal, the key result, the parent project, or the lead is not this company's"),
     409: errorResponse("The chosen key is in use or is the company's task key"),
   },
 });
@@ -50,6 +43,10 @@ export interface AgentProjectRouteDeps {
  * governance object but the container the work of one key result lives in, and an agent that may delegate the work may
  * name the box it goes in. What a project *is* for is the key result it moves — so `keyResultId` is the field that
  * matters, and the service checks it is the company's own before anything is written.
+ *
+ * P10c R13, R14: and what a project *is* is bounded work. The walk on 2026-10-24 found four projects opened through
+ * this door, named after metrics, with no dates and no deliverable, holding twenty-eight tasks between them. The
+ * body now asks for the deliverable, the start and the end, and refuses an end before a start.
  */
 export function agentProjectRoutes(deps: AgentProjectRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
@@ -61,8 +58,12 @@ export function agentProjectRoutes(deps: AgentProjectRouteDeps) {
     const project = await deps.projects.createDerivingKey(p.companyId, {
       name: body.name,
       key: body.key,
-      goalId: body.goalId ?? null,
-      keyResultId: body.keyResultId ?? null,
+      deliverable: body.deliverable,
+      startDate: body.startDate,
+      targetDate: body.targetDate,
+      goalId: body.goalId,
+      keyResultId: body.keyResultId,
+      parentProjectId: body.parentProjectId,
       // The caller leads what it opened unless it hands the project to somebody else.
       lead: { kind: "agent", id: body.leadAgentId ?? p.agentId },
     });

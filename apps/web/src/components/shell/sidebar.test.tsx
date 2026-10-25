@@ -5,6 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
+import { FOLDED_ITEMS, NAV_ITEMS } from "@/components/nav-items";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -25,7 +26,29 @@ describe("Sidebar", () => {
     window.localStorage.clear();
   });
 
-  it("is the company's home: its name at the top, eleven entries in three groups, the viewer at the bottom", async () => {
+  /**
+   * P10c R34, R35. The Boss's objectives were in the folded group with cases and pipelines, where nobody looks —
+   * and the whole product is organised around them, so the one page that answers "how will we achieve this" was
+   * the one page with no way in. It goes first in the work group, and it is called what the Boss calls it.
+   */
+  it("puts Objectives first in the work group, at the route it already had", async () => {
+    mockFetch(routes());
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(within(nav).getByRole("link", { name: "Objectives" })).toHaveAttribute("href", "/c/acme/goals");
+    // The label is the Boss's word, so "Goals" must be gone from the rail entirely, not merely moved.
+    expect(within(nav).queryByRole("link", { name: "Goals" })).toBeNull();
+    const work = NAV_ITEMS.filter((item) => item.group === "work").map((item) => item.id);
+    expect(work[0]).toBe("goals");
+    expect(FOLDED_ITEMS.map((item) => item.id)).not.toContain("goals");
+  });
+
+  it("is the company's home: its name at the top, twelve entries in three groups, the viewer at the bottom", async () => {
     mockFetch(routes());
     globalThis.__hosTestPathname = "/c/acme/agents/019a";
     renderWithProviders(
@@ -42,6 +65,7 @@ describe("Sidebar", () => {
       "/c/acme",
       "/c/acme/overview",
       "/c/acme/inbox",
+      "/c/acme/goals",
       "/c/acme/tasks",
       "/c/acme/projects",
       "/c/acme/routines",
@@ -60,7 +84,7 @@ describe("Sidebar", () => {
     // P9 rule 7: the active row is a quiet fill, not the brand gradient.
     expect(within(nav).getByRole("link", { name: "Agents" }).className).not.toContain("gradient");
     // The things that used to be entries are gone from the rail; they live in the palette and inside pages.
-    for (const gone of ["Approvals", "Decisions", "Org chart", "Settings", "Costs", "Goals"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
+    for (const gone of ["Approvals", "Decisions", "Org chart", "Settings", "Costs"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
     expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
   });
 

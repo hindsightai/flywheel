@@ -44,6 +44,11 @@ export const Agent = z
     reportsToAgentId: Id.nullable(),
     /** The agent that hired this one, when an agent did; null for every hire the operator made. */
     hiredByAgentId: Id.nullable(),
+    /**
+     * P10c R20, R24: a temp — hired for one project, and retired when that project is completed or cancelled. Null
+     * for everyone permanent, which is every agent hired before this phase.
+     */
+    hiredForProjectId: Id.nullable(),
     harness: AgentHarness.nullable(),
     /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
     environmentId: z.uuid().nullable(),
@@ -83,6 +88,11 @@ export const AgentHire = z
      * environment, which for every company that exists is the `Local` row created with it.
      */
     environmentId: Id.nullable().optional(),
+    /**
+     * P10c R20: the project this hire is a temp for. Optional with **no default**, so an absent key stays absent
+     * from the parse output and `AgentHire.parse({})` is unchanged; absent or null means the hire is permanent.
+     */
+    hiredForProjectId: Id.nullable().optional(),
   })
   .meta({ id: "AgentHire" });
 export type AgentHire = z.infer<typeof AgentHire>;
@@ -143,7 +153,14 @@ export type AgentMemory = z.infer<typeof AgentMemory>;
 
 /** The agent door's hire (`POST /api/v1/agents/me/hires`): a role, an optional name, why, and the task the hire is for. */
 export const AgentHireByAgent = z
-  .object({ role: AgentRole.default("general"), name: AgentName.optional(), rationale: z.string().trim().max(2000).default(""), taskId: Id.nullable().default(null) })
+  .object({
+    role: AgentRole.default("general"),
+    name: AgentName.optional(),
+    rationale: z.string().trim().max(2000).default(""),
+    taskId: Id.nullable().default(null),
+    /** P10c R20: an agent that needs a pair of hands for one project hires a temp, which goes when the project closes. */
+    hiredForProjectId: Id.nullable().default(null),
+  })
   .meta({ id: "AgentHireByAgent" });
 export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;
 export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;

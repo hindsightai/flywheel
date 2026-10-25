@@ -8,6 +8,11 @@ export type ProjectStatus = z.infer<typeof ProjectStatus>;
 
 const ProjectName = z.string().trim().min(1).max(120);
 const ProjectSummary = z.string().max(20000);
+/**
+ * P10c R11: what the project hands over when it is complete, named as a thing rather than as an activity. Six
+ * hundred characters is a deliverable; anything longer is a brief, and a brief belongs in the summary.
+ */
+const Deliverable = z.string().max(600);
 
 export const Project = z
   .object({
@@ -26,6 +31,12 @@ export const Project = z
     lead: Actor.nullable(),
     startDate: CalendarDate.nullable(),
     targetDate: CalendarDate.nullable(),
+    /** P10c R9, R10: the project this one is part of. One level only — a project that has a parent may not itself be a parent. */
+    parentProjectId: Id.nullable(),
+    /** P10c R11: what this project hands over. Empty on every project that predates P10c, which is how those still read. */
+    deliverable: Deliverable,
+    /** P10c R12: the artifact that satisfies the deliverable, when the deliverable is a document rather than a state of the world. */
+    deliverableArtifactId: Id.nullable(),
     nextTaskNumber: z.number().int().min(1),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -44,6 +55,14 @@ export const ProjectCreate = z
     lead: Actor.nullable().default(null),
     startDate: CalendarDate.nullable().default(null),
     targetDate: CalendarDate.nullable().default(null),
+    /**
+     * P10c R15: the three new fields are optional here and required on the agent door (`AgentProjectCreate`). A
+     * person opens a project and fills it in later — the Boss made five of them that way on the walk — and refusing
+     * them now would be the shape telling him he had used his own product wrong.
+     */
+    parentProjectId: Id.nullable().default(null),
+    deliverable: Deliverable.default(""),
+    deliverableArtifactId: Id.nullable().default(null),
   })
   .meta({ id: "ProjectCreate" });
 export type ProjectCreate = z.infer<typeof ProjectCreate>;
@@ -59,11 +78,42 @@ export const ProjectPatch = z
     lead: Actor.nullable().optional(),
     startDate: CalendarDate.nullable().optional(),
     targetDate: CalendarDate.nullable().optional(),
+    /** P10c: a project opened before this phase can be given a parent, an end and something it hands over. */
+    parentProjectId: Id.nullable().optional(),
+    deliverable: Deliverable.optional(),
+    deliverableArtifactId: Id.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "ProjectPatch" });
 export type ProjectPatch = z.infer<typeof ProjectPatch>;
+
+/**
+ * P10c R13, R14: what an agent must give to open a project.
+ *
+ * The Boss walked into four projects named after metrics, with no dates, no deliverable and twenty-eight tasks
+ * between them. A project an agent opens is a bounded piece of work or it is a folder, so the three fields that
+ * bound it are required here while `ProjectCreate` leaves them to the person who opened the project by hand. The
+ * key is derived from the name when it is not given (`deriveProjectKey`).
+ */
+export const AgentProjectCreate = z
+  .object({
+    name: ProjectName,
+    key: TaskKey.optional(),
+    summary: ProjectSummary.default(""),
+    deliverable: z.string().trim().min(1).max(600),
+    startDate: CalendarDate,
+    targetDate: CalendarDate,
+    goalId: Id.nullable().default(null),
+    keyResultId: Id.nullable().default(null),
+    parentProjectId: Id.nullable().default(null),
+    /** The caller leads what it opened unless it hands the project to somebody else. */
+    leadAgentId: Id.nullable().default(null),
+  })
+  .refine((project) => project.targetDate >= project.startDate, { path: ["targetDate"], message: "A project ends on the day it starts, or after it" })
+  .meta({ id: "AgentProjectCreate" });
+export type AgentProjectCreate = z.infer<typeof AgentProjectCreate>;
+export type AgentProjectCreateInput = z.input<typeof AgentProjectCreate>;
 
 export const ProjectList = z.object({ items: z.array(Project) }).meta({ id: "ProjectList" });
 export type ProjectList = z.infer<typeof ProjectList>;
