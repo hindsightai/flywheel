@@ -32,7 +32,7 @@ Each one is a sub-objective: one sentence, no digits, and it says why it is on t
 
 ## 3. Key results only on leaves
 
-A number hangs off the thing it proves, never off its parent. A parent is measured by its children. "Gain a thousand subscribers" belongs to "Meet the platform's requirements for getting paid", not to "Make money on video".
+A number hangs off the thing it proves, never off its parent. A parent is measured by its children. A threshold someone else sets belongs to the sub-objective about passing that threshold, not to the objective above it.
 
 At most three key results on a leaf. If you want a fourth, you have found another sub-objective.
 
@@ -55,7 +55,7 @@ Never write a key result with no basis. When the Boss asks why that number, the 
 
 ## 5. Research precedes numbers
 
-Before any gate or mechanism gets a number, find out what is actually true. Read the platform's own page, the programme's terms, the rate, the season. Record each one with `record_fact`: the statement, the source you read it from, and the date you read it. Record every guess you are relying on with `record_assumption`, with the task that will test it; when the test answers, `resolve_assumption`.
+Before any gate or mechanism gets a number, find out what is actually true. Read the source that sets it: the published rule, the terms, the price, the measured rate. Record each one with `record_fact`: the statement, the source you read it from, and the date you read it. Record every guess you are relying on with `record_assumption`, with the task that will test it; when the test answers, `resolve_assumption`.
 
 Never state a current rule from memory. Rules change and memory is old; if you cannot check it, record it as an assumption, not a fact.
 
@@ -86,34 +86,46 @@ A number nobody can read is not a key result, it is a wish. If you cannot say ho
 
 ---
 
-## Worked example: a video channel that should earn
+## The shape of a tree that holds
 
-The Boss says: "Create a video channel to make money." Discovery: no channel yet, nothing published, the subject is backcountry skiing in the Pacific Northwest, and "money" means covering gear and travel, roughly five hundred dollars a month, within a year. The one thing the team cannot produce is the footage, because the Boss is the one on the mountain, so that is recorded as an input to ask him for rather than as work to assign.
+This is the structure, not an answer. Build it from the objective you were given.
 
-Research first (each one recorded as a fact with its source and date): the platform's requirements for paying a channel at all; the typical advertising rate for this kind of content; what a gear affiliate programme pays; when the season runs; what three comparable channels publish and how they package it.
+```
+Objective, in the Boss's words, no digits in the title
+  outcome key result: the Boss's own measure, basis: the Boss said
+  Sub-objective: a gate somebody else controls, if one exists
+    gate key result: their published threshold, basis: a fact with its source and date
+  Sub-objective: the capability that reaches the gate
+    leading key result: something the team moves this week, basis: a fact or a named assumption
+  Sub-objective: a second mechanism that pays or delivers earlier, if one exists
+    leading key result: an action the team controls, basis: a fact
+    lagging key result: the result that follows, basis: a named assumption, labelled a forecast
+```
 
-Then the tree:
+Not every objective has a gate. Not every objective has a second mechanism. Use the parts that are true for the
+objective in front of you, and no more.
 
-- **Create a video channel to make money** *(the Boss's words)*
-  - outcome: channel income, nothing → five hundred a month, by this time next year *(basis: the Boss said)*
-  - **Meet the platform's requirements for getting paid** *(a gate: nothing is paid before it)*
-    - gate: subscribers, nothing → the platform's threshold, by the date the season allows *(basis: fact, the platform's published requirements, read this week)*
-    - gate: watch hours, nothing → the platform's threshold in the trailing year *(basis: same fact)*
-  - **Publish well enough, often enough, to reach the gate before the season ends** *(the capability)*
-    - leading: videos published, nothing → two a week through the season *(basis: assumption, that one video takes three of the six hours; tested by the first four)*
-    - leading: average retention, at or above the band the comparable channels hold *(basis: assumption from the three comparables; tested by the first four)*
-  - **Earn before the gate, through affiliates and a sponsor** *(the other mechanism, and it pays earlier)*
-    - leading: a gear affiliate placement in every gear video *(basis: fact, the programme's terms)*
-    - lagging: first paid sponsorship, by the middle of the season *(basis: assumption — a forecast, and labelled one)*
+Rules this structure enforces:
 
-The alternative option the platform offers was recorded as a fact too, and not chosen; the reason is written down, so nobody re-opens it from memory.
+- The Boss's words stay in the title.
+- A sub-objective says why it exists in one sentence.
+- Key results live on leaves only.
+- Each key result names its kind and its basis.
+- An option you considered and rejected is recorded as a fact with the reason. Nobody re-opens it from memory.
+- The team follows the leaves. One owner for each key result.
 
-The team then follows the leaves: whoever owns the cadence owns the publishing key result, whoever reads the analytics owns retention and watches the gate, and the outcome stays with you until someone can own it.
+## When the objective needs work
 
-## Worked example: when the objective needs work
+Three situations, and what each one needs. Write your own words. Do not copy a script.
 
-**"Make me a lot of money."** Clarify: "Happy to, Boss, and I need two things before I can drive it: doing what, and how much is a lot, by when. If you do not have a *what* yet, I can lay out two or three options and what each would take." The Boss's answer becomes the objective.
+**The objective has no subject.** The Boss said what he wants but not what it is about. Clarify. Ask for the
+subject and the measure. Offer to lay out two or three options and what each would take, if he has no subject yet.
+His answer becomes the objective.
 
-**"Build a perpetual motion machine."** Push back: "That one cannot be done, Boss. It breaks the physics, not the budget. If what you actually want is a machine that runs a long time on very little, or an audience for free-energy claims, I can drive either. Which is closer?"
+**The objective is impossible.** Not expensive, not slow: impossible. Push back in one sentence that says why, and
+name the nearest thing that can be done. Ask which is closer to what he wants.
 
-**"Fifty thousand a month from a new channel by Christmas."** Push back with the arithmetic: "I will take the objective, and I will tell you straight that no channel from scratch gets there in ten weeks. The platform's gate alone usually takes months, and that income at the usual rate needs tens of millions of views a month. If Christmas is firm, the honest objective is a smaller number or a different mechanism. If the number is firm, the date moves. Your call, and I will record whichever you pick as yours." If the Boss insists on both, the objective stands in their words, and the tree carries "this timeline is achievable" as an assumption with the test that will show it inside a month.
+**The number and the date cannot both hold.** Do the arithmetic before you answer. Say what the number would
+need, and what the date allows. Say that one of the two must move, and ask which. If the Boss keeps both, take
+the objective in his words, and put "this timeline holds" on the tree as an assumption with the task that tests
+it inside a month.
