@@ -24,9 +24,11 @@ import { TableSkeleton } from "@/components/page-skeleton";
  * box is the primary control and the filters carry counts, so an operator can see that "mail" has forty matches
  * across two sources before deciding which to narrow to.
  */
-export function ConnectorBrowse({ companyId }: { companyId: string }) {
+export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: string; initialQuery?: string }) {
   const t = useTranslations("connectors.browse");
-  const [q, setQ] = useState("");
+  // R47: the search box opens on the account the agent asked for, when a link said which one. It is the initial
+  // value and not a controlled one, because the next thing the operator types must win over the URL.
+  const [q, setQ] = useState(initialQuery);
   const [source, setSource] = useState<ConnectorSource | null>(null);
   const [category, setCategory] = useState<ConnectorCategory | null>(null);
   const filters = useMemo(() => ({ q, source, category }), [q, source, category]);

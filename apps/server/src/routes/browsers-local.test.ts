@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../services/browser-local";
 import type { CdpConnect, CdpEvent } from "../services/cdp";
@@ -131,7 +131,7 @@ beforeEach(async () => {
   chromium.state.holdLaunch = null;
   chromium.state.navigateFails = false;
   companyId = (await createCompany(ctx)).id;
-  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
   connection = ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
   agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Operator" })) as typeof agent;
@@ -174,7 +174,7 @@ describe("the connection", () => {
     const bare = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocalnone" });
     try {
       const co = (await createCompany(bare)).id;
-      const res = await bare.request("POST", `/api/v1/companies/${co}/connectors/hindsightbrowser/connect`, { method: "open" });
+      const res = await bare.request("POST", `/api/v1/companies/${co}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ status: "not_connected" });
       const row = ((await (await bare.request("GET", `/api/v1/companies/${co}/tool-connections`)).json()).items as ToolConnection[]).find((r) => r.applicationKey === "hindsight_browser")!;

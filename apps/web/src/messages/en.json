@@ -3541,16 +3541,19 @@
       }
     },
     "access": {
-      "heading": "Accounts she needs",
+      "heading": "Accounts the team needs",
       "count": "{count, plural, one {# waiting on you} other {# waiting on you}}",
       "requests": "Accounts asked for",
-      "connect": "Connect it",
+      "connect": "Connect an app instead",
       "signIn": "Sign in once",
       "markConnected": "Mark connected",
       "chooseConnection": "Which connection answers it",
       "confirmConnected": "That's the one",
       "cancel": "Never mind",
-      "noConnections": "Nothing is connected yet. Connect the account first, then come back and say which one it is."
+      "noConnections": "Nothing is connected yet. Connect the account first, then come back and say which one it is.",
+      "setUpBrowser": "Set up the browser",
+      "settingUpBrowser": "Setting up…",
+      "signInHint": "You sign in once in a browser here. The team reuses that session. Your password never reaches an agent."
     },
     "team": {
       "heading": "Team proposal",

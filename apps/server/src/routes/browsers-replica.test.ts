@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { browserSessions, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, RelayFetch } from "../services/browser-launcher";
 import { createLocalBrowserHost } from "../services/browser-local";
 import type { CdpConnect, CdpEvent } from "../services/cdp";
@@ -183,7 +183,7 @@ beforeEach(async () => {
   launches.killed = 0;
   launches.desktop = false;
   companyId = (await createCompany(one)).id;
-  const res = await one.request("POST", `/api/v1/companies/${companyId}/connectors/hindsightbrowser/connect`, { method: "open" });
+  const res = await one.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
   connection = ((await (await one.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
   const agent = (await hireAgent(one, companyId, { role: "engineer", name: "Operator" })) as { id: string; apiKey: { token: string } };

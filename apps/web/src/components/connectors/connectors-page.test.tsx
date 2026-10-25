@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { api, company, ids, toolConnection } from "@/test/fixtures";
 import { expectOneGradientButton } from "@/test/helpers";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
@@ -7,6 +7,13 @@ import { ConnectorsPage } from "./connectors-page";
 
 const co = company();
 const connections = (items: unknown[]): MockRoute[] => [{ path: api(`/companies/${ids.company}/tool-connections`), body: { items } }];
+
+/** Browse reads the catalogue, the aggregators and the sweep state; this page test only cares what `q` reaches. */
+const browse = (): MockRoute[] => [
+  { path: /\/connectors\?/u, body: { items: [], total: 0, nextCursor: null, sourceCounts: {}, categoryCounts: {} } },
+  { path: api(`/companies/${ids.company}/aggregators`), body: { items: [] } },
+  { path: /\/connectors\/apps\/sync/u, body: null },
+];
 const open = () => renderWithProviders(<ConnectorsPage />, { company: co });
 
 describe("the Connectors page", () => {
@@ -37,6 +44,15 @@ describe("the Connectors page", () => {
     open();
     expect(await screen.findByText("No tools are connected yet.")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Connect a tool" })).toHaveLength(1);
+  });
+
+  it("opens browse filtered to the account the access card asked about", async () => {
+    // R47: the access card links here with the account in `q`, so browse must not open on fifteen hundred entries.
+    globalThis.__hosTestSearch = "section=browse&q=YouTube Studio";
+    const calls = mockFetch([...connections([]), ...browse()]);
+    open();
+    expect(await screen.findByRole("textbox", { name: "Search connectors" })).toHaveValue("YouTube Studio");
+    await waitFor(() => expect(calls.some((call) => call.url.includes("q=YouTube+Studio"))).toBe(true));
   });
 
   it("exactly one gradient button on the page, and it is Connect a tool", async () => {

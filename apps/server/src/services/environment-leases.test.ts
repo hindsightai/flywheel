@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { browserSessions, environmentLeases, toolConnections } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES, type ToolConnection } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, NEEDS_YOU_CODES, type ToolConnection } from "@hindsight-os/shared";
 import { createLogger } from "../log";
 import { planRetry } from "../runtime/retries";
 import { createLocalBrowserHost } from "../services/browser-local";
@@ -190,7 +190,7 @@ describe("a browser session is a lease", () => {
   /** An agent in the sandbox with a self-hosted browser connection and a task to drive it on. */
   const aBrowsingAgent = async () => {
     const { company, env, agent } = await inTheSandbox();
-    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/connectors/hindsightbrowser/connect`, { method: "open" });
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
     if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
     const listed = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
     const [connection] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, listed.id));

@@ -2,14 +2,16 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { AccessRequest } from "@hindsight-os/shared";
+import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type AccessRequest } from "@hindsight-os/shared";
 import { Badge, Button, Card, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useAccessRequests, useMarkAccessRequestConnected } from "@/lib/api/access-requests";
+import { useConnectConnector } from "@/lib/api/connectors";
+import { useErrorToast } from "@/lib/api/errors";
 import { useToolConnections } from "@/lib/api/tool-access";
 
 export interface AccessCardProps {
-  /** The accounts she is waiting on — pending only, as the Chief's one read carries them. */
+  /** The accounts the team is waiting on: pending only, as the Chief's one read carries them. */
   requests: readonly AccessRequest[];
   companyId: string;
   /** The company slug: both doors are pages of this company's Connectors. */
@@ -17,14 +19,17 @@ export interface AccessCardProps {
 }
 
 /**
- * P10b D7: the accounts the work needs, asked for in the conversation and answered through the two doors the
- * product already has.
+ * P10b D7, R45 to R48: the accounts the work needs, asked for in the conversation.
  *
- * She never asks for a credential here, and this card cannot carry one. "Connect it" goes to the connector
- * catalogue; "Sign in once" goes to the company's browser connection, where a saved login the team's browsers
- * reuse is added — and it is shown only when the company has a browser connection, because a door to nowhere is
- * worse than no door. Once the account exists the operator says which connection answered the ask, which is what
- * lets a key result measured on that platform stop reading as *unmeasured*.
+ * The browser leads. An agent reaches an account the same way a person does, so the first action signs in once,
+ * in the company's browser, and the team reuses that session. No credential passes through this card.
+ *
+ * A company with no browser connection gets the action that creates one (R46), because the sign-in page cannot
+ * exist before the browser does. The connector catalogue stays as the second way in, and its link carries the
+ * account text as the browse filter (R48), so it opens on the matches instead of on fifteen hundred entries.
+ *
+ * Once the account exists the Boss says which connection answered the ask, which is what lets a key result
+ * measured on that platform stop reading as *unmeasured*.
  */
 export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
   const t = useTranslations("chief.access");
@@ -37,6 +42,9 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
       <SectionLabel id="access-card" action={<Badge variant="warning">{t("count", { count: requests.length })}</Badge>}>
         {t("heading")}
       </SectionLabel>
+      {/* How this works, said once: the Boss signs in, the team reuses the session, nobody hands over a password. */}
+      <p className="text-[13px] leading-[19px] text-muted-foreground">{t("signInHint")}</p>
+      {browserConnectionId === null ? <SetUpBrowser companyId={companyId} slug={slug} /> : null}
       <ul aria-label={t("requests")} className="flex flex-col divide-y divide-border/40">
         {requests.map((request) => (
           <li key={request.id} data-testid="access-request" className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
@@ -46,14 +54,14 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
               <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" asChild>
-                <Link href={`/c/${slug}/connectors?section=browse`}>{t("connect")}</Link>
-              </Button>
-              {browserConnectionId ? (
-                <Button variant="outline" size="sm" asChild>
+              {browserConnectionId === null ? null : (
+                <Button size="sm" asChild>
                   <Link href={`/c/${slug}/connectors/${browserConnectionId}`}>{t("signIn")}</Link>
                 </Button>
-              ) : null}
+              )}
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(request.account)}`}>{t("connect")}</Link>
+              </Button>
               {choosing === request.id ? null : (
                 <Button variant="ghost" size="sm" onClick={() => setChoosing(request.id)}>
                   {t("markConnected")}
@@ -65,6 +73,49 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
         ))}
       </ul>
     </Card>
+  );
+}
+
+/**
+ * R46: the company has no browser, so the first thing the card offers is one.
+ *
+ * The connect call answers with a status and not an id, so this reads the asks again to learn which connection the
+ * new browser is, then opens its page — the page where a saved login is added. A refetch that answers with no
+ * browser leaves the Boss on the card with the button still there, which is the honest outcome of a failed write.
+ */
+function SetUpBrowser({ companyId, slug }: { companyId: string; slug: string }) {
+  const t = useTranslations("chief.access");
+  const router = useRouter();
+  const view = useAccessRequests(companyId);
+  const connect = useConnectConnector(companyId);
+  const toastError = useErrorToast();
+  const [working, setWorking] = useState(false);
+
+  const setUp = () => {
+    setWorking(true);
+    connect.mutate(
+      { identity: LOCAL_BROWSER_IDENTITY, method: LOCAL_BROWSER_METHOD, values: {} },
+      {
+        onSuccess: async () => {
+          const next = await view.refetch();
+          const id = next.data?.browserConnectionId ?? null;
+          if (id) router.push(`/c/${slug}/connectors/${id}`);
+          setWorking(false);
+        },
+        onError: (error) => {
+          toastError(error);
+          setWorking(false);
+        },
+      },
+    );
+  };
+
+  return (
+    <div>
+      <Button size="sm" data-testid="access-set-up-browser" disabled={working} onClick={setUp}>
+        {working ? t("settingUpBrowser") : t("setUpBrowser")}
+      </Button>
+    </div>
   );
 }
 

@@ -35,6 +35,8 @@ export function ConnectorsPage() {
   const search = useSearchParams();
   const requested = search?.get("section") ?? null;
   const section: Section = SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
+  // R47: a link from the access card carries the account text, and browse opens filtered to it.
+  const query = search?.get("q") ?? "";
   const connections = useToolConnections(company.id);
   // While an operator is away signing in, this page is the only thing that will notice they came back.
   const [signingIn, setSigningIn] = useState(false);
@@ -86,7 +88,8 @@ export function ConnectorsPage() {
               )}
             </>
           ) : null}
-          {section === "browse" ? <ConnectorBrowse companyId={company.id} /> : null}
+          {/* Keyed on the query: this page stays mounted across a client navigation, and a new `q` must reach the box. */}
+          {section === "browse" ? <ConnectorBrowse key={query} companyId={company.id} initialQuery={query} /> : null}
           {/* Channels answer the other half of this page's question: where the agents can be reached. */}
           {section === "channels" ? <ChatChannels companyId={company.id} /> : null}
           {section === "assistants" ? <AssistantConnections companyId={company.id} /> : null}
