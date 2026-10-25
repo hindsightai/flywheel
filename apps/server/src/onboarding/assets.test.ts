@@ -25,20 +25,22 @@ describe("onboarding assets", () => {
   });
 
   /**
-   * Three short lines, and none of them lists the starter objectives: the page shows those as buttons, so naming
-   * them in the text makes the Boss read the same thing twice. The second line used to say she was excited.
+   * The greeting explains the process: an objective, then key results, then more objectives later. That text is
+   * the Boss's own and it stays. It used to arrive as one paragraph of about 400 characters, which is too long to
+   * read in a chat, and it named the two starter objectives that the page already shows as buttons.
    */
-  it("returns the Chief's greeting as three short paragraphs that do not repeat the buttons", () => {
+  it("explains the process in four short messages and does not repeat the buttons", () => {
     const paragraphs = renderChiefGreeting();
-    expect(paragraphs).toHaveLength(3);
+    expect(paragraphs).toHaveLength(4);
     expect(paragraphs[0]).toBe("Hi, Boss. I'm your chief of staff. You can call me Chief.");
-    expect(paragraphs[1]).toBe("Tell me an objective. I will do the work to reach it.");
-    expect(paragraphs[2]).toBe("Pick one below, or type your own. You can add more objectives later.");
+    expect(paragraphs[1]).toContain("It is my job to accomplish it for you.");
+    expect(paragraphs[2]).toContain("key results");
+    expect(paragraphs[3]).toContain("You can define more objectives later.");
     for (const p of paragraphs) {
       expect(p).not.toContain("\n");
       expect(p).not.toContain("Use LinkedIn");
       expect(p).not.toContain("YouTube");
-      expect(p.length).toBeLessThan(120);
+      expect(p.length).toBeLessThan(160);
     }
   });
 });

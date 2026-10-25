@@ -52,13 +52,13 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ id: body.conversationTaskId, title: "Chief of Staff", status: "in_review", projectId: null, goalId: null, assignee: { kind: "agent", id: body.chief.id } });
 
-    // Her greeting, three paragraphs as three comments, in order, and the thread's `created` row beside them.
+    // Her greeting, four paragraphs as four comments, in order, and the thread's `created` row beside them.
     const { items: threadItems } = await thread(body.conversationTaskId);
     const comments = threadItems.filter((i) => i.type === "comment");
-    expect(comments).toHaveLength(3);
+    expect(comments).toHaveLength(4);
     expect(comments[0]?.comment?.body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
     // The starters are buttons on the page, so the greeting does not name them as well.
-    expect(comments[2]?.comment?.body).toContain("Pick one below");
+    expect(comments[3]?.comment?.body).toContain("Pick one below");
     for (const c of comments) expect(c.comment?.author).toEqual({ kind: "agent", id: body.chief.id });
     expect(threadItems.filter((i) => i.type === "activity").map((i) => i.activity?.kind)).toEqual(["created"]);
 
@@ -97,7 +97,7 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(second.ceo).toBeUndefined();
     expect(await items("/agents")).toHaveLength(1);
     expect(await items("/tasks")).toHaveLength(1);
-    expect((await thread(first.conversationTaskId)).items.filter((i) => i.type === "comment")).toHaveLength(3);
+    expect((await thread(first.conversationTaskId)).items.filter((i) => i.type === "comment")).toHaveLength(4);
   });
 
   it("two Finish clicks at once onboard the company once", async () => {
