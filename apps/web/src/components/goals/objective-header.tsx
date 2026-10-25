@@ -1,8 +1,24 @@
 "use client";
 
+import { Ban, CircleCheck, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ProjectStatus } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { toast } from "sonner";
+import { ProjectStatus, type GoalStatus } from "@hindsight-os/shared";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  Badge,
+  Button,
+  buttonVariants,
+} from "@hindsight-os/ui";
+import { usePatchGoal } from "@/lib/api/goals";
 import type { ObjectiveStructure } from "@/lib/api/structure";
 import { formatDate } from "@/lib/format";
 import { GoalStatusBadge } from "@/components/goal-status-badge";
@@ -27,9 +43,14 @@ function Count({ id, label, value, sub }: { id: string; label: string; value: nu
  * dash, and a goal the Chief never decided on shows no decision badge — the badge is her claim, and a default
  * would be putting words in her mouth.
  */
-export function ObjectiveHeader({ structure }: { structure: ObjectiveStructure }) {
+export function ObjectiveHeader({ companyId, structure }: { companyId: string; structure: ObjectiveStructure }) {
   const t = useTranslations("goals.objective");
+  const tp = useTranslations("goals.page");
+  const tg = useTranslations("goals.status");
   const { objective, decision, counts } = structure;
+  const patch = usePatchGoal(companyId, objective.id);
+  const setStatus = (status: GoalStatus) => patch.mutate({ status }, { onSuccess: () => toast.success(tp("statusChanged", { status: tg(status) })) });
+  const busy = patch.isPending;
   const guesses = counts.keyResults - counts.keyResultsOnFindings;
   const projects = ProjectStatus.options.reduce((sum, status) => sum + counts.projectsByStatus[status], 0);
   const projectSplit = ProjectStatus.options.filter((status) => counts.projectsByStatus[status] > 0).map((status) => t(`projectStatus.${status}`, { count: counts.projectsByStatus[status] }));
@@ -49,6 +70,45 @@ export function ObjectiveHeader({ structure }: { structure: ObjectiveStructure }
             {t("horizon", { date: formatDate(objective.targetDate) })}
           </Badge>
         ) : null}
+        <div className="flex-1" />
+        {/*
+          The objective's own state is the Boss's to set, so the controls live with it. The page that this one
+          replaced carried them; rebuilding the page without them left him able to read an objective and unable
+          to say it was finished.
+        */}
+        {objective.status === "active" ? (
+          <>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStatus("achieved")}>
+              <CircleCheck />
+              {tp("achieve")}
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm" disabled={busy}>
+                  <Ban />
+                  {tp("abandon")}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{tp("abandonHeading", { title: objective.title })}</AlertDialogTitle>
+                  <AlertDialogDescription>{tp("abandonDescription")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{tp("cancel")}</AlertDialogCancel>
+                  <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => setStatus("abandoned")}>
+                    {tp("confirmAbandon")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </>
+        ) : (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setStatus("active")}>
+            <RotateCcw />
+            {tp("reactivate")}
+          </Button>
+        )}
       </div>
       <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{objective.title}</h1>
       {decision?.note ? (

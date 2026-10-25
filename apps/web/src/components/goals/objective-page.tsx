@@ -74,7 +74,7 @@ function ObjectivePageContent({ structure, companyId, slug }: { structure: Objec
   return (
     <PageContainer>
       <PageHeader title={tn("goals")} titleHref={`/c/${slug}/goals`} crumbs={[{ label: structure.objective.title }]} />
-      <ObjectiveHeader structure={structure} />
+      <ObjectiveHeader companyId={companyId} structure={structure} />
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-8">

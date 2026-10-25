@@ -1,9 +1,9 @@
 import { screen, within } from "@testing-library/react";
-import { goalDetail, objectiveStructure } from "@/test/fixtures";
+import { goalDetail, ids, objectiveStructure } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { ObjectiveHeader } from "./objective-header";
 
-const renderHeader = (overrides: Parameters<typeof objectiveStructure>[0] = {}) => renderWithProviders(<ObjectiveHeader structure={objectiveStructure(overrides)} />);
+const renderHeader = (overrides: Parameters<typeof objectiveStructure>[0] = {}) => renderWithProviders(<ObjectiveHeader companyId={ids.company} structure={objectiveStructure(overrides)} />);
 
 describe("ObjectiveHeader", () => {
   /**
@@ -53,5 +53,24 @@ describe("ObjectiveHeader", () => {
     renderHeader({ decision: { decision: "as_is", note: "" } });
     expect(screen.getByTestId("objective-decision")).toHaveTextContent("As you said it");
     expect(screen.queryByTestId("objective-decision-note")).toBeNull();
+  });
+});
+
+/**
+ * The page this one replaced carried these controls. Rebuilding it without them left the Boss able to read an
+ * objective and unable to say it was finished, which is his call and nobody else's.
+ */
+describe("the objective's own state", () => {
+  it("offers Mark achieved and Abandon while the objective is active", () => {
+    renderHeader();
+    expect(screen.getByRole("button", { name: "Mark achieved" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abandon goal" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reactivate" })).not.toBeInTheDocument();
+  });
+
+  it("offers Reactivate once it is not active, and nothing that would end it twice", () => {
+    renderHeader({ objective: goalDetail({ status: "achieved" }) });
+    expect(screen.getByRole("button", { name: "Reactivate" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark achieved" })).not.toBeInTheDocument();
   });
 });
