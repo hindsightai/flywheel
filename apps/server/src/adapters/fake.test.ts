@@ -13,7 +13,7 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 describe("fake adapter", () => {
-  it("echoes the prompt as a comment through the agent API and reports usage", async () => {
+  it("comments through the agent API naming the task it was woken for, and reports usage", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });
     const task = await createTask(ctx, companyId, { title: "Write the hook", assignee: { kind: "agent", id: agent.id }, status: "todo" });
     await ctx.runtime.tick();
@@ -23,7 +23,12 @@ describe("fake adapter", () => {
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
     const comment = thread.items.find((i: { type: string }) => i.type === "comment").comment;
     expect(comment.author).toEqual({ kind: "agent", id: agent.id });
-    expect(comment.body).toContain("Write the hook");
+    // The identifier proves it was woken for this task. The body deliberately carries no part of the prompt: the
+    // Chief's conversation is a task too, and echoing the prompt there wrote her system instructions into the
+    // thread the Boss reads, under her name.
+    expect(comment.body).toContain(task.identifier);
+    expect(comment.body).not.toContain("Write the hook");
+    expect(comment.body).not.toContain("How to work");
     expect(ctx.fakeAdapter.calls[0]?.env.HOS_RUN_ID).toBe(runs.items[0].id);
   });
   it("can fail with a chosen code", async () => {

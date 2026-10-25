@@ -128,7 +128,11 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Scripted run finished.", sessionId: null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { scripted: b.script.length, resumeAttempted } };
       }
       if (ctx.task && !b.noComment) {
-        const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received:\n\n${ctx.prompt.slice(0, 500)}` }) });
+        // The comment says the agent was woken and on what, and nothing else. It used to echo the first 500
+        // characters of the prompt, which is fine on an ordinary task and wrong on the Chief's conversation: that
+        // task *is* the Boss's chat, so a fake run dumped her system instructions into the thread he reads, under
+        // her name, looking like something she had said to him. The prompt belongs in the run's log, where it is.
+        const res = await fetchImpl(`${ctx.env.HOS_API_URL}/api/v1/companies/${ctx.companyId}/tasks/${ctx.task.id}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `Fake agent received ${ctx.task.identifier} (${ctx.prompt.length} characters of prompt).` }) });
         if (!res.ok) return failed("adapter_failed", `comment failed: HTTP ${res.status}`);
         await ctx.onEvent("tool_use", { tool: "add_comment", status: res.status });
       }
