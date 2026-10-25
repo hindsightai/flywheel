@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
 import { findActiveAgentByRole, listAgentsHiredForProject } from "../repos/agents";
+import { artifactExists } from "../repos/artifacts";
 import { findKeyResult } from "../repos/key-results";
 import * as repo from "../repos/projects";
 import { listOpenTasksForAgent } from "../repos/tasks";
@@ -129,6 +130,18 @@ export function createProjectService(deps: ProjectServiceDeps) {
    * that the id exists. R10: two levels is a hierarchy the Boss can read on one page; three is a filing cabinet,
    * which is the thing this phase is undoing. So a project that already has a parent cannot be given children.
    */
+  /**
+   * P10c R12: the artifact that satisfies the deliverable has to be this company's own.
+   *
+   * Checked here rather than left to the foreign key, because the key answers a stranger's id with a Postgres error
+   * and the caller deserves the field name.
+   */
+  async function requireDeliverableArtifact(tx: Executor, companyId: string, artifactId: string): Promise<void> {
+    if (!(await artifactExists(tx, companyId, artifactId))) {
+      throw new NotFoundError("Artifact not found in this company", { field: "deliverableArtifactId", artifactId });
+    }
+  }
+
   async function requireParentProject(tx: Executor, companyId: string, parentProjectId: string): Promise<repo.ProjectRow> {
     const parent = await repo.findProject(tx, companyId, parentProjectId);
     if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
@@ -181,6 +194,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, companyId, input.lead, "lead");
     if (input.parentProjectId) await requireParentProject(tx, companyId, input.parentProjectId);
+    if (input.deliverableArtifactId) await requireDeliverableArtifact(tx, companyId, input.deliverableArtifactId);
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     // P10b D11: the number this project exists to move. It must be the company's own, and when a goal is named too
     // the two must agree — a project on one objective moving another objective's number is a mistake, not a shape.
@@ -289,7 +303,10 @@ export function createProjectService(deps: ProjectServiceDeps) {
           changes.goalId = patch.goalId;
         }
         if (patch.deliverable !== undefined) changes.deliverable = patch.deliverable;
-        if (patch.deliverableArtifactId !== undefined) changes.deliverableArtifactId = patch.deliverableArtifactId;
+        if (patch.deliverableArtifactId !== undefined) {
+          if (patch.deliverableArtifactId !== null) await requireDeliverableArtifact(tx, companyId, patch.deliverableArtifactId);
+          changes.deliverableArtifactId = patch.deliverableArtifactId;
+        }
         if (patch.parentProjectId !== undefined) {
           if (patch.parentProjectId !== null) {
             // A project inside itself is a cycle of one, and the same page would draw it forever.

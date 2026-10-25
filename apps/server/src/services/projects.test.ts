@@ -122,6 +122,26 @@ describe("a project with a parent and a deliverable", () => {
     });
   });
 
+  /**
+   * R12: the artifact that satisfies the deliverable. A project whose deliverable is a document is finished when
+   * that document exists, so the row points at it — and at this company's own, or the link is not made at all. The
+   * foreign key would otherwise answer a stranger's id with a database error instead of a sentence.
+   */
+  it("points at the artifact that satisfies the deliverable, and refuses one that is not this company's", async () => {
+    const company = await aCompany();
+    const theirs = await aCompany({ name: "Northwind", slug: "northwind" });
+    const artifact = await ctx.services.artifacts.create(company.id, { kind: "text", title: "The ranked topic list", body: "Ten topics, ranked", assetId: null, documentId: null, taskId: null }, { runId: null, agentId: null });
+    const elsewhere = await ctx.services.artifacts.create(theirs.id, { kind: "text", title: "Theirs", body: "Not ours", assetId: null, documentId: null, taskId: null }, { runId: null, agentId: null });
+
+    const project = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "TOP", name: "Rank the topics", deliverable: "The ranked topic list", deliverableArtifactId: artifact.id }));
+    expect(project.deliverableArtifactId).toBe(artifact.id);
+    expect((await ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: null })).deliverableArtifactId).toBeNull();
+    expect((await ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: artifact.id })).deliverableArtifactId).toBe(artifact.id);
+
+    await expect(ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: elsewhere.id })).rejects.toMatchObject({ status: 404 });
+    await expect(ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "NOPE", name: "Stray", deliverableArtifactId: UNKNOWN_ID }))).rejects.toMatchObject({ status: 404 });
+  });
+
   /** R15: the five dateless projects that predate this phase stay readable rather than being refused. */
   it("still opens a project with a key and a name alone", async () => {
     const company = await aCompany();
