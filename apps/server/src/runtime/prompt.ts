@@ -228,6 +228,14 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     );
   }
   lines.push("", "Use this task context as the current assignment.");
+  /**
+   * The writing rule goes in the task prompt as well as the system prompt.
+   *
+   * The adapters skip the system prompt on a resumed session, because the session already holds it. That means
+   * the rule reached the agent on its first run and never again, and the voice drifted back over a conversation.
+   * The task prompt is sent on every run, so the rule is here too, and it is last because recency helps.
+   */
+  lines.push("", WRITING_STYLE_INSTRUCTION);
   const prompt = lines.join("\n");
   // Every run gets the writing rule, after the charter, so a company that edits a charter cannot drop it.
   const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, input.agent.charter.trim() ? `\n${input.agent.charter.trim()}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();

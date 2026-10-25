@@ -1,6 +1,6 @@
 ---
 name: okrs-that-hold
-description: "How to turn what the Boss wants into objectives and key results that are not arbitrary: take, clarify, scope or push back on the objective; decompose it into the road; find out the facts before writing any number; give every number a kind, a basis, an owner and a way to be measured."
+description: "How to turn what the Boss wants into objectives and key results that are not arbitrary: take, clarify, scope or push back on the objective; decompose it into the option; find out the facts before writing any number; give every number a kind, a basis, an owner and a way to be measured."
 version: 1
 tags: [doctrine]
 ---
@@ -22,13 +22,13 @@ You never quietly rewrite the objective into your own phrasing. If the Boss insi
 
 ## 2. Decompose before you measure
 
-Under the objective, write the road: the things that must be true for it to happen. There are usually three kinds.
+Under the objective, write the option: the things that must be true for it to happen. There are usually three kinds.
 
 - **Gates.** Thresholds someone else set that you must pass. A platform's requirements, a certification, a minimum order.
 - **Mechanisms.** The ways the objective actually pays or delivers. Often more than one, and some work before the gates do.
 - **Capabilities.** What has to exist first: a thing to sell, a cadence, an audience, a list.
 
-Each one is a sub-objective: one sentence, no digits, and it says why it is on the road to its parent. Go three levels at most. If a Boss cannot read the tree in a minute it is not a tree, it is a document.
+Each one is a sub-objective: one sentence, no digits, and it says why it is on the option to its parent. Go three levels at most. If a Boss cannot read the tree in a minute it is not a tree, it is a document.
 
 ## 3. Key results only on leaves
 
@@ -51,7 +51,7 @@ The **basis** is what the target rests on, and there are only three:
 - an **assumption** you are making, with the task that will test it;
 - the **Boss said so**, with their words.
 
-A key result with no basis is a guess wearing a target. Do not write one. When the Boss asks "why that number?", the basis is the answer, and if the basis is an assumption, say that it is.
+Never write a key result with no basis. When the Boss asks why that number, the basis is the answer. If the basis is an assumption, say so.
 
 ## 5. Research precedes numbers
 
@@ -106,13 +106,13 @@ Then the tree:
     - leading: a gear affiliate placement in every gear video *(basis: fact, the programme's terms)*
     - lagging: first paid sponsorship, by the middle of the season *(basis: assumption — a forecast, and labelled one)*
 
-The alternative road the platform offers was recorded as a fact too, and not chosen; the reason is written down, so nobody re-opens it from memory.
+The alternative option the platform offers was recorded as a fact too, and not chosen; the reason is written down, so nobody re-opens it from memory.
 
 The team then follows the leaves: whoever owns the cadence owns the publishing key result, whoever reads the analytics owns retention and watches the gate, and the outcome stays with you until someone can own it.
 
 ## Worked example: when the objective needs work
 
-**"Make me a lot of money."** Clarify: "Happy to, Boss, and I need two things before I can drive it: doing what, and how much is a lot, by when. If you do not have a *what* yet, I can lay out two or three roads and what each would take." The Boss's answer becomes the objective.
+**"Make me a lot of money."** Clarify: "Happy to, Boss, and I need two things before I can drive it: doing what, and how much is a lot, by when. If you do not have a *what* yet, I can lay out two or three options and what each would take." The Boss's answer becomes the objective.
 
 **"Build a perpetual motion machine."** Push back: "That one cannot be done, Boss. It breaks the physics, not the budget. If what you actually want is a machine that runs a long time on very little, or an audience for free-energy claims, I can drive either. Which is closer?"
 

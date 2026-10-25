@@ -188,3 +188,13 @@ describe("the writing rule", () => {
     expect(systemPrompt).toContain("Simplified Technical English");
   });
 });
+
+/**
+ * The adapters skip the system prompt on a resumed session. The rule therefore has to be in the task prompt,
+ * which is sent on every run, or the agent only hears it once and drifts back to its own voice.
+ */
+it("puts the writing rule in the task prompt as well, because a resumed session gets no system prompt", () => {
+  const { prompt } = buildRunPrompt(base);
+  expect(prompt).toContain("Simplified Technical English");
+  expect(prompt.trimEnd().endsWith("Do not apologise unless you caused the problem.")).toBe(true);
+});
