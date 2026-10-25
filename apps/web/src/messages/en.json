@@ -3531,14 +3531,6 @@
         "go": "Go"
       },
       "agreedObjective": "Agreed objective"
-    },
-    "paused": {
-      "title": "{name} is paused.",
-      "manual": "She will not read anything you send until she is woken.",
-      "budget": "The budget ran out, so she stopped. She will not read anything you send until she is woken.",
-      "supervisor": "The supervisor stopped her. She will not read anything you send until she is woken.",
-      "wake": "Wake her",
-      "waking": "Waking…"
     }
   }
 }

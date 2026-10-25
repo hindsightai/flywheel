@@ -10,7 +10,6 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import styles from "./chief-home.module.css";
 import { Composer } from "./composer";
-import { PausedNotice } from "./paused-notice";
 import { ChiefFigure } from "./game/chief-figure";
 import type { Mood } from "./game/portrait";
 import { LiveReply } from "./live-reply";
@@ -91,9 +90,6 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
   const [startersDismissed, setStartersDismissed] = useState(false);
   const chiefName = state.chief.name;
   const live = state.liveRunId !== null;
-  // A paused Chief never hears a comment: the wake is refused and the message sits in the thread looking sent.
-  // Say so before he types, and stop the box rather than take words nobody will read.
-  const paused = state.chief.status === "paused";
   // A line of hers that lands while, or just after, her run streamed in the log was already heard: it is not spoken again.
   const liveSeenAt = useRef(0);
   if (live) liveSeenAt.current = Date.now();
@@ -137,8 +133,12 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
       ) : (
         <CardSkeleton className="h-40" />
       )}
-      {paused ? <PausedNotice companyId={companyId} chief={state.chief} /> : null}
-      <Composer ref={composerRef} chiefName={chiefName} disabled={live || paused} send={sendToChief} />
+      {/*
+        Nothing here says "she is paused", and the box is never taken away. A chief of staff who has to be woken up
+        is not one: the server puts her back on duty when the Boss speaks to her, so the only state this composer
+        has is whether she is mid-reply.
+      */}
+      <Composer ref={composerRef} chiefName={chiefName} disabled={live} send={sendToChief} />
       {showStarters ? <Starters onPick={pick} onSomethingElse={somethingElse} /> : null}
     </div>
   );

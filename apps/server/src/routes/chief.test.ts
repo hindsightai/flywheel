@@ -79,6 +79,36 @@ describe("POST /companies/{id}/chief/messages", () => {
     expect(await stageOf(company.id)).toBe("objective");
   });
 
+  /**
+   * A chief of staff who has to be woken up is not one. The Boss hit this three times in one evening: he typed,
+   * the comment landed, the `commented` wake was refused because she was paused, and nothing anywhere said so.
+   */
+  it("puts a Chief the operator paused back on duty, because the Boss speaking to her is the instruction", async () => {
+    const { company, chief } = await aChiefCompany(ctx);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${chief.id}/pause`, {})).status).toBe(200);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${chief.id}`)).json())).toMatchObject({ status: "paused", pauseReason: "manual" });
+
+    expect((await message(company.id, { body: "Catch me up on what is blocked." })).status).toBe(201);
+
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${chief.id}`)).json()) as { status: string; pauseReason: string | null };
+    expect(after).toMatchObject({ status: "active", pauseReason: null });
+    // And the wake his words enqueued is hers to take, rather than one admission will refuse.
+    expect((await wakesFor(ctx, company.id, chief.id)).filter((w) => w.reason === "commented")).toHaveLength(1);
+  });
+
+  /**
+   * The judgement in the rule: a hand that paused her is a hand that can change its mind, and a sentence does not
+   * undo a spend limit. A budget hard stop stays exactly where it is.
+   */
+  it("leaves a budget hard stop alone: a sentence does not undo a spend limit", async () => {
+    const { company, chief } = await aChiefCompany(ctx);
+    await ctx.services.agents.pause(company.id, chief.id, "budget");
+
+    expect((await message(company.id, { body: "What happened?" })).status).toBe(201);
+
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${chief.id}`)).json())).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
   it("rejects an empty message, and a company without a Chief is 404", async () => {
     const { company } = await aChiefCompany(ctx);
     expect((await message(company.id, { body: "   " })).status).toBe(400);

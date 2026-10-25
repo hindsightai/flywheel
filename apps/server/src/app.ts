@@ -364,7 +364,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // decision and a `why` are carried in a goal's description.
   const okrTree = createOkrTreeService({ db: deps.db, goals, keyResults, orientation, evidence });
   const projects = createProjectService({ db: deps.db, log: deps.log });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation, chiefDuty: agents });
   tasksRef.current = tasks;
   // P10b D11: the approval also opens each hire's first project and task, so the projects and the tasks are both
   // built above this line — no holder needed, only the order.
