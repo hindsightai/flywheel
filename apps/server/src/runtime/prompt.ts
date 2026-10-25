@@ -1,4 +1,4 @@
-import type { InteractionKind, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import { WRITING_STYLE_INSTRUCTION, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { orientationBrief } from "../onboarding/orientation-brief";
 import type { OrientationPrompt } from "../services/orientation";
 
@@ -229,6 +229,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   lines.push("", "Use this task context as the current assignment.");
   const prompt = lines.join("\n");
-  const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, input.agent.charter.trim() ? `\n${input.agent.charter.trim()}` : ""].join("\n").trim();
+  // Every run gets the writing rule, after the charter, so a company that edits a charter cannot drop it.
+  const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, input.agent.charter.trim() ? `\n${input.agent.charter.trim()}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
   return { prompt, systemPrompt, metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length } };
 }

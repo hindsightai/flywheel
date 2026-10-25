@@ -88,7 +88,7 @@ A number nobody can read is not a key result, it is a wish. If you cannot say ho
 
 ## Worked example: a video channel that should earn
 
-The Boss says: "Create a video channel to make money." Discovery: no channel yet, nothing published, the subject is backcountry skiing in the Pacific Northwest, about six hours a week, and "money" means covering gear and travel, roughly five hundred dollars a month, within a year.
+The Boss says: "Create a video channel to make money." Discovery: no channel yet, nothing published, the subject is backcountry skiing in the Pacific Northwest, and "money" means covering gear and travel, roughly five hundred dollars a month, within a year. The one thing the team cannot produce is the footage, because the Boss is the one on the mountain, so that is recorded as an input to ask him for rather than as work to assign.
 
 Research first (each one recorded as a fact with its source and date): the platform's requirements for paying a channel at all; the typical advertising rate for this kind of content; what a gear affiliate programme pays; when the season runs; what three comparable channels publish and how they package it.
 
