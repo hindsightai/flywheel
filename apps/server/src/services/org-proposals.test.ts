@@ -1,6 +1,10 @@
 import type { Agent, GoalTreeNode, Project, Task, TaskComment, ThreadItem } from "@hindsight-os/shared";
 import { aChiefCompanyWithAgreedOkr, defaultTeamHires, proposeDefaultTeam, treeKeyResults, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { hireProjectBounds as bounds } from "./org-proposals";
+
+/** Whole days from one calendar date to another, for the "not more than 28 days" condition of R18. */
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -98,6 +102,37 @@ describe("the org proposal decision (P10a Task 10)", () => {
     for (const h of hires) expect(await assignedWakes(company.id, h.id)).toHaveLength(1);
   });
 
+  /**
+   * P10c R17, R18, R19. What the walk on 2026-10-24 produced: four projects named after metrics, every one of them
+   * with `startDate: null` and `targetDate: null` and no deliverable, holding twenty-eight tasks by the end of the
+   * evening. A project with no end is a folder, and the Boss could not tell from any of them what was owed or when.
+   *
+   * So approval now dates them: today, and four weeks out — or the number's own due date when that is sooner,
+   * because a project cannot sensibly outlast the thing it moves. The deliverable names the number.
+   */
+  it("dates every project approval opens and says what it hands over", async () => {
+    const { company, token, tree, keyResults, project: objectiveProject } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    const approvedOn = new Date();
+    const today = approvedOn.toISOString().slice(0, 10);
+    expect((await decide(company.id, proposal.id, "approve", "Go.")).status).toBe(200);
+
+    const krs = await keyResultsOf(company.id, tree);
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== objectiveProject.id);
+    expect(opened).toHaveLength(krs.length);
+    for (const kr of krs) {
+      const project = opened.find((p) => p.keyResultId === kr.id)!;
+      // R17: the work starts the day the Boss said yes, not on some date the Chief guessed.
+      expect(project.startDate, kr.metric).toBe(today);
+      // R18: four weeks, because the tree's numbers are all due in 2027 and a first project is not a year long.
+      expect(project.targetDate, kr.metric).toBe(bounds(approvedOn, kr.dueDate).targetDate);
+      expect(daysBetween(project.startDate!, project.targetDate!), kr.metric).toBeLessThanOrEqual(28);
+      // R19: the deliverable names the number, so the Boss reads what this project owes him off the row.
+      expect(project.deliverable).toBe(`The first reading of ${kr.metric}, and the week-one work that moves it`);
+      expect(project.parentProjectId).toBeNull();
+    }
+  });
+
   it("a hire that owns no number gets no project, no task and no wake: the Chief gives it work in conversation", async () => {
     const { company, token, keyResults, project: objectiveProject } = await aChiefCompanyWithAgreedOkr(ctx);
     const owner = defaultTeamHires(keyResults)[0]!;
@@ -188,5 +223,21 @@ describe("the org proposal decision (P10a Task 10)", () => {
     const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: Array<Record<string, unknown>> };
     expect(inbox.decisions).toHaveLength(1);
     expect(inbox.decisions[0]).toMatchObject({ kind: "approval", sentence: "org_proposal", params: { requester: chief.name, count: "4", objective: draft.title }, actions: ["approve", "decline"] });
+  });
+});
+
+/**
+ * P10c R18 in isolation, because the agreed-tree fixture's numbers are all due in 2027 and the branch that matters
+ * most is the other one: a number due inside the month ends the project on its own date rather than four weeks out.
+ */
+describe("hireProjectBounds", () => {
+  it("ends the first project four weeks out, or on the number's own date when that is sooner", () => {
+    expect(bounds(new Date("2026-10-24T09:00:00Z"), "2027-04-01")).toEqual({ startDate: "2026-10-24", targetDate: "2026-11-21" });
+    expect(bounds(new Date("2026-10-24T09:00:00Z"), "2026-11-10")).toEqual({ startDate: "2026-10-24", targetDate: "2026-11-10" });
+    expect(bounds(new Date("2026-10-24T09:00:00Z"), "2026-11-21")).toEqual({ startDate: "2026-10-24", targetDate: "2026-11-21" });
+    // A number that is already past does not end the project before it starts: R14 holds here too.
+    expect(bounds(new Date("2026-10-24T09:00:00Z"), "2026-09-01")).toEqual({ startDate: "2026-10-24", targetDate: "2026-10-24" });
+    // Across a month end and a leap day, because adding 28 to a day number is not how a calendar works.
+    expect(bounds(new Date("2027-02-10T23:59:00Z"), "2027-12-31")).toEqual({ startDate: "2027-02-10", targetDate: "2027-03-10" });
   });
 });
