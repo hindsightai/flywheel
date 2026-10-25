@@ -81,7 +81,8 @@ function BudgetForm({ companyId, scopeKind, scopeId, policy }: { companyId: stri
   const [warnPercent, setWarnPercent] = useState(String(policy?.warnPercent ?? 80));
   const [reservation, setReservation] = useState(toDollars(policy?.reservationCents ?? 0));
   const [hardStop, setHardStop] = useState(policy?.hardStopEnabled ?? true);
-  const [allowUnpriced, setAllowUnpriced] = useState(policy?.unpricedUsagePolicy === "allow");
+  // On by default, as the schema is: a harness that reports no cost should not stop an agent whose budget is barely touched.
+  const [allowUnpriced, setAllowUnpriced] = useState(policy ? policy.unpricedUsagePolicy === "allow" : true);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();

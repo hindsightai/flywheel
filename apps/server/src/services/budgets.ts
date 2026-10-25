@@ -115,6 +115,10 @@ export function createBudgetService(deps: BudgetServiceDeps) {
      * The admission gate, pure of side effects: the first covering policy that cannot take this run.
      * `observed + held + reservation > amount` refuses with `budget_would_exceed`; at or over the limit it is
      * `budget_hard_stop`; unpriced events in the window under `block` are `budget_unpriced`.
+     *
+     * A policy that does not stop at its own limit stops nothing at all, including for unpriced usage. That gate
+     * used to sit above the `hardStopEnabled` check, so a policy an operator had deliberately set to watch
+     * rather than stop refused work anyway, and the only way to find out was an agent that went quiet.
      */
     async checkAdmission(
       tx: Executor,
@@ -123,12 +127,12 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       const now = new Date();
       for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
         if (row.amountCents <= 0) continue;
+        if (!row.hardStopEnabled) continue;
         const { observedCents, heldCents, unpricedEventCount } = await observe(tx, row, now);
         const params = { scope: await scopeName(tx, input.companyId, row.scopeKind, row.scopeId), window: row.windowKind };
-        if (row.unpricedUsagePolicy === "block" && unpricedEventCount > 0) return { code: "budget_unpriced", params };
-        if (!row.hardStopEnabled) continue;
         if (observedCents + heldCents >= row.amountCents) return { code: "budget_hard_stop", params };
         if (observedCents + heldCents + row.reservationCents > row.amountCents) return { code: "budget_would_exceed", params };
+        if (row.unpricedUsagePolicy === "block" && unpricedEventCount > 0) return { code: "budget_unpriced", params };
       }
       return null;
     },

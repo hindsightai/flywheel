@@ -40,9 +40,10 @@ describe("interactions", () => {
 });
 
 describe("budgets, blockers, inbox, trust", () => {
-  it("defaults warnPercent 80, hard stop on, unpriced block, window month", () => {
+  it("defaults warnPercent 80, hard stop on, unpriced allowed, window month", () => {
     const p = BudgetPolicyUpsert.parse({ scopeKind: "agent", scopeId: ID, amountCents: 5000 });
-    expect(p).toMatchObject({ windowKind: "month", warnPercent: 80, hardStopEnabled: true, unpricedUsagePolicy: "block", reservationCents: 0 });
+    // Unpriced allowed, because a harness that reports no cost must not stop an agent whose budget is untouched.
+    expect(p).toMatchObject({ windowKind: "month", warnPercent: 80, hardStopEnabled: true, unpricedUsagePolicy: "allow", reservationCents: 0 });
     expect(BudgetPolicyUpsert.safeParse({ scopeKind: "agent", scopeId: ID, amountCents: 5000, warnPercent: 100 }).success).toBe(false);
   });
   it("adds the governance codes and marks the ones only the operator can clear as needs-you", () => {

@@ -1027,7 +1027,7 @@ export const budgetPolicies = hos.table(
     reservationCents: integer("reservation_cents").notNull().default(0),
     warnPercent: integer("warn_percent").notNull().default(80),
     hardStopEnabled: boolean("hard_stop_enabled").notNull().default(true),
-    unpricedUsagePolicy: unpricedUsagePolicy("unpriced_usage_policy").notNull().default("block"),
+    unpricedUsagePolicy: unpricedUsagePolicy("unpriced_usage_policy").notNull().default("allow"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

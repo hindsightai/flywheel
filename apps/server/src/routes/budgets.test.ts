@@ -45,6 +45,39 @@ describe("budgets", () => {
     expect(paused).toMatchObject({ status: "paused", pauseReason: "budget" });
   });
 
+  /**
+   * A budget stops spending over its limit. It does not stop work because a number is missing.
+   *
+   * Codex reports no cost and OpenAI has no rate card, so every one of its runs is booked unpriced however
+   * little it has used. Under the old default that refused the agent's next run while the budget was barely
+   * touched, and the sentence the operator read was about pricing.
+   */
+  it("runs on through unpriced usage by default, and holds it only when the operator asks for that", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "NFT Creative" })) as { id: string };
+    const saved = await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 50_000 });
+    expect(await saved.json()).toMatchObject({ unpricedUsagePolicy: "allow" });
+    // A Codex-shaped finish: a provider with no rate card, no model, and no cost of its own.
+    const codex = { provider: "openai", model: null, inputTokens: 12_000, outputTokens: 800, cachedInputTokens: 0, cacheWriteTokens: 0 };
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id, { usage: codex, costCents: null });
+    const admit = () => ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null });
+    expect(await admit()).toBeNull();
+
+    // The operator asks for it: then, and only then, the unpriced run holds the next one.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 50_000, unpricedUsagePolicy: "block" });
+    expect(await admit()).toMatchObject({ code: "budget_unpriced", params: { scope: "NFT Creative" } });
+  });
+
+  /** A policy the operator set to watch rather than stop must not stop anything, whatever the pricing says. */
+  it("stops nothing when its hard stop is off, including for unpriced usage", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "NFT Creative" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 100, hardStopEnabled: false, unpricedUsagePolicy: "block" });
+    const codex = { provider: "openai", model: null, inputTokens: 12_000, outputTokens: 800, cachedInputTokens: 0, cacheWriteTokens: 0 };
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id, { usage: codex, costCents: null });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toBeNull();
+  });
+
   it("keeps the agent paused, or raises the budget and resumes it", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };

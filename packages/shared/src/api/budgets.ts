@@ -5,6 +5,15 @@ export const BudgetScopeKind = z.enum(["company", "project", "agent"]);
 export type BudgetScopeKind = z.infer<typeof BudgetScopeKind>;
 export const BudgetWindowKind = z.enum(["day", "week", "month"]);
 export type BudgetWindowKind = z.infer<typeof BudgetWindowKind>;
+/**
+ * What a budget does about usage it cannot put a price on.
+ *
+ * `allow` is the default, and the default matters because not every harness reports a cost. Codex reports none
+ * at all, so every one of its runs is unpriced however little it has used. Under `block` that stopped the agent
+ * on its second run, with a sentence about pricing and a budget barely touched. A budget exists to stop spending
+ * over a limit; a missing number is a gap in the measurement, and an operator who wants work held for it says so
+ * by choosing `block`.
+ */
 export const UnpricedUsagePolicy = z.enum(["block", "allow"]);
 export type UnpricedUsagePolicy = z.infer<typeof UnpricedUsagePolicy>;
 
@@ -48,7 +57,7 @@ export const BudgetPolicyUpsert = z
     reservationCents: Cents.default(0),
     warnPercent: z.number().int().min(1).max(99).default(80),
     hardStopEnabled: z.boolean().default(true),
-    unpricedUsagePolicy: UnpricedUsagePolicy.default("block"),
+    unpricedUsagePolicy: UnpricedUsagePolicy.default("allow"),
   })
   .meta({ id: "BudgetPolicyUpsert" });
 export type BudgetPolicyUpsert = z.infer<typeof BudgetPolicyUpsert>;
