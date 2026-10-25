@@ -74,12 +74,6 @@ export interface TaskServiceDeps {
    * that never see a Chief need not wire it; the orientation service depends on nothing here, so there is no cycle.
    */
   orientation?: Pick<OrientationService, "find" | "onBossMessage" | "onChiefAsked"> | undefined;
-  /**
-   * Putting the Chief of Staff back on duty when the Boss speaks to her. A chief of staff who has to be woken up
-   * is not one: a message from the Boss is the instruction, so her own conversation resumes her rather than
-   * dropping his words on the floor. Narrow on purpose — this seam may do exactly one thing.
-   */
-  chiefDuty?: { resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined }): Promise<unknown> } | undefined;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -329,19 +323,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (deps.orientation && actor) {
       const orientation = await deps.orientation.find(companyId, tx);
       if (orientation?.conversationTaskId === taskId) {
-        if (actor.kind === "user") {
-          await deps.orientation.onBossMessage(companyId, input.body, tx);
-          /**
-           * The Boss said something to his Chief of Staff, so she is on duty. Without this the comment enqueues a
-           * `commented` wake that admission refuses while she is paused, and the message sits in the thread looking
-           * delivered — which is what happened three times in one evening, in three companies.
-           *
-           * `onlyPauseReason: "manual"` is the whole of the judgement here. A hand paused her, and the same hand is
-           * now talking to her, so it has changed its mind. A budget hard stop or a supervisor stop is not undone
-           * by a sentence, and those are left exactly where they are.
-           */
-          if (deps.chiefDuty) await deps.chiefDuty.resumeWithin(tx, companyId, orientation.chiefAgentId, { onlyPauseReason: "manual" });
-        }
+        if (actor.kind === "user") await deps.orientation.onBossMessage(companyId, input.body, tx);
         // The Chief's own words at `objective` are her question; the Boss's next message is the answer she drafts from.
         else if (actor.id === orientation.chiefAgentId) await deps.orientation.onChiefAsked(companyId, tx);
       }

@@ -368,7 +368,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10b: the objective tree, which is the board. The only writer of it (D12), and the only place that knows how a
   // decision and a `why` are carried in a goal's description.
   const okrTree = createOkrTreeService({ db: deps.db, goals, keyResults, orientation, evidence });
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation, chiefDuty: agents });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
   tasksRef.current = tasks;
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.

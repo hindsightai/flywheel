@@ -454,12 +454,6 @@ export function createAgentService(deps: AgentServiceDeps) {
       return present(db, row);
     },
 
-    /**
-     * The in-transaction resume, for a caller that is already holding the company and has a reason of its own to
-     * put an agent back on duty. The Boss speaking to his Chief of Staff is that reason.
-     */
-    resumeWithin,
-
     /** `onlyPauseReason` makes a budget resume a no-op on an agent the operator paused by hand. */
     async resume(companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined } = {}): Promise<Agent> {
       return present(db, await db.transaction((tx) => resumeWithin(tx, companyId, id, options)));
