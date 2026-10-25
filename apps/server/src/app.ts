@@ -576,7 +576,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   afterHireRef.current = async (companyId, agent, actor) => {
     if (agent.role !== "supervisor" && agent.role !== "chief_of_staff") return;
     const by = actor.kind === "user" ? { kind: "user" as const, id: actor.id } : null;
-    const slugs = agent.role === "chief_of_staff" ? ["supervising-the-company", "okrs-that-hold"] : ["supervising-the-company"];
+    // P10c: `setting-direction` is hers alone too. It is how she asks the Boss for a decision: one question that
+    // forks the plan, with the real options, instead of a list of questions that makes him do her thinking.
+    const slugs = agent.role === "chief_of_staff" ? ["supervising-the-company", "okrs-that-hold", "setting-direction"] : ["supervising-the-company"];
     for (const slug of slugs) {
       const have = (await skillsService.list(companyId, null)).find((skill) => skill.slug === slug);
       const current = have ? (await skillsService.get(companyId, have.id, null)).agentIds : [];

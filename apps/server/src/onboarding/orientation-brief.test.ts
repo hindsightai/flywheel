@@ -39,21 +39,34 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/okrs-that-hold/);
   });
 
-  it("runs discovery until the three things are known, names the gate for the Boss's kind of objective, and never drafts from the starter", () => {
+  /**
+   * Discovery is not an intake form. The Boss watched the Chief promise to accomplish the objective for him and
+   * then send him a list of questions, which is what a weak employee does. One question per message, and the
+   * question has to be a fork: his answer must remove plans, not fill in a field.
+   */
+  it("asks one question at a time, points at the method, and offers to find out instead", () => {
     const b = orientationBrief(at("details", { questionsAsked: 1 }));
-    expect(b).toMatch(/starting point/);
-    expect(b).toMatch(/already earning or monetized/);
-    expect(b).toMatch(/who it is for/);
-    expect(b).toMatch(/how much, by when/);
-    // The gate has a name and that name is durable; its thresholds are not, and reciting them is what the skill forbids.
-    expect(b).toMatch(/Partner Program/);
+    expect(b).toMatch(/Ask ONE question per message/);
+    expect(b).toMatch(/Never two, never a list/);
+    expect(b).toMatch(/setting-direction/);
+    expect(b).toMatch(/always offer the one where you go and find out instead/);
+    expect(b).toMatch(/say in one sentence what his answer removed/);
+  });
+
+  /**
+   * The greeting offers two starter objectives. They are examples, not the shape of the product: the Boss can
+   * give any objective at all, and a brief that teaches the YouTube road teaches her to force every objective
+   * into it.
+   */
+  it("does not treat the two starters as a template for every objective", () => {
+    const b = orientationBrief(at("details", { questionsAsked: 1 }));
+    expect(b).toMatch(/the two starters are not a template/);
+    expect(b).not.toMatch(/Partner Program/);
     expect(b).not.toMatch(/1,000 subscribers|4,000 public watch hours|10 million Shorts/);
+    // The rule that survived from the old brief: she names a road, she never recites its current numbers.
     expect(b).toMatch(/Name it, never quote it/);
-    // The stage ends by handing the work over, not by drafting: no number goes down until the research exists.
-    expect(b).toMatch(/When you have the three things, call `start_decomposition`/);
-    expect(b).not.toMatch(/draft_okr_tree` with the objective/);
     expect(b).toMatch(/Never draft from the starter alone/);
-    expect(b).not.toMatch(/do not ask another/);
+    expect(b).toMatch(/call `start_decomposition`/);
   });
 
   it("at research: her two tasks, the team task that is not hers yet, and the standing instruction not to go quiet", () => {
