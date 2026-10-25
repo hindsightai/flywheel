@@ -121,7 +121,8 @@ export function createRelayLauncher({ url, token, fetchImpl }: { url: string; to
     const body = await res.text().catch(() => "");
     // A relay that echoed its request headers would otherwise put the token in a sentence the operator reads.
     const shown = (token ? body.split(token).join("[relay token]") : body).slice(0, 200);
-    return new Error(`The browser relay answered ${res.status} to ${doing}${shown ? `: ${shown}` : ""}`);
+    // The status rides along, so a refusal the person can act on is not answered as an internal error.
+    return Object.assign(new Error(`The browser relay answered ${res.status} to ${doing}${shown ? `: ${shown}` : ""}`), { status: res.status });
   };
   const end = async (id: string): Promise<void> => {
     const res = await request(`${base}/sessions/${encodeURIComponent(id)}`, { method: "DELETE", headers: headers() });

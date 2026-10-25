@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset, type TaskBrowser } from "@hindsight-os/shared";
+import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
-import { isLiveBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useTaskBrowsers } from "@/lib/api/browsers";
+import { isLiveBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useBrowserWindow, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
 import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
@@ -20,19 +20,25 @@ const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
  * state only. While the tab is open and the page visible, a presence ping every minute keeps an idle browser
  * from closing; "Keep open" waives the clock altogether.
  */
-export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; taskId: string }) {
+export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: string; taskId: string; browserId?: string | undefined }) {
   const t = useTranslations("browsers");
-  const browsers = useTaskBrowsers(companyId, taskId);
+  const browsers = useTaskBrowsers(companyId, taskId, browserId);
   const viewer = useBrowserViewer(companyId, taskId);
   const presence = useBrowserPresence(companyId, taskId);
   const control = useBrowserControl(companyId, taskId);
   const viewport = useBrowserViewport(companyId, taskId);
+  const asWindow = useBrowserWindow(companyId, taskId);
   const [preset, setPreset] = useState<BrowserViewportPreset>("fit");
   const [view, setView] = useState<{ browserId: string; url: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const items = browsers.data?.items ?? [];
-  const current = items.find(isLiveBrowser) ?? items[0] ?? null;
+  // `browserId` is the one the caller is showing: the Browser page has several open on the one sign-in task, and
+  // picking the newest would ignore the person's choice. The task's own tab names none and takes the live one.
+  const asked = browserId ? (items.find((row) => row.id === browserId || row.sessionId === browserId) ?? null) : null;
+  // A browser named but not in the list yet is one that was opened a moment ago: wait for it rather than fall
+  // back to the newest row, which is how a person sent here to sign in ended up looking at a closed browser.
+  const current = browserId ? asked : (items.find(isLiveBrowser) ?? items[0] ?? null);
   const watchable = current && isLiveBrowser(current) && current.id !== current.sessionId ? current : null;
   const watchableId = watchable?.id ?? null;
 
@@ -64,7 +70,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
 
   if (browsers.isPending) return <p className="text-[12px] text-muted-foreground">{t("loading")}</p>;
   if (browsers.error) return <ErrorState error={browsers.error} onRetry={() => void browsers.refetch()} />;
-  if (!current) return <p className="text-[12px] text-muted-foreground">{t("none")}</p>;
+  if (!current) return <p className="text-[12px] text-muted-foreground">{browserId ? t("connecting") : t("none")}</p>;
 
   const size = BROWSER_VIEWPORT_PRESETS.find((p) => p.id === preset);
   /**
@@ -111,7 +117,7 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
       {watchable ? (
         view ? (
           watchable.provider === "self_hosted" ? (
-            <LocalBrowserView companyId={companyId} taskId={taskId} browserId={watchable.id} streamUrl={view.url} style={imageStyle} placeholderStyle={frameStyle} />
+            <LocalBrowserView streamUrl={view.url} style={imageStyle} placeholderStyle={frameStyle} />
           ) : (
             <div className="overflow-auto rounded-[10px] border border-border/60 bg-muted/30">
               <iframe title={t("viewTitle")} src={view.url} style={frameStyle} className="block bg-background" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write" />
@@ -151,6 +157,17 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
           </Button>
           {current.provider === "self_hosted" && watchable ? (
             <>
+              {/* The browser itself, in a tab: a page this server serves, with the person's own mouse and keys
+                  going straight to it. Offered only where the browser has a window to open. */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={asWindow.isPending}
+                onClick={() => asWindow.mutate(watchable.id, { onSuccess: (where) => window.open(where.url, "_blank", "noopener") })}
+              >
+                <ExternalLink />
+                {t("openWindow")}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
                 {t("saveLoginButton")}
               </Button>
@@ -159,16 +176,6 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
           ) : null}
           <span className="text-[12px] text-muted-foreground">{hint}</span>
         </div>
-      ) : null}
-      {items.length > 1 ? (
-        <ul className="flex flex-col gap-1 text-[12px] text-muted-foreground" data-testid="browser-history">
-          {items.filter((b) => b !== current).map((b: TaskBrowser) => (
-            <li key={b.sessionId}>
-              {t(`status.${b.status}`)} · {new Date(b.createdAt).toLocaleString()} · {t("cost", { amount: cents(b.costCents) })}
-              {b.result ? ` · ${b.result.slice(0, 120)}` : ""}
-            </li>
-          ))}
-        </ul>
       ) : null}
     </section>
   );

@@ -93,6 +93,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // `?tab=browser` lands a person on the live view (the sign-in flow sends them here); null while statically rendered.
   const search = useSearchParams();
   const requestedTab = search?.get("tab") ?? null;
+  // Which browser to show, when whoever sent the person here knew: a sign-in opens one among many on that task.
+  const requestedBrowser = search?.get("browser") ?? undefined;
   const t = useTranslations("task");
   const tn = useTranslations("nav");
   const router = useRouter();
@@ -226,7 +228,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <div className="mt-4">
                 {panel === "documents" ? <DocumentsPanel ownerKind="task" ownerId={task.id} /> : null}
                 {panel === "files" ? <TaskAttachments companyId={companyId} taskId={task.id} /> : null}
-                {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} /> : null}
+                {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} browserId={requestedBrowser} /> : null}
               </div>
             </>
           ) : null}

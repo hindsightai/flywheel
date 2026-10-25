@@ -1,11 +1,11 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { streamSSE } from "hono/streaming";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, BrowserWindow, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
 import type { BrowserService } from "../services/browsers";
 import type { CompanyService } from "../services/companies";
+import { ConflictError } from "../errors";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -43,7 +43,7 @@ const r = {
   presence: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence", tags, summary: "Somebody is watching: keep an idle browser open a while longer", request: { params: BrowserParam }, responses: { 200: json("Accepted", z.object({ accepted: z.boolean() })), 404: notFound, 409: gone } }),
   control: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/control", tags, summary: "Cancel the run, close the browser, or keep it open", request: { params: BrowserParam, ...body(BrowserControl) }, responses: { 200: json("Browser", TaskBrowser), 404: notFound, 409: gone } }),
   viewport: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport", tags, summary: "Resize the browser to a preset", request: { params: BrowserParam, ...body(BrowserViewportRequest) }, responses: { 200: json("Viewport", z.object({ preset: BrowserViewportPreset })), 404: notFound, 409: gone, 502: errorResponse("The browser could not be resized") } }),
-  stream: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream", tags, summary: "A self-hosted browser's screen, as server-sent frames", request: { params: BrowserParam }, responses: { 200: { description: "text/event-stream; each `frame` is a JPEG (base64) with its width and height", content: { "text/event-stream": { schema: z.string() } } }, 404: notFound, 409: gone } }),
+  window: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/window-link", tags, summary: "A link that opens this browser in a tab, as a page served from here", request: { params: BrowserParam }, responses: { 200: json("Where to open it", BrowserWindow), 404: notFound, 409: gone } }),
   page: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/page", tags, summary: "Where this browser is: the address and the page title", request: { params: BrowserParam }, responses: { 200: json("Page", BrowserPage), 404: notFound, 409: gone } }),
   navigate: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/navigate", tags, summary: "Send this browser to an address, as the person watching it", request: { params: BrowserParam, ...body(BrowserNavigate) }, responses: { 200: json("Page", BrowserPage), 400: errorResponse("Not a public http address"), 404: notFound, 409: gone } }),
   input: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/input", tags, summary: "The person's mouse and keyboard, replayed in a self-hosted browser", request: { params: BrowserParam, ...body(BrowserInputBatch) }, responses: { 204: { description: "Replayed" }, 404: notFound, 409: gone } }),
@@ -85,44 +85,6 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const { companyId, id, browserId } = c.req.valid("param");
     return c.json({ preset: await browsers.resize(companyId, id, browserId, c.req.valid("json").preset) }, 200);
   });
-  app.openapi(r.stream, async (c) => {
-    const { companyId, id, browserId } = c.req.valid("param");
-    const queue: Array<{ data: string; width: number; height: number }> = [];
-    let notify: (() => void) | null = null;
-    const off = await browsers.watch(companyId, id, browserId, (frame) => {
-      // Only the newest frame matters to a viewer; a slow consumer gets the current screen, not a backlog.
-      queue.length = 0;
-      queue.push(frame);
-      notify?.();
-    });
-    return streamSSE(c, async (stream) => {
-      stream.onAbort(() => {
-        off();
-        notify?.();
-      });
-      try {
-        let lastPing = Date.now();
-        while (!stream.aborted) {
-          const frame = queue.shift();
-          if (frame) {
-            await stream.writeSSE({ event: "frame", data: JSON.stringify(frame) });
-            continue;
-          }
-          if (Date.now() - lastPing > 15_000) {
-            await stream.write(": ping\n\n");
-            lastPing = Date.now();
-          }
-          await new Promise<void>((resolve) => {
-            notify = resolve;
-            setTimeout(resolve, 1000);
-          });
-          notify = null;
-        }
-      } finally {
-        off();
-      }
-    });
-  });
   app.openapi(r.input, async (c) => {
     const { companyId, id, browserId } = c.req.valid("param");
     await browsers.input(companyId, id, browserId, c.req.valid("json").events);
@@ -141,6 +103,62 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.open, async (c) => {
     const user = await requireUser(deps.principal, c);
     return c.json(await browsers.openForPerson(c.req.valid("param").companyId, c.req.valid("json"), { id: user.id }), 200);
+  });
+
+  /*
+   * The browser as a page, from this server's own origin.
+   *
+   * Everything under `window/` is noVNC's, carried from the relay with the relay's token added here. The
+   * person's tab never learns where the relay is and never holds its token; the ticket in the address is what
+   * admits them, and it lasts a minute. This is not in the OpenAPI document because it is a web page and its
+   * own assets, not an endpoint anything generates a client for.
+   */
+  app.get("/api/v1/companies/:companyId/tasks/:id/browsers/:browserId/window/*", async (c) => {
+    const { companyId, id, browserId } = c.req.param();
+    /*
+     * The ticket is in the link, and then in a cookie.
+     *
+     * The page noVNC serves loads its own files and opens its own socket, and none of those carry the query
+     * string the person clicked. So the first request leaves the ticket in a cookie scoped to this browser's
+     * own path, and everything after it is admitted by that.
+     */
+    const fromQuery = c.req.query("ticket") ?? "";
+    const base = `/api/v1/companies/${companyId}/tasks/${id}/browsers/${browserId}/window/`;
+    const fromCookie = /(?:^|;\s*)hos_window=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? "";
+    const ticket = fromQuery || fromCookie;
+    if (!browsers.acceptTicket(ticket, { companyId, taskId: id, browserId })) return c.json({ error: { code: "unauthorized", message: "That link has expired. Open the browser again." } }, 401);
+    const relay = await browsers.windowRelay(companyId, id, browserId);
+    if (!relay) return c.json({ error: { code: "conflict", message: "This browser has no window to open." } }, 409);
+    /*
+     * noVNC works out its socket's address from the root of the site, not from where its page was served. Here
+     * the page is served deep under this browser's own path, so the page is opened with that path spelled out
+     * and the rest of it follows from there.
+     */
+    const rest = c.req.path.split("/window/")[1] ?? "";
+    if (rest === "") {
+      const socketPath = `${base.replace(/^\//, "")}websockify`;
+      const headers = new Headers({ location: `vnc.html?autoconnect=1&resize=remote&reconnect=1&path=${encodeURIComponent(socketPath)}` });
+      if (fromQuery) headers.append("set-cookie", `hos_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
+      return new Response(null, { status: 302, headers });
+    }
+    const query = new URL(c.req.url).searchParams;
+    query.delete("ticket");
+    const target = `${relay.relayUrl}/sessions/${encodeURIComponent(relay.sessionId)}/window/${rest}${query.size ? `?${query.toString()}` : ""}`;
+    const answer = await fetch(target, { headers: { authorization: `Bearer ${relay.token}` } });
+    const headers = new Headers();
+    for (const name of ["content-type", "cache-control", "etag", "last-modified"]) {
+      const value = answer.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    if (fromQuery) headers.append("set-cookie", `hos_window=${fromQuery}; Path=${base}; HttpOnly; SameSite=Lax; Max-Age=43200`);
+    return new Response(answer.body, { status: answer.status, headers });
+  });
+
+  app.openapi(r.window, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    const where = await browsers.windowUrl(companyId, id, browserId);
+    if (!where) throw new ConflictError("This browser has no window to open; it is not running in the full browser image");
+    return c.json(where, 200);
   });
 
   app.openapi(r.page, async (c) => {

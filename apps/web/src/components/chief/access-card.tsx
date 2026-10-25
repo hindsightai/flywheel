@@ -85,8 +85,9 @@ function SignInRow({ request, companyId, slug, children }: { request: AccessRequ
   const goSignIn = () =>
     signIn.mutate(
       { id: request.id, ...(needsUrl ? { url: url.trim() } : {}) },
-      // The browser is already open at the site by the time this answers; the live view is where the Boss signs in.
-      { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser`) },
+      // The browser is already open at the site by the time this answers, and the live view is told which one it
+      // is: the sign-in task holds every browser ever opened on it, and the newest row is not always this one.
+      { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) },
     );
 
   return (

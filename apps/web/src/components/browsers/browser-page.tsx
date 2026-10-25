@@ -114,7 +114,7 @@ function Live({ companyId }: { companyId: string }) {
         </div>
       ) : null}
       <Card className="p-[17px]">
-        <TaskBrowserPanel companyId={companyId} taskId={current.taskId} />
+        <TaskBrowserPanel companyId={companyId} taskId={current.taskId} browserId={current.id} />
       </Card>
     </div>
   );

@@ -43,6 +43,7 @@ import { setCompanyPauseReason } from "./repos/companies";
 import { findKeyResult } from "./repos/key-results";
 import { setProjectPauseReason } from "./repos/projects";
 import { accessRequestRoutes } from "./routes/access-requests";
+import { createBrowserLive } from "./routes/browser-live";
 import { activityRoutes } from "./routes/activity";
 import { agentChiefRoutes } from "./routes/agent-chief";
 import { agentEvidenceRoutes } from "./routes/agent-evidence";
@@ -418,7 +419,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*
@@ -886,7 +887,12 @@ export function createApp({ config, deps, services = createServices({ config, de
   // The runtime handle: index.ts starts and stops it; the test harness drives tick() without a request.
   // `toolRuntime` and `browsers` ride along for one reason: shutdown has to stop the children this process
   // started, and close the browsers it opened so their leases are released rather than reaped (D3).
-  return Object.assign(app, { runtime, toolRuntime, browsers });
+  /**
+   * The live browser socket is attached to the HTTP server, not mounted in the app: a WebSocket upgrade is not
+   * a fetch, so `index.ts` hands it the raw request. See `routes/browser-live.ts` for why it is a socket.
+   */
+  const live = createBrowserLive({ browsers, log: deps.log });
+  return Object.assign(app, { runtime, toolRuntime, browsers, live });
 }
 
 export type App = ReturnType<typeof createApp>;

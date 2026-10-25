@@ -29,6 +29,10 @@ services:
     profiles: ["browser"]
     environment:
       HOS_RELAY_TOKEN: ${HOS_BROWSER_RELAY_TOKEN:?set HOS_BROWSER_RELAY_TOKEN}
+      # `full` (D8) needs the image built with `--target full`: a virtual display, a window manager, and a
+      # Chromium with no `--headless` at all. It is what a site that refuses automated browsers will accept,
+      # and what a person gets to watch and type in. `page` is the bare image and the headless page view.
+      HOS_BROWSER_MODE: ${HOS_BROWSER_MODE:-page}
     ports:
       - "127.0.0.1:${HOS_BROWSER_PORT:-9222}:9222"
     volumes:

@@ -58,6 +58,8 @@ function fakeChromium(name: string) {
             if (params.targetId === "t-gone") throw new Error("No target with given id found");
             return answer({ sessionId: "s1" });
           }
+          // The headful override reads the browser's own version; a relay-run Chromium answers this one with no page.
+          case "Browser.getVersion": return answer({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/155.0 Safari/537.36" });
           case "Accessibility.getFullAXTree": return answer({ nodes: AX_TREE });
           case "Runtime.evaluate": return answer({ result: { value: JSON.stringify({ url: "https://example.com/", title: "Example Domain" }) } });
           case "Page.navigate": {
@@ -201,6 +203,64 @@ const listThrough = async (ctx: TestContext): Promise<TaskBrowser[]> => (await (
 const endpointKey = (sessionId: string) => `BROWSER_SESSION_${sessionId.replace(/-/g, "").toUpperCase()}_ENDPOINT`;
 const sessionRow = async (id: string) => (await one.db.select().from(browserSessions).where(eq(browserSessions.id, id)))[0]!;
 
+/** Up to two seconds for something to become true. The socket's own work happens after the handshake answers. */
+const until = async (what: () => boolean) => {
+  for (let i = 0; i < 100 && !what(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  return what();
+};
+
+/** A frame as the live socket sends it: four bytes of page size, big-endian, and then the JPEG itself. */
+const frameOf = (message: ArrayBuffer) => {
+  const view = new DataView(message);
+  return { width: view.getUint16(0), height: view.getUint16(2), data: Buffer.from(new Uint8Array(message).slice(4)) };
+};
+
+/**
+ * The live view as a person's tab has it, on the replica asked.
+ *
+ * The viewer hands out an address with a one-minute ticket in it; the socket is opened on that replica's own
+ * HTTP server, because an upgrade is not a fetch. Frames come down as bytes and the person's mouse and keys go
+ * back up the same socket.
+ */
+async function openLive(ctx: TestContext, browserId: string, on?: Awaited<ReturnType<TestContext["listen"]>>) {
+  const path = `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browserId}`;
+  const res = await ctx.request("GET", `${path}/viewer`);
+  expect(res.status, await res.clone().text()).toBe(200);
+  const ticket = new URL((await res.json()).url as string, "http://127.0.0.1").searchParams.get("ticket")!;
+  const served = on ?? (await ctx.listen());
+  const socket = new WebSocket(`ws://127.0.0.1:${new URL(served.url).port}${path}/live?ticket=${ticket}`);
+  socket.binaryType = "arraybuffer";
+  const frames: Array<{ data: Buffer; width: number; height: number }> = [];
+  socket.onmessage = (event) => frames.push(frameOf(event.data as ArrayBuffer));
+  await new Promise<void>((resolve, reject) => {
+    socket.onopen = () => resolve();
+    socket.onerror = () => reject(new Error("the live socket was refused"));
+  });
+  return {
+    frames,
+    /** Up to two seconds for `count` frames; what arrived is what the assertion reads. */
+    async waitFor(count: number) {
+      for (let i = 0; i < 100 && frames.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      return frames;
+    },
+    /** Up to two seconds for this exact picture. A socket sends every frame, so a tab that joined late has the later ones. */
+    async sawFrame(data: Buffer) {
+      for (let i = 0; i < 100; i++) {
+        if (frames.some((frame) => frame.data.equals(data))) return true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return false;
+    },
+    send: (events: unknown[]) => socket.send(JSON.stringify(events)),
+    async close() {
+      socket.close();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      // A server this helper opened is this helper's to close; one the test passed in outlives the socket.
+      if (!on) await served.close();
+    },
+  };
+}
+
 describe("a browser one replica launched", () => {
   it("is streamed, driven, read and closed by another, from the row and the vault alone", async () => {
     // The first instance launches through the relay; the row says where, and the vault says how.
@@ -222,17 +282,9 @@ describe("a browser one replica launched", () => {
     // The second instance holds no handle: the live view attaches through the stored endpoint, to the page the
     // browser already has, and the frames the person sees are the second instance's own socket's.
     const browser = (await listThrough(two))[0]!;
-    const res = await two.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/stream`);
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    let text = "";
-    while (!text.includes("event: frame")) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += new TextDecoder().decode(value);
-    }
-    expect(text).toContain('"data":"/9j/second"');
-    await reader.cancel();
+    const live = await openLive(two, browser.id);
+    expect((await live.waitFor(1))[0]!.data).toEqual(Buffer.from("/9j/second", "base64"));
+    await live.close();
     expect(second.state.connectedTo).toEqual([`ws://browser.internal:9000/sessions/s-1/devtools/${SESSION_TOKEN}`]);
     // To the page `open` made, by the id the endpoint carries — not to the first page the browser lists, which
     // is its about:blank tab, and not to a new one.
@@ -284,7 +336,8 @@ describe("a browser one replica launched", () => {
     const { sessionId } = (await callThrough(one, "browser_start")).result as { sessionId: string };
     await one.db.update(browserSessions).set({ portable: false }).where(eq(browserSessions.id, sessionId));
     const browser = (await listThrough(two))[0]!;
-    expect((await two.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/stream`)).status).toBe(409);
+    // The live view is where a person meets it: a row this replica cannot reach is answered as gone, not streamed.
+    expect((await two.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/viewer`)).status).toBe(409);
     const status = await callThrough(two, "browser_status", { sessionId });
     expect(status.status).toBe("failed");
     expect(status.message).toContain("That browser is closed");
@@ -330,18 +383,12 @@ describe("a browser the sweep cannot reach", () => {
 /** D8: the full browser is the relay's stream of the whole display and its input route, relayed by whichever replica serves the tab. */
 describe("the full browser view", () => {
   const settings = (view: "page" | "full") => one.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [], maxCostUsd: null, view });
+  /** `count` frames off a live socket on that replica, and then the socket goes. */
   const readFrames = async (ctx: TestContext, browserId: string, count: number) => {
-    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browserId}/stream`);
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    let text = "";
-    while (text.split("event: frame").length - 1 < count) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += new TextDecoder().decode(value);
-    }
-    await reader.cancel();
-    return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as { data: string; width: number; height: number });
+    const live = await openLive(ctx, browserId);
+    const frames = await live.waitFor(count);
+    await live.close();
+    return frames;
   };
 
   it("streams the display's frames and relays the person's input to the relay, from a replica that holds no handle, when the connection asks for it and the browser runs in the full image", async () => {
@@ -360,8 +407,8 @@ describe("the full browser view", () => {
     // The frames are the relay's JPEGs, whole, with the size their headers say, over the relay's own token.
     const frames = await readFrames(two, browser.id, 2);
     expect(frames).toHaveLength(2);
-    expect(frames[0]).toEqual({ data: DESKTOP_FRAMES[0]!.toString("base64"), width: 1600, height: 1000 });
-    expect(frames[1]!.data).toBe(DESKTOP_FRAMES[1]!.toString("base64"));
+    expect(frames[0]).toEqual({ data: DESKTOP_FRAMES[0]!, width: 1600, height: 1000 });
+    expect(frames[1]!.data).toEqual(DESKTOP_FRAMES[1]!);
     expect(relayCalls).toEqual([{ method: "GET", url: `${RELAY_URL}/sessions/s-1/desktop/frames`, authorization: `Bearer ${RELAY_TOKEN}` }]);
     // The CDP handle was still attached (it is what says the browser is there), but no screencast was started.
     expect(second.state.connectedTo).toHaveLength(1);
@@ -379,7 +426,7 @@ describe("the full browser view", () => {
     await settings("page");
     expect((await listThrough(two))[0]!.view).toBe("page");
     const pageFrames = await readFrames(two, browser.id, 1);
-    expect(pageFrames[0]!.data).toBe("/9j/second");
+    expect(pageFrames[0]!.data).toEqual(Buffer.from("/9j/second", "base64"));
     expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
   });
 
@@ -389,41 +436,32 @@ describe("the full browser view", () => {
     const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
     expect(await sessionRow(sessionId)).toMatchObject({ desktop: true });
     const browser = (await listThrough(two))[0]!;
-    const open = async () => {
-      const res = await two.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/stream`);
-      expect(res.status).toBe(200);
-      return res.body!.getReader();
-    };
-    const frameFrom = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
-      let text = "";
-      while (!text.includes("event: frame")) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        text += new TextDecoder().decode(value);
-      }
-      return text;
-    };
-    // Two tabs on the same browser: one request to the relay, and both draw its frames.
-    const first = await open();
-    const second = await open();
-    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
-    expect(await frameFrom(first)).toContain(DESKTOP_FRAMES[1]!.toString("base64"));
-    expect(await frameFrom(second)).toContain(DESKTOP_FRAMES[1]!.toString("base64"));
-    // The first tab closes: the stream stays for the second.
-    await first.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(relayStreams.ended).toBe(0);
-    // The last tab closes: the stream, and the ffmpeg behind it, end.
-    await second.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(relayStreams.ended).toBe(1);
-    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(1);
-    // A tab that opens afterwards gets a stream of its own.
-    const third = await open();
-    expect(relayCalls.filter((c) => c.url.endsWith("/desktop/frames"))).toHaveLength(2);
-    await third.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(relayStreams.ended).toBe(2);
+    // Both tabs talk to one server, as two tabs of one person's browser do.
+    const served = await two.listen();
+    const open = () => openLive(two, browser.id, served);
+    try {
+      const streams = () => relayCalls.filter((c) => c.url.endsWith("/desktop/frames")).length;
+      // Two tabs on the same browser: one request to the relay, and both draw its frames.
+      const firstTab = await open();
+      const secondTab = await open();
+      expect(await firstTab.sawFrame(DESKTOP_FRAMES[1]!)).toBe(true);
+      expect(await secondTab.sawFrame(DESKTOP_FRAMES[1]!)).toBe(true);
+      expect(streams()).toBe(1);
+      // The first tab closes: the stream stays for the second.
+      await firstTab.close();
+      expect(relayStreams.ended).toBe(0);
+      // The last tab closes: the stream, and the ffmpeg behind it, end.
+      await secondTab.close();
+      expect(await until(() => relayStreams.ended === 1)).toBe(true);
+      expect(streams()).toBe(1);
+      // A tab that opens afterwards gets a stream of its own.
+      const thirdTab = await open();
+      expect(await until(() => streams() === 2)).toBe(true);
+      await thirdTab.close();
+      expect(await until(() => relayStreams.ended === 2)).toBe(true);
+    } finally {
+      await served.close();
+    }
   });
 
   it("falls back to the page view, and says so, when the connection asks for the full browser but the browser does not run in the full image", async () => {
@@ -433,7 +471,7 @@ describe("the full browser view", () => {
     const browser = (await listThrough(two))[0]!;
     expect(browser.view).toBe("page");
     const frames = await readFrames(two, browser.id, 1);
-    expect(frames[0]!.data).toBe("/9j/second");
+    expect(frames[0]!.data).toEqual(Buffer.from("/9j/second", "base64"));
     expect(relayCalls).toEqual([]);
     const input = await two.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${browser.id}/input`, { events: [{ type: "text", text: "a" }] });
     expect(input.status).toBe(204);

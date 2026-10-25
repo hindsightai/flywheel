@@ -67,6 +67,18 @@ describe("the Browser page", () => {
     expect(screen.queryByTestId("browser-row")).toBeNull();
   });
 
+  it("shows the browser the person picked, not whichever is newest on the task", async () => {
+    const second = { ...browser(), id: "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a90", sessionId: "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a91", identityName: null, taskIdentifier: "MARKET-2" };
+    // Both run on the one sign-in task, so the task's own list cannot tell them apart. The tabs can.
+    mockFetch(routes({ browsers: [browser(), second] }));
+    open();
+    const tabs = await screen.findAllByTestId("browser-tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["YouTube Studio · You", "MARKET-2 · You"]);
+    expect(tabs[0]).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(tabs[1]!);
+    await waitFor(() => expect(screen.getAllByTestId("browser-tab")[1]).toHaveAttribute("aria-pressed", "true"));
+  });
+
   it("says nothing is open, and how to open one, when every browser is closed", async () => {
     mockFetch(routes({ browsers: [browser({ status: "closed" })] }));
     open();

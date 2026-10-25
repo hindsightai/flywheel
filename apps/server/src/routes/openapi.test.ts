@@ -378,9 +378,9 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/page",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/save-login",
-      "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewer",
       "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport",
+      "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/window-link",
       "/api/v1/companies/{companyId}/tasks/{id}/comments",
       "/api/v1/companies/{companyId}/tasks/{id}/cost",
       "/api/v1/companies/{companyId}/tasks/{id}/dismiss",
@@ -604,6 +604,7 @@ describe("OpenAPI document", () => {
       "BrowserSignIn",
       "BrowserViewer",
       "BrowserViewportRequest",
+      "BrowserWindow",
       "BudgetIncident",
       "BudgetIncidentResolve",
       "BudgetOverview",
@@ -1162,8 +1163,9 @@ describe("OpenAPI document", () => {
     expect(doc.paths["/api/v1/companies/{companyId}/documents/{id}"].put.responses["200"].content["application/json"].schema).toEqual({
       $ref: "#/components/schemas/DocumentDetail",
     });
-    // The two event streams are documented as SSE, not JSON, so a generated client never tries to parse one as a body.
-    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream", "/api/v1/companies/{companyId}/events/stream", "/api/v1/companies/{companyId}/plugins/{pluginKey}/stream/{channel}", "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream"]) {
+    // The event streams are documented as SSE, not JSON, so a generated client never tries to parse one as a body.
+    // The live browser view is not among them: it is a socket, which an OpenAPI document does not describe.
+    for (const path of ["/api/v1/companies/{companyId}/runs/{id}/events/stream", "/api/v1/companies/{companyId}/tasks/{id}/runs/stream", "/api/v1/companies/{companyId}/events/stream", "/api/v1/companies/{companyId}/plugins/{pluginKey}/stream/{channel}"]) {
       expect(Object.keys(doc.paths[path].get.responses["200"].content), path).toEqual(["text/event-stream"]);
     }
   });

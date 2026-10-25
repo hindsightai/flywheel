@@ -3396,7 +3396,8 @@
     },
     "address": "Address",
     "addressPlaceholder": "Type an address, such as youtube.com",
-    "go": "Go"
+    "go": "Go",
+    "openWindow": "Open in a tab"
   },
   "learnings": {
     "title": "Learnings",

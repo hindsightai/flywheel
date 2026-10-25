@@ -59,9 +59,22 @@ export type InputEvent =
 
 const VIRTUAL_KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, " ": 32, Shift: 16, Control: 17, Alt: 18, Meta: 91 };
 const KEY_TEXT: Record<string, string> = { Enter: "\r", Tab: "\t", " ": " " };
+/** CDP's `buttons` mask: which buttons are down while this event happens, which is what makes a drag a drag. */
+const BUTTON_BITS: Record<string, number> = { left: 1, right: 2, middle: 4, none: 0 };
 const SNAPSHOT_MAX_LINES = 400;
 const PAGE_TEXT_MAX = 20_000;
 const NAVIGATE_TIMEOUT_MS = 15_000;
+/** How long a watched page may send nothing before its screencast is started again, in case it has died. */
+const QUIET_FRAME_MS = 3_000;
+/**
+ * The most often a frame is sent to whoever is watching.
+ *
+ * A page being typed into repaints about fifty times a second, and each frame is around 60KB of base64. Sending
+ * every one of them gave the tab three megabytes a second to parse, which ate the main thread until the person's
+ * own keystrokes stopped being handled. Ten a second is a live picture; the frames in between are already out of
+ * date by the time they would arrive.
+ */
+const FRAME_EVERY_MS = 100;
 
 /** The agent may only be sent to the public web: no loopback, no link-local, no private ranges, no file or chrome scheme. */
 export function assertPublicHttpUrl(value: string): URL {
@@ -266,10 +279,82 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     await call("DOMStorage.enable").catch(() => undefined);
     await call("Accessibility.enable");
     await call("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false });
+    /*
+     * What the browser says it is.
+     *
+     * A headless Chromium announces itself as `HeadlessChrome` and its brand list has no Google Chrome in it.
+     * Sites that care read both, and a person trying to sign in to their own Google account is told "this
+     * browser or app may not be secure" and stopped. The browser is a real Chromium driven by a real person, so
+     * it says Chrome and carries the brands Chrome carries. `--disable-blink-features=AutomationControlled`
+     * (see `chromium.ts`) is the other half: without it `navigator.webdriver` is true and the answer is the same.
+     */
+    /*
+     * No passkey prompt, and no dialog that cannot be answered.
+     *
+     * A passkey is a thing the person's own device holds. This browser has none, so a site that offers one puts
+     * up a prompt the person cannot satisfy, drawn by the browser rather than the page: it does not appear in
+     * the live view, and while it is up Chromium swallows every click, so "Try another way" cannot be pressed
+     * either. Telling the site there is no authenticator makes it offer a password instead, which is a thing
+     * the person can actually give.
+     */
+    await call("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const credentials = navigator.credentials;
+        if (credentials) {
+          for (const name of ["get", "create"]) {
+            const original = credentials[name] && credentials[name].bind(credentials);
+            if (!original) continue;
+            credentials[name] = (options) => (options && options.publicKey ? Promise.reject(new DOMException("No authenticator is available here", "NotAllowedError")) : original(options));
+          }
+        }
+        if (window.PublicKeyCredential) {
+          window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+          window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+        }
+      })();`,
+    }).catch(() => undefined);
+
+    /*
+     * An alert, a confirm or a prompt stops the page until somebody answers it, and nobody can: the live view
+     * shows the page, not the browser's own furniture. So they are answered here. A `beforeunload` is accepted,
+     * because the navigation it is asking about was asked for; everything else is dismissed.
+     */
+    cdp.on("Page.javascriptDialogOpening", (event) => {
+      if (event.sessionId !== sessionId) return;
+      const dialog = event.params as { type?: string };
+      void call("Page.handleJavaScriptDialog", { accept: dialog.type === "beforeunload" }).catch(() => undefined);
+    });
+
+    const headful = async (userAgent: string, locale: string): Promise<void> => {
+      const version = /Chrome\/(\d+)/.exec(userAgent)?.[1] ?? "137";
+      await call("Emulation.setUserAgentOverride", {
+        userAgent: userAgent.replace(/HeadlessChrome/g, "Chrome"),
+        acceptLanguage: locale,
+        platform: userAgent.includes("Macintosh") ? "MacIntel" : userAgent.includes("Windows") ? "Win32" : "Linux x86_64",
+        userAgentMetadata: {
+          brands: [
+            { brand: "Chromium", version },
+            { brand: "Google Chrome", version },
+            { brand: "Not/A)Brand", version: "24" },
+          ],
+          fullVersion: `${version}.0.0.0`,
+          platform: userAgent.includes("Macintosh") ? "macOS" : userAgent.includes("Windows") ? "Windows" : "Linux",
+          platformVersion: "",
+          architecture: "arm",
+          model: "",
+          mobile: false,
+        },
+      }).catch(() => undefined);
+    };
+    if (!options.identity) {
+      // A browser that does not answer for its own version gets no override; the default is a working browser.
+      const said = await cdp.send<{ userAgent?: string }>("Browser.getVersion").catch(() => ({}) as { userAgent?: string });
+      if (said.userAgent) await headful(said.userAgent, "en-US,en");
+    }
     if (options.identity) {
       // The same device every time: the site fingerprints it, and a login made on one must be used on the same one.
       const d = options.identity.device;
-      await call("Emulation.setUserAgentOverride", { userAgent: d.userAgent, acceptLanguage: d.locale, platform: d.userAgent.includes("Macintosh") ? "MacIntel" : d.userAgent.includes("Windows") ? "Win32" : "Linux x86_64" });
+      await headful(d.userAgent, d.locale);
       await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
       if (options.identity.state && mode === "open") await importState(call, options.identity.state);
@@ -305,12 +390,59 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     let casting = false;
     let closed = false;
 
+    /** The last frame seen, so a watcher that joins a page which is not repainting still gets to see it. */
+    let lastFrame: ScreencastFrame | null = null;
+    let lastFrameAt = 0;
+
+    /** The newest frame that has not gone out yet, and the timer that will send it. */
+    let pendingFrame: ScreencastFrame | null = null;
+    let sending: ReturnType<typeof setTimeout> | null = null;
+    const deliver = () => {
+      sending = null;
+      const frame = pendingFrame;
+      pendingFrame = null;
+      if (!frame) return;
+      lastFrame = frame;
+      for (const w of watchers) w(frame);
+    };
+
+    /**
+     * The page is laid out at the size that is actually captured.
+     *
+     * Chromium draws the page at one size and streams the window's content area, which is shorter: a page of
+     * 1280x800 arrives as a frame of 1280x661. The live view then shows the top five sixths of the page and
+     * scales the person's clicks by the frame, so every click lands a fifth of the way too high and a button
+     * near the bottom — Next, Try another way — can be neither seen nor pressed. Telling the page to be the
+     * size of the picture makes the two the same thing, and a click lands where it was aimed.
+     */
+    let viewportMatched = false;
+    const matchViewport = (width: number, height: number): void => {
+      if (viewportMatched || width === 0 || height === 0) return;
+      viewportMatched = true;
+      if (width === options.width && height === options.height) return;
+      void call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
+    };
+
     cdp.on("Page.screencastFrame", (event) => {
       if (event.sessionId !== sessionId) return;
       const p = event.params as { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } };
+      matchViewport(p.metadata.deviceWidth, p.metadata.deviceHeight);
+      // Acknowledged at once, whatever happens next: Chromium stops sending frames until the last one is taken.
       void call("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => undefined);
-      for (const w of watchers) w({ data: p.data, width: p.metadata.deviceWidth, height: p.metadata.deviceHeight });
+      lastFrameAt = Date.now();
+      pendingFrame = { data: p.data, width: p.metadata.deviceWidth, height: p.metadata.deviceHeight };
+      if (!sending) sending = setTimeout(deliver, FRAME_EVERY_MS);
     });
+
+    /**
+     * The page as it was last painted, for a watcher that has just arrived.
+     *
+     * Only ever a frame the screencast produced. A screenshot taken alongside it is a second source of
+     * pictures, and the two do not agree on the size of the page: Chromium casts the content area and reports
+     * the whole window, so a view fed by both flips between two sizes and the page appears to flash between a
+     * desktop and a phone. Starting the cast is what produces the first frame, which is a tenth of a second.
+     */
+    const currentFrame = (): ScreencastFrame | null => lastFrame;
 
     const settle = (ms = 300) => new Promise<void>((r) => setTimeout(r, ms));
     const loaded = () =>
@@ -458,8 +590,8 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         return { cookies: kept, origins: stores };
       },
       async userAgent() {
-        const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
-        return userAgent.replace(/HeadlessChrome/g, "Chrome");
+        const { userAgent } = await cdp.send<{ userAgent?: string }>("Browser.getVersion");
+        return (userAgent ?? "").replace(/HeadlessChrome/g, "Chrome");
       },
       async currentOrigin() {
         const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "location.origin", returnByValue: true });
@@ -468,11 +600,30 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       },
       watch(onFrame) {
         watchers.add(onFrame);
+        // Whoever joins sees the page at once, rather than waiting for it to repaint.
+        const held = currentFrame();
+        if (held) onFrame(held);
         if (!casting) {
           casting = true;
           void call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1920, maxHeight: 1200, everyNthFrame: 1 }).catch((err: Error) => deps.log.warn("screencast could not start", { sessionId: id, message: err.message }));
         }
+        /*
+         * The screencast is not something to depend on alone.
+         *
+         * Chromium sends frames only while the page paints, and it stops sending altogether if an
+         * acknowledgement is lost. The second of those leaves a viewer looking at a picture that is no longer
+         * true, typing into a page that appears dead. So a cast that has gone quiet for a while is started
+         * again, which costs one frame and keeps every frame coming from the one source: a screenshot taken
+         * alongside the cast is a second source, and two sources that differ by a pixel make the view flash.
+         */
+        const heartbeat = setInterval(() => {
+          if (!casting || Date.now() - lastFrameAt < QUIET_FRAME_MS) return;
+          void call("Page.stopScreencast")
+            .then(() => call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1920, maxHeight: 1200, everyNthFrame: 1 }))
+            .catch(() => undefined);
+        }, QUIET_FRAME_MS);
         return () => {
+          clearInterval(heartbeat);
           watchers.delete(onFrame);
           if (watchers.size === 0 && casting) {
             casting = false;
@@ -480,12 +631,36 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           }
         };
       },
+      /**
+       * The person's mouse and keyboard, sent and not waited for.
+       *
+       * Chromium answers an input command only once the page has handled it, and a page can take most of a
+       * second to do that, or never answer at all. Waiting for each one put the person's own typing behind a
+       * renderer that was busy: every event timed out after thirty seconds, each one queued behind the last,
+       * and the browser stopped taking keys and clicks alike. Nobody needs that answer. The events go out on
+       * the one socket in the order they were made, which is the only thing that matters, and a failure is
+       * logged rather than waited for.
+       */
       async input(events) {
         for (const e of events) {
-          if (e.type === "mouse") await call("Input.dispatchMouseEvent", { type: e.kind === "down" ? "mousePressed" : e.kind === "up" ? "mouseReleased" : "mouseMoved", x: e.x, y: e.y, button: e.kind === "move" ? "none" : (e.button ?? "left"), clickCount: e.clickCount ?? 1 });
-          else if (e.type === "wheel") await call("Input.dispatchMouseEvent", { type: "mouseWheel", x: e.x, y: e.y, deltaX: e.deltaX, deltaY: e.deltaY });
-          else if (e.type === "key") await keyEvent(e.kind === "down" ? "keyDown" : "keyUp", e.key, e.code, e.modifiers ?? 0);
-          else if (e.type === "text") await call("Input.insertText", { text: e.text });
+          const sent =
+            e.type === "mouse"
+              ? call("Input.dispatchMouseEvent", {
+                  type: e.kind === "down" ? "mousePressed" : e.kind === "up" ? "mouseReleased" : "mouseMoved",
+                  x: e.x,
+                  y: e.y,
+                  // A move carries the button only while one is held: that is a drag, and a move that said "none"
+                  // in the middle of a click told the page the button had come up elsewhere, so the click was lost.
+                  button: e.kind === "move" ? (e.button ?? "none") : (e.button ?? "left"),
+                  buttons: e.kind === "up" ? 0 : BUTTON_BITS[e.button ?? (e.kind === "down" ? "left" : "none")] ?? 0,
+                  clickCount: e.kind === "move" ? 0 : (e.clickCount ?? 1),
+                })
+              : e.type === "wheel"
+                ? call("Input.dispatchMouseEvent", { type: "mouseWheel", x: e.x, y: e.y, deltaX: e.deltaX, deltaY: e.deltaY })
+                : e.type === "key"
+                  ? keyEvent(e.kind === "down" ? "keyDown" : "keyUp", e.key, e.code, e.modifiers ?? 0)
+                  : call("Input.insertText", { text: e.text });
+          void sent.catch((err: unknown) => deps.log.debug("a browser did not take an input event", { sessionId: id, message: err instanceof Error ? err.message : String(err) }));
         }
       },
       // An attached handle lets go; only the one that launched the browser ends it by letting go.

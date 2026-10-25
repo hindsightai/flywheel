@@ -6,6 +6,7 @@ import { createSkillGit, type SkillGit } from "../services/skill-git";
 import { serve } from "@hono/node-server";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { User } from "@hindsight-os/shared";
@@ -393,11 +394,23 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
         const s = serve({ fetch: app.fetch, port: requestedPort, hostname: "127.0.0.1" }, () => resolve(s));
       });
+      // The live browser socket is attached to the server, not mounted in the app, exactly as `index.ts` does it.
+      // An upgraded socket leaves the server's own connection list, so closing it is this helper's to do: a
+      // `server.close()` with one still open never calls back, and the test hangs rather than fails.
+      const upgraded = new Set<Duplex>();
+      server.on("upgrade", (request, socket, head) => {
+        upgraded.add(socket);
+        socket.on("close", () => upgraded.delete(socket));
+        if (app.live.upgrade(request, socket, head)) return;
+        socket.destroy();
+      });
       const { port } = server.address() as AddressInfo;
       return {
         url: `http://127.0.0.1:${port}`,
         close: () =>
           new Promise<void>((resolve, reject) => {
+            for (const socket of upgraded) socket.destroy();
+            upgraded.clear();
             if ("closeAllConnections" in server) server.closeAllConnections();
             server.close((err) => (err ? reject(err) : resolve()));
           }),

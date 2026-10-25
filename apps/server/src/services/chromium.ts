@@ -74,6 +74,23 @@ export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: str
 export function chromiumArgs(options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined; remoteDebuggingPort: number }): string[] {
   return [
     "--headless=new",
+    /*
+     * One device pixel per page pixel.
+     *
+     * Without this the browser inherits the display it was started from, and on a 2x screen a window asked for
+     * at 1280x800 is a page of 640x400: a small window the agent reads and the person watches, in half the
+     * space they asked for. The frames are the same size either way, so this costs nothing and the view is the
+     * size it says it is.
+     */
+    "--force-device-scale-factor=1",
+    /*
+     * No `navigator.webdriver`.
+     *
+     * Chromium sets it as soon as a debugging client attaches, and a site that reads it refuses to let a person
+     * sign in: Google answers "this browser or app may not be secure" and stops there. A person signing in to
+     * their own account in a browser they opened is not what that flag is for.
+     */
+    "--disable-blink-features=AutomationControlled",
     // The proxy's address only; its credentials are answered over CDP when the proxy challenges.
     ...(options.proxyServer ? [`--proxy-server=${options.proxyServer}`] : []),
     `--remote-debugging-port=${options.remoteDebuggingPort}`,

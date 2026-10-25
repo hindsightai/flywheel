@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserPage, BrowserProfileList, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserPage, BrowserProfileList, BrowserWindow, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -32,12 +32,22 @@ export function useOpenBrowser(companyId: string) {
   });
 }
 
-/** The browsers agents have opened on a task; polled while any is live, so the tab follows the run. */
-export function useTaskBrowsers(companyId: string, taskId: string) {
+/**
+ * The browsers agents have opened on a task; polled while any is live, so the tab follows the run.
+ *
+ * `awaiting` is a browser somebody has just been sent to look at. It is polled for even when every row is
+ * closed, because a browser that was opened a second ago is not in this list yet, and without this the panel
+ * settles on the newest closed row and stays there.
+ */
+export function useTaskBrowsers(companyId: string, taskId: string, awaiting?: string | undefined) {
   return useQuery({
     queryKey: taskBrowsersKey(companyId, taskId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers`, { schema: TaskBrowserList, signal }),
-    refetchInterval: (query) => (query.state.data?.items.some(isLiveBrowser) ? 5000 : false),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      if (items.some(isLiveBrowser)) return 5000;
+      return awaiting && !items.some((row) => row.id === awaiting || row.sessionId === awaiting) ? 1000 : false;
+    },
   });
 }
 
@@ -49,6 +59,21 @@ export function useBrowserPage(companyId: string, taskId: string, browserId: str
     enabled: browserId !== null,
     refetchInterval: 5000,
     retry: false,
+  });
+}
+
+/**
+ * A link that opens this browser in a tab.
+ *
+ * The browser is a real window on a display in its own container, and what comes back is a page served from
+ * this instance's own address. Nothing is forwarded by hand and nothing is installed. A mutation, because the
+ * link carries a credential good for a minute and is asked for at the moment somebody wants it.
+ */
+export function useBrowserWindow(companyId: string, taskId: string) {
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (browserId: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/window-link`, { schema: BrowserWindow }),
+    onError: (err) => toastError(err),
   });
 }
 
@@ -98,10 +123,6 @@ export function useBrowserViewport(companyId: string, taskId: string) {
 }
 
 /** The person's own mouse and keyboard in a self-hosted browser. Quiet on failure: the view says when it is lost. */
-export function useBrowserInput(companyId: string, taskId: string) {
-  return useMutation({ mutationFn: ({ browserId, events }: { browserId: string; events: BrowserInputEvent[] }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/input`, { method: "POST", body: { events } }) });
-}
-
 export function useBrowserSettings(companyId: string, connectionId: string) {
   return useQuery({ queryKey: browserSettingsKey(companyId, connectionId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-settings`, { schema: BrowserSettings, signal }) });
 }

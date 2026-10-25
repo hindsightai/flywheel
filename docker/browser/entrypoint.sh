@@ -24,6 +24,14 @@ if [ "${HOS_BROWSER_MODE:-page}" = "full" ]; then
   done
   # No session, no menu, no autostart: openbox only frames and focuses the one window.
   openbox --sm-disable &
+
+  # The display, as a web page.
+  #
+  # x11vnc serves the screen and takes the person's input; websockify puts noVNC's own page in front of it. Both
+  # listen on the loopback inside this container and nowhere else: the relay is the only thing that reaches them,
+  # and the control plane is the only thing that reaches the relay. What the person opens is a link in the app.
+  x11vnc -display "$display" -rfbport "${HOS_VNC_PORT:-5900}" -localhost -nopw -forever -shared -noxdamage -quiet &
+  websockify --web=/usr/share/novnc "127.0.0.1:${HOS_VNC_WEB_PORT:-6080}" "127.0.0.1:${HOS_VNC_PORT:-5900}" >/dev/null 2>&1 &
 fi
 
 exec node /app/relay.mjs

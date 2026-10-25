@@ -82,6 +82,7 @@ function fakeChromium() {
           }
           case "DOM.getBoxModel": return answer({ model: { content: params.backendNodeId === 44 ? [100, 200, 180, 200, 180, 220, 100, 220] : [10, 10, 110, 10, 110, 40, 10, 40] } });
           case "Page.captureScreenshot": return answer({ data: "/9j/fake" });
+          case "Page.getLayoutMetrics": return answer({ cssLayoutViewport: { clientWidth: 1280, clientHeight: 800 } });
           case "Page.startScreencast": {
             setTimeout(() => state.emit({ method: "Page.screencastFrame", params: { data: "/9j/frame1", sessionId: 7, metadata: { deviceWidth: 1280, deviceHeight: 800 } }, sessionId }), 5);
             return answer({});
@@ -467,6 +468,92 @@ describe("the company's browsers", () => {
     expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ agentId: null, agentName: null, status: "running" });
   });
 
+  it("serves the live view over one socket: frames down as bytes, the person's keys back up the same wire", async () => {
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" })).json();
+    const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
+    const viewer = await (await ctx.request("GET", `${path}/viewer?viewport=fit`)).json();
+    // A socket, because the view it replaces was base64 inside JSON inside events, with a request per keystroke.
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+${path}/live\\?ticket=[0-9a-f-]{36}$`));
+    const ticket = new URL(viewer.url).searchParams.get("ticket")!;
+
+    const served = await ctx.listen();
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${new URL(served.url).port}${path}/live?ticket=${ticket}`);
+      const frames: ArrayBuffer[] = [];
+      socket.binaryType = "arraybuffer";
+      socket.onmessage = (event) => frames.push(event.data as ArrayBuffer);
+      await new Promise<void>((resolve, reject) => {
+        socket.onopen = () => resolve();
+        socket.onerror = () => reject(new Error("the live socket was refused"));
+      });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(frames.length).toBeGreaterThan(0);
+      // Four bytes of page size and then the JPEG itself: no base64, nothing to parse.
+      const header = new DataView(frames[0]!);
+      expect(header.getUint16(0)).toBeGreaterThan(0);
+      expect(new Uint8Array(frames[0]!)[4]).toBe(0xff);
+
+      socket.send(JSON.stringify([{ type: "key", kind: "down", key: "a", code: "KeyA" }]));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(sent("Input.dispatchKeyEvent").some((call) => call.params.key === "a")).toBe(true);
+      socket.close();
+    } finally {
+      await served.close();
+    }
+    await ctx.request("POST", `${path}/control`, { action: "end" });
+  });
+
+  it("refuses the live socket without the ticket the viewer was given", async () => {
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" })).json();
+    const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
+    const served = await ctx.listen();
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${new URL(served.url).port}${path}/live?ticket=${crypto.randomUUID()}`);
+      // A ticket nobody minted is no ticket: the socket is turned away at the handshake.
+      await new Promise<void>((resolve) => {
+        socket.onerror = () => resolve();
+        socket.onopen = () => resolve();
+      });
+      expect(socket.readyState).not.toBe(WebSocket.OPEN);
+      socket.close();
+    } finally {
+      await served.close();
+    }
+    await ctx.request("POST", `${path}/control`, { action: "end" });
+  });
+
+  it("sends the live view ten frames a second at most, newest first, however fast the page repaints", async () => {
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" })).json();
+    const frames: string[] = [];
+    const stop = await ctx.services.browsers.watch(companyId, where.taskId, where.browserId, (frame) => frames.push(frame.data));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    frames.length = 0;
+    // A page being typed into repaints about fifty times a second. Sending every frame ate the viewer's tab.
+    for (let n = 0; n < 40; n++) chromium.state.emit({ method: "Page.screencastFrame", params: { data: `/9j/burst${n}`, sessionId: 7, metadata: { deviceWidth: 1280, deviceHeight: 800 } }, sessionId: "s1" });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(frames.length).toBeLessThanOrEqual(4);
+    // The newest is what goes out; the ones behind it were already out of date.
+    expect(frames.at(-1)).toBe("/9j/burst39");
+    stop();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/control`, { action: "end" });
+  });
+
+  it("shows a watcher that joins the page as it is, rather than waiting for a repaint that may never come", async () => {
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" })).json();
+    const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
+    const first = await ctx.services.browsers.watch(companyId, where.taskId, where.browserId, () => {});
+    // Chromium sends a frame when the page paints. A page somebody is reading is painted and still, so the
+    // second viewer used to wait on a frame that was never coming.
+    const frames: Array<{ width: number }> = [];
+    const stop = await ctx.services.browsers.watch(companyId, where.taskId, where.browserId, (frame) => frames.push(frame));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames[0]!.width).toBeGreaterThan(0);
+    stop();
+    first();
+    await ctx.request("POST", `${path}/control`, { action: "end" });
+  });
+
   it("says where it is and goes where the person sends it, which is what the address bar does", async () => {
     const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).json();
     const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
@@ -783,21 +870,15 @@ describe("the person watches and takes over", () => {
     const { sessionId } = (await call("browser_start", { url: "https://example.com/" })).result as { sessionId: string };
     const row = (await list())[0]!;
     const viewer = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/viewer`)).json();
-    expect(viewer.url).toBe(`/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/stream`);
+    // The live view is a socket on this server, with a ticket for the one browser it names.
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/live\\?ticket=[0-9a-f-]{36}$`));
 
-    const res = await ctx.request("GET", viewer.url);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/event-stream");
-    const reader = res.body!.getReader();
-    let text = "";
-    while (!text.includes("event: frame")) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += new TextDecoder().decode(value);
-    }
-    expect(text).toContain('"data":"/9j/frame1"');
-    expect(text).toContain('"width":1280');
-    await reader.cancel();
+    const frames: ArrayBuffer[] = [];
+    const seen = await ctx.services.browsers.watch(companyId, task.id, row.id, (frame) => frames.push(Buffer.from(frame.data, "base64").buffer as ArrayBuffer));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The page as it is comes first, so a viewer that joins a still page is not left looking at nothing.
+    expect(frames.length).toBeGreaterThan(0);
+    seen();
     expect(sent("Page.startScreencast")).toHaveLength(1);
 
     const input = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/input`, { events: [{ type: "mouse", kind: "down", x: 10, y: 20 }, { type: "mouse", kind: "up", x: 10, y: 20 }, { type: "key", kind: "down", key: "a", code: "KeyA" }, { type: "text", text: "bc" }, { type: "wheel", x: 5, y: 5, deltaX: 0, deltaY: 120 }] });

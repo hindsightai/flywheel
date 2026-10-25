@@ -8,7 +8,7 @@
 import { spawn as spawnChild } from "node:child_process";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -70,6 +70,14 @@ export function chromiumArgs({ userDataDir, width, height, proxyServer, extraArg
     "--use-mock-keychain",
     "--mute-audio",
     "--hide-crash-restore-bubble",
+    /*
+     * No `navigator.webdriver`.
+     *
+     * Chromium raises it as soon as a debugging client attaches, and a site that reads it refuses the person
+     * using the browser: Google answers "this browser or app may not be secure" and stops. Somebody signing in
+     * to their own account in a window they opened is not what that flag was meant to catch.
+     */
+    "--disable-blink-features=AutomationControlled",
     // A container's /dev/shm is 64 MB by default and there is no GPU; without these Chromium crashes on big pages.
     "--disable-dev-shm-usage",
     "--disable-gpu",
@@ -401,6 +409,8 @@ export function createRelay({
   ffmpegPath = "ffmpeg",
   xdotoolPath = "xdotool",
   ffmpegTermGraceMs = FFMPEG_TERM_GRACE_MS,
+  /** Where noVNC answers inside this container; the entrypoint starts it on the same port. */
+  vncWebPort = Number(process.env.HOS_VNC_WEB_PORT ?? 6080),
 }) {
   if (!token) throw new Error("the relay needs a token");
   if (mode !== "page" && mode !== "full") throw new Error(`the relay's mode is page or full, not ${mode}`);
@@ -685,6 +695,28 @@ export function createRelay({
       else await replayDesktopInput(session, req, res);
       return;
     }
+    /*
+     * The browser as a page a person opens.
+     *
+     * noVNC is served inside this container; everything under `window/` is handed to it untouched, and the
+     * socket it opens is proxied the same way the DevTools socket is. The person's browser never reaches this
+     * container directly: the control plane serves this from its own origin, so there is nothing to forward and
+     * no port to know.
+     */
+    const window = url.pathname.match(/^\/sessions\/([^/]+)\/window(?:\/(.*))?$/);
+    if (window && req.method === "GET") {
+      if (mode !== "full") {
+        json(res, 409, { error: "This relay runs the page view only; a browser to use needs the full browser image (HOS_BROWSER_MODE=full)" });
+        return;
+      }
+      if (!sessions.get(window[1])) {
+        json(res, 404, { error: `no session ${window[1]}` });
+        return;
+      }
+      await proxyWindow(window[2] ?? "", url.search, req, res);
+      return;
+    }
+
     const match = url.pathname.match(/^\/sessions\/([^/]+)$/);
     if (req.method === "DELETE" && match) {
       const session = sessions.get(match[1]);
@@ -702,12 +734,55 @@ export function createRelay({
 
   // The DevTools socket. Chromium's own WebSocket server does the handshake; the relay rewrites the request line
   // and Host so Chromium sees the path it printed, then moves bytes. No WebSocket framing is parsed here.
+  /** Hands a request under `window/` to noVNC, which serves it from this container's loopback. */
+  const proxyWindow = (rest, search, req, res) =>
+    new Promise((resolve) => {
+      const path = `/${rest === "" ? "vnc.html?autoconnect=1&resize=remote&reconnect=1&path=websockify" : rest}${rest === "" ? "" : search}`;
+      const upstream = request({ host: "127.0.0.1", port: vncWebPort, path, method: "GET", headers: { ...req.headers, host: `127.0.0.1:${vncWebPort}` } }, (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(res);
+        answer.on("end", resolve);
+      });
+      upstream.on("error", (err) => {
+        json(res, 502, { error: `the browser's screen could not be reached: ${err.message}` });
+        resolve();
+      });
+      upstream.end();
+    });
+
   server.on("upgrade", (req, socket, head) => {
     const refuse = (status, text, body) => {
       socket.write(`HTTP/1.1 ${status} ${text}\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n${JSON.stringify(body)}`);
       socket.destroy();
     };
     const url = new URL(req.url ?? "/", "http://relay");
+    // noVNC's own socket, proxied to websockify on this container's loopback. Admitted by the relay token on
+    // the request, because what opens it is the control plane, not a browser.
+    const screen = url.pathname.match(/^\/sessions\/([^/]+)\/window\/websockify$/);
+    if (screen) {
+      if (!authorized(req) || !sessions.get(screen[1])) {
+        refuse(401, "Unauthorized", { error: "the relay token is missing or wrong" });
+        return;
+      }
+      const upstream = connect({ host: "127.0.0.1", port: vncWebPort });
+      const lines = [`GET /websockify HTTP/1.1`, `Host: 127.0.0.1:${vncWebPort}`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const name = req.rawHeaders[i].toLowerCase();
+        if (name === "host" || name === "authorization") continue;
+        lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+      }
+      upstream.once("connect", () => {
+        upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+        if (head.length) upstream.write(head);
+        socket.pipe(upstream);
+        upstream.pipe(socket);
+      });
+      upstream.on("error", () => socket.destroy());
+      socket.on("error", () => upstream.destroy());
+      upstream.on("close", () => socket.destroy());
+      socket.on("close", () => upstream.destroy());
+      return;
+    }
     // The token is a path segment, not a query string: proxies and ingresses log query strings by default.
     const match = url.pathname.match(/^\/sessions\/([^/]+)\/devtools(?:\/([^/]+))?$/);
     const session = match ? sessions.get(match[1]) : undefined;

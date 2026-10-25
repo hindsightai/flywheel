@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -68,6 +69,14 @@ export interface BrowserServiceDeps {
   relayFetch?: RelayFetch | undefined;
   /** Where the web reaches this server's API, for the self-hosted live view's address. */
   apiPrefix?: string | undefined;
+  /**
+   * Where a browser can reach this server, for the live socket.
+   *
+   * The web app proxies ordinary calls through its own origin, and a proxy of that kind cannot carry a socket
+   * upgrade. So the live view is told the server's own address and connects to it directly. Unset means the
+   * server is served from the page's origin, and a path is enough.
+   */
+  publicUrl?: string | undefined;
 }
 
 type SessionRow = typeof browserSessions.$inferSelect;
@@ -462,9 +471,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       }
     }
   }
-  /** Somebody used the self-hosted browser: the idle clock starts over. */
+  /** Somebody used the self-hosted browser: the idle clock starts over. A person's browser has no clock to start. */
   async function touchLocal(s: SessionRow): Promise<void> {
-    if (s.keepOpen) return;
+    if (s.keepOpen || !s.agentId) return;
     await db.update(browserSessions).set({ idleDeadline: new Date(Date.now() + BROWSER_IDLE_MS) }).where(eq(browserSessions.id, s.id));
   }
 
@@ -537,6 +546,17 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    * identity's device, proxy and state go in before the first navigation; the row remembers which identity so the
    * state is written back when the browser closes.
    */
+  /** A relay that refuses for a reason the person can act on: its own sentence, not an internal error. */
+  function asRefusal(err: unknown): never {
+    const status = typeof err === "object" && err !== null && "status" in err ? Number((err as { status: unknown }).status) : 0;
+    if (status >= 400 && status < 500) {
+      const said = messageOf(err).split(/:\s*\{/)[0] ?? messageOf(err);
+      const inner = /"error":"([^"]+)"/.exec(messageOf(err))?.[1];
+      throw new ConflictError(inner ?? said);
+    }
+    throw err;
+  }
+
   async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
@@ -556,7 +576,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // chose to open it.
       if (maxOpen === 0) throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen });
       if (n >= maxOpen) throw new ConflictError(`${company.name} already has ${n === 1 ? "1 browser" : `${n} browsers`} open, which is its limit; close one or raise the limit in Settings.`, { maxOpen, open: n });
-      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline: new Date(now.getTime() + BROWSER_IDLE_MS), nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
+      /*
+       * A browser a person opened has no idle clock.
+       *
+       * The ten minutes exist so an agent's browser does not sit there costing money after its run has ended.
+       * A person's browser is a window they opened and are using: they may sign in to something, go to a
+       * meeting, and come back to it tomorrow. It closes when they close it, when its environment lease ends,
+       * or when the sweep finds the process gone.
+       */
+      const idleDeadline = input.agentId ? new Date(now.getTime() + BROWSER_IDLE_MS) : null;
+      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline, nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
       return row ? { row, egress } : null;
     });
     if (!starting) throw new ConflictError("The browser session could not be recorded");
@@ -586,7 +615,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // a browser that launched and then could not be reached was killed by the host and is released here.
       await endLease(ended);
       await failed(err);
-      throw err;
+      asRefusal(err);
     }
     let inserted: SessionRow | undefined;
     try {
@@ -1270,6 +1299,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async openForPerson(companyId: string, input: BrowserOpen, user: { id: string }): Promise<BrowserSignIn> {
       const connection = await companyBrowserConnection(companyId);
       const identity = input.identityId ? await requireIdentity(companyId, connection.id, input.identityId) : null;
+      // One window: the browser already open goes where they asked, rather than a second one being refused.
+      const already = await openBrowserOfPerson(companyId, connection.id, identity);
+      if (already) {
+        const handle = await reach(already);
+        if (handle && input.url) await handle.navigate(input.url).catch(() => undefined);
+        const open = await instanceOf(already.id);
+        const [where] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, already.taskId)).limit(1);
+        return { taskId: already.taskId, taskIdentifier: where?.identifier ?? "", browserId: open?.id ?? already.id };
+      }
       const task = await signInTask(companyId, user);
       const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(input.url ? { url: input.url } : {}) });
       const instance = await instanceOf(opened.session.id);
@@ -1281,12 +1319,67 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const { s, instance } = await humanBrowser(companyId, taskId, browserId);
       if (!instance || instance.status !== "active" || !LIVE.includes(s.status as BrowserSessionStatus) || s.stopRequested === "end") throw new ConflictError("This browser is not open any more");
       if (s.provider === "self_hosted") {
-        if (!requireLocal().get(s.id)) throw new ConflictError("This browser is not open any more");
-        return { url: `${deps.apiPrefix ?? "/api/v1"}/companies/${companyId}/tasks/${taskId}/browsers/${instance.id}/stream`, viewport };
+        /*
+         * Attached here, so any replica can serve the view.
+         *
+         * The endpoint is on the row (D4), so a replica that did not launch the browser reaches it from the row
+         * and the vault. Asking for a handle this process already holds would answer "not open any more" on
+         * every replica but one.
+         */
+        requireLocal();
+        if (!(await reach(s))) throw new ConflictError("This browser is not open any more");
+        /*
+         * One socket, not a proxy chain.
+         *
+         * The old live view was a stream of base64 JPEG inside JSON inside server-sent events, with the
+         * person's keys going back the other way as one HTTP request per batch. That costs a third more bytes
+         * than the picture, a parse of every frame on the tab's main thread, and a round trip per keystroke,
+         * which is why it lagged wherever the browser ran. A socket carries the frames as bytes and the keys
+         * back up the same connection, in the order they were made.
+         *
+         * The ticket is what the socket is opened with: a WebSocket handshake carries no bearer header, and a
+         * credential in a URL has to be short-lived and single-use.
+         */
+        const ticket = newTicket({ companyId, taskId, browserId: instance.id });
+        const path = `${deps.apiPrefix ?? "/api/v1"}/companies/${companyId}/tasks/${taskId}/browsers/${instance.id}/live?ticket=${ticket}`;
+        return { url: deps.publicUrl ? `${deps.publicUrl.replace(/^http/, "ws")}${path}` : path, viewport };
       }
       const detail = await clientFor(await keyFor(s)).browser(instance.providerBrowserId);
       if (detail.status !== "active" || (detail.agentSessionId && detail.agentSessionId !== s.providerSessionId)) throw new ConflictError("This browser is not open any more");
       return { url: viewerUrlOf(detail.liveUrl), viewport };
+    },
+
+    /**
+     * The browser as a page a person opens in a tab.
+     *
+     * The browser itself is a real window on a display in its own container, and noVNC is that display as a web
+     * page. This hands back an address on this server, with a ticket in it, which the server proxies to the
+     * relay. Nothing is forwarded by hand, no port is known to anybody, and the relay's token never leaves this
+     * process. Null where there is no display to open: a browser the control plane runs itself has none.
+     */
+    async windowUrl(companyId: string, taskId: string, browserId: string): Promise<{ url: string } | null> {
+      const { s, instance } = await humanBrowser(companyId, taskId, browserId);
+      if (!instance || !LIVE.includes(s.status as BrowserSessionStatus)) return null;
+      if (!(await desktopRelayOf(s))) return null;
+      const ticket = newTicket({ companyId, taskId, browserId: instance.id }, WINDOW_TICKET_MS);
+      const path = `${deps.apiPrefix ?? "/api/v1"}/companies/${companyId}/tasks/${taskId}/browsers/${instance.id}/window/?ticket=${ticket}`;
+      return { url: deps.publicUrl ? `${deps.publicUrl}${path}` : path };
+    },
+
+    /** The relay this browser's display is on, for the routes that proxy it. Null where it has no display. */
+    async windowRelay(companyId: string, taskId: string, browserId: string): Promise<DesktopRelay | null> {
+      const { s } = await humanBrowser(companyId, taskId, browserId);
+      return desktopRelayOf(s);
+    },
+
+    /**
+     * The live socket, from the handshake's point of view: is this ticket good for this browser?
+     *
+     * The socket is attached outside the HTTP app, so this is the whole of its authorisation: the ticket names
+     * one browser and lasts a minute.
+     */
+    acceptTicket(ticket: string, of: { companyId: string; taskId: string; browserId: string }): boolean {
+      return spendTicket(ticket, of);
     },
 
     /** The tab is open and somebody is looking: an idle browser's close is pushed out. Never starts anything, never extends the provider's lifetime. */
@@ -1438,6 +1531,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const connection = await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
       const task = await signInTask(companyId, user);
+      // One window: a browser this person already has open is sent to the site rather than refused a second one.
+      const already = await openBrowserOfPerson(companyId, connectionId, row);
+      if (already) {
+        const handle = await reach(already);
+        if (handle && row.checkUrl) await handle.navigate(row.checkUrl).catch(() => undefined);
+        const open = await instanceOf(already.id);
+        const [where] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, already.taskId)).limit(1);
+        return { taskId: already.taskId, taskIdentifier: where?.identifier ?? task.identifier, browserId: open?.id ?? already.id };
+      }
       let opened: Awaited<ReturnType<typeof openLocal>>;
       try {
         opened = await openLocal(connection, { taskId: task.id, agentId: null, identity: row, url: row.checkUrl });
@@ -1588,6 +1690,84 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       keys.set(sessionId, apiKey);
     },
   };
+
+  /**
+   * Tickets for the live socket: single use, short-lived, and bound to the one browser they were made for.
+   *
+   * A WebSocket handshake from a page carries the cookie, but nothing in the browser lets a page add a header
+   * to it, and the viewer URL is handed out by a call that has already been authorised. So the ticket is the
+   * credential: made by `viewer`, good for the browser it names, and gone within the minute.
+   */
+  const tickets = new Map<string, { companyId: string; taskId: string; browserId: string; expires: number }>();
+  const TICKET_MS = 60_000;
+  /**
+   * A window a person is using lasts as long as they are using it.
+   *
+   * The live view's ticket is spent the moment the socket opens, so a minute is plenty. A browser opened in a
+   * tab is a browser somebody works in: its page, every file that page loads, and its socket all carry the same
+   * ticket, for as long as the tab is open.
+   */
+  const WINDOW_TICKET_MS = 12 * 60 * 60_000;
+  function newTicket(of: { companyId: string; taskId: string; browserId: string }, lifetime = TICKET_MS): string {
+    const ticket = randomUUID();
+    tickets.set(ticket, { ...of, expires: Date.now() + lifetime });
+    // Nothing sweeps this map on a timer: it is read on every mint, and a viewer makes one ticket per attach.
+    for (const [key, held] of tickets) if (held.expires < Date.now()) tickets.delete(key);
+    return ticket;
+  }
+  /**
+   * Is this ticket good for this browser? False for one that was never made, has lapsed, or is for another.
+   *
+   * Good for its minute rather than for one use: a tab that reconnects, or a development build that mounts a
+   * view twice, opens the socket again with the ticket it was given, and refusing that leaves the person
+   * looking at "the live view is not available" for a reason that is not true.
+   */
+  function spendTicket(ticket: string, of: { companyId: string; taskId: string; browserId: string }): boolean {
+    const held = tickets.get(ticket);
+    if (!held) return false;
+    if (held.expires < Date.now()) {
+      tickets.delete(ticket);
+      return false;
+    }
+    return held.companyId === of.companyId && held.taskId === of.taskId && held.browserId === of.browserId;
+  }
+
+  /**
+   * A browser this person already has open and can be sent where they are going, if there is one.
+   *
+   * The full browser image is one display with one window on it, so a second browser is refused outright. A
+   * person asking to sign in does not want a second window anyway: they want the one in front of them to go to
+   * the site. So the open one is taken, sent where they are going, and handed back.
+   *
+   * `wanted` is the saved login they asked for. A browser's cookie jar, its proxy and its device are fixed when
+   * it starts, so an open window is handed back only where a fresh one would be the same window:
+   *
+   * - they asked for no login, or
+   * - it already carries the login they asked for, or
+   * - that login has nothing saved and no proxy of its own, and the open window carries no login either. The
+   *   open window is then stamped with it, so the list names it and a saved login lands on it.
+   *
+   * Anything else gets its own window, and a provider that allows only one says so.
+   */
+  async function openBrowserOfPerson(companyId: string, connectionId: string, wanted: IdentityRow | null): Promise<SessionRow | null> {
+    const rows = await db
+      .select()
+      .from(browserSessions)
+      .where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.connectionId, connectionId), isNull(browserSessions.agentId), inArray(browserSessions.status, LIVE)))
+      .orderBy(desc(browserSessions.createdAt))
+      .limit(1);
+    const row = rows[0];
+    if (!row || row.stopRequested === "end") return null;
+    if (!wanted) return (await handleFor(row)) ? row : null;
+    const adoptable = !wanted.hasState && !wanted.hasProxy && row.identityId === null;
+    if (row.identityId !== wanted.id && !adoptable) return null;
+    if (!(await handleFor(row))) return null;
+    if (row.identityId !== wanted.id) {
+      await db.update(browserSessions).set({ identityId: wanted.id, updatedAt: new Date() }).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.id, row.id)));
+      return { ...row, identityId: wanted.id };
+    }
+    return row;
+  }
 
   /** The open handle of a browser a person is looking at, or a sentence saying why there is none. */
   async function personHandle(companyId: string, taskId: string, browserId: string): Promise<LocalBrowserSession> {

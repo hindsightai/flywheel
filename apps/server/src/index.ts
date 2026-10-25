@@ -77,6 +77,12 @@ export async function main() {
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });
+  // The live browser view is a socket on this same server; anything else asking to upgrade is turned away.
+  server.on("upgrade", (request, socket, head) => {
+    if (app.live.upgrade(request, socket, head)) return;
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+  });
   if (config.runtime === "on") {
     // Runs this process left running when it last died are failed as `orphaned` (retried once) before anything new is claimed.
     void app.runtime.recovery

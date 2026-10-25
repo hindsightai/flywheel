@@ -61,6 +61,26 @@ describe("the task's Browser tab", () => {
     expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
   });
 
+  it("waits for the browser it was sent to look at rather than showing an old closed one", async () => {
+    // Every row on this task is closed, and the one just opened has not reached the list yet. Falling back to
+    // the newest row is how "Sign in once" landed a person on a wall of dead sessions.
+    const mine = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a99";
+    let items = [browser({ status: "closed", runStatus: "completed" })];
+    mockFetch([
+      { path: base, body: () => ({ items }) },
+      { path: new RegExp(`${base}/[^/]+/viewer`), body: { url: "ws://localhost/live?ticket=t", viewport: "fit" } },
+      { method: "POST", path: new RegExp(`${base}/[^/]+/presence`), status: 200, body: { accepted: true } },
+      { path: new RegExp(`${base}/[^/]+/page`), body: { url: "https://example.com/", title: "Example" } },
+    ]);
+    renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} browserId={mine} />, { company: co });
+    expect(await screen.findByText("Connecting to the browser…")).toBeInTheDocument();
+    expect(screen.queryByText("Closed")).toBeNull();
+
+    // It arrives a moment later, and the panel is on it.
+    items = [browser({ id: mine, sessionId: mine, status: "running" }), ...items];
+    await waitFor(() => expect(screen.getByText("Browsing")).toBeInTheDocument(), { timeout: 4000 });
+  });
+
   it("has an address bar that shows where the browser is and sends it somewhere else", async () => {
     const calls = mockFetch([
       { path: base, body: { items: [browser()] } },

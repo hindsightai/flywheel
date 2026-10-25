@@ -108,6 +108,10 @@ export type BrowserPage = z.infer<typeof BrowserPage>;
 export const BrowserNavigate = z.object({ url: z.url().max(2048) }).meta({ id: "BrowserNavigate" });
 export type BrowserNavigate = z.infer<typeof BrowserNavigate>;
 
+/** Where to open this browser as a page: a link on this server, good for a minute, that needs nothing installed. */
+export const BrowserWindow = z.object({ url: z.string().min(1).max(2048) }).meta({ id: "BrowserWindow" });
+export type BrowserWindow = z.infer<typeof BrowserWindow>;
+
 /** The live view. The URL carries a viewer credential, so it is answered to the tab and kept in memory there, never stored. */
 export const BrowserViewer = z.object({ url: z.string(), viewport: BrowserViewportPreset }).meta({ id: "BrowserViewer" });
 export type BrowserViewer = z.infer<typeof BrowserViewer>;

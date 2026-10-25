@@ -42,7 +42,8 @@ describe("AccessCard", () => {
     renderCard();
     await userEvent.click(screen.getByRole("button", { name: "Sign in once" }));
     // One click does the lot: the server opens the company's browser, makes the saved login, and starts it.
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-7?tab=browser"));
+    // The browser it just opened is named: the sign-in task holds every browser ever opened on it.
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-7?tab=browser&browser=${ids.connection}`));
     expect(calls.find((call) => call.url.endsWith("/sign-in"))).toMatchObject({
       method: "POST",
       url: `${base}/access-requests/${ids.accessRequest}/sign-in`,

@@ -49,11 +49,15 @@ ENTRYPOINT ["/entrypoint.sh"]
 # focus, ffmpeg to grab the display as JPEG frames, xdotool to replay the person's mouse and keyboard on it, and
 # xdpyinfo (x11-utils) for the entrypoint to wait on the display. Chromium is the one base already has: the
 # DevTools pipe, the page view and the agent's tools are unchanged; the relay only adds two routes in this mode.
+#
+# x11vnc and noVNC are how a person uses that browser themselves. noVNC is a web page: it is opened in a tab and
+# the browser on the display is simply there, with the person's own mouse and keyboard going straight to it.
+# Nothing is forwarded by hand and no client is installed; the control plane serves the page from its own origin.
 FROM base AS full
 USER root
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-    xvfb openbox xdotool ffmpeg x11-utils \
+    xvfb openbox xdotool ffmpeg x11-utils x11vnc novnc websockify \
   && rm -rf /var/lib/apt/lists/* \
   # Xvfb as uid 10001 makes its socket here and cannot make the directory itself.
   && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
