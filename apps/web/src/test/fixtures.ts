@@ -192,6 +192,8 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     pauseReason: null,
     reportsToAgentId: null,
     hiredByAgentId: null,
+    /** P10c R20: null is permanent staff. A temp names the one project it was hired for. */
+    hiredForProjectId: null,
     harness: null,
     environmentId: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
@@ -315,6 +317,10 @@ export function project(overrides: Partial<Project> = {}): Project {
     lead: { kind: "agent", id: ids.cmo },
     startDate: "2026-10-01",
     targetDate: null,
+    /** P10c R9–R12: a project that predates the phase has no parent, hands nothing over, and names no artifact. */
+    parentProjectId: null,
+    deliverable: "",
+    deliverableArtifactId: null,
     nextTaskNumber: 2,
     createdAt: at,
     updatedAt: at,
