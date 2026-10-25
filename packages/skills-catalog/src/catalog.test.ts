@@ -8,7 +8,7 @@ describe("the shipped skills", () => {
   /** D6: written fresh under Hindsight names. Every one parses, and the set is the doctrine the inventory names. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "okrs-that-hold", "operating-principles", "plans-to-tasks", "review-protocol", "setting-direction", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
+    expect(names).toEqual(["asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "narrowing-the-objective", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "working-a-case", "writing-okrs"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);

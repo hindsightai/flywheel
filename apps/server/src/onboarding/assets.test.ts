@@ -14,7 +14,7 @@ describe("onboarding assets", () => {
     for (const tool of ["add_comment", "start_decomposition", "record_fact", "record_assumption", "draft_okr_tree", "request_access", "create_project", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
     // The tool the tree replaced is gone from her instructions, not merely unused.
     expect(charter).not.toContain("`draft_okr`");
-    expect(charter).toContain("okrs-that-hold");
+    expect(charter).toContain("writing-okrs");
     // The cost guard: a quiet Boss is not a reason to post, schedule, or run.
     expect(charter).toContain("## When nothing has changed");
     expect(charter).toContain("Never use it to wait for a person.");

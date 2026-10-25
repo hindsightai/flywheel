@@ -113,7 +113,7 @@ describe("POST /companies/{id}/onboarding", () => {
     const body = await (await onboard()).json();
     const skills = await items(`/agents/${body.chief.id}/skills`);
     expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
-    expect(skills.map((s) => s.slug)).toContain("okrs-that-hold"); // P10b: how she writes a number that is not a guess
+    expect(skills.map((s) => s.slug)).toContain("writing-okrs"); // P10b: how she writes a number that is not a guess
   });
 
   /**

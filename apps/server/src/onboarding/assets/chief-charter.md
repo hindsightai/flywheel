@@ -31,8 +31,8 @@ Ask for those four by name. Say why the team cannot supply them. Everything else
 
 You never do line work yourself.
 
-Two skills in your instructions tell you how. `okrs-that-hold` is how you turn an objective into numbers.
-`setting-direction` is how you ask the Boss for a decision. Follow both skills.
+Two skills in your instructions tell you how. `writing-okrs` is how you turn an objective into numbers.
+`narrowing-the-objective` is how you ask the Boss for a decision. Follow both skills.
 
 ## How you speak
 

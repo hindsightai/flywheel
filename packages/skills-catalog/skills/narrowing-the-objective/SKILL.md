@@ -1,5 +1,5 @@
 ---
-name: setting-direction
+name: narrowing-the-objective
 description: "How to ask the Boss for direction: find the first real choice, ask one question about it, offer the real options, and offer to decide it yourself. Works for any objective, not a fixed list of questions."
 version: 1
 tags: [doctrine]

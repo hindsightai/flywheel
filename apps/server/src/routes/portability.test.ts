@@ -185,7 +185,7 @@ describe("import", () => {
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${target}/skills`)).json()).items;
     // The imported skill, plus the two the target's own Chief of Staff was hired with: every company has her, so
     // every company has her doctrine.
-    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "okrs-that-hold", "supervising-the-company"]);
+    expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "narrowing-the-objective", "supervising-the-company", "writing-okrs"]);
     expect(skills.find((s: { slug: string }) => s.slug === "house-style")).toMatchObject({ agentCount: 1 });
     const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
     // By name, not by position: the target's own Chief of Staff brings her weekly refresh of the findings.

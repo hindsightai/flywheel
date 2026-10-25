@@ -569,16 +569,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
   /**
    * P7: a supervisor hire is given the supervising skill; P10a: so is the Chief of Staff, who runs the company the same
-   * way. P10b adds `okrs-that-hold` for her alone: it is how she turns what the Boss wants into numbers that are not
+   * way. P10b adds `writing-okrs` for her alone: it is how she turns what the Boss wants into numbers that are not
    * guesses, and a supervisor never writes an objective. `install` is the call that both installs the catalogue entry
    * (idempotent) and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.
    */
   afterHireRef.current = async (companyId, agent, actor) => {
     if (agent.role !== "supervisor" && agent.role !== "chief_of_staff") return;
     const by = actor.kind === "user" ? { kind: "user" as const, id: actor.id } : null;
-    // P10c: `setting-direction` is hers alone too. It is how she asks the Boss for a decision: one question that
+    // P10c: `narrowing-the-objective` is hers alone too. It is how she asks the Boss for a decision: one question that
     // forks the plan, with the real options, instead of a list of questions that makes him do her thinking.
-    const slugs = agent.role === "chief_of_staff" ? ["supervising-the-company", "okrs-that-hold", "setting-direction"] : ["supervising-the-company"];
+    const slugs = agent.role === "chief_of_staff" ? ["supervising-the-company", "writing-okrs", "narrowing-the-objective"] : ["supervising-the-company"];
     for (const slug of slugs) {
       const have = (await skillsService.list(companyId, null)).find((skill) => skill.slug === slug);
       const current = have ? (await skillsService.get(companyId, have.id, null)).agentIds : [];

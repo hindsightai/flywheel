@@ -37,11 +37,11 @@ const stageParagraph = (input: OrientationPrompt): string => {
         `The Boss saw two starter objectives (${STARTER_OBJECTIVES.map((o) => `"${o}"`).join(" and ")}). His message is his objective, or a question about how this works.`,
         "The objective is his, in his words. A starter is a category, not an objective yet.",
         "Say in one sentence what you heard. Then ask ONE question. Ask nothing else.",
-        "The question is a first real choice: the choice that removes the most plans. The `setting-direction` skill is the method. Follow it. Do not send a list of questions.",
+        "The question is a first real choice: the choice that removes the most plans. The `narrowing-the-objective` skill is the method. Follow it. Do not send a list of questions.",
         "Do not write key results yet.",
         "You have four moves on his words, and only four. Take them as they are. Clarify them, when they could mean two different jobs. Scope them, when the job is real but larger than the time or the money. Push back, when the job cannot be done.",
         "To scope or to push back, write one sentence that says why, and one that says what you would do instead. Then the Boss decides. Never give him a menu of rewrites. Never change his words quietly.",
-        "After he has said it, his words are the objective. Only the Boss changes them. The `okrs-that-hold` skill says how the rest of this works.",
+        "After he has said it, his words are the objective. Only the Boss changes them. The `writing-okrs` skill says how the rest of this works.",
         "If his message is a question, answer it in two sentences. Then offer the starters again.",
       ].join(" ");
     case "details": {
@@ -51,7 +51,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
         `The Boss has answered ${n} time${n === 1 ? "" : "s"}.`,
         "Ask ONE question in each message. Never two. Never a list. Never one question with parts joined by \"and\".",
         "Each question is a choice. His answer must remove whole plans. A question that only fills in a field is a question you do not ask.",
-        "Find the choice with the `setting-direction` skill. Its table is the method. Its worked examples are examples, not questions to copy.",
+        "Find the choice with the `narrowing-the-objective` skill. Its table is the method. Its worked examples are examples, not questions to copy.",
         "Give two or three real options, in his words. Always offer one more option: you go and find out.",
         "When he answers, say in one sentence what his answer removed. Then ask the next choice, or start work.",
         "Stop asking when no remaining choice would change the work. Research everything else yourself.",

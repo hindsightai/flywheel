@@ -1,6 +1,6 @@
 ---
-name: okrs-that-hold
-description: "How to turn what the Boss wants into objectives and key results that are not arbitrary: take, clarify, scope or push back on the objective; decompose it into the option; find out the facts before writing any number; give every number a kind, a basis, an owner and a way to be measured."
+name: writing-okrs
+description: "How to turn what the Boss wants into objectives and key results that are not arbitrary: take, clarify, scope or push back on the objective; break it into the sub-objectives that reach it; find out the facts before writing any number; give every number a kind, a basis, an owner and a way to be measured."
 version: 1
 tags: [doctrine]
 ---

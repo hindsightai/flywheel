@@ -36,7 +36,7 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/Push back/);
     expect(b).toMatch(/Never give him a menu of rewrites/);
     expect(b).toMatch(/his words are the objective/);
-    expect(b).toMatch(/okrs-that-hold/);
+    expect(b).toMatch(/writing-okrs/);
   });
 
   /**
@@ -48,7 +48,7 @@ describe("orientationBrief", () => {
     const b = orientationBrief(at("details", { questionsAsked: 1 }));
     expect(b).toMatch(/Ask ONE question in each message/);
     expect(b).toMatch(/Never two\. Never a list/);
-    expect(b).toMatch(/setting-direction/);
+    expect(b).toMatch(/narrowing-the-objective/);
     expect(b).toMatch(/you go and find out/);
     expect(b).toMatch(/what his answer removed/);
   });

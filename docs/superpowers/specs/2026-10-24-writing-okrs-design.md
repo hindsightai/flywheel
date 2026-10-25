@@ -1,6 +1,6 @@
 # OKRs that hold — design spec (P10b)
 
-**Status: approved by the Boss 2026-10-24; built and merged to `develop` the same day** (plan `docs/superpowers/plans/2026-10-24-p10b-okrs-that-hold.md`, with the live walk's findings). Written after three live walks of the P10a orientation showed the Chief producing plausible numbers with no provenance, and after the Boss's direction: keep OKRs because people know and trust the vocabulary, but paper over the framework's real-world failures with a hierarchy, research before numbers, and a skill that encodes the procedure.
+**Status: approved by the Boss 2026-10-24; built and merged to `develop` the same day** (plan `docs/superpowers/plans/2026-10-24-p10b-writing-okrs.md`, with the live walk's findings). Written after three live walks of the P10a orientation showed the Chief producing plausible numbers with no provenance, and after the Boss's direction: keep OKRs because people know and trust the vocabulary, but paper over the framework's real-world failures with a hierarchy, research before numbers, and a skill that encodes the procedure.
 
 ## Why
 
@@ -88,7 +88,7 @@ Everything the Chief does later is the same loop: progress updates lagging key r
 
 ## The skill
 
-`okrs-that-hold`, a doctrine skill in the catalogue, installed on the Chief at hire like `supervising-the-company`. Sections: the objective is the Boss's decision (the four moves); decompose before you measure; key results only on leaves; kind and basis on every key result; research precedes numbers; one owner who can move it; say how it will be measured; review by the tree. The ski channel and the three refinement cases as worked examples, so the shape is shown, not described.
+`writing-okrs`, a doctrine skill in the catalogue, installed on the Chief at hire like `supervising-the-company`. Sections: the objective is the Boss's decision (the four moves); decompose before you measure; key results only on leaves; kind and basis on every key result; research precedes numbers; one owner who can move it; say how it will be measured; review by the tree. The ski channel and the three refinement cases as worked examples, so the shape is shown, not described.
 
 ## What changes in the model
 

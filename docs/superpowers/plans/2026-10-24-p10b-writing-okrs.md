@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status: built, 2026-10-24.** Sixteen tasks on `p10b/okrs-that-hold`, plus eight fixes of my own and two the live walk found. Gate green (typecheck, eslint 0 errors, token lint, every package suite, 797 web tests, three server shards, the scripts suite, the build). The walk is below.
+**Status: built, 2026-10-24.** Sixteen tasks on `p10b/writing-okrs`, plus eight fixes of my own and two the live walk found. Gate green (typecheck, eslint 0 errors, token lint, every package suite, 797 web tests, three server shards, the scripts suite, the build). The walk is below.
 
-**Spec:** `docs/superpowers/specs/2026-10-24-okrs-that-hold-design.md` (approved). Builds on P10a as merged (`docs/superpowers/plans/2026-10-23-p10a-chief-of-staff-orientation.md`).
+**Spec:** `docs/superpowers/specs/2026-10-24-writing-okrs-design.md` (approved). Builds on P10a as merged (`docs/superpowers/plans/2026-10-23-p10a-chief-of-staff-orientation.md`).
 
 **Goal:** The Chief turns the Boss's objective into a tree of objectives with key results that each rest on a finding, an assumption, or the Boss's words; she does it as her own tasks in the company's machinery, after telling the Boss she needs a few hours; she asks for the accounts the team needs through the doors the product has; approving the team gives every hire a first project against the key result it owns; and a routine keeps the findings fresh and flags the numbers that rest on a changed one.
 
-**Architecture:** Objectives are the existing `goals` tree (`parent_goal_id`). Key results gain kind, basis, measurement and a progress history. Two new tables hold the evidence: `findings` and `assumptions`. A new `access_requests` table carries "connect this account" asks that the conversation renders with the two doors. The orientation stage machine gains a `research` stage between discovery and the board; the handoff is a tool (`start_decomposition`) that creates the objective's project and the Chief's own research and drafting tasks, so the decomposition is runs on tasks under the cost guards. `draft_okr_tree` replaces `draft_okr` and refuses a key result without a basis. The web shows the tree, the findings and the access card inside the conversation; the goal pages show the tree with key results. A doctrine skill, `okrs-that-hold`, carries the procedure and the worked examples and is installed on the Chief at hire.
+**Architecture:** Objectives are the existing `goals` tree (`parent_goal_id`). Key results gain kind, basis, measurement and a progress history. Two new tables hold the evidence: `findings` and `assumptions`. A new `access_requests` table carries "connect this account" asks that the conversation renders with the two doors. The orientation stage machine gains a `research` stage between discovery and the board; the handoff is a tool (`start_decomposition`) that creates the objective's project and the Chief's own research and drafting tasks, so the decomposition is runs on tasks under the cost guards. `draft_okr_tree` replaces `draft_okr` and refuses a key result without a basis. The web shows the tree, the findings and the access card inside the conversation; the goal pages show the tree with key results. A doctrine skill, `writing-okrs`, carries the procedure and the worked examples and is installed on the Chief at hire.
 
 **Tech stack:** as the repo (TS 5.9 strict, Hono + zod-openapi, Drizzle, Next 16, Vitest/Jest, `packages/agent-mcp`, `packages/skills-catalog`).
 
@@ -34,7 +34,7 @@
 
 ## File structure
 
-New: `packages/skills-catalog/skills/okrs-that-hold/SKILL.md`; `packages/shared/src/api/{findings,assumptions,access-requests,okr-tree}.ts`; `apps/server/src/{repos,services,routes}/{findings,assumptions,access-requests}.ts`; `apps/server/src/routes/agent-evidence.ts`, `agent-projects.ts`; `apps/server/src/services/okr-tree.ts`; `apps/web/src/components/chief/{okr-tree-board,findings-card,access-card}.tsx`; `apps/web/src/lib/api/{findings,access-requests}.ts`; migration `0054_okrs_that_hold`.
+New: `packages/skills-catalog/skills/writing-okrs/SKILL.md`; `packages/shared/src/api/{findings,assumptions,access-requests,okr-tree}.ts`; `apps/server/src/{repos,services,routes}/{findings,assumptions,access-requests}.ts`; `apps/server/src/routes/agent-evidence.ts`, `agent-projects.ts`; `apps/server/src/services/okr-tree.ts`; `apps/web/src/components/chief/{okr-tree-board,findings-card,access-card}.tsx`; `apps/web/src/lib/api/{findings,access-requests}.ts`; migration `0054_okrs_that_hold`.
 
 Modified: `packages/db/src/schema.ts`, `packages/db/src/tables.ts`, `packages/shared/src/domain/claims.ts`, `packages/shared/src/api/{key-results,goals,chief,projects}.ts`, `packages/agent-mcp/src/catalog.ts` (+test), `packages/shared/src/tool-labels.ts` (+test), `packages/skills-catalog/src/catalog.test.ts`, `apps/server/src/app.ts:542-548`, `apps/server/src/services/{key-results,orientation,org-proposals,onboarding,goals,projects,supervisor}.ts`, `apps/server/src/routes/{agent-chief,key-results,goals,chief}.ts`, `apps/server/src/onboarding/{orientation-brief.ts,assets/chief-charter.md}`, `apps/server/src/auth/{capability-table,agent-surface}.ts`, `apps/web/src/components/chief/{onboarding-process,okr-board,team-board,chief-stage}.tsx`, `apps/web/src/components/goals/{goal-tree,goal-page}.tsx`, `apps/web/src/messages/en.json`, `scripts/seed-demo-company.mjs`.
 
@@ -81,10 +81,10 @@ As P10a's: commits by Chris Latimer only, no AI trailer; never `pnpm db:reset`; 
 
 ### Task 3: the skill
 
-**Files:** `packages/skills-catalog/skills/okrs-that-hold/SKILL.md`; `packages/skills-catalog/src/catalog.test.ts:11` (ordered list gains `okrs-that-hold` between `hosted-browser` and `operating-principles`); `apps/server/src/app.ts:542-548` (install both `supervising-the-company` and `okrs-that-hold` for `chief_of_staff`; supervisors keep only the first); `apps/server/src/services/onboarding.test.ts:108` and `routes/agent-hire.test.ts:81` (assert both skills on a chief).
+**Files:** `packages/skills-catalog/skills/writing-okrs/SKILL.md`; `packages/skills-catalog/src/catalog.test.ts:11` (ordered list gains `writing-okrs` between `hosted-browser` and `operating-principles`); `apps/server/src/app.ts:542-548` (install both `supervising-the-company` and `writing-okrs` for `chief_of_staff`; supervisors keep only the first); `apps/server/src/services/onboarding.test.ts:108` and `routes/agent-hire.test.ts:81` (assert both skills on a chief).
 
-- [x] Frontmatter: `name: okrs-that-hold`, `description` (one line), `version: 1`, `tags: [doctrine]`. Body sections, in the repo's doctrine voice: 1. The objective is the Boss's decision (the four moves, with the rule that she never rewrites silently and the Boss can lock the words); 2. Decompose before you measure (gates, mechanisms, capabilities; one sentence, no digits, says why; three deep); 3. Key results only on leaves; 4. Kind and basis on every key result (the four kinds and what each target is); 5. Research precedes numbers (`record_fact` with a source and date; `record_assumption` with the task that tests it; `web_search`/browser to confirm a rule); 6. One owner who can move it; 7. Say how it will be measured (`measurement`, the connection, `request_access` when none exists); 8. Review by the tree (stale bases, leading on track with lagging off, what to tell the Boss). Worked examples: the ski channel tree verbatim from the spec; the three refinement cases. No "paperclip"/"hindsight" in the body (`catalog.test.ts:28`).
-- [x] Run `packages/skills-catalog` tests, the two server tests. Commit `feat(skills): okrs-that-hold`.
+- [x] Frontmatter: `name: writing-okrs`, `description` (one line), `version: 1`, `tags: [doctrine]`. Body sections, in the repo's doctrine voice: 1. The objective is the Boss's decision (the four moves, with the rule that she never rewrites silently and the Boss can lock the words); 2. Decompose before you measure (gates, mechanisms, capabilities; one sentence, no digits, says why; three deep); 3. Key results only on leaves; 4. Kind and basis on every key result (the four kinds and what each target is); 5. Research precedes numbers (`record_fact` with a source and date; `record_assumption` with the task that tests it; `web_search`/browser to confirm a rule); 6. One owner who can move it; 7. Say how it will be measured (`measurement`, the connection, `request_access` when none exists); 8. Review by the tree (stale bases, leading on track with lagging off, what to tell the Boss). Worked examples: the ski channel tree verbatim from the spec; the three refinement cases. No "paperclip"/"hindsight" in the body (`catalog.test.ts:28`).
+- [x] Run `packages/skills-catalog` tests, the two server tests. Commit `feat(skills): writing-okrs`.
 
 ### Task 4: findings and assumptions
 
@@ -175,7 +175,7 @@ As P10a's: commits by Chris Latimer only, no AI trailer; never `pnpm db:reset`; 
 
 ### Task 16: docs and merge
 
-- [ ] Spec status; RESUME; roadmap; demo seed updated to a tree with bases and one access request; merge `p10b/okrs-that-hold` to `develop` with `--no-ff`, gate green; do not push.
+- [ ] Spec status; RESUME; roadmap; demo seed updated to a tree with bases and one access request; merge `p10b/writing-okrs` to `develop` with `--no-ff`, gate green; do not push.
 
 ## Walk findings
 
