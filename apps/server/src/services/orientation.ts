@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { chiefOrientations, taskActivity, type Database, type Executor } from "@hindsight-os/db";
 import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type Assumption, type ChiefState, type Finding, type GoalDetail, type KeyResult, type OrientationStage, type TaskCreate } from "@hindsight-os/shared";
+import { toBlockedReason } from "../db/blocked";
 import { isUniqueViolation } from "../db/errors";
 import { listPendingAccessRequests, toAccessRequest } from "../repos/access-requests";
 import { ConflictError, NotFoundError } from "../errors";
@@ -8,6 +9,7 @@ import { findAgent, updateAgent } from "../repos/agents";
 import { findApproval } from "../repos/approvals";
 import { activateDraftGoals, findGoal, listSubtreeGoals } from "../repos/goals";
 import { listKeyResultsForGoals, toKeyResult } from "../repos/key-results";
+import { findTask } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
 import type { ApprovalService } from "./approvals";
@@ -394,7 +396,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     /** The home page's read: the Chief, the stage, both boards, and the run whose words are streaming. */
     async state(companyId: string): Promise<ChiefState> {
       const row = await require(db, companyId);
-      const [chief, draftGoal, proposal, runId, findings, assumptions, accessRequests] = await Promise.all([
+      const [chief, draftGoal, proposal, runId, findings, assumptions, accessRequests, conversation] = await Promise.all([
         deps.agents.get(companyId, row.chiefAgentId),
         row.draftGoalId ? deps.goals.get(companyId, row.draftGoalId) : Promise.resolve<GoalDetail | null>(null),
         pendingProposal(companyId, row.proposalApprovalId),
@@ -406,6 +408,9 @@ export function createOrientationService(deps: OrientationServiceDeps) {
         // Task 9: the accounts she is waiting on, pending only — a decided ask is no longer something the Boss owes
         // her. Read from the repo rather than through the access service, which reads the orientation itself.
         listPendingAccessRequests(db, companyId),
+        // Why she is not answering. The conversation task carries the open blocker, so a cap or a missing credential
+        // reaches the composer as a sentence instead of silence.
+        findTask(db, companyId, row.conversationTaskId),
       ]);
       return {
         chief,
@@ -418,6 +423,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
         findings,
         assumptions,
         accessRequests: accessRequests.map(toAccessRequest),
+        blocked: conversation ? toBlockedReason(conversation.blockedReasonCode, conversation.blockedReasonParams, conversation.blockedSince) : null,
       };
     },
 

@@ -4,6 +4,7 @@ import { AccessRequest } from "./access-requests";
 import { Agent } from "./agents";
 import { Approval, OrgProposalHire } from "./approvals";
 import { Assumption } from "./assumptions";
+import { BlockedReason } from "./blockers";
 import { Finding } from "./findings";
 import { GoalDetail } from "./goals";
 import { Project } from "./projects";
@@ -36,6 +37,11 @@ export const ChiefState = z
     assumptions: z.array(Assumption),
     /** The accounts she is waiting on, pending only: a decided ask is no longer a thing the Boss has to do. */
     accessRequests: z.array(AccessRequest),
+    /**
+     * Why she is not answering, when something stops her. The home page says this sentence above the composer, so a
+     * message that cannot reach her does not look sent and forgotten. Null when nothing blocks the conversation.
+     */
+    blocked: BlockedReason.nullable(),
   })
   .meta({ id: "ChiefState" });
 export type ChiefState = z.infer<typeof ChiefState>;

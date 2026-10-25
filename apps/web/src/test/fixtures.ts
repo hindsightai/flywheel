@@ -832,6 +832,7 @@ export function chiefState(overrides: Partial<ChiefState> = {}): ChiefState {
     findings: [],
     assumptions: [],
     accessRequests: [],
+    blocked: null,
     ...overrides,
   };
 }

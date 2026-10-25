@@ -29,6 +29,19 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2 } }, runsToday: 2 })).toMatchObject({ kind: "refuse", code: "daily_run_cap", keep: true });
     expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 500 } }, costTodayCents: 500 })).toMatchObject({ kind: "refuse", code: "daily_cost_cap", keep: true });
   });
+  it("admits a wake a person caused past both daily caps", () => {
+    const capped = { ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2, maxDailyCostCents: 500 } }, runsToday: 9, costTodayCents: 900 };
+    for (const reason of ["commented", "mentioned", "question_answered", "manual"] as const) {
+      expect(decideAdmission({ ...capped, wake: { reason, taskId: "t" } })).toEqual({ kind: "admit" });
+    }
+    // The agent's own clock still stops at the cap.
+    expect(decideAdmission({ ...capped, wake: { reason: "timer", taskId: "t" } })).toMatchObject({ kind: "refuse", code: "daily_run_cap" });
+    expect(decideAdmission({ ...capped, wake: { reason: "continuation", taskId: "t" } })).toMatchObject({ kind: "refuse", code: "daily_run_cap" });
+  });
+  it("still refuses a person's wake on the operator's budget policy", () => {
+    const refused = decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 100 } }, costTodayCents: 900, budget: { code: "budget_hard_stop", params: {} } });
+    expect(refused).toMatchObject({ kind: "refuse", code: "budget_hard_stop", keep: true, agentLevel: true });
+  });
   it("drops a wake for a task checked out by another agent, naming the other agent", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, checkout: { agentId: "b", agentName: "Editor", forced: false } } })).toMatchObject({ kind: "refuse", code: "task_locked", params: { agent: "Writer", other: "Editor" }, keep: false });
   });

@@ -248,9 +248,9 @@ describe("orientation: onTeamApproved", () => {
     expect(await orientation().onTeamApproved(companyId)).toMatchObject({ stage: "running" });
     const chief = await ctx.services.agents.get(companyId, chiefId);
     expect(chief.heartbeat).toMatchObject(AGENT_ROLE_HEARTBEATS.chief_of_staff!);
-    // All four fields land: hourly, only when actionable, twelve runs and $5 a day. The first real Chief ran 75 times
-    // in seven hours on the supervisor's quarter-hour heartbeat, so this is the test that keeps the caps in place.
-    expect(chief.heartbeat).toMatchObject({ intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 12, maxDailyCostCents: 500 });
+    // All four fields land: hourly, only when actionable, fourteen runs and $7 a day (R49). The first real Chief ran
+    // 75 times in seven hours on the supervisor's quarter-hour heartbeat, so this test keeps the caps in place.
+    expect(chief.heartbeat).toMatchObject({ intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14, maxDailyCostCents: 700 });
     expect(chief.heartbeat.enabled).toBe(true);
   });
 
@@ -283,7 +283,15 @@ describe("orientation: state", () => {
     await begin();
     const state = await orientation().state(companyId);
     expect(state.chief.id).toBe(chiefId);
-    expect(state).toMatchObject({ conversationTaskId, stage: "objective", draftGoal: null, proposal: null, liveRunId: null, objectiveProjectId: null, findings: [], assumptions: [], accessRequests: [] });
+    expect(state).toMatchObject({ conversationTaskId, stage: "objective", draftGoal: null, proposal: null, liveRunId: null, objectiveProjectId: null, findings: [], assumptions: [], accessRequests: [], blocked: null });
+  });
+
+  it("carries the conversation's open blocker, so the page can say why she is not answering", async () => {
+    await begin();
+    await ctx.services.blockers.block(null, { companyId, taskId: conversationTaskId, cause: "daily_cost_cap", params: { agent: "Chief" } });
+    expect((await orientation().state(companyId)).blocked).toMatchObject({ code: "daily_cost_cap", params: { agent: "Chief" } });
+    await ctx.services.blockers.clear(null, { companyId, taskId: conversationTaskId, resolvedBy: "operator" });
+    expect((await orientation().state(companyId)).blocked).toBeNull();
   });
 
   it("carries the draft goal with its key results, the pending proposal, and the Chief's running run on the conversation task", async () => {

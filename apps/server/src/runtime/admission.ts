@@ -30,6 +30,16 @@ export type AdmissionDecision =
   | { kind: "drop"; why: "task_closed" | "task_reassigned" | "agent_gone" };
 
 const CHILDREN_GATED: readonly WakeReason[] = ["continuation", "children_completed", "timer"];
+/**
+ * Wakes a person caused. They skip the agent's own daily caps.
+ *
+ * The caps exist for one failure: an agent on a timer, spending while nobody is there. The Chief's first company
+ * cost $72 in seven hours of looking and finding nothing. They were never meant to stop an answer to somebody who
+ * is sitting at the screen typing. A message that the product takes, stores and then never answers is worse than
+ * one it refuses, so a comment, a mention, an answered question and a manual wake are admitted past the caps. The
+ * money ceiling the operator set is the budget policy below, and that still refuses.
+ */
+const PERSON_WAKES: readonly WakeReason[] = ["commented", "mentioned", "question_answered", "manual"];
 /** Continuations are capped at MAX_CONTINUATIONS by the executor, so they are never throttled (Decisions). */
 const THROTTLED: readonly WakeReason[] = ["assigned", "retry"];
 export const REWAKE_BASE_COOLDOWN_MS = 120_000;
@@ -86,8 +96,9 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   }
 
   const policy = s.agent.heartbeat;
-  if (policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: agentParams, keep: true, agentLevel: true };
-  if (policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: agentParams, keep: true, agentLevel: true };
+  const byPerson = PERSON_WAKES.includes(s.wake.reason);
+  if (!byPerson && policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: agentParams, keep: true, agentLevel: true };
+  if (!byPerson && policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: agentParams, keep: true, agentLevel: true };
   // The caps are the agent's own policy and are checked first, so their sentence wins when both apply.
   if (s.budget) return { kind: "refuse", code: s.budget.code, params: { ...agentParams, ...s.budget.params }, keep: true, agentLevel: true };
 

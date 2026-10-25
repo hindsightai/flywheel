@@ -15,6 +15,8 @@ export function spokenTurns(items: ThreadItem[]): TaskComment[] {
 /** The typewriter's pace, the prototype's: two characters every twelve milliseconds. */
 export const TYPE_CHARS = 2;
 export const TYPE_MS = 12;
+/** However long the line, it is all there within this; a page of text is not a minute of waiting. */
+export const MAX_TYPE_MS = 4_000;
 
 /** Brings the newest words into view: the log the element sits in scrolls to its end. Nothing else on the page moves. */
 export function scrollToEnd(element: HTMLElement | null): void {
@@ -33,11 +35,26 @@ export function prefersStill(): boolean {
  */
 export function useTypewriter(text: string, active: boolean): { shown: string; done: boolean; finish: () => void } {
   const [count, setCount] = useState(() => (active && !prefersStill() ? 0 : text.length));
+  const startedAt = useRef<number | null>(null);
   const done = count >= text.length;
+  /*
+   * How far in she is, from the clock rather than from a count of ticks.
+   *
+   * A timer is throttled to about once a second in a tab nobody is looking at, so a line that landed while the
+   * person was elsewhere came back revealing two characters a second: a long message then sits there with the
+   * caret blinking for a quarter of an hour, which reads as the Chief being stuck mid-sentence. Frames do not
+   * run at all in a hidden tab, so when the person comes back the first one reads the elapsed time and the line
+   * is simply there. A long message is also no slower than a short one by more than `MAX_TYPE_MS`.
+   */
   useEffect(() => {
     if (done) return;
-    const timer = setInterval(() => setCount((n) => Math.min(text.length, n + TYPE_CHARS)), TYPE_MS);
-    return () => clearInterval(timer);
+    startedAt.current ??= performance.now();
+    const perMs = Math.max(TYPE_CHARS / TYPE_MS, text.length / MAX_TYPE_MS);
+    let frame = requestAnimationFrame(function tick() {
+      setCount(Math.min(text.length, Math.ceil((performance.now() - (startedAt.current ?? 0)) * perMs)));
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [done, text.length]);
   return { shown: done ? text : text.slice(0, count), done, finish: () => setCount(text.length) };
 }

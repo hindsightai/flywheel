@@ -112,6 +112,22 @@ describe("ChiefHome", () => {
     expect(screen.queryByText(/budget/i)).toBeNull();
   });
 
+  it("says why she is not answering, above the box, when something stops the conversation", async () => {
+    mockFetch(routes(chiefState({ stage: "running", blocked: { code: "daily_cost_cap", params: { agent: "Chief" }, since: "2026-10-25T19:49:17.000Z" } })));
+    renderHome();
+    const line = await screen.findByRole("status");
+    expect(line).toHaveAttribute("data-blocked-code", "daily_cost_cap");
+    expect(line).toHaveTextContent("Chief has reached its daily spending limit");
+    expect(screen.getByLabelText(/Chief/)).toBeInTheDocument();
+  });
+
+  it("says nothing above the box while nothing stops her", async () => {
+    mockFetch(routes(chiefState({ stage: "running" })));
+    renderHome();
+    expect(await screen.findByRole("heading", { level: 2, name: "Chief" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("before the team is approved, is the onboarding process: the stepper, the same stage, and the step's board; no team strip", async () => {
     mockFetch(routes(chiefState({ stage: "okr" })));
     renderHome();

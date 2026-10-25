@@ -45,6 +45,7 @@ const opening = {
   findings: [],
   assumptions: [],
   accessRequests: [],
+  blocked: null,
 };
 
 describe("ChiefState", () => {
@@ -64,5 +65,14 @@ describe("ChiefState", () => {
     expect(ChiefState.safeParse(noFindings).success).toBe(false);
     const { accessRequests: _accessRequests, ...noRequests } = opening;
     expect(ChiefState.safeParse(noRequests).success).toBe(false);
+  });
+
+  /** Why she is not answering, so a message the product cannot pass on does not look sent and forgotten. */
+  it("carries the conversation's blocked reason, and requires the field", () => {
+    const blocked = ChiefState.safeParse({ ...opening, blocked: { code: "daily_cost_cap", params: { agent: "Chief" }, since: NOW } });
+    expect(blocked.success, JSON.stringify(blocked.error?.issues)).toBe(true);
+    expect(ChiefState.safeParse({ ...opening, blocked: { code: "out_of_cheese", params: {}, since: NOW } }).success).toBe(false);
+    const { blocked: _blocked, ...noBlocked } = opening;
+    expect(ChiefState.safeParse(noBlocked).success).toBe(false);
   });
 });

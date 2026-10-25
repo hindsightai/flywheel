@@ -6,6 +6,7 @@ import type { ChiefState, TaskComment, TaskThread } from "@hindsight-os/shared";
 import { useSendToChief } from "@/lib/api/chief";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useThread } from "@/lib/api/tasks";
+import { BlockedReasonLine } from "@/components/blocked-reason";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import styles from "./chief-home.module.css";
@@ -134,10 +135,13 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
         <CardSkeleton className="h-40" />
       )}
       {/*
-        Nothing here says "she is paused", and the box is never taken away. A chief of staff who has to be woken up
-        is not one: the server puts her back on duty when the Boss speaks to her, so the only state this composer
-        has is whether she is mid-reply.
+        Nothing here says "she is paused", and the box is never taken away. The server puts her back on duty when
+        the Boss speaks to her, so the only state this composer has is whether she is mid-reply.
+
+        What the box does say is when something stops her. A message the product takes and never answers reads as a
+        bug in the box; the sentence says which stop it is and who clears it.
       */}
+      <BlockedReasonLine reason={state.blocked} className="px-1" />
       <Composer ref={composerRef} chiefName={chiefName} disabled={live} send={sendToChief} />
       {showStarters ? <Starters onPick={pick} onSomethingElse={somethingElse} /> : null}
     </div>
