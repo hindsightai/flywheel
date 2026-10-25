@@ -85,16 +85,22 @@ export interface NavItem {
 }
 
 /**
- * P9 W1: ten things in the sidebar, in three groups. The first group has no label and holds the two destinations
- * an operator returns to all day; the second is the work; the third is the company that does it. Everything that
- * used to be a top-level entry still has its page — it is reached from the palette, from a tab inside one of these
- * ten, or from the settings area — so nothing became unreachable, it just stopped shouting.
+ * P9 W1, as P10c leaves it: twelve things in the sidebar, in three groups. The first group has no label and holds
+ * the three destinations an operator returns to all day; the second is the work; the third is the company that does
+ * it. Everything that used to be a top-level entry still has its page — it is reached from the palette, from a tab
+ * inside one of these twelve, or from the settings area — so nothing became unreachable, it just stopped shouting.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   // P10a: the company opens on the Chief; the dashboard is one click away.
   { id: "chief", icon: MessageCircle, group: "top", segment: "" },
   { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
   { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
+  /**
+   * P10c R34, R35: objectives lead the work, because the work is for them. The segment stays `goals` — the record
+   * is a goal everywhere in the data and in the API, and renaming a route the Boss has already bookmarked buys
+   * nothing. Only the label is the Boss's word.
+   */
+  { id: "goals", icon: Target, group: "work", segment: "goals" },
   { id: "tasks", icon: ListChecks, group: "work", segment: "tasks" },
   { id: "projects", icon: FolderKanban, group: "work", segment: "projects" },
   { id: "routines", icon: Repeat, group: "work", segment: "routines" },
@@ -113,7 +119,6 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "cases", icon: Workflow, group: "folded", segment: "cases" },
   { id: "pipelines", icon: GitBranch, group: "folded", segment: "pipelines" },
   { id: "learnings", icon: GraduationCap, group: "folded", segment: "audit?tab=learnings" },
-  { id: "goals", icon: Target, group: "folded", segment: "goals" },
   { id: "chats", icon: MessagesSquare, group: "folded", segment: "chats" },
   { id: "status", icon: Gauge, group: "folded", segment: "audit?tab=watch" },
   { id: "costs", icon: Coins, group: "folded", segment: "audit?tab=costs" },
