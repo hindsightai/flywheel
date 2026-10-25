@@ -144,41 +144,47 @@ describe("spokenTurns", () => {
 });
 
 describe("scrollToEnd", () => {
-  /** A log 400 tall holding 2000 of content, with the line at `top` inside it. */
-  const aLog = (top: number) => {
+  /** The app's scrolling column, 400 tall over 2000 of page, with the line at `top` inside it. */
+  const aPage = (top: number, { scrollHeight = 2000 } = {}) => {
+    const scroller = document.createElement("div");
+    Object.defineProperty(scroller, "scrollHeight", { value: scrollHeight });
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    scroller.style.overflowY = "auto";
+    scroller.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    scroller.scrollTo = jest.fn(({ top: to }: ScrollToOptions = {}) => {
+      scroller.scrollTop = to ?? 0;
+    }) as unknown as typeof scroller.scrollTo;
     const log = document.createElement("div");
     log.setAttribute("data-log", "");
-    Object.defineProperty(log, "scrollHeight", { value: 2000 });
-    Object.defineProperty(log, "clientHeight", { value: 400 });
-    log.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
     const line = document.createElement("p");
     line.getBoundingClientRect = () => ({ top }) as DOMRect;
     log.append(line);
-    return { log, line };
+    scroller.append(log);
+    document.body.append(scroller);
+    return { scroller, line };
   };
 
-  it("brings the newest words to the top of the log, so what she put under them is read by scrolling", () => {
-    const { log, line } = aLog(900);
-    scrollToEnd(line);
-    // 900, not 1600: the board is below the words, and the words are what the reader needs first.
-    expect(log.scrollTop).toBe(900);
+  afterEach(() => {
+    document.body.innerHTML = "";
   });
 
-  it("scrolls as far as the log goes when the newest words are the last thing in it", () => {
-    const { log, line } = aLog(1800);
+  it("brings the newest words near the top of the page, so what she put under them is read by scrolling", () => {
+    const { scroller, line } = aPage(900);
     scrollToEnd(line);
-    expect(log.scrollTop).toBe(1600);
+    // 900 less the margin, not 1600: the board is below the words, and the words are what the reader needs first.
+    expect(scroller.scrollTop).toBe(876);
   });
 
-  it("stays at the top when the whole conversation fits, and does nothing outside a log", () => {
-    const log = document.createElement("div");
-    log.setAttribute("data-log", "");
-    Object.defineProperty(log, "scrollHeight", { value: 120 });
-    Object.defineProperty(log, "clientHeight", { value: 400 });
-    const line = document.createElement("p");
-    log.append(line);
+  it("scrolls as far as the page goes when the newest words are the last thing on it", () => {
+    const { scroller, line } = aPage(1800);
     scrollToEnd(line);
-    expect(log.scrollTop).toBe(0);
+    expect(scroller.scrollTop).toBe(1600);
+  });
+
+  it("stays put when the whole conversation fits, and does nothing without a scrolling ancestor", () => {
+    const { scroller, line } = aPage(100, { scrollHeight: 120 });
+    scrollToEnd(line);
+    expect(scroller.scrollTop).toBe(0);
     expect(() => scrollToEnd(document.createElement("p"))).not.toThrow();
     expect(() => scrollToEnd(null)).not.toThrow();
   });

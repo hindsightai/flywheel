@@ -19,18 +19,36 @@ export const TYPE_MS = 12;
 export const MAX_TYPE_MS = 4_000;
 
 /**
+ * The nearest thing that actually scrolls. The log is a plain column, so this is the app's own main column.
+ *
+ * Found rather than named: the conversation is rendered on the home and inside the onboarding process, and a
+ * test renders it on its own. Whatever holds it, the newest words end up on screen.
+ */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const overflow = getComputedStyle(node).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
+
+/**
  * Brings the newest words into view. Nothing else on the page moves.
  *
- * To the words, not to the bottom of the log. A board she puts on the desk is taller than the box, so scrolling
- * to the end of the log put the board on screen and left the line that introduced it, and anything typed after
- * it, above the top edge. The newest words go to the top of the view, or the log scrolls as far as it goes,
- * whichever is the shorter move.
+ * To the words, not to the foot of the page. A board she puts on the desk runs to thousands of pixels, so
+ * scrolling to the end left the line that introduced it, and anything typed after it, above the top edge. The
+ * newest words go near the top of the view, or the page scrolls as far as it goes, whichever is the shorter
+ * move.
  */
 export function scrollToEnd(element: HTMLElement | null): void {
-  const log = element?.closest<HTMLElement>("[data-log]") ?? null;
-  if (!log || !element) return;
-  const top = element.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
-  log.scrollTop = Math.max(0, Math.min(top, log.scrollHeight - log.clientHeight));
+  if (!element) return;
+  const scroller = scrollerOf(element);
+  if (!scroller) return;
+  // Clear of the stepper and the card's own top edge, so the line is not flush against them.
+  const margin = 24;
+  const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - margin;
+  const to = Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight));
+  scroller.scrollTo({ top: to, behavior: prefersStill() ? "auto" : "smooth" });
 }
 
 /** True when the reader asked for no motion: words then appear whole and the caret does not blink. */

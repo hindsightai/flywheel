@@ -68,10 +68,12 @@ export function ChiefStage({ companyId, state, grinUntil = 0, onActed, desk }: C
   return (
     <section className={styles.stage} data-testid="stage">
       <div className={styles.figure} data-testid="figure">
-        <ChiefFigure mood={mood} />
-        <div className={styles.nametag}>
-          <h2>{state.chief.name}</h2>
-          <small>{harnessLabel ? t("nametag", { harness: harnessLabel }) : t("nametagPlain")}</small>
+        <div className={styles.figureStick}>
+          <ChiefFigure mood={mood} />
+          <div className={styles.nametag}>
+            <h2>{state.chief.name}</h2>
+            <small>{harnessLabel ? t("nametag", { harness: harnessLabel }) : t("nametagPlain")}</small>
+          </div>
         </div>
       </div>
       <div className={styles.right}>

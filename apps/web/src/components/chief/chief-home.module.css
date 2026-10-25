@@ -70,24 +70,40 @@
  * taller than most of the viewport; the conversation never makes it taller than that: the log fills the right
  * column and scrolls inside it.
  */
+/*
+ * The card grows; the page scrolls.
+ *
+ * It used to cap itself at 70vh with the log as the only thing that scrolled. The board she puts on the desk is
+ * about 4,800px tall, so the whole conversation and everything under it was read through a 468px slot while the
+ * window below it sat empty. The app's main column is the scroller every other page uses, and this one uses it
+ * too.
+ */
 .stage {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
   background: var(--card);
   color: var(--card-foreground);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-xs);
-  overflow: hidden;
   min-height: 560px;
-  max-height: 70vh;
 }
+/*
+ * The column is the card's full height, for the gradient, the dividing line and the two left corners. It cannot
+ * clip them with `overflow`: a box with overflow other than visible is a scrollport of its own, and the figure
+ * and the Boss's box would then stick to a card that never scrolls instead of to the page.
+ */
 .figure {
   position: relative;
-  min-height: 560px;
   background: linear-gradient(180deg, var(--card) 0%, var(--muted) 100%);
   border-right: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px);
+}
+/* She stays with the reader down a long board rather than scrolling away at the first screen. */
+.figureStick {
+  position: sticky;
+  top: 0;
+  height: min(560px, 100vh);
 }
 /*
  * The canvas is 560x1120 and takes no part in layout: it fills the column, keeps its proportions, and sits on the
@@ -134,30 +150,20 @@
 }
 
 /*
- * The conversation: the log fills whatever height the stage has, its lines resting at the bottom while they are few
- * and scrolling once they are many; then the Boss's box and the starter chips.
+ * The conversation, as tall as what has been said; then the Boss's box, which stays on screen.
  */
 .talk {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 20px 22px 18px;
-  flex: 1 1 auto;
-  min-height: 0;
+  min-width: 0;
 }
 .log {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-right: 6px;
-  scroll-behavior: smooth;
-  overscroll-behavior: contain;
-}
-.log > :first-child {
-  margin-top: auto;
+  min-height: 0;
 }
 .log ol {
   display: flex;
@@ -209,9 +215,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/*
+ * What the Boss said, in a bubble.
+ *
+ * It used to be ragged-left grey text with no surface: the faintest thing on the page, and the hardest to find
+ * when scrolling back through a long conversation. His own words are the anchors of it. The bubble sits on the
+ * right; the words inside it read left to right like every other line.
+ */
 .line.boss .say {
-  text-align: right;
-  color: var(--muted-foreground);
+  background: var(--muted);
+  color: var(--foreground);
+  border-radius: 14px;
+  padding: 8px 12px;
 }
 .line.speaking {
   cursor: pointer;
@@ -241,11 +256,25 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/*
+ * The box stays on screen.
+ *
+ * The card is as tall as the conversation and whatever she has put under it, so a box at its foot would be a
+ * thousand pixels down. It sits at the bottom of the window instead, on the card's own background, and the
+ * words scroll behind it.
+ */
 .inlineInput {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   width: 100%;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 10px 0;
+  margin-bottom: -8px;
+  background: var(--card);
+  box-shadow: 0 -12px 16px -8px var(--card);
 }
 .inlineInput textarea {
   flex: 1;
