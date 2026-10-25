@@ -1133,7 +1133,7 @@
         "projects": "Work",
         "openWithBoss": "Waiting on you"
       },
-      "basisSplit": "{facts} on facts · {guesses} on named guesses",
+      "basisSplit": "{facts} on facts · {guesses} on a guess or your word",
       "projectStatus": {
         "planned": "{count} planned",
         "active": "{count} active",

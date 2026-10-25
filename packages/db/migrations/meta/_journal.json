@@ -393,6 +393,13 @@
       "when": 1792891299966,
       "tag": "0055_the_work_takes_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1792896547732,
+      "tag": "0056_the_boss_is_the_boss",
+      "breakpoints": true
     }
   ]
 }

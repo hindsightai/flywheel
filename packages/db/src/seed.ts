@@ -1,12 +1,16 @@
 import { asc } from "drizzle-orm";
-import { slugify } from "@hindsight-os/shared";
 import type { Database } from "./client";
 import { newId } from "./ids";
 import { users } from "./schema";
 
-export const OPERATOR_DISPLAY_NAME = "Operator";
-/** The handle in `/u/:slug` for the user a local install starts with. Fixed, so the URL is stable across installs. */
-export const OPERATOR_SLUG = slugify(OPERATOR_DISPLAY_NAME);
+/** P10c R50: the product calls the human the Boss, which is what the Chief of Staff has called him since P10a. */
+export const OPERATOR_DISPLAY_NAME = "Boss";
+/**
+ * The handle in `/u/:slug` for the user a local install starts with. Fixed, so the URL is stable across installs
+ * and across the rename above: every install that already exists has `/u/operator`, and a slug that moved with
+ * the display name would break those links for nothing.
+ */
+export const OPERATOR_SLUG = "operator";
 
 /**
  * Local mode (spec §5): exactly one operator user, inserted at first boot and never again.
