@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserProfileList, BrowserSettings, BrowserViewer, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserProfileList, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -9,6 +9,28 @@ const LIVE = new Set(["starting", "running", "idle", "stopping"]);
 export const isLiveBrowser = (b: Pick<TaskBrowser, "status">) => LIVE.has(b.status);
 const taskBrowsersKey = (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "browsers"] as const;
 const browserSettingsKey = (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "browser-settings"] as const;
+
+export const companyBrowsersKey = (companyId: string) => ["company", companyId, "browsers"] as const;
+
+/** Every browser of the company, for the Browser page. Polled while one is live, so a browser that closes drops off. */
+export function useCompanyBrowsers(companyId: string) {
+  return useQuery({
+    queryKey: companyBrowsersKey(companyId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/browsers`, { schema: CompanyBrowserList, signal }),
+    refetchInterval: (query) => (query.state.data?.items.some(isLiveBrowser) ? 5000 : false),
+  });
+}
+
+/** Open a browser as the person: at a URL, with a saved login, or blank. Answers the task its live view is on. */
+export function useOpenBrowser(companyId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (body: BrowserOpen) => apiFetch(`/companies/${companyId}/browsers`, { method: "POST", body, schema: BrowserSignIn }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: companyBrowsersKey(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
 
 /** The browsers agents have opened on a task; polled while any is live, so the tab follows the run. */
 export function useTaskBrowsers(companyId: string, taskId: string) {

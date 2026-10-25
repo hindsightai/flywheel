@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import type { ToolConnection } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { companyHref } from "@/components/nav-items";
 
 const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destructive", missing_secret: "warning", unchecked: "neutral" } as const;
@@ -16,12 +17,14 @@ const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destruct
 export function ConnectionCard({ connection, slug }: { connection: ToolConnection; slug: string }) {
   const t = useTranslations("connectors");
   const missingKey = connection.health === "missing_secret" ? connection.credentialKeys[0] : undefined;
+  // The company's browser has its own page; everything else opens the connection. `apps/{id}` was a 404: no such route.
+  const href = companyHref(slug, browserProviderOf(connection) ? "browser" : `connectors/${connection.id}`);
 
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
-          <Link href={companyHref(slug, `apps/${connection.id}`)} className="truncate text-[14px] font-semibold tracking-tight text-foreground hover:underline">
+          <Link href={href} className="truncate text-[14px] font-semibold tracking-tight text-foreground hover:underline">
             {connection.name}
           </Link>
           {connection.description ? <p className="text-[12px] leading-[17px] text-muted-foreground">{connection.description}</p> : null}

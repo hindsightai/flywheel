@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
-import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type TaskBrowser } from "@hindsight-os/shared";
+import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
+import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -666,6 +666,14 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (providerOf(row) !== "self_hosted") throw new ConflictError("Saved logins are for a browser this instance runs; a hosted browser keeps its own profiles at the provider");
     return row;
   }
+  /** The company's self-hosted browser connection. One per company in practice; the first is the one. */
+  async function companyBrowserConnection(companyId: string): Promise<ToolConnectionRow> {
+    const rows = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
+    const row = rows.find((candidate) => providerOf(candidate) === "self_hosted");
+    if (!row) throw new NotFoundError("This company has no browser yet", { companyId });
+    return row;
+  }
+
   /** The company's one task for signing logins in, made the first time it is needed. */
   async function signInTask(companyId: string, user: { id: string }): Promise<{ id: string; identifier: string }> {
     const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
@@ -1195,6 +1203,50 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.taskId, taskId))).orderBy(desc(browserSessions.createdAt)).limit(20);
       const memo: SettingsMemo = new Map();
       return Promise.all(rows.map((row) => view(row, memo)));
+    },
+
+    /**
+     * Every browser of the company, newest first, with the task, the opener and the saved login named.
+     *
+     * The Browser page reads this. A browser is always on a task, so without this list a person has to remember
+     * which task it was opened on to find it again.
+     */
+    async listForCompany(companyId: string, limit = 30): Promise<CompanyBrowser[]> {
+      const rows = await db
+        .select({ session: browserSessions, taskIdentifier: tasks.identifier, taskTitle: tasks.title, agentName: agents.name, identityName: browserIdentities.name })
+        .from(browserSessions)
+        .innerJoin(tasks, eq(tasks.id, browserSessions.taskId))
+        .leftJoin(agents, eq(agents.id, browserSessions.agentId))
+        .leftJoin(browserIdentities, eq(browserIdentities.id, browserSessions.identityId))
+        .where(eq(browserSessions.companyId, companyId))
+        .orderBy(desc(browserSessions.createdAt))
+        .limit(limit);
+      const memo: SettingsMemo = new Map();
+      return Promise.all(
+        rows.map(async (row) => ({
+          ...(await view(row.session, memo)),
+          taskIdentifier: row.taskIdentifier,
+          taskTitle: row.taskTitle,
+          agentName: row.agentName ?? null,
+          identityName: row.identityName ?? null,
+        })),
+      );
+    },
+
+    /**
+     * A browser the person opens for themselves, on the company's sign-in task.
+     *
+     * The same browser the sign-in flow opens, without an ask behind it: a person opens one to look at a site as
+     * the company, to sign a login in, or to check what a saved login still sees. It carries no agent, so nothing
+     * drives it but the person watching.
+     */
+    async openForPerson(companyId: string, input: BrowserOpen, user: { id: string }): Promise<BrowserSignIn> {
+      const connection = await companyBrowserConnection(companyId);
+      const identity = input.identityId ? await requireIdentity(companyId, connection.id, input.identityId) : null;
+      const task = await signInTask(companyId, user);
+      const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(input.url ? { url: input.url } : {}) });
+      const instance = await instanceOf(opened.session.id);
+      return { taskId: task.id, taskIdentifier: task.identifier, browserId: instance?.id ?? opened.session.id };
     },
 
     /** The live view, answered to the tab that asked and held there. The provider is asked again every time, so a closed browser is not opened from a stale address. */

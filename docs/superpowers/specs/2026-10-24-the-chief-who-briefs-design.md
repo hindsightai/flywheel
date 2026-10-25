@@ -181,7 +181,8 @@ The run reads these conditions. The run decides if a report is `full` or `quiet`
 | ID | Requirement | Test |
 | --- | --- | --- |
 | R45 | The access card must show the browser sign-in action before the connector action. | The first button is "Sign in once". |
-| R46 | When the company has no browser connection, the card must show an action that creates one. | The card shows "Set up the browser". The action creates a `tool_connections` row that `providerOf` identifies as a browser. |
+| R46 | "Sign in once" must open a browser at the account's sign-in page and send the Boss to the live view. | `POST /companies/{id}/access-requests/{id}/sign-in` opens the company's browser if it has none, makes the saved login for the site, starts the browser on the sign-in task, and answers its identifier. The card then opens `/c/{slug}/tasks/{identifier}?tab=browser`. |
+| R46a | An ask that names no sign-in page must ask the Boss for one. | The card shows one field, "Which page do you sign in on?". The endpoint answers 400 without a site. |
 | R47 | The connectors page must read the query parameter `q` and must apply it as the browse filter. | `/c/{slug}/connectors?section=browse&q=YouTube` shows only the entries that match "YouTube". |
 | R48 | The access card link must carry the account text in the `q` parameter. | The link contains the account text. |
 

@@ -447,6 +447,116 @@ describe("saved logins", () => {
   });
 });
 
+/** The Browser page: every browser of the company in one list, and one a person opens for themselves. */
+describe("the company's browsers", () => {
+  it("lists every browser with its task, who opened it and which saved login it uses", async () => {
+    const started = await call("browser_start", { url: "https://example.com/" });
+    expect(started.status, started.message).toBe("ok");
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/browsers`)).json()).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ taskId: task.id, taskIdentifier: expect.stringMatching(/^[A-Z]+-\d+$/), taskTitle: "Read the example page", agentName: "Operator", identityName: null, status: "running" });
+  });
+
+  it("opens one for the person, on the sign-in task, with no agent behind it", async () => {
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://example.com/" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const where = await res.json();
+    expect(where.taskIdentifier).toMatch(/^[A-Z]+-\d+$/);
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://example.com/");
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/browsers`)).json()).items;
+    expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ agentId: null, agentName: null, status: "running" });
+  });
+
+  it("opens a blank one when no address is given, and one with a saved login when asked", async () => {
+    const identity = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://studio.youtube.com"] })).json();
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).status).toBe(200);
+    const withLogin = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { identityId: identity.id });
+    expect(withLogin.status, await withLogin.clone().text()).toBe(200);
+    const where = await withLogin.json();
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/browsers`)).json()).items;
+    expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ identityId: identity.id, identityName: "Channel" });
+  });
+
+  it("says this company has no browser rather than opening one by surprise", async () => {
+    const bare = (await createCompany(ctx, { name: "No Browser Yet", slug: "no-browser-yet" })).id;
+    const res = await ctx.request("POST", `/api/v1/companies/${bare}/browsers`, {});
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.message).toContain("no browser yet");
+  });
+});
+
+/**
+ * "Sign in once" on the Chief's access card. One call, because every step under it is a page the Boss would
+ * otherwise have to understand: the company's browser, a saved login, and the live view.
+ */
+describe("the Boss signs in to an account the team asked for", () => {
+  const signIn = (company: string, id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/companies/${company}/access-requests/${id}/sign-in`, body);
+  const askFor = (company: string, account: string, origins: string[]) => ctx.services.accessRequests.raise(company, { account, purpose: `The analyst reads ${account}`, origins }, null);
+
+  it("opens the browser at the account's own page, names the saved login after the account, and says where the live view is", async () => {
+    const ask = await askFor(companyId, "YouTube Studio", ["https://studio.youtube.com/channel/UC123", "https://accounts.google.com"]);
+    const res = await signIn(companyId, ask.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const where = await res.json();
+    expect(where.connectionId).toBe(connection.id);
+    expect(where.taskIdentifier).toMatch(/^[A-Z]+-\d+$/);
+
+    // The login is named after the account and covers every site the asker named, not the pages they named.
+    // A Google login is made at accounts.google.com, so a login saved for studio.youtube.com alone would lose it.
+    const identity = (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId);
+    expect(identity).toMatchObject({ name: "YouTube Studio", origins: ["https://studio.youtube.com", "https://accounts.google.com"] });
+    // The browser is the person's: open, on the sign-in task, at the site, with no agent behind it.
+    const browsers = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers`)).json()).items;
+    expect(browsers[0]).toMatchObject({ id: where.browserId, agentId: null, identityId: where.identityId, status: "running" });
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://studio.youtube.com/");
+
+    // The Boss signs in and keeps the login: the ask is answered by that connection, with no second step.
+    chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
+    const saved = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/save-login`, { identityId: where.identityId });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const answered = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id);
+    expect(answered).toMatchObject({ status: "connected", connectionId: connection.id });
+
+    // A second ask for the same site signs in to the login that exists rather than making a second one.
+    const again = await askFor(companyId, "YouTube analytics", ["https://studio.youtube.com/analytics"]);
+    const second = await signIn(companyId, again.id);
+    expect(second.status).toBe(200);
+    expect((await second.json()).identityId).toBe(where.identityId);
+    expect(await ctx.services.browsers.listIdentities(companyId, connection.id)).toHaveLength(1);
+  });
+
+  it("opens the company's browser first when it has none, so the Boss never meets a connector page", async () => {
+    const bare = (await createCompany(ctx, { name: "No Browser Co", slug: "no-browser-co" })).id;
+    expect((await (await ctx.request("GET", `/api/v1/companies/${bare}/tool-connections`)).json()).items).toHaveLength(0);
+    const ask = await askFor(bare, "LinkedIn", ["https://www.linkedin.com/feed"]);
+    const res = await signIn(bare, ask.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const where = await res.json();
+    const connections = (await (await ctx.request("GET", `/api/v1/companies/${bare}/tool-connections`)).json()).items as ToolConnection[];
+    expect(connections.map((row) => row.id)).toEqual([where.connectionId]);
+    expect(connections[0]).toMatchObject({ applicationKey: "hindsight_browser", config: { url: "hindsight://browser" } });
+  });
+
+  it("asks which page to sign in on when the ask names none, and takes the one the Boss gives", async () => {
+    const ask = await askFor(companyId, "Stripe", []);
+    const refused = await signIn(companyId, ask.id);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain("which page you sign in on");
+    const res = await signIn(companyId, ask.id, { url: "https://dashboard.stripe.com/login" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const where = await res.json();
+    const identity = (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId);
+    expect(identity).toMatchObject({ name: "Stripe", origins: ["https://dashboard.stripe.com"] });
+  });
+
+  it("refuses an ask that was already answered: there is nothing left to sign in to", async () => {
+    const ask = await askFor(companyId, "Ahrefs", ["https://app.ahrefs.com"]);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${ask.id}/decide`, { status: "declined" });
+    const res = await signIn(companyId, ask.id);
+    expect(res.status).toBe(409);
+  });
+});
+
 /** D6: the company's proxy is the door every self-hosted browser leaves by, unless a saved login has its own. */
 describe("the company's egress proxy", () => {
   const EGRESS = "http://egress-user:egress-pass@gateway.example.net:3128";

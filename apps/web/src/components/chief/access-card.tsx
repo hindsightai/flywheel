@@ -2,39 +2,36 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { LOCAL_BROWSER_IDENTITY, LOCAL_BROWSER_METHOD, type AccessRequest } from "@hindsight-os/shared";
-import { Badge, Button, Card, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import type { AccessRequest } from "@hindsight-os/shared";
+import { Badge, Button, Card, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useAccessRequests, useMarkAccessRequestConnected } from "@/lib/api/access-requests";
-import { useConnectConnector } from "@/lib/api/connectors";
-import { useErrorToast } from "@/lib/api/errors";
+import { useMarkAccessRequestConnected, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useToolConnections } from "@/lib/api/tool-access";
 
 export interface AccessCardProps {
   /** The accounts the team is waiting on: pending only, as the Chief's one read carries them. */
   requests: readonly AccessRequest[];
   companyId: string;
-  /** The company slug: both doors are pages of this company's Connectors. */
+  /** The company slug: the live view is a task of this company, and the catalogue is one of its pages. */
   slug: string;
 }
 
 /**
  * P10b D7, R45 to R48: the accounts the work needs, asked for in the conversation.
  *
- * The browser leads. An agent reaches an account the same way a person does, so the first action signs in once,
- * in the company's browser, and the team reuses that session. No credential passes through this card.
+ * "Sign in once" opens a browser at the account's own sign-in page and takes the Boss to it. He signs in there as
+ * himself. The page keeps the session as a saved login, and the team's browsers reuse it. His password goes to the
+ * site and nowhere else. One click, because every step under it is a page he would otherwise have to understand:
+ * the company's browser, a saved login, a live view.
  *
- * A company with no browser connection gets the action that creates one (R46), because the sign-in page cannot
- * exist before the browser does. The connector catalogue stays as the second way in, and its link carries the
- * account text as the browse filter (R48), so it opens on the matches instead of on fifteen hundred entries.
+ * The connector catalogue is the second way in, for an account that answers to an API key. Its link carries the
+ * account text as the browse filter, so it opens on the matches instead of on fifteen hundred entries.
  *
- * Once the account exists the Boss says which connection answered the ask, which is what lets a key result
- * measured on that platform stop reading as *unmeasured*.
+ * Saving the login answers the ask by itself. "Mark connected" stays for the other way in: an account the Boss
+ * connected as a tool, which is what lets a key result measured on that platform stop reading as *unmeasured*.
  */
 export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
   const t = useTranslations("chief.access");
-  const view = useAccessRequests(companyId);
-  const browserConnectionId = view.data?.browserConnectionId ?? null;
   const [choosing, setChoosing] = useState<string | null>(null);
 
   return (
@@ -44,7 +41,6 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
       </SectionLabel>
       {/* How this works, said once: the Boss signs in, the team reuses the session, nobody hands over a password. */}
       <p className="text-[13px] leading-[19px] text-muted-foreground">{t("signInHint")}</p>
-      {browserConnectionId === null ? <SetUpBrowser companyId={companyId} slug={slug} /> : null}
       <ul aria-label={t("requests")} className="flex flex-col divide-y divide-border/40">
         {requests.map((request) => (
           <li key={request.id} data-testid="access-request" className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
@@ -53,12 +49,7 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
               {/* Why the work needs it, in the asker's own words: it is the whole of what the Boss decides from. */}
               <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {browserConnectionId === null ? null : (
-                <Button size="sm" asChild>
-                  <Link href={`/c/${slug}/connectors/${browserConnectionId}`}>{t("signIn")}</Link>
-                </Button>
-              )}
+            <SignInRow request={request} companyId={companyId} slug={slug}>
               <Button variant="outline" size="sm" asChild>
                 <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(request.account)}`}>{t("connect")}</Link>
               </Button>
@@ -67,7 +58,7 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
                   {t("markConnected")}
                 </Button>
               )}
-            </div>
+            </SignInRow>
             {choosing === request.id ? <MarkConnected companyId={companyId} requestId={request.id} onDone={() => setChoosing(null)} /> : null}
           </li>
         ))}
@@ -77,44 +68,41 @@ export function AccessCard({ requests, companyId, slug }: AccessCardProps) {
 }
 
 /**
- * R46: the company has no browser, so the first thing the card offers is one.
+ * The sign-in button, and the one field it sometimes needs.
  *
- * The connect call answers with a status and not an id, so this reads the asks again to learn which connection the
- * new browser is, then opens its page — the page where a saved login is added. A refetch that answers with no
- * browser leaves the Boss on the card with the button still there, which is the honest outcome of a failed write.
+ * The asker names the sign-in pages in `origins`, and most asks carry one. An ask that carries none cannot say
+ * where to open, so the Boss types the address once. The field is shown only in that case: a field nobody needs
+ * is a question nobody asked.
  */
-function SetUpBrowser({ companyId, slug }: { companyId: string; slug: string }) {
+function SignInRow({ request, companyId, slug, children }: { request: AccessRequest; companyId: string; slug: string; children: React.ReactNode }) {
   const t = useTranslations("chief.access");
   const router = useRouter();
-  const view = useAccessRequests(companyId);
-  const connect = useConnectConnector(companyId);
-  const toastError = useErrorToast();
-  const [working, setWorking] = useState(false);
+  const signIn = useSignInForAccessRequest(companyId);
+  const [url, setUrl] = useState("");
+  const needsUrl = request.origins.length === 0;
+  const urlOk = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/\S*)?$/.test(url.trim());
 
-  const setUp = () => {
-    setWorking(true);
-    connect.mutate(
-      { identity: LOCAL_BROWSER_IDENTITY, method: LOCAL_BROWSER_METHOD, values: {} },
-      {
-        onSuccess: async () => {
-          const next = await view.refetch();
-          const id = next.data?.browserConnectionId ?? null;
-          if (id) router.push(`/c/${slug}/connectors/${id}`);
-          setWorking(false);
-        },
-        onError: (error) => {
-          toastError(error);
-          setWorking(false);
-        },
-      },
+  const goSignIn = () =>
+    signIn.mutate(
+      { id: request.id, ...(needsUrl ? { url: url.trim() } : {}) },
+      // The browser is already open at the site by the time this answers; the live view is where the Boss signs in.
+      { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser`) },
     );
-  };
 
   return (
-    <div>
-      <Button size="sm" data-testid="access-set-up-browser" disabled={working} onClick={setUp}>
-        {working ? t("settingUpBrowser") : t("setUpBrowser")}
-      </Button>
+    <div className="flex flex-col gap-2">
+      {needsUrl ? (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`access-url-${request.id}`}>{t("whichPage")}</Label>
+          <Input id={`access-url-${request.id}`} value={url} onChange={(event) => setUrl(event.target.value)} placeholder={t("whichPagePlaceholder")} inputMode="url" />
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" data-testid="access-sign-in" disabled={signIn.isPending || (needsUrl && !urlOk)} onClick={goSignIn}>
+          {signIn.isPending ? t("openingBrowser") : t("signIn")}
+        </Button>
+        {children}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -58,11 +58,25 @@ const decideRoute = createRoute({
   },
 });
 
+const signInRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/access-requests/{id}/sign-in",
+  tags: operatorTags,
+  summary: "Open a browser at the account's sign-in page, for the Boss to sign in on; the team reuses the session",
+  request: { params: AccessRequestIdParam, body: { required: true, content: { "application/json": { schema: AccessRequestSignIn } } } },
+  responses: {
+    200: { description: "The browser is open; go to the task's Browser tab", content: { "application/json": { schema: AccessRequestSignInResult } } },
+    400: errorResponse("This ask names no site, so say which page you sign in on"),
+    404: errorResponse("No such ask"),
+    409: errorResponse("Already decided"),
+  },
+});
+
 export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims">;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn">;
 }
 
 /**
@@ -92,6 +106,13 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
   });
 
   app.openapi(listRoute, async (c) => c.json(await deps.accessRequests.view(c.req.valid("param").companyId), 200));
+
+  app.openapi(signInRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    // The browser runs on the company's sign-in task, which belongs to the person who opened it.
+    return c.json(await deps.accessRequests.signIn(companyId, id, c.req.valid("json"), { id: actor.id }), 200);
+  });
 
   app.openapi(decideRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

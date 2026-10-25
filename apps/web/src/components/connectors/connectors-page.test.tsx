@@ -25,6 +25,14 @@ describe("the Connectors page", () => {
     expect(screen.getByText("Connected")).toBeInTheDocument();
   });
 
+  it("opens the connection it names, and the Browser page for the company's browser", async () => {
+    // `apps/{id}` was the old link and no such route exists, so every connection name answered 404.
+    mockFetch(connections([toolConnection({ name: "Notion (team)" }), toolConnection({ id: ids.catalogEntry, name: "Hindsight Browser", config: { url: "hindsight://browser" } })]));
+    open();
+    expect(await screen.findByRole("link", { name: "Notion (team)" })).toHaveAttribute("href", `/c/acme/connectors/${ids.connection}`);
+    expect(screen.getByRole("link", { name: "Hindsight Browser" })).toHaveAttribute("href", "/c/acme/browser");
+  });
+
   it("one tool is one tool, not 1 tools", async () => {
     // No ICU plurals: `toolCount` and `toolCountOne` are two keys and the component picks.
     mockFetch(connections([toolConnection({ toolCount: 1 })]));

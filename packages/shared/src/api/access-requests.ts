@@ -53,6 +53,21 @@ export type AccessRequestCreateInput = z.input<typeof AccessRequestCreate>;
  * The operator's answer. A `connected` decision names the connection that answered it: without one the request
  * would close with nothing for a `platform` measurement to read from, which is the state the ask existed to leave.
  */
+/**
+ * "Sign in once": what the Boss sends when he wants a browser open at the account's own sign-in page.
+ *
+ * The request already carries `origins`, so the body is empty for every ask whose asker named the sign-in page.
+ * `url` is the fallback for an ask that named none, and it is the one thing the Boss types.
+ */
+export const AccessRequestSignIn = z.object({ url: z.url().max(2048).optional() }).meta({ id: "AccessRequestSignIn" });
+export type AccessRequestSignIn = z.infer<typeof AccessRequestSignIn>;
+
+/** Where the browser is: the sign-in task it runs on, and the saved login it writes to when the Boss keeps it. */
+export const AccessRequestSignInResult = z
+  .object({ taskId: Id, taskIdentifier: z.string().min(1).max(40), browserId: Id, connectionId: Id, identityId: Id })
+  .meta({ id: "AccessRequestSignInResult" });
+export type AccessRequestSignInResult = z.infer<typeof AccessRequestSignInResult>;
+
 export const AccessRequestDecide = z
   .object({
     status: z.enum(["connected", "declined"]),

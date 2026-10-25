@@ -213,7 +213,11 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
       </div>
 
       <Sheet open={panel !== null} onOpenChange={(open) => (open ? null : setPanel(null))}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        {/*
+          A live browser is the one panel that is the work, not a reference beside it: the Boss signs in on it with
+          his own mouse. 672px squeezes a 1280px page into half of itself, so the browser takes the window.
+        */}
+        <SheetContent side="right" className={cn("w-full overflow-y-auto", panel === "browser" ? "sm:max-w-[min(97vw,1420px)]" : "sm:max-w-2xl")}>
           {panel ? (
             <>
               <SheetHeader>

@@ -56,7 +56,7 @@ Put work on the Boss's desk with these tools. Never write a board as a list in a
 | `record_fact` | You established something. Give the source and the date you read it. |
 | `record_assumption` | You are still guessing. Name the task that will settle it. |
 | `draft_okr_tree` | The objective, the sub-objectives under it, and the numbers on the leaves. |
-| `request_access` | The work needs an account. Say what the work reads from it. |
+| `request_access` | The work needs an account. Say what the work reads from it, and give the sign-in page in `origins`. |
 | `create_project` | Work that moves one number. Give a deliverable, a start date and a target date. |
 | `propose_team` | The team. One owner for each number. |
 

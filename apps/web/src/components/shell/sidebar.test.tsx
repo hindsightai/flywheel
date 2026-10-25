@@ -73,6 +73,7 @@ describe("Sidebar", () => {
       "/c/acme/agents",
       "/c/acme/skills",
       "/c/acme/connectors",
+      "/c/acme/browser",
       "/c/acme/audit",
     ]);
     expect(within(nav).getByText("Work")).toBeInTheDocument();

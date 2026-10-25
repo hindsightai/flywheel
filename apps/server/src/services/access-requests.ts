@@ -1,11 +1,28 @@
 import { and, eq } from "drizzle-orm";
-import { newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import type { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestView, Actor } from "@hindsight-os/shared";
+import {
+  newId,
+  toolConnections,
+  type Database,
+  type Executor,
+} from "@hindsight-os/db";
+import {
+  LOCAL_BROWSER_IDENTITY,
+  LOCAL_BROWSER_METHOD,
+  type AccessRequest,
+  type AccessRequestCreate,
+  type AccessRequestDecide,
+  type AccessRequestSignIn,
+  type AccessRequestSignInResult,
+  type AccessRequestView,
+  type Actor,
+} from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
 import { findCompanyById } from "../repos/companies";
+import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
+import type { ConnectorDirectService } from "./connector-direct";
 import type { OrientationService } from "./orientation";
 import type { TaskService } from "./tasks";
 
@@ -15,6 +32,13 @@ export interface AccessRequestDeps {
   orientation: Pick<OrientationService, "find">;
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
   tasks: Pick<TaskService, "addCommentInTx">;
+  /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
+  connectorDirect: Pick<ConnectorDirectService, "connect">;
+  /** The saved logins, and the live browser a person signs in with. */
+  browsers: Pick<
+    BrowserService,
+    "listIdentities" | "createIdentity" | "signIn"
+  >;
 }
 
 /**
@@ -33,28 +57,72 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId)))
+      throw new NotFoundError("Company not found", { companyId });
   }
 
   /** The company's browser connection, by the same predicate the browser service uses — never a second copy of the two URLs. */
-  async function browserConnectionId(companyId: string): Promise<string | null> {
-    const rows = await db.select({ id: toolConnections.id, config: toolConnections.config }).from(toolConnections).where(eq(toolConnections.companyId, companyId));
+  async function browserConnectionId(
+    companyId: string,
+  ): Promise<string | null> {
+    const rows = await db
+      .select({ id: toolConnections.id, config: toolConnections.config })
+      .from(toolConnections)
+      .where(eq(toolConnections.companyId, companyId));
     return rows.find((row) => providerOf(row) !== null)?.id ?? null;
   }
 
-  async function requireConnection(executor: Executor, companyId: string, connectionId: string): Promise<{ id: string; name: string }> {
+  async function requireConnection(
+    executor: Executor,
+    companyId: string,
+    connectionId: string,
+  ): Promise<{ id: string; name: string }> {
     const [row] = await executor
       .select({ id: toolConnections.id, name: toolConnections.name })
       .from(toolConnections)
-      .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, connectionId)))
+      .where(
+        and(
+          eq(toolConnections.companyId, companyId),
+          eq(toolConnections.id, connectionId),
+        ),
+      )
       .limit(1);
     if (!row) throw new NotFoundError("Connection not found", { connectionId });
     return row;
   }
 
+  /** A URL cut down to its origin, which is what a saved login is matched on. Null for anything that is not a URL. */
+  function originOf(url: string | null | undefined): string | null {
+    if (!url) return null;
+    try {
+      return new URL(url).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
+  async function openBrowser(companyId: string): Promise<string> {
+    await deps.connectorDirect.connect(companyId, LOCAL_BROWSER_IDENTITY, {
+      method: LOCAL_BROWSER_METHOD,
+      values: {},
+    });
+    const made = await browserConnectionId(companyId);
+    if (!made)
+      throw new ConflictError("The browser did not open", { companyId });
+    return made;
+  }
+
   /** The decision in the words the Chief reads. A note is appended, never substituted: the decision itself is the first sentence. */
-  function sentenceFor(input: AccessRequestDecide, account: string, connectionName: string | null): string {
-    const head = input.status === "connected" ? `Connected ${account} as ${connectionName ?? "a connection"}.` : `Not connecting ${account}.`;
+  function sentenceFor(
+    input: AccessRequestDecide,
+    account: string,
+    connectionName: string | null,
+  ): string {
+    const head =
+      input.status === "connected"
+        ? `Connected ${account} as ${connectionName ?? "a connection"}.`
+        : `Not connecting ${account}.`;
     return input.note ? `${head} ${input.note}` : head;
   }
 
@@ -63,10 +131,22 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * The agent door. One open ask per account: a second pending ask for the same account is the same question
      * twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.
      */
-    async raise(companyId: string, input: AccessRequestCreate, by: Actor | null): Promise<AccessRequest> {
+    async raise(
+      companyId: string,
+      input: AccessRequestCreate,
+      by: Actor | null,
+    ): Promise<AccessRequest> {
       await requireCompany(companyId);
-      const existing = await repo.findPendingByAccount(db, companyId, input.account);
-      if (existing) throw new ConflictError(`You have already asked for ${input.account} and nobody has answered yet`, { account: input.account, accessRequestId: existing.id });
+      const existing = await repo.findPendingByAccount(
+        db,
+        companyId,
+        input.account,
+      );
+      if (existing)
+        throw new ConflictError(
+          `You have already asked for ${input.account} and nobody has answered yet`,
+          { account: input.account, accessRequestId: existing.id },
+        );
       const requester = actorPair(by);
       const row = await repo.insertAccessRequest(db, {
         id: newId(),
@@ -84,19 +164,100 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** Everything this company has asked for and where each stands, oldest first. */
     async list(companyId: string): Promise<AccessRequest[]> {
       await requireCompany(companyId);
-      return (await repo.listAccessRequests(db, companyId)).map(repo.toAccessRequest);
+      return (await repo.listAccessRequests(db, companyId)).map(
+        repo.toAccessRequest,
+      );
     },
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
     async pending(companyId: string): Promise<AccessRequest[]> {
-      return (await repo.listPendingAccessRequests(db, companyId)).map(repo.toAccessRequest);
+      return (await repo.listPendingAccessRequests(db, companyId)).map(
+        repo.toAccessRequest,
+      );
     },
 
-    /** The operator's read: the asks, plus the browser door — the one of the two doors the web cannot derive itself. */
+    /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
     async view(companyId: string): Promise<AccessRequestView> {
       await requireCompany(companyId);
-      const [items, browser] = await Promise.all([repo.listAccessRequests(db, companyId), browserConnectionId(companyId)]);
-      return { items: items.map(repo.toAccessRequest), browserConnectionId: browser };
+      const [items, browser] = await Promise.all([
+        repo.listAccessRequests(db, companyId),
+        browserConnectionId(companyId),
+      ]);
+      return {
+        items: items.map(repo.toAccessRequest),
+        browserConnectionId: browser,
+      };
+    },
+
+    /**
+     * "Sign in once": a browser, open at the account's own sign-in page, for the Boss to sign in on.
+     *
+     * This is the whole answer to "connect my YouTube". The Boss signs in as himself, in a browser this instance
+     * runs, and the page keeps the session under a saved login the team's browsers reuse. His password goes to the
+     * site and nowhere else. No agent sees it, and nothing here reads it back.
+     *
+     * One call does every step, because each step alone is a page the Boss would have to understand: it opens the
+     * company's browser if there is none, finds or makes the saved login for the site, and starts the browser on
+     * the company's sign-in task. The answer says which task, so the web can go straight to the live view.
+     */
+    async signIn(
+      companyId: string,
+      id: string,
+      input: AccessRequestSignIn,
+      user: { id: string },
+    ): Promise<AccessRequestSignInResult> {
+      await requireCompany(companyId);
+      const row = await repo.findAccessRequest(db, companyId, id);
+      if (!row)
+        throw new NotFoundError("Access request not found", {
+          companyId,
+          accessRequestId: id,
+        });
+      if (row.status !== "pending")
+        throw new ConflictError(`This ask was already ${row.status}`, {
+          status: row.status,
+        });
+      /*
+       * The asker names the sign-in pages in `origins`, and the saved login takes all of them. One account often
+       * signs in on a second host: a YouTube Studio login is made at accounts.google.com, and a login saved for
+       * studio.youtube.com alone would lose the cookies that carry it. An ask that named none needs the Boss to
+       * say the site once.
+       */
+      const sites = [
+        ...new Set(
+          row.origins
+            .concat(input.url ? [input.url] : [])
+            .flatMap((origin) => originOf(origin) ?? []),
+        ),
+      ];
+      const site = sites[0];
+      if (!site)
+        throw new ValidationError(
+          "Say which page you sign in on: this ask names no site",
+          { accessRequestId: id },
+        );
+      const connectionId =
+        (await browserConnectionId(companyId)) ??
+        (await openBrowser(companyId));
+      const existing = (
+        await deps.browsers.listIdentities(companyId, connectionId)
+      ).find((identity) =>
+        identity.origins.some((origin) => sites.includes(origin)),
+      );
+      const identity =
+        existing ??
+        (await deps.browsers.createIdentity(companyId, connectionId, {
+          name: row.account,
+          origins: sites,
+          checkUrl: `${site}/`,
+        }));
+      const where = await deps.browsers.signIn(
+        companyId,
+        connectionId,
+        identity.id,
+        user,
+      );
+      return { ...where, connectionId, identityId: identity.id };
     },
 
     /**
@@ -106,29 +267,94 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * account has something to read from. Both ways end on the Chief's conversation: an unanswered ask she cannot
      * see the answer to is the state this whole table exists to leave.
      */
-    async decide(companyId: string, id: string, input: AccessRequestDecide, by: Actor): Promise<AccessRequest> {
-      await requireCompany(companyId);
-      const orientation = await deps.orientation.find(companyId);
-      return db.transaction(async (tx) => {
-        const row = await repo.lockAccessRequest(tx, companyId, id);
-        if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
-        if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
-        const connection = input.status === "connected" && input.connectionId ? await requireConnection(tx, companyId, input.connectionId) : null;
-        const decider = actorPair(by);
-        const updated = await repo.updateAccessRequest(tx, id, {
-          status: input.status,
-          connectionId: connection?.id ?? null,
-          decidedByKind: decider.kind,
-          decidedById: decider.id,
-          decidedAt: new Date(),
-        });
-        // A company with no Chief has no conversation to say it on; the row is still decided, and the asker reads it
-        // back through `GET /api/v1/agents/me/access-requests`.
-        if (orientation) await deps.tasks.addCommentInTx(tx, companyId, orientation.conversationTaskId, { body: sentenceFor(input, row.account, connection?.name ?? null) }, by);
-        return repo.toAccessRequest(updated!);
-      });
+    decide: decideRequest,
+
+    /**
+     * A person signed in through a live browser, and the login covers these sites.
+     *
+     * Every pending ask for one of those sites is answered by that connection, in the same words as the button:
+     * the Chief reads "Connected X as Y" on her conversation and stops waiting. Without this the Boss signs in,
+     * sees it work, and the team still believes it has no account.
+     *
+     * A race loses to whoever decided first, which is the right answer: that ask already has one.
+     */
+    async noteSignedIn(
+      companyId: string,
+      connectionId: string,
+      origins: readonly string[],
+      by: Actor,
+    ): Promise<AccessRequest[]> {
+      const sites = new Set(
+        origins.flatMap((origin) => originOf(origin) ?? []),
+      );
+      if (sites.size === 0) return [];
+      const answered: AccessRequest[] = [];
+      for (const row of await repo.listPendingAccessRequests(db, companyId)) {
+        if (!row.origins.some((origin) => sites.has(originOf(origin) ?? "")))
+          continue;
+        try {
+          answered.push(
+            await decideRequest(
+              companyId,
+              row.id,
+              { status: "connected", connectionId },
+              by,
+            ),
+          );
+        } catch (err) {
+          if (!(err instanceof ConflictError)) throw err;
+        }
+      }
+      return answered;
     },
   };
+
+  async function decideRequest(
+    companyId: string,
+    id: string,
+    input: AccessRequestDecide,
+    by: Actor,
+  ): Promise<AccessRequest> {
+    await requireCompany(companyId);
+    const orientation = await deps.orientation.find(companyId);
+    return db.transaction(async (tx) => {
+      const row = await repo.lockAccessRequest(tx, companyId, id);
+      if (!row)
+        throw new NotFoundError("Access request not found", {
+          companyId,
+          accessRequestId: id,
+        });
+      if (row.status !== "pending")
+        throw new ConflictError(`This ask was already ${row.status}`, {
+          status: row.status,
+        });
+      const connection =
+        input.status === "connected" && input.connectionId
+          ? await requireConnection(tx, companyId, input.connectionId)
+          : null;
+      const decider = actorPair(by);
+      const updated = await repo.updateAccessRequest(tx, id, {
+        status: input.status,
+        connectionId: connection?.id ?? null,
+        decidedByKind: decider.kind,
+        decidedById: decider.id,
+        decidedAt: new Date(),
+      });
+      // A company with no Chief has no conversation to say it on; the row is still decided, and the asker reads it
+      // back through `GET /api/v1/agents/me/access-requests`.
+      if (orientation)
+        await deps.tasks.addCommentInTx(
+          tx,
+          companyId,
+          orientation.conversationTaskId,
+          { body: sentenceFor(input, row.account, connection?.name ?? null) },
+          by,
+        );
+      return repo.toAccessRequest(updated!);
+    });
+  }
 }
 
-export type AccessRequestService = ReturnType<typeof createAccessRequestService>;
+export type AccessRequestService = ReturnType<
+  typeof createAccessRequestService
+>;

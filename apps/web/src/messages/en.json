@@ -76,7 +76,8 @@
     "running": "{count, plural, one {1 running} other {# running}}",
     "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}",
     "learnings": "Learnings",
-    "chief": "Chief"
+    "chief": "Chief",
+    "browser": "Browser"
   },
   "palette": {
     "open": "Search",
@@ -3333,7 +3334,7 @@
     },
     "fullView": "Full browser",
     "viewLost": "The live view was lost. Reconnecting…",
-    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. The agent sees the page as you left it.",
+    "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. When you have signed in, click Save login. The team reuses that session, and the account you were asked for is answered.",
     "saveLoginButton": "Save login",
     "saveLogin": {
       "title": "Save this login",
@@ -3377,6 +3378,21 @@
       "proxyHint": "Sites tie a login to the address it came from. Give this login a proxy of its own and it is used every time, so the site sees one device.",
       "newHint": "After adding, press Sign in: a browser opens at the site where you sign in yourself and press Save login.",
       "created": "{name} added."
+    },
+    "page": {
+      "title": "Browser",
+      "open": "Open a browser",
+      "opening": "Opening…",
+      "openAt": "Start at this address",
+      "openAtPlaceholder": "https://example.com (optional)",
+      "noneOpen": "No browser is open.",
+      "you": "You",
+      "noBrowser": "This company has no browser yet.",
+      "noBrowserHint": "Agents reach an account that has no API the way a person does: in a browser. Set one up and it runs here, on this machine.",
+      "setUp": "Set up the browser",
+      "settingUp": "Setting up…",
+      "noneOpenHint": "Open one here and use it: click and type in it yourself. Sign in to a site once and the team reuses that session.",
+      "settings": "Browser settings"
     }
   },
   "learnings": {
@@ -3551,9 +3567,10 @@
       "confirmConnected": "That's the one",
       "cancel": "Never mind",
       "noConnections": "Nothing is connected yet. Connect the account first, then come back and say which one it is.",
-      "setUpBrowser": "Set up the browser",
-      "settingUpBrowser": "Setting up…",
-      "signInHint": "You sign in once in a browser here. The team reuses that session. Your password never reaches an agent."
+      "signInHint": "Sign in once opens a browser here, at the account's own sign-in page. You sign in. The team reuses that session. Your password goes to the site and nowhere else.",
+      "openingBrowser": "Opening a browser…",
+      "whichPage": "Which page do you sign in on?",
+      "whichPagePlaceholder": "https://example.com/login"
     },
     "team": {
       "heading": "Team proposal",

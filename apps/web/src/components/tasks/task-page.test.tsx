@@ -316,5 +316,19 @@ describe("TaskPage", () => {
       await user.click(within(rail).getByRole("tab", { name: /Subtasks/ }));
       expect(await within(rail).findByText("No subtasks")).toBeInTheDocument();
     });
+
+    it("gives the browser the window: the Boss signs in on it, and a 672px sheet squeezes the page", async () => {
+      const user = userEvent.setup();
+      mockFetch([...shared(), ...liveTask(), { path: `${base}/tasks/${ids.task1}/browsers`, body: { items: [] } }, { path: new RegExp(`${base}/documents`), body: { items: [] } }]);
+      open();
+      await screen.findByRole("heading", { name: "Write the script" });
+      await user.click(screen.getByRole("button", { name: "Documents" }));
+      expect(await screen.findByRole("dialog", { name: "Documents" })).toHaveClass("sm:max-w-2xl");
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Browser" }));
+      const sheet = await screen.findByRole("dialog", { name: "Browser" });
+      expect(sheet).toHaveClass("sm:max-w-[min(97vw,1420px)]");
+      expect(sheet).not.toHaveClass("sm:max-w-2xl");
+    });
   });
 });

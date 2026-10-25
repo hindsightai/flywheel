@@ -28,6 +28,7 @@ import {
   Upload,
   Puzzle,
   Eye,
+  Globe,
   Building2,
   MessageCircle,
   type LucideIcon,
@@ -44,6 +45,7 @@ export type NavId =
   | "agents"
   | "skills"
   | "connectors"
+  | "browser"
   | "audit"
   | "approvals"
   | "decisions"
@@ -108,6 +110,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
   { id: "skills", icon: BookOpen, group: "company", segment: "skills" },
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
+  /**
+   * The browser is how an agent reaches an account that has no API, which is most of them. It is a sidebar entry
+   * and not a row inside Connectors, because a person comes back to a browser that is already open and has no way
+   * to guess which task it is on.
+   */
+  { id: "browser", icon: Globe, group: "company", segment: "browser" },
   { id: "audit", icon: Activity, group: "company", segment: "audit" },
 ];
 

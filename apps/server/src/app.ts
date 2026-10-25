@@ -531,7 +531,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // P10b Task 9: the sibling door, for an *account* rather than a value. A decision is said on the Chief's
   // conversation, so it takes the orientation (which task that is) and the task service (the comment that wakes her).
-  const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks });
+  const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks, connectorDirect, browsers });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
@@ -799,7 +799,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
-  app.route("/", browserRoutes({ browsers, companies, principal }));
+  app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, currentActor }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own

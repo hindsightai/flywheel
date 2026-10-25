@@ -31,6 +31,11 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * connection in the first place.
    */
   ["POST", "access-requests/{id}/decide", "tools:configure"],
+  /**
+   * "Sign in once": the same capability as the decision, because it does the same kind of thing. It opens the
+   * company's browser if there is none and makes a saved login, which is connecting a tool by another door.
+   */
+  ["POST", "access-requests/{id}/sign-in", "tools:configure"],
   ["PATCH", COMPANY_ITSELF, "company:configure"],
   ["DELETE", COMPANY_ITSELF, "company:delete"],
   ["POST", "agents", "agents:hire"],
@@ -341,6 +346,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "tool-connections/{id}/browser-identities/{identityId}", "tools:configure"],
   ["POST", "tool-connections/{id}/browser-identities/{identityId}/check", "tools:configure"],
   ["POST", "tool-connections/{id}/browser-identities/{identityId}/sign-in", "tools:configure"],
+  /** Opening a browser as yourself: the same capability as signing a saved login in, because it is the same browser. */
+  ["POST", "browsers", "tools:configure"],
   ["POST", "tool-gateways", "tools:configure"],
   ["DELETE", "tool-gateways/{id}", "tools:configure"],
   ["PATCH", "tool-gateways/{id}", "tools:configure"],

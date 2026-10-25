@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -26,6 +26,22 @@ export function fetchAccessRequests(companyId: string, signal?: AbortSignal): Pr
  */
 export function useAccessRequests(companyId: string, options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: queryKeys.accessRequests(companyId), queryFn: ({ signal }) => fetchAccessRequests(companyId, signal), enabled: options.enabled ?? true });
+}
+
+/**
+ * "Sign in once": the server opens a browser at the account's sign-in page and answers where it is.
+ *
+ * One call for every step, because each step on its own is a page the Boss would have to understand. The server
+ * opens the company's browser if it has none, finds or makes the saved login for the site, and starts the browser
+ * on the sign-in task. The caller then goes to that task's Browser tab and signs in.
+ */
+export function useSignInForAccessRequest(companyId: string) {
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ id, url }: { id: string; url?: string }) =>
+      apiFetch(`/companies/${companyId}/access-requests/${id}/sign-in`, { method: "POST", body: url ? { url } : {}, schema: AccessRequestSignInResult }),
+    onError: (err) => toastError(err),
+  });
 }
 
 export function useDeclineAccessRequest(companyId: string) {

@@ -75,6 +75,32 @@ export const TaskBrowser = z
 export type TaskBrowser = z.infer<typeof TaskBrowser>;
 export const TaskBrowserList = z.object({ items: z.array(TaskBrowser) }).meta({ id: "TaskBrowserList" });
 
+/**
+ * One browser on the company's Browser page.
+ *
+ * The same row as `TaskBrowser`, plus the three things a person needs to recognise it without opening it: the
+ * task it belongs to, who opened it, and which saved login it is using. A browser is always on a task, and the
+ * Browser page is how a person finds one again without knowing which task that was.
+ */
+export const CompanyBrowser = TaskBrowser.extend({
+  taskIdentifier: z.string().min(1).max(40),
+  taskTitle: z.string(),
+  /** The agent that opened it, or null when a person did. */
+  agentName: z.string().nullable(),
+  identityName: z.string().nullable(),
+}).meta({ id: "CompanyBrowser" });
+export type CompanyBrowser = z.infer<typeof CompanyBrowser>;
+export const CompanyBrowserList = z.object({ items: z.array(CompanyBrowser) }).meta({ id: "CompanyBrowserList" });
+
+/**
+ * Open a browser as the person, on the company's sign-in task.
+ *
+ * `url` is where it starts, and the page defaults it to nothing so the browser opens blank. `identityId` opens
+ * it with a saved login, which is how a person checks what the team sees when it uses that login.
+ */
+export const BrowserOpen = z.object({ url: z.url().max(2048).optional(), identityId: Id.optional() }).meta({ id: "BrowserOpen" });
+export type BrowserOpen = z.infer<typeof BrowserOpen>;
+
 /** The live view. The URL carries a viewer credential, so it is answered to the tab and kept in memory there, never stored. */
 export const BrowserViewer = z.object({ url: z.string(), viewport: BrowserViewportPreset }).meta({ id: "BrowserViewer" });
 export type BrowserViewer = z.infer<typeof BrowserViewer>;

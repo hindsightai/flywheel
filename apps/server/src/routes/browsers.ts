@@ -1,8 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
-import { requireUser, type PrincipalResolver } from "../auth/current-actor";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserOpen, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { AccessRequestService } from "../services/access-requests";
 import type { BrowserService } from "../services/browsers";
 import type { CompanyService } from "../services/companies";
 import { CompanyIdParam } from "./params";
@@ -13,6 +14,9 @@ export interface BrowserRouteDeps {
   /** The egress route answers the company, so the page that set it sees "Set" without a second read. */
   companies: Pick<CompanyService, "get">;
   principal: PrincipalResolver;
+  /** A saved login answers whatever the team asked for on those sites, so nobody has to say so twice. */
+  accessRequests: Pick<AccessRequestService, "noteSignedIn">;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Browsers"];
@@ -32,6 +36,8 @@ const notFound = errorResponse("Not found");
  * the tab opens. Presence is a heartbeat from an open tab; control is the three things a person may do.
  */
 const r = {
+  listForCompany: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/browsers", tags, summary: "Every browser of this company, newest first, with the task and the saved login named", request: { params: CompanyIdParam }, responses: { 200: json("Browsers", CompanyBrowserList), 404: notFound } }),
+  open: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/browsers", tags, summary: "Open a browser as yourself, on the company's sign-in task, at a URL or with a saved login", request: { params: CompanyIdParam, ...body(BrowserOpen) }, responses: { 200: json("Where to go", BrowserSignIn), 404: errorResponse("This company has no browser yet"), 409: errorResponse("The company's limit on open browsers, or no Chromium here") } }),
   list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers", tags, summary: "The browsers agents have opened on this task", request: { params: TaskParam }, responses: { 200: json("Browsers", TaskBrowserList), 404: notFound } }),
   viewer: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewer", tags, summary: "The live view of one browser, for the tab that asked", request: { params: BrowserParam, query: z.object({ viewport: BrowserViewportPreset.optional() }) }, responses: { 200: json("Viewer", BrowserViewer), 404: notFound, 409: gone, 502: errorResponse("The provider could not be reached") } }),
   presence: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/presence", tags, summary: "Somebody is watching: keep an idle browser open a while longer", request: { params: BrowserParam }, responses: { 200: json("Accepted", z.object({ accepted: z.boolean() })), 404: notFound, 409: gone } }),
@@ -128,9 +134,20 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     return c.json(await browsers.saveSettings(companyId, id, c.req.valid("json")), 200);
   });
+  app.openapi(r.listForCompany, async (c) => c.json({ items: await browsers.listForCompany(c.req.valid("param").companyId) }, 200));
+
+  app.openapi(r.open, async (c) => {
+    const user = await requireUser(deps.principal, c);
+    return c.json(await browsers.openForPerson(c.req.valid("param").companyId, c.req.valid("json"), { id: user.id }), 200);
+  });
+
   app.openapi(r.saveLogin, async (c) => {
     const { companyId, id, browserId } = c.req.valid("param");
-    return c.json(await browsers.saveLogin(companyId, id, browserId, c.req.valid("json")), 200);
+    const identity = await browsers.saveLogin(companyId, id, browserId, c.req.valid("json"));
+    // The person signed in, so an ask that was waiting on one of these sites is answered. The Chief is told in
+    // the same words the button uses, and stops waiting for an account that now works.
+    await deps.accessRequests.noteSignedIn(companyId, identity.connectionId, identity.origins, await deps.currentActor(c));
+    return c.json(identity, 200);
   });
   app.openapi(r.listIdentities, async (c) => {
     const { companyId, id } = c.req.valid("param");
