@@ -138,6 +138,25 @@ export async function listKeyResultsForGoals(db: Executor, companyId: string, go
     .orderBy(asc(keyResults.goalId), asc(keyResults.position), asc(keyResults.createdAt));
 }
 
+/**
+ * P10c R25: the same rows as `listKeyResultsForGoals`, with the newest reading of each beside it.
+ *
+ * The objective page draws a full `KeyResult` per node — the basis prose, the marks and the reading — so the tree
+ * read's summaries are not enough, and one query per node would be one query per sub-objective on a page that
+ * promises one call. Ordered by goal and then position, as the tree read is, so the caller groups in a single pass.
+ */
+export async function listKeyResultsWithProgressForGoals(db: Executor, companyId: string, goalIds: readonly string[]): Promise<KeyResultWithProgress[]> {
+  if (goalIds.length === 0) return [];
+  const latest = latestProgressPerKeyResult(db, companyId);
+  const rows = await db
+    .select({ keyResult: keyResults, latest: { value: latest.value, source: latest.source, recordedAt: latest.recordedAt } })
+    .from(keyResults)
+    .leftJoin(latest, eq(latest.keyResultId, keyResults.id))
+    .where(and(eq(keyResults.companyId, companyId), inArray(keyResults.goalId, [...goalIds])))
+    .orderBy(asc(keyResults.goalId), asc(keyResults.position), asc(keyResults.createdAt));
+  return rows.map(withProgress);
+}
+
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
 export async function findKeyResult(db: Executor, companyId: string, id: string): Promise<KeyResultWithProgress | null> {
   const latest = latestProgressPerKeyResult(db, companyId);

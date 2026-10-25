@@ -60,6 +60,7 @@ import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
 import { evidenceRoutes } from "./routes/evidence";
 import { goalRoutes } from "./routes/goals";
+import { structureRoutes } from "./routes/structure";
 import { harnessRoutes } from "./routes/harnesses";
 import { keyResultRoutes } from "./routes/key-results";
 import { healthRoutes, type HealthDeps } from "./routes/health";
@@ -145,6 +146,7 @@ import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
 import { createEvidenceService } from "./services/evidence";
 import { createGoalService } from "./services/goals";
+import { createStructureService } from "./services/structure";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
 import { createInteractionService } from "./services/interactions";
@@ -350,6 +352,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // nothing but the db.
   const evidence = createEvidenceService({ db: deps.db });
   const goals = createGoalService({ db: deps.db, log: deps.log, evidence, memory });
+  // P10c R25: the objective page's one read. An aggregate over the goal tree, the key results, the projects, the
+  // agents and the tasks, and a reader of all of them — it writes nothing, so nothing depends on it.
+  const structure = createStructureService({ db: deps.db, goals, evidence });
   // P10a: the three numbers under an objective, owned by an agent or a person.
   // The orientation reads key results and key results record their edits on the orientation's conversation: the holder breaks the cycle.
   const orientationRef: { current: Pick<OrientationService, "find"> | null } = { current: null };
@@ -674,7 +679,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, structure, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -700,7 +705,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, structure, keyResults, evidence, orientation, okrTree, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, onboarding, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -757,6 +762,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", goalRoutes({ goals }));
+  app.route("/", structureRoutes({ structure }));
   app.route("/", keyResultRoutes({ keyResults, currentActor, principal, trust }));
   // P10b: the Boss reads the evidence her numbers rest on; recording it is the agents' door.
   app.route("/", evidenceRoutes({ evidence }));
