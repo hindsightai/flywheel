@@ -14,7 +14,6 @@ import { AssistantConnections } from "@/components/connectors/assistant-connecti
 import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
-import { NewConnectionDialog } from "@/components/connectors/new-connection-dialog";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -27,7 +26,11 @@ const ICONS = { connections: Plug, browse: Compass, channels: MessagesSquare, as
 /**
  * What your agents can reach, and whether it is working. P9 W6: four sections on a left nav — the accounts and
  * connections that are live, the catalogue to browse, the channels agents can be reached on, the assistants
- * connected to the company — instead of one long page. One primary action, Connect a tool, in the header.
+ * connected to the company — instead of one long page.
+ *
+ * There is no "connect a tool" button. It was a form from before the catalogue existed: it asked for a transport,
+ * an address and a credential, and three of its four transports could not produce a connection that works. Browse
+ * is how a service is connected, and it knows each one's address, auth and key placement from its definition.
  */
 export function ConnectorsPage() {
   const company = useCompany();
@@ -41,7 +44,6 @@ export function ConnectorsPage() {
   // While an operator is away signing in, this page is the only thing that will notice they came back.
   const [signingIn, setSigningIn] = useState(false);
   const aggregators = useAggregators(company.id, { poll: signingIn });
-  const [dialogOpen, setDialogOpen] = useState(false);
   const base = `/c/${company.slug}/connectors`;
   const groups = [
     {
@@ -55,14 +57,7 @@ export function ConnectorsPage() {
 
   return (
     <PageContainer>
-      <PageHeader
-        title={t("title")}
-        actions={
-          <Button variant="gradient" size="sm" onClick={() => setDialogOpen(true)}>
-            {t("connect")}
-          </Button>
-        }
-      />
+      <PageHeader title={t("title")} />
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <SubNav data-testid="connectors-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" aria-label={t("title")} />
         <div className="flex min-w-0 flex-1 flex-col gap-6" data-section={section}>
@@ -78,7 +73,16 @@ export function ConnectorsPage() {
               ) : connections.error ? (
                 <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />
               ) : connections.data.length === 0 ? (
-                <EmptyState icon={Plug} title={t("empty")} description={t("emptyHint")} />
+                <EmptyState
+                  icon={Plug}
+                  title={t("empty")}
+                  description={t("emptyHint")}
+                  action={
+                    <Button asChild variant="gradient" size="sm">
+                      <Link href={`${base}?section=browse`}>{t("browseAction")}</Link>
+                    </Button>
+                  }
+                />
               ) : (
                 <ul className="flex flex-col gap-3">
                   {connections.data.map((connection) => (
@@ -95,8 +99,6 @@ export function ConnectorsPage() {
           {section === "assistants" ? <AssistantConnections companyId={company.id} /> : null}
         </div>
       </div>
-      {/* Mounted only while open: the form reads the vault's key list, and a closed dialog should ask nothing. */}
-      {dialogOpen ? <NewConnectionDialog companyId={company.id} open onOpenChange={setDialogOpen} /> : null}
     </PageContainer>
   );
 }

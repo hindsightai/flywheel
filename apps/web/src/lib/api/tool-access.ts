@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConnectionGrant,
   ConnectionGrantList,
-  ToolApplication,
   ToolApplicationList,
   ToolCatalogEntry,
   ToolCatalogEntryList,
@@ -16,8 +15,6 @@ import {
   ToolProfileList,
   type ConnectionGrantCreate,
   type ToolActionApprove,
-  type ToolApplicationCreate,
-  type ToolConnectionCreate,
   type ToolPolicyCreate,
   type ToolPolicyTest,
   type ToolRiskLevel,
@@ -53,11 +50,6 @@ export async function fetchToolApplications(companyId: string, signal?: AbortSig
   return (await apiFetch(`/companies/${companyId}/tool-applications`, { schema: ToolApplicationList, ...(signal ? { signal } : {}) })).items;
 }
 
-export const createToolApplication = (companyId: string, body: ToolApplicationCreate): Promise<ToolApplication> =>
-  apiFetch(`/companies/${companyId}/tool-applications`, { method: "POST", body, schema: ToolApplication });
-
-export const createToolConnection = (companyId: string, body: ToolConnectionCreate): Promise<ToolConnection> =>
-  apiFetch(connectionsPath(companyId), { method: "POST", body, schema: ToolConnection });
 
 export const patchToolConnection = (companyId: string, connectionId: string, patch: { enabled?: boolean; status?: "draft" | "active" | "disabled" | "error" }): Promise<ToolConnection> =>
   apiFetch(connectionPath(companyId, connectionId), { method: "PATCH", body: patch, schema: ToolConnection });
@@ -92,17 +84,6 @@ export function useConnectionGrants(companyId: string, connectionId: string) {
 
 export function useToolApplications(companyId: string) {
   return useQuery({ queryKey: queryKeys.toolApplications(companyId), queryFn: ({ signal }) => fetchToolApplications(companyId, signal) });
-}
-
-export function useCreateToolConnection(companyId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ToolConnectionCreate) => createToolConnection(companyId, body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.toolApplications(companyId) });
-    },
-  });
 }
 
 /**

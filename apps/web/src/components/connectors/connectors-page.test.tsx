@@ -1,6 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
 import { api, company, ids, toolConnection } from "@/test/fixtures";
-import { expectOneGradientButton } from "@/test/helpers";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ConnectorsPage } from "./connectors-page";
@@ -47,11 +46,11 @@ describe("the Connectors page", () => {
     expect(screen.getByRole("link", { name: "Add it" })).toHaveAttribute("href", "/c/acme/secrets");
   });
 
-  it("the empty state says what a connection is for and offers one button", async () => {
+  it("the empty state says what a connection is for and sends the operator to the catalogue", async () => {
     mockFetch(connections([]));
     open();
     expect(await screen.findByText("No tools are connected yet.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Connect a tool" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Browse connectors" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
   });
 
   it("opens browse filtered to the account the access card asked about", async () => {
@@ -63,10 +62,16 @@ describe("the Connectors page", () => {
     await waitFor(() => expect(calls.some((call) => call.url.includes("q=YouTube+Studio"))).toBe(true));
   });
 
-  it("exactly one gradient button on the page, and it is Connect a tool", async () => {
+  /**
+   * The header has no action. A service is connected from the catalogue, which knows its address, its auth and
+   * where its key goes; the form that used to sit here predated the catalogue and asked the operator for all
+   * three, and three of its four transports could not produce a connection that works.
+   */
+  it("offers no connect form of its own: the catalogue is how a service is connected", async () => {
     mockFetch(connections([toolConnection({})]));
     const { container } = open();
     await screen.findByText("Notion (team)");
-    expectOneGradientButton(container, "Connect a tool");
+    expect(screen.queryByRole("button", { name: /connect a tool/i })).toBeNull();
+    expect(container.querySelectorAll("button.bg-primary-gradient")).toHaveLength(0);
   });
 });

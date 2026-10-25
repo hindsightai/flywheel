@@ -1362,7 +1362,8 @@
     "title": "Connectors",
     "subtitle": "The services your agents can reach, and who may use them.",
     "empty": "No tools are connected yet.",
-    "emptyHint": "Connect a tool and your agents can use it from a task, under the rules you set.",
+    "emptyHint": "Browse the catalogue and connect a service; your agents can then use it from a task, under the rules you set.",
+    "browseAction": "Browse connectors",
     "toolCount": "{count} tools",
     "toolCountOne": "1 tool",
     "health": {
@@ -1404,25 +1405,6 @@
       "revoke": "Remove access",
       "empty": "Nobody can use this yet.",
       "allGranted": "Everyone already has it"
-    },
-    "newDialog": {
-      "heading": "Connect a tool",
-      "description": "Name it the way your team says it, and say where it lives. Its credential comes from Secrets.",
-      "name": "Name",
-      "namePlaceholder": "Notion (team)",
-      "transport": "How it connects",
-      "transportOption": {
-        "mcp_http": "Over the web",
-        "local_stdio": "On this machine",
-        "rest_api": "A web API"
-      },
-      "url": "Address",
-      "credentialKey": "Credential",
-      "noCredential": "None",
-      "cancel": "Cancel",
-      "submit": "Connect",
-      "submitting": "Connecting…",
-      "connected": "{name} is connected."
     },
     "accounts": {
       "title": "Your accounts",
@@ -1641,7 +1623,6 @@
       "loadMore": "{remaining, plural, one {Show the last one} other {Show # more}}",
       "loadingMore": "Loading…"
     },
-    "connect": "Connect a tool",
     "sections": {
       "connections": "Connections",
       "browse": "Browse",
