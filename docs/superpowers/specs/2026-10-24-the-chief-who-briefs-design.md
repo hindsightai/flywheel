@@ -33,7 +33,6 @@ This spec defines three changes:
 - Changes to the objective tree, the key result model, or the evidence model. P10b stays as it is.
 - The scoreboard and the levels. These move to P10d.
 - A page for one artifact. A deliverable links to its task.
-- The sidebar label "Operator". See section 12, item O3.
 
 ## 3. Terms
 
@@ -106,6 +105,7 @@ Each requirement is testable. The test column names the condition that proves it
 | R6 | The fake adapter must not write prompt text into a task comment. Regression guard. Shipped in `bc2068b`. | The comment contains the task identifier. The comment contains no prompt text. |
 | R7 | Migration 0055 must set every paused Chief of Staff to `active`. | After the migration, no agent row has role `chief_of_staff` and status `paused`. |
 | R8 | The agent page must not show a pause control for the Chief of Staff. | The page for a `chief_of_staff` agent contains no pause button. |
+| R50 | The interface must call the human "Boss" in every place. The word "Operator" must not name the human. | `apps/web/src/messages/en.json` lines 18, 2337 and 2358 use "Boss". No string in `en.json` names the human "Operator". |
 
 ### 5.2 Project structure
 
@@ -324,7 +324,7 @@ the Boss about the stop.
 
 The phase is complete when all conditions are true:
 
-1. R1 to R49 pass.
+1. R1 to R50 pass.
 2. The gate passes: typecheck, eslint with 0 errors, token lint, all package test suites, the web test suite, the
    three server shards, the script tests, and the build.
 3. The Boss opens a company that has an objective. The objective page shows the sub-objectives, the key results,
@@ -343,7 +343,7 @@ Manual acceptance items. These are not automated:
 
 | Slice | Content | Requirements | Risk |
 | --- | --- | --- | --- |
-| P10c-a | Migration, Chief of Staff availability, project structure, temporary agents, the objective page, navigation. | R1 to R35 | None. No agent behaviour changes. No new runs. |
+| P10c-a | Migration, Chief of Staff availability, project structure, temporary agents, the objective page, navigation, the name. | R1 to R35, R50 | None. No agent behaviour changes. No new runs. |
 | P10c-b | Access requests. | R45 to R48 | None. Interface and plumbing only. |
 | P10c-c | Status reports and the cost limits. | R36 to R44, R49 | Cost. One more run each day for each company. Needs a live test. |
 
@@ -353,9 +353,7 @@ P10c-a is first. The status report describes the projects that P10c-a creates.
 
 ## 12. Open items
 
-| ID | Item | Decision needed from |
-| --- | --- | --- |
-| O3 | The sidebar and the settings pages call the Boss "Operator". The Chief of Staff calls the same human "Boss". Change the label, or keep both. This spec changes nothing until there is a decision. | The Boss. |
+None.
 
 ---
 
