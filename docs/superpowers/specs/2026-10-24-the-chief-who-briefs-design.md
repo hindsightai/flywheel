@@ -1,327 +1,364 @@
-# The Chief who reports, and the work that takes shape — design spec (P10c)
+# Chief of Staff reporting, and project structure — design spec (P10c)
 
-**Status: draft for the Boss's approval, 2026-10-24 (second draft, after review).** Written after the Boss walked
-the first P10b company (Alpine Pass Media) end to end. The planning worked. What he found afterwards is that the
-product could not show him the plan, and the Chief would not tell him anything unless he asked. Nothing here is
-built.
+**Status:** draft for approval, 2026-10-24. Fourth version. Review 2 applied.
 
-## Why
+**Source:** the Boss walked one company (Alpine Pass Media) through the full P10b flow on 2026-10-24.
 
-The walk produced a good tree: four roads under the objective, fifteen key results on five leaves, every one of them
-resting on a fact, a named guess or the Boss's own words. Then the team was approved and four things went wrong.
+**Language:** Simplified Technical English. One term has one meaning.
 
-1. **The work became a pile.** Approval created four projects, each named after a metric, each permanent, with no
-   start and no end. The hires then filled them with twenty-eight tasks over one evening. A project that never ends
-   cannot be finished, so nothing on the board ever says "this is done".
-2. **The Chief filed things for the Boss instead of telling him.** She wrote a task called *"Two things I cannot do
-   myself: YouTube Studio access, and an owner for the April fan-funding numbers"* and left it in a list. Four more
-   like it: the watch-hour spec, the disclosure wording, the route inventory, the channel creation. She has the
-   channels — access requests, approvals, questions, and twenty-odd blocker codes that route into the Boss's inbox
-   through `NEEDS_YOU_CODES`. What she does not have is the habit of telling him what any of it means.
-3. **The strategy was invisible.** Objectives have pages, but `goals` sits in the sidebar's *folded* group with
-   cases and pipelines, the ones nobody opens. The question "how will we achieve this objective" could only be
-   answered by opening four projects and reading twenty-eight task titles.
-4. **The browser door was hidden exactly when it was needed.** The access card does render a "Sign in once" button,
-   but only when the company already has a browser connection (`access-card.tsx`: *"a door to nowhere is worse than
-   no door"*). A new company has none, so the Boss saw one button, "Connect it", which opens a catalogue of 1,622
-   connectors. Nothing offered to create a browser, and nothing told him that signing in once is the easy path.
+---
 
-Each is a symptom of one thing. The product models the plan but does not **present** it, and the Chief executes but
-does not **report**.
+## 1. Purpose
 
-## The standard
+This spec defines three changes:
 
-The Boss already has a chief of staff: Claude, in Paperclip, driven by hand. He supplied a transcript as the bar.
-Its shape, which is the shape of a good chief of staff and not a product invention:
+1. The Chief of Staff reports to the Boss without a request.
+2. A project becomes work that starts, ends, and delivers a result.
+3. One page shows how the company will achieve an objective.
 
-- **A compact table where a table is clearer**, prose everywhere else.
-- **The catch, volunteered.** *"One catch: Editor 1's current run is still Codex, working the Reviewer's notes on
-  the v2 draft you didn't like. So the next draft that comes out may still look like the last one."*
-- **What she already did, including what she stopped.** *"Stopped first: Editor 1 was partway through a
-  full-resolution render of the old visuals. I cancelled that render so it wouldn't tie up the server."*
-- **The thing that makes a feature useless, named plainly.** *"Even turned on, it couldn't reply, because the
-  browser is signed in to your LinkedIn and is read-only."*
-- **A proposal with a yes/no at the end.** *"Tell me if you want either, or both."*
+## 2. Scope
 
-Every line in that transcript is a reply. **The difference this phase ships is that she writes first.**
+**In scope**
 
-## 1. The readout
+- Project structure: parent project, deliverable, start date, target date.
+- Temporary agents.
+- The objective page and its data endpoint.
+- Navigation: objectives move out of the hidden group.
+- Status reports from the Chief of Staff.
+- Access requests that offer the browser first.
+- Chief of Staff availability.
 
-Called a **readout**, not a brief: `orientationBrief()` and the per-stage *briefs* already mean the Chief's own
-prompt text, and two meanings of one word inside one service is how a codebase rots.
+**Not in scope**
 
-### What it is
+- Changes to the objective tree, the key result model, or the evidence model. P10b stays as it is.
+- The scoreboard and the levels. These move to P10d.
+- A page for one artifact. A deliverable links to its task.
+- The sidebar label "Operator". See section 12, item O3.
 
-One message from the Chief that saves the Boss from digging. It is not a queue of decision rows and it does not
-replace the task list. The detail stays in the task where it already lives; the readout is the layer that says
-which of it matters.
+## 3. Terms
 
-A readout has, in this order, and only the parts with something to say:
-
-- **A headline sentence.** The one true thing about where the objective stands.
-- **Where the roads stand**, as a small table: one row per sub-objective, its numbers, its work, a phrase for its
-  state.
-- **What needs him.** At most two carried as `lead`, the rest marked not urgent, because five equals is a list he
-  will not read. Each names the consequence of leaving it.
-- **The catch**, when two or more open items share one cause. On the walk, four of five traced to the channel not
-  existing, so one action cleared four.
-- **What she did without asking**, including anything she stopped.
-- **A proposal**, with its actions attached.
-
-### How it is written, and what that costs
-
-**One scheduled run a day, and nothing else.** A company-level routine (`everyMinutes: 1440`, `skipWhenOpen`,
-assigned to the Chief) creates a task, the task is actionable, the `assigned` wake admits, and that run sweeps the
-state and writes the readout. This is exactly the mechanism P10b's refresh routine already uses, and it is chosen
-because the alternative does not work: her heartbeat carries `skipTimerWhenNoActionableWork: true`, and once the
-orientation's tasks close she has no actionable work, so a timer wake is refused with `nothing_actionable` and the
-quiet-day readout would never be written.
-
-The same run decides which kind it is. If a trigger matched, it is a full readout; if nothing matched, it is three
-lines that say so, which is what makes silence mean "I looked" rather than "nothing ran". There is no separate
-event-driven run: things that already wake her (a Boss comment, an approval decided, a dependency cleared) may
-produce a readout within that run, but no new wake reasons are added.
-
-**The cost, stated plainly.** The walk measured the Chief at ~$0.69 a run, and 8 runs for $5.48 against a shipped
-cap of `maxDailyCostCents: 500` — she overspent her own cap on the walk day. One readout a day is one run, about
-seventy cents. The decision this spec makes: **raise `AGENT_ROLE_HEARTBEATS.chief_of_staff` to `maxDailyRuns: 14`
-and `maxDailyCostCents: 700`**, which buys the readout plus the runs she already needed, and leaves the company's
-$25 monthly hard stop untouched. Anything beyond that is a bug, not a feature, and `daily_run_cap` refuses with
-`keep: true`, so an overrun queues rather than disappears.
-
-### The rule that replaces "quiet is a signal to stay quiet"
-
-The charter currently says: *"If nothing has changed since your last look and no question of yours has been
-answered, post nothing, schedule no wake, and end the run… a run that only says 'still waiting' is a run you should
-not have had."* That rule exists because of the $72 incident and it is right about *polling*. It is wrong about
-*reporting*, and it is why she went silent for three days with five things waiting on the Boss.
-
-It is replaced by:
-
-> **Quiet is a signal to say so once.** Never wake yourself to look again, never ask the same question twice, never
-> post "still waiting". But once a day, in the run the clock gives you, tell the Boss where things stand even when
-> the answer is "nothing moved and here is why".
-
-And the standing rule that fixes defect 2:
-
-> **A Boss-facing item may stay a task. It may never stay *only* a task.** Whatever you create, if it needs the
-> Boss, it appears in the next readout with the consequence of leaving it.
-
-`apps/server/src/onboarding/assets/chief-charter.md` and the `running` stage of
-`apps/server/src/onboarding/orientation-brief.ts` both change; the latter today says a stale or unmeasured number is
-*"the only board news worth interrupting him for"* and *"if the Boss has not replied since your last message, do not
-post again"*.
-
-### Triggers, as a closed list
-
-The model judges the *wording*. It does not judge whether a readout exists. The run sweeps these predicates over
-state, and any match makes the readout a full one:
-
-1. a task or project is blocked on the Boss, or an access request, approval or question is open for him;
-2. a project moved to `completed` or `cancelled` since the last readout;
-3. a finding was recorded that supersedes one a key result rests on (the `stale` mark);
-4. a key result is unmeasured and its connection has not arrived;
-5. an assumption was resolved, or the task that would settle it closed without settling it;
-6. an agent has been idle with no actionable work for more than a day.
-
-Each is a query over rows that already exist, so each is testable without a model in the loop.
-
-### Answering on demand
-
-The Boss can ask at any time, and she answers from the same sweep rather than from memory of the conversation. This
-rides the `commented` wake that already exists and costs what a reply already costs; it adds no new run source.
-
-### Where it appears
-
-Her conversation, which is the thread he already reads, and the top of the objective page. One object, two surfaces.
-
-### The object
-
-A `readouts` table rather than a reuse of `summary_slots`, and the reason is recorded here so the next reader does
-not have to guess: `summary_slots` is keyed one-per-scope-and-slot with revisions, which is a *current text* with
-history. A readout is a dated message with an author, a kind, and a list of the items it named, and the Boss reads
-back through them. The two shapes disagree, and bending one into the other would cost more than a table.
-
-| Column | Why |
+| Term | Meaning |
 | --- | --- |
-| `id`, `company_id`, `goal_id` (nullable) | the objective it is about; null for a company with no tree yet |
-| `author_agent_id` | who wrote it; the Chief today, a supervisor later |
-| `kind` (`quiet` \| `full`) | makes the quiet-day case assertable |
-| `body` | her words |
-| `items` (jsonb: `{kind, id, lead}[]`) | what it named, so "a Boss-facing item appears in the next readout" is a test |
-| `fingerprint` | over the named items, so "never two readouts for the same facts" is a test; the pattern already exists on `status_cards` |
-| `supersedes_id` (nullable) | the readout this replaces |
-| `created_at` | |
+| the Boss | The human end user. This person owns the company and sets the objectives. The Chief of Staff is an agent. The Chief of Staff is not the Boss. |
+| agent | A software worker that the company employs. |
+| Chief of Staff | The agent that has the role `chief_of_staff`. Each company has one. |
+| objective | A goal record that has no parent goal. |
+| sub-objective | A goal record that has a parent goal. |
+| key result | A measured target that belongs to a goal. |
+| project | A work container that has a start date, a target date, and a deliverable. |
+| sub-project | A project that has a parent project. |
+| task | One work item inside a project. |
+| temporary agent | An agent that the company hires for one project only. |
+| deliverable | The item or the condition that a project supplies when it is complete. |
+| status report | A message that the Chief of Staff writes for the Boss. |
+| pause | An agent state. A paused agent does not start runs. |
 
-## 2. The work takes shape
+## 4. Problems found
 
-The vocabulary stays: objective, sub-objective, key result, project, task. What changes is what a project **is**.
+Each problem is a fact from the walk on 2026-10-24.
 
-| Thing | Horizon | Ends? | Carries numbers |
+**P1. A paused Chief of Staff discards the Boss's messages.** *(Partly corrected on `develop` in `29832e2`.)*
+The Boss sent three messages to a paused Chief of Staff. Each message created a `commented` wake. The scheduler
+refused each wake. Commit `29832e2` makes a Boss comment resume a Chief of Staff that a person paused. A Chief of
+Staff that a budget stop or the supervisor paused still discards the messages.
+
+**P2. A budget stop pauses the Chief of Staff.**
+`pauseWithin` in `apps/server/src/services/agents.ts:282` has no role test. `decideAdmission` has no role test. A
+budget stop therefore stops the agent that can report the stop.
+
+**P3. Projects have no end.**
+`apps/server/src/services/org-proposals.ts:116-126` creates one project for each hire with `startDate: null` and
+`targetDate: null`. Each project has the name of a key result. No project has a deliverable. The hires added 28
+tasks to these four projects in one evening.
+
+**P4. The Chief of Staff files work that needs the Boss as tasks.**
+Five tasks need the Boss. Example: task `ALPINE-3`, "Two things I cannot do myself: YouTube Studio access, and an
+owner for the April fan-funding numbers". The Chief of Staff sent one access request. She sent no other message
+about these five items.
+
+**P5. Objectives are in the hidden navigation group.**
+`FOLDED_ITEMS` in `apps/web/src/components/nav-items.ts` contains `goals`, `cases`, and `pipelines`.
+
+**P6. An access request shows the browser button only when a browser connection exists.**
+`apps/web/src/components/chief/access-card.tsx:52-54` renders the "Sign in once" button only when
+`browserConnectionId` is not null. A new company has no browser connection. The Boss therefore sees one button.
+That button opens a list of 1,622 connectors.
+
+**P7. The fake harness wrote its prompt into the Boss conversation.** *(Corrected on `develop` in `bc2068b`.)*
+The fake adapter posted the first 500 characters of the prompt as a comment on the conversation task. R6 keeps
+this correction.
+
+---
+
+## 5. Requirements
+
+Each requirement is testable. The test column names the condition that proves it.
+
+### 5.1 Chief of Staff availability
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R1 | `pauseWithin` must not change the status of an agent that has the role `chief_of_staff`. | After each of the three call paths, the agent status stays `active` and `pause_reason` stays null. |
+| R2 | The HTTP pause route must return 409 when the target agent has the role `chief_of_staff`. | `POST /companies/{id}/agents/{chiefId}/pause` returns 409. The message contains "Chief of Staff". |
+| R3 | The three internal callers must continue and must not raise an error. The callers are `budgets.ts:69`, `supervision.ts:362`, and `portability.ts:559`. | A budget stop over a company with one Chief of Staff and two hires pauses the two hires and returns success. |
+| R4 | Each skipped pause must write one log line that names the agent and the reason. | The log contains one entry for the skipped Chief of Staff. |
+| R5 | A budget stop must still pause agents that have other roles. | A `general` agent has status `paused` and reason `budget`. |
+| R6 | The fake adapter must not write prompt text into a task comment. Regression guard. Shipped in `bc2068b`. | The comment contains the task identifier. The comment contains no prompt text. |
+| R7 | Migration 0055 must set every paused Chief of Staff to `active`. | After the migration, no agent row has role `chief_of_staff` and status `paused`. |
+| R8 | The agent page must not show a pause control for the Chief of Staff. | The page for a `chief_of_staff` agent contains no pause button. |
+
+### 5.2 Project structure
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R9 | A project must accept a parent project in the same company. | `projects.parent_project_id` accepts the id. A parent in another company returns 404. |
+| R10 | A project that has a parent must not become a parent. | A create request with such a parent returns 400. |
+| R11 | A project must record a deliverable of 1 to 600 characters. | A create request with 601 characters returns 400. The shape enforces the limit. |
+| R12 | A project must record the artifact that satisfies the deliverable, or null. | `projects.deliverable_artifact_id` accepts an artifact id or null. |
+| R13 | An agent must supply a deliverable, a start date, and a target date to create a project. | A request without these three fields returns 400 and names all three paths. |
+| R14 | The target date must be the same as the start date, or after it. | A request with `targetDate` before `startDate` returns 400. |
+| R15 | A person must still create a project without dates and without a deliverable. | `POST /companies/{id}/projects` with a key and a name returns 201. |
+| R16 | A project must point to a key result, a sub-objective, or nothing. | All three create requests return 201. |
+| R17 | The approval step must set the start date to the approval date. | After approval, each hire project has `startDate` equal to the approval date. |
+| R18 | The approval step must set the target date to the key result due date, or to the start date plus 28 days when the due date is later than that. | After approval, no hire project has a target date more than 28 days after its start date. |
+| R19 | The approval step must set the deliverable to `The first reading of <metric>, and the week-one work that moves it`. | After approval, each hire project deliverable contains its key result metric. |
+
+### 5.3 Temporary agents
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R20 | An agent must record the project that it is hired for, or null. | `agents.hired_for_project_id` accepts a project id or null. |
+| R21 | When a project becomes `completed` or `cancelled`, the system must reassign the open tasks of its temporary agents. The new assignee is the project lead. When the project has no lead, the new assignee is the Chief of Staff. | After the status change, each open task has the correct assignee in both cases. |
+| R22 | The system must retire the temporary agents after the reassignment. | After the status change, each temporary agent has status `retired` and holds no open task. |
+| R23 | The system must not retire permanent agents when a project closes. | The project lead keeps status `active`. |
+| R24 | The `Agent` shape must contain `hiredForProjectId`. | The field is present and is nullable. |
+
+### 5.4 The objective page
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R25 | One endpoint must return all data for the objective page. | `GET /companies/{companyId}/goals/{id}/structure` returns 200 with the shape in section 7.2. |
+| R26 | The response must list the sub-objectives depth first. Sibling order is the order of record creation. | The order equals the sibling order that `apps/server/src/services/goals.ts` already uses. |
+| R27 | The response must list each project under the node that the project points to. | A project with a key result id appears under the node that owns that key result, and nowhere else. |
+| R28 | The response must list projects that point to nothing in the field `objectiveProjects`. | A project with a null goal id and a null key result id appears only in that field. |
+| R29 | The response must list the items that wait for the Boss. The rule is the helper `isNeedsYou()`. | Each listed item satisfies `isNeedsYou()`. |
+| R30 | The page must show each key result with its kind, its basis, and its marks. | The page shows the kind badge, the basis chip, the stale mark, and the unmeasured mark. |
+| R31 | The page must show the text "unowned" when a key result has no owner, and must show no agent name. | The page contains "unowned" and no agent name for that key result. |
+| R32 | The page must use the design tokens only. | `pnpm lint:tokens` passes. |
+| R33 | The new page must replace the page at `apps/web/src/app/[locale]/c/[slug]/goals/[goalSlug]/page.tsx`. | Only one route renders an objective. |
+| R34 | Objectives must be in the `work` navigation group at position 1. | `NAV_ITEMS` contains `goals` in group `work`. `FOLDED_ITEMS` does not contain `goals`. |
+| R35 | The navigation label must be "Objectives". The route must stay `/c/{slug}/goals`. | The sidebar link text is "Objectives" and its target is that route. |
+
+### 5.5 Status reports
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R36 | The Chief of Staff must write one status report for each company on each calendar day. | One `readouts` row exists with `created_at` in that day. |
+| R37 | A routine must create the task that causes the status report. | A routine with `everyMinutes: 1440` exists and is assigned to the Chief of Staff. |
+| R38 | The status report must have the kind `full` when one trigger in section 5.6 matches. | The row has `kind = 'full'`. |
+| R39 | The status report must have the kind `quiet` when no trigger matches. | The row has `kind = 'quiet'`. |
+| R40 | The status report must name each item that waits for the Boss. | Each item id is in the `items` column. |
+| R41 | The status report must mark two items at most as `lead`. | Not more than two entries in `items` have `lead = true`. |
+| R42 | The system must not write two status reports with the same fingerprint. The fingerprint is a hash of the calendar date and the item ids. | Two reports on one day do not share a fingerprint. Two quiet reports on two days have different fingerprints. |
+| R43 | The status report must appear in the Chief of Staff conversation and on the objective page. Both surfaces must read the same `readouts` row. | Both surfaces show the row with the same id. |
+| R44 | The prompt for the status report run must contain the counts from the structure endpoint. | The prompt text contains each count value. |
+
+### 5.6 Status report triggers
+
+The run reads these conditions. The run decides if a report is `full` or `quiet`. The model decides the words only.
+
+| ID | Condition |
+| --- | --- |
+| T1 | A task or a project waits for the Boss. The rule is `isNeedsYou()`. |
+| T2 | A project changed to `completed` or `cancelled` after the last report. |
+| T3 | A new finding replaced a finding that a key result uses. |
+| T4 | A key result has no measurement source. |
+| T5 | An assumption changed to resolved, or its test task closed with no result. |
+| T6 | An agent had no actionable task for more than 24 hours. |
+
+### 5.7 Access requests
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R45 | The access card must show the browser sign-in action before the connector action. | The first button is "Sign in once". |
+| R46 | When the company has no browser connection, the card must show an action that creates one. | The card shows "Set up the browser". The action creates a `tool_connections` row that `providerOf` identifies as a browser. |
+| R47 | The connectors page must read the query parameter `q` and must apply it as the browse filter. | `/c/{slug}/connectors?section=browse&q=YouTube` shows only the entries that match "YouTube". |
+| R48 | The access card link must carry the account text in the `q` parameter. | The link contains the account text. |
+
+### 5.8 Cost limits
+
+| ID | Requirement | Test |
+| --- | --- | --- |
+| R49 | `AGENT_ROLE_HEARTBEATS.chief_of_staff` must have `maxDailyRuns: 14` and `maxDailyCostCents: 700`. | The values are present in `packages/shared/src/domain/roles.ts`. |
+
+---
+
+## 6. Data model
+
+One migration: `0055_the_work_takes_shape`. All schema changes are additive.
+
+| Table | Column | Type | Null | Default | Requirement |
+| --- | --- | --- | --- | --- | --- |
+| `projects` | `parent_project_id` | uuid, FK `projects.id`, on delete set null | yes | null | R9, R10 |
+| `projects` | `deliverable` | text | no | `''` | R11 |
+| `projects` | `deliverable_artifact_id` | uuid, FK `artifacts.id`, on delete set null | yes | null | R12 |
+| `agents` | `hired_for_project_id` | uuid, FK `projects.id`, on delete set null | yes | null | R20 |
+
+New table `readouts`:
+
+| Column | Type | Null | Purpose |
 | --- | --- | --- | --- |
-| Objective | months to a year or more | when achieved or abandoned | no |
-| Sub-objective | a season, a quarter | when achieved | key results, on the leaves only |
-| Project | days to weeks | **yes, always** | no |
-| Task | hours to days | yes | no |
+| `id` | uuid | no | Primary key. |
+| `company_id` | uuid | no | The company. |
+| `goal_id` | uuid | yes | The objective. Null when the company has no objective. |
+| `author_agent_id` | uuid | no | The agent that wrote the report. |
+| `kind` | enum `quiet`, `full` | no | R38, R39. |
+| `body` | text | no | The report text. |
+| `items` | jsonb | no | Array of `{kind, id, lead}`. R40, R41. |
+| `fingerprint` | text | no | Hash of the calendar date and the item ids. R42. |
+| `supersedes_id` | uuid | yes | The report that this report replaces. |
+| `created_at` | timestamptz | no | R36. |
 
-### A project is bounded
+Data change in the same migration:
 
-Every project gets a **start date, a target date and a deliverable**. The dates already exist on the table, are
-fully plumbed through the repo, the service, the routes, the table column and the project page's own date inputs —
-what is true is narrower than "unused": **the Chief passes null for both** (`routes/agent-chief.ts`), and so does
-the hire-project creation at approval. Enforcement therefore lands in one place: the `create_project` tool's input
-and the agent route behind it require all three. Projects created by a person keep today's optional dates, and the
-five dateless projects on the walk company render as "no dates set" rather than being refused retroactively.
+```sql
+UPDATE "hindsight_os"."agents" SET "status" = 'active', "paused_at" = NULL, "pause_reason" = NULL
+  WHERE "role" = 'chief_of_staff' AND "status" = 'paused';
+```
 
-The deliverable is the thing the project hands over, and a project is done when it exists. Where that is a document
-it is an **artifact**, which already carries its producing run and agent — though there is no per-artifact page
-today, only the gallery, so `deliverable_artifact_id` links to the producing **task** until one exists. Where the
-deliverable is a state of the world ("a live channel with video one published") it is a sentence, and the project
-says so. Closing stays an act, by the owner or the Chief: the product shows whether the deliverable exists, it does
-not flip the status by itself.
+---
 
-### A project points at one thing, or at nothing
+## 7. API
 
-- at a **key result**, when its whole purpose is to move one number;
-- at a **sub-objective**, when it serves the road rather than one number on it;
-- at **nothing**, when it exists to answer a question — *"Is the backcountry audience big enough?"* — whose answer
-  may change the plan above it.
+### 7.1 Changed endpoints
 
-All three are legal and the third is not a lesser case. `goal_id` and `key_result_id` both already exist, nullable.
+| Method | Path | Change |
+| --- | --- | --- |
+| POST | `/companies/{companyId}/agents/{id}/pause` | Returns 409 when the agent has the role `chief_of_staff`. R2. |
+| POST | `/agents/me/projects` | Requires `deliverable`, `startDate`, `targetDate`. Accepts `parentProjectId`. R13. |
+| POST | `/companies/{companyId}/projects` | Accepts the three new fields. All three stay optional. R15. |
+| PATCH | `/companies/{companyId}/projects/{id}` | Accepts the three new fields. A change to `completed` or `cancelled` starts R21 and R22. |
 
-### Sub-projects
+The three internal callers of `pauseWithin` do not raise an error for a Chief of Staff. They skip the agent and
+write one log line. R1, R3, R4.
 
-A nullable `parent_project_id`, one level deep, so "Pitch the ten brands" can sit under "Earn from gear" without
-inventing a second hierarchy.
+### 7.2 New endpoint
 
-### Temps
+`GET /companies/{companyId}/goals/{id}/structure`
 
-A temp is a **lifespan, not a role**: one nullable column, `hired_for_project_id`. No new role, no new claims, no
-new permissions. When the project moves to `completed` or `cancelled`, `services/projects.ts` retires every agent
-hired for it, and that cascade is specified rather than assumed: the temp's open tasks are reassigned to the
-project's lead, and the retire happens after, because `decideAdmission` drops wakes for a retired agent and
-abandoning its in-flight work silently is the failure mode. `Agent` gains `hiredForProjectId` so the team strip can
-mark it, and the Chief view's roster filter makes room for the badge.
+```
+{
+  objective: GoalDetail,
+  decision: { decision: ObjectiveDecision, note: string } | null,
+  counts: {
+    subObjectives: number,
+    keyResults: number,
+    keyResultsOnFindings: number,
+    projectsByStatus: { planned: number, active: number, completed: number, cancelled: number },
+    openWithBoss: number
+  },
+  nodes: [{ goal: GoalTreeNode, keyResults: KeyResult[], projects: StructureProject[] }],
+  objectiveProjects: StructureProject[],
+  openWithBoss: [{ kind, id, identifier, title, agentName, blockedCode, sinceDays }],
+  inFlight: [{ taskId, identifier, title, agentName, dueDate }]
+}
+```
 
-## 3. The road
+`StructureProject` is a new shape. The name `ProjectSummary` is already a string type in
+`packages/shared/src/api/projects.ts:10`. `StructureProject` contains the project fields, the three new fields,
+and the task counts by status.
 
-The objective page answers "how will we achieve this" without clicking.
+---
 
-- The **objective** at the top in the Boss's words, with the decision badge and her note, the horizon, and counts:
-  roads, numbers and how many rest on facts, projects by state, and how many things are open with him.
-- Her **readout**, newest, directly under it.
-- The **road**: each sub-objective in order, the one line saying why it is on the tree, its key results with kind,
-  basis, owner and marks, then the bounded projects under it with dates, staffing, deliverable and progress.
-  Collapsible, first roads open.
-- Work that serves the **objective itself** and carries no number sits above the roads.
-- A rail with **what is open with him** (one line each), **what is in flight**, and a composer that posts to her
-  conversation, which is the existing path and the existing cost.
+## 8. User interface
 
-This needs a read the API does not have. `GoalTreeNode` carries no projects and no counts, and `GoalDetail` is one
-goal. A new `GET /companies/{id}/goals/{id}/road` returns the subtree with its key results, the projects under each
-node, the objective-level projects, the open-with-him items and the in-flight list, in one call.
+### 8.1 Objective page, route `/c/{slug}/goals/{goalSlug}`
 
-And `goals` leaves the folded group. It joins the `work` group as the first item, labelled **Objectives**, which is
-the word the product now uses everywhere else; `nav.goals` changes with it and the group comment that still says
-"ten things in three groups" is corrected.
+This page replaces the current page at that route. R33.
 
-## 4. Connectivity with context
+Parts, from the top:
 
-- **The browser leads when there is one, and can be created when there is not.** The access card's "Sign in once"
-  becomes the primary action and "Connect it" the secondary, reversing P10b's ordering deliberately. When the
-  company has no browser, the card offers to set one up instead of hiding the door; that path needs P10b's own
-  deferred item, a **slug-stable route for browser saved logins**, because today the link needs a connection id
-  that does not exist yet.
-- **The catalogue opens on what she asked for.** An access request carries a free-text `account`, so the mapping is
-  specified rather than wished for: the catalogue opens pre-filtered by that string, and the builtin browser is
-  pinned to the top of the connectors browse list by honouring the `featured` flag that `builtin.json` already sets
-  and nothing reads.
-- **The inbox row and the card say what goes unmeasured without it**, which the purpose text already carries.
+1. **Objective header.** Title, decision badge, decision note, horizon date, and the values from `counts`.
+2. **Status report.** The newest `readouts` row.
+3. **Objective projects.** Projects that point to no goal and no key result.
+4. **Sub-objective sections.** One section for each node, in the order from R26. Each section shows the goal
+   title, the goal description, the key results, and the projects.
+5. **Side panel.** Three parts: the items that wait for the Boss, the items in progress, and a message box that
+   posts to the Chief of Staff conversation.
 
-## 5. The silences
+### 8.2 Key result display
 
-- **A paused agent.** The composer accepted a message to a paused Chief, showed it in the transcript, and gave no
-  sign she would never answer. Her conversation says she is paused, with the reason, and offers to wake her.
-- **Blocked because the company is paused.** Today every task in a paused company carries `agent_paused`, which is
-  in `NEEDS_YOU_CODES`, so a pause fills the Boss's "Needs you" with work that is not stuck. This needs a new code
-  with its sentence in `en.json`, a `blockedKind`, and a `NEEDS_YOU_CODES` decision — the shared catalogue and the
-  messages are asserted against each other by a web test, so all four move together.
+Each key result shows: the metric name, the current value, the target value, the unit, the due date, the kind
+badge, the basis chip, and the owner name. The page shows "unowned" when there is no owner. The page shows
+"unmeasured" when there is no measurement source. The page shows "stale" when a finding changed.
 
-## Data model
+### 8.3 Project display
 
-One migration, additive.
+Each project shows: the name, the status, the start date, the target date, the deliverable, the agents, and the
+task counts by status. A temporary agent has a different badge from a permanent agent.
 
-| Change | Why |
-| --- | --- |
-| `projects.parent_project_id` (nullable FK) | sub-projects |
-| `projects.deliverable` (text, default `''`) | what it hands over |
-| `projects.deliverable_artifact_id` (nullable FK) | the artifact that satisfies it |
-| `agents.hired_for_project_id` (nullable FK) | a temp's lifespan |
-| `readouts` table | as above |
+### 8.4 Navigation
 
-Not a migration, but moving with it: a new blocked reason code and its message, `AGENT_ROLE_HEARTBEATS` raised to
-14 runs and 700 cents, and the `featured` flag honoured in the connector browse list.
+`goals` moves from `FOLDED_ITEMS` to `NAV_ITEMS`, group `work`, position 1. The label becomes "Objectives".
 
-## How this ships
+---
 
-Three slices, in this order. Each is useful alone, and the order is not arbitrary: the readout reports on what the
-first slice creates, so briefing before the work has shape means briefing about the pile.
+## 9. Cost
 
-1. **P10c-a — the work takes shape, and the road.** The migration, bounded projects with dates enforced on the
-   agent path, project → key result / sub-objective / nothing, sub-projects, temps with their retire cascade, the
-   `road` endpoint and the objective page, `goals` out of the folded group. No agent behaviour change, no new runs,
-   no cost risk, every requirement testable without a model.
-2. **P10c-b — connectivity and the silences.** Browser-leads, create-a-browser, the slug-stable browser route, the
-   filtered catalogue and the `featured` flag, the paused-agent composer, the paused-company blocked split. Pure UI
-   and plumbing, no runs.
-3. **P10c-c — the Chief who reports.** The `readouts` object and its tool, the daily routine, the trigger sweep,
-   the charter and stage-brief rewrite, the cap change, and a live walk that records the real cost. The only slice
-   with cost and judgement risk, and the only one that needs a walk to validate.
+Measured data from the walk on 2026-10-24: 17 runs and 1,302 cents in total. The Chief of Staff used 8 runs and
+548 cents. The mean cost of one Chief of Staff run is 69 cents.
 
-## What this does not do
+The current limits are `maxDailyRuns: 12` and `maxDailyCostCents: 500`. The Chief of Staff used more than the cost
+limit on the walk day.
 
-- No new escalation object. The readout names what already exists.
-- No second hierarchy; sub-projects are one level.
-- No change to the OKR tree or the evidence model. P10b stands.
-- Temps get no special permissions, no separate billing, no new role.
-- No per-artifact page. Deliverables link to the producing task until there is one.
-- The scoreboard and levels, deferred from P10b, are deferred again, to P10d with voice and the dashboard card.
+One status report each day adds one run. R49 sets the limits to 14 runs and 700 cents. The company budget stop of
+2,500 cents does not change.
 
-## What cannot be tested, and what replaces it
+An agent that does not run has no cost. The run is the unit of cost. A pause therefore saves no money when the
+agent has no work. R1 has one cost effect: after a budget stop, the Chief of Staff can use up to 69 cents to tell
+the Boss about the stop.
 
-The model's judgement is confined to wording. Everything structural is a query:
+---
 
-| Requirement | Test |
-| --- | --- |
-| "she judges the bar" | the six trigger predicates, each over existing rows |
-| "in her own words" | not asserted; body non-empty, sections in order, empty sections omitted |
-| "the catch, volunteered" | present when two or more named items share a cause |
-| "at most two lead" | `items[].lead` is a field; at most two are true |
-| "on a quiet day, three lines" | `kind = 'quiet'` |
-| "never two for the same facts" | `fingerprint` equality |
-| "a Boss-facing item appears in the next readout" | the item's id is in `items` |
-| "the daily floor" | one readout per calendar day per company |
+## 10. Acceptance criteria
 
-## Worked example: Alpine Pass Media, regrouped
+The phase is complete when all conditions are true:
 
-**Before the roads:** *What it takes to monetise this channel* (done, delivered nine facts), *Is the backcountry
-audience big enough?* (running, one temp, one week, delivers an audience read, points at no number).
+1. R1 to R49 pass.
+2. The gate passes: typecheck, eslint with 0 errors, token lint, all package test suites, the web test suite, the
+   three server shards, the script tests, and the build.
+3. The Boss opens a company that has an objective. The objective page shows the sub-objectives, the key results,
+   and the projects. The Boss opens no other page to see the structure.
+4. The Boss sends a message to a Chief of Staff. The Chief of Staff answers. No pause control exists for her.
+5. The Chief of Staff writes one status report each day without a request.
 
-**Publish often enough:** *Launch the channel* (27 Oct → 12 Nov, Juno plus a temp on thumbnails, delivers a live
-channel and video one), *The production spec* (planned), *The watch-hour spec* (waiting on the Boss).
+Manual acceptance items. These are not automated:
 
-**Pass the gates:** *Verify the gate definitions* (done, delivered the gate spec and caught the February change),
-*Rank 20 topics by earnable watch hours* (running), *The weekly watch-hour read* (blocked until Studio connects).
+- The objective page is correct in light mode and in dark mode.
+- The status report text is clear to the Boss.
 
-**Earn from gear:** *Sign up the affiliate programmes* (running), *Pitch the ten brands* (planned, Marta plus a
-temp on contact research).
+---
 
-**Sell route guides:** *Stand up the list and capture page* (running), *The free mini-guide* (waiting on the route
-inventory), *Storefront and price ladder* (planned, temp).
+## 11. Delivery order
 
-And her readout on top of it, unprompted, which the Boss reads instead of any of the above.
+| Slice | Content | Requirements | Risk |
+| --- | --- | --- | --- |
+| P10c-a | Migration, Chief of Staff availability, project structure, temporary agents, the objective page, navigation. | R1 to R35 | None. No agent behaviour changes. No new runs. |
+| P10c-b | Access requests. | R45 to R48 | None. Interface and plumbing only. |
+| P10c-c | Status reports and the cost limits. | R36 to R44, R49 | Cost. One more run each day for each company. Needs a live test. |
 
-## The prototype
+P10c-a is first. The status report describes the projects that P10c-a creates.
 
-https://claude.ai/artifact/Ws4aGU1bbogfgX4WvdDNLr — the objective page with her readout, built against the real
-Alpine Pass data in the product's own tokens, both themes.
+---
+
+## 12. Open items
+
+| ID | Item | Decision needed from |
+| --- | --- | --- |
+| O3 | The sidebar and the settings pages call the Boss "Operator". The Chief of Staff calls the same human "Boss". Change the label, or keep both. This spec changes nothing until there is a decision. | The Boss. |
+
+---
+
+## 13. Reference
+
+Interface prototype of the objective page: https://claude.ai/artifact/Ws4aGU1bbogfgX4WvdDNLr
