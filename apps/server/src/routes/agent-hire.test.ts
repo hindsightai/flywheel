@@ -1,4 +1,4 @@
-import { asAgent, createCompany, hireAgent, wakesFor } from "../test/fixtures";
+import { asAgent, createCompany, createProject, hireAgent, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -46,6 +46,24 @@ describe("an agent hiring an agent", () => {
 
     expect(await hired("researcher")).toMatchObject({ webAccess: true });
     expect(await hired("engineer")).toMatchObject({ webAccess: false });
+  });
+
+  /**
+   * P10c R20. A temp is a pair of hands for one project, and the agent that asks for one says which project. The
+   * field has to survive the governance door, because the project is what makes the hire finite — without it the
+   * walk's four-project pile grows a staff list to match.
+   */
+  it("records the project a temp was hired for, and refuses a project that is not this company's", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const project = (await createProject(ctx, c.id, { key: "PTB", name: "Pitch the ten brands" })) as { id: string };
+
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Pitch Hand", hiredForProjectId: project.id }, asAgent(ceo.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as { agent: { hiredForProjectId: string } }).agent.hiredForProjectId).toBe(project.id);
+
+    const stray = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Stray", hiredForProjectId: UNKNOWN_ID }, asAgent(ceo.apiKey.token));
+    expect(stray.status).toBe(404);
   });
 
   it("declining retires the pending agent and rejects the approval", async () => {

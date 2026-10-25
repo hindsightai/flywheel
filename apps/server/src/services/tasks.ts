@@ -1,5 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
+  Actor,
   SourceTrust,
   Task,
   TaskActivity,
@@ -239,6 +240,34 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.memory.retainFeedback({ company, agent, task, goalSlug: goal?.slug ?? null, text, context: context(task.identifier) });
     } catch (err) {
       log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /**
+   * P10c R21: hand one open task to somebody else, on the caller's transaction.
+   *
+   * The project-close cascade calls it for every open task a temp still holds, before the temp is retired. Not a
+   * patch: there is no actor to record because nobody asked for it — the project closing is what asked — and the
+   * new assignee is woken, because an inherited task nobody is told about is an abandoned task with a new name.
+   */
+  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    if (sameActor(before, assignee)) return;
+    await validateActor(tx, companyId, assignee, "assignee");
+    const pair = actorPair(assignee);
+    await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
+    await record(tx, companyId, taskId, null, { kind: "assigned", data: { before, after: assignee } });
+    if (assignee.kind === "agent" && !isClosed(current.status)) {
+      await deps.wakes.enqueue(tx, {
+        companyId,
+        agentId: assignee.id,
+        taskId,
+        reason: "reassigned",
+        detail: `${before?.id ?? "nobody"}>${assignee.id}`,
+        requestedBy: null,
+        payload: { mutation: "project_closed" },
+      });
     }
   }
 
@@ -545,6 +574,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
     },
     unblockStatus,
+    reassignWithin,
 
     /** Why the task stopped, newest first (P7 slice one). */
     async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {

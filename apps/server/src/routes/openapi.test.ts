@@ -529,6 +529,7 @@ describe("OpenAPI document", () => {
       "AgentMe",
       "AgentMemory",
       "AgentPatch",
+      "AgentProjectCreate",
       "AgentReasonBody",
       "AgentRuntimeState",
       "AgentScope",

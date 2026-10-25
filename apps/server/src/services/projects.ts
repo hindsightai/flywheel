@@ -1,18 +1,27 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Project, ProjectCreate, ProjectPatch } from "@hindsight-os/shared";
+import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
+import { findActiveAgentByRole, listAgentsHiredForProject } from "../repos/agents";
 import { findKeyResult } from "../repos/key-results";
 import * as repo from "../repos/projects";
+import { listOpenTasksForAgent } from "../repos/tasks";
 import { validateActor } from "./actors";
 import { requireGoal } from "./goals";
 
 export interface ProjectServiceDeps {
   db: Database;
   log: Logger;
+  /**
+   * P10c R21, R22: closing a project retires its temps, and the order is the point. `reassignWithin` hands their
+   * open tasks on first; `retireWithin` is what makes a temp stop existing. Both take the caller's transaction, so
+   * a project that closes and a temp that goes are one write or neither.
+   */
+  agents: { retireWithin(tx: Executor, companyId: string, id: string): Promise<unknown> };
+  tasks: { reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor): Promise<void> };
 }
 
 /**
@@ -22,6 +31,9 @@ export interface ProjectServiceDeps {
 const CONNECTIVES: ReadonlySet<string> = new Set(["A", "AN", "AND", "AT", "BY", "FOR", "IN", "OF", "ON", "OR", "THE", "TO", "WITH"]);
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/** P10c R21: the two statuses that mean the work is over, and that a temp hired for it has nothing left to do. */
+const CLOSED_STATUSES: readonly ProjectStatus[] = ["completed", "cancelled"];
 
 /** The name's letters, accents folded and everything else dropped, as upper-case ASCII words. */
 function keyWords(name: string): string[] {
@@ -122,6 +134,37 @@ export function createProjectService(deps: ProjectServiceDeps) {
     if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
     if (parent.parentProjectId) throw parentNotOneLevel();
     return parent;
+  }
+
+  /**
+   * P10c R21, R22: the project closed, so its temps go — and their open work goes back to somebody who stays.
+   *
+   * The order is the whole requirement. `decideAdmission` drops wakes for a retired agent, so a temp retired while
+   * it still holds open tasks takes that work out of the company silently: the rows stay, nobody is woken for
+   * them, and nobody is told. So every open task of every temp is handed on first, and the temps are retired after.
+   *
+   * The work goes to the project lead. When the project has no lead it goes to the Chief of Staff, because she is
+   * the one who can tell the Boss that a closed project left something behind. With neither, the tasks are left
+   * where they are and the temps are left alone — losing the work would be worse than keeping an agent.
+   *
+   * R23: only the temps go. An agent that merely worked in the project keeps its job and its tasks.
+   */
+  async function retireTempsOf(tx: Executor, companyId: string, project: repo.ProjectRow): Promise<void> {
+    const temps = await listAgentsHiredForProject(tx, companyId, project.id);
+    if (temps.length === 0) return;
+    const lead = project.leadKind && project.leadId ? ({ kind: project.leadKind, id: project.leadId } as Actor) : null;
+    const chief = lead ? null : await findActiveAgentByRole(tx, companyId, "chief_of_staff");
+    const heir: Actor | null = lead ?? (chief ? { kind: "agent", id: chief.id } : null);
+    if (!heir) {
+      log.warn("project closed with temps and nobody to hand their work to; the temps stay", { companyId, projectId: project.id, temps: temps.map((temp) => temp.id) });
+      return;
+    }
+    for (const temp of temps) {
+      const open = await listOpenTasksForAgent(tx, companyId, temp.id);
+      for (const task of open) await deps.tasks.reassignWithin(tx, companyId, task.id, heir);
+      await deps.agents.retireWithin(tx, companyId, temp.id);
+      log.info("temp retired with its project", { companyId, projectId: project.id, agentId: temp.id, handedOn: open.length, heir });
+    }
   }
 
   /**
@@ -259,6 +302,8 @@ export function createProjectService(deps: ProjectServiceDeps) {
         }
         const updated = await repo.updateProject(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
+        // P10c R21, R22: the work is over, so the hands hired for it go — after their open tasks are handed back.
+        if (CLOSED_STATUSES.includes(updated.status) && !CLOSED_STATUSES.includes(current.status)) await retireTempsOf(tx, companyId, updated);
         return updated;
       });
       return repo.toProject(row);

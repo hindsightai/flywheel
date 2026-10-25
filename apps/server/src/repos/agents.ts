@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import type { Agent, AgentHarness, AgentPermissions, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
@@ -84,6 +84,32 @@ export async function findAgent(db: Executor, companyId: string, id: string): Pr
  */
 export async function lockAgent(db: Executor, companyId: string, id: string): Promise<AgentRow | null> {
   const [row] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, id))).limit(1).for("update");
+  return row ?? null;
+}
+
+/**
+ * P10c R21, R22: the temps of one project — everyone hired for it who has not already gone. A retired agent is left
+ * out so a project that is completed twice does not try to retire the same agent again.
+ */
+export async function listAgentsHiredForProject(db: Executor, companyId: string, projectId: string): Promise<AgentRow[]> {
+  return db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.companyId, companyId), eq(agents.hiredForProjectId, projectId), ne(agents.status, "retired")))
+    .orderBy(asc(agents.id));
+}
+
+/**
+ * P10c R21: the company's working agent in a role, oldest first. Used for the Chief of Staff, who takes the open
+ * work of a closing project that has no lead, because she is the one who can tell the Boss it is now hers.
+ */
+export async function findActiveAgentByRole(db: Executor, companyId: string, role: AgentRow["role"]): Promise<AgentRow | null> {
+  const [row] = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.companyId, companyId), eq(agents.role, role), eq(agents.status, "active")))
+    .orderBy(asc(agents.createdAt), asc(agents.id))
+    .limit(1);
   return row ?? null;
 }
 

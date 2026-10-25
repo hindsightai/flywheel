@@ -37,6 +37,7 @@ import { revokeAllAgentApiKeys } from "../repos/agent-api-keys";
 import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
 import { findEnvironment } from "../repos/environments";
+import { findProject } from "../repos/projects";
 import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
@@ -234,6 +235,15 @@ export function createAgentService(deps: AgentServiceDeps) {
     // Resolved before the environment check, because what runs decides where it may run.
     // A hire's harness, with whatever its role needs filled in where the request said nothing. The role is the
     // thing that knows a researcher reads the web; the agent doing the hiring should not have to.
+    /**
+     * P10c R20: a temp is an agent hired for one project, and the project has to be this company's own — another
+     * company's id is not a project here and is not a hint that the id exists.
+     */
+    if (input.hiredForProjectId) {
+      if (!(await findProject(tx, companyId, input.hiredForProjectId))) {
+        throw new NotFoundError("Project not found in this company", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
+      }
+    }
     const requested = input.harness ? validateHarness(input.harness) : await deps.defaultHarness();
     // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
     // stray key, and a stray key is indistinguishable from an agent having configured something.
@@ -262,6 +272,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         ...(input.role === "supervisor" || input.role === "chief_of_staff" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: input.role } } : {}),
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
+        ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),
         avatarSeed: id,
       });
     } catch (err) {
@@ -313,6 +324,19 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (reason === "budget") await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "budget_hard_stop", params: { agent: current.name, scope: current.name, window: "month" }, mirrorToTasks: true });
     else await deps.blockers.blockAgent(tx, { companyId, agentId: id, cause: "agent_paused", params: { agent: current.name }, mirrorToTasks: true });
     return updated!;
+  }
+
+  /** Everything a retirement writes, on the caller's transaction. Idempotent: an agent that has already gone is returned as it is. */
+  async function retireWithin(tx: Executor, companyId: string, id: string): Promise<repo.AgentRow> {
+    const current = await repo.findAgent(tx, companyId, id);
+    if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    if (current.status === "retired") return current;
+    const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
+    const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
+    if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    await revokeAllAgentApiKeys(tx, companyId, id);
+    log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
+    return updated;
   }
 
   /** The resume half. `onlyPauseReason` leaves an agent paused for any other reason exactly as it was. */
@@ -500,19 +524,18 @@ export function createAgentService(deps: AgentServiceDeps) {
       return deps.wakes.list(companyId, id);
     },
 
+    /**
+     * P10c R22: the in-transaction retirement, for a caller that already holds the company and is closing something
+     * this agent was hired for. Call it **after** the agent's open tasks have been handed on: `decideAdmission`
+     * drops wakes for a retired agent, so a temp retired while it still holds work abandons that work silently.
+     */
+    retireWithin,
+
     /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
     async retire(companyId: string, id: string): Promise<Agent> {
       const row = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
-        const current = await repo.findAgent(tx, companyId, id);
-        if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-        if (current.status === "retired") return current;
-        const moved = await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
-        const updated = await repo.updateAgent(tx, companyId, id, { status: "retired", reportsToAgentId: null });
-        if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-        await revokeAllAgentApiKeys(tx, companyId, id);
-        log.info("agent retired", { companyId, agentId: id, reportsMoved: moved, newManagerId: current.reportsToAgentId });
-        return updated;
+        return retireWithin(tx, companyId, id);
       });
       return present(db, row);
     },
@@ -532,7 +555,8 @@ export function createAgentService(deps: AgentServiceDeps) {
      */
     async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
       return db.transaction(async (tx) => {
-        const hired = await hireWithin(tx, companyId, { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active" }, requester);
+        // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
+        const hired = await hireWithin(tx, companyId, { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active", ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}) }, requester);
         const { apiKey: _apiKey, ...agent } = hired;
         const asked = await deps.approvals.createWithin(
           tx,
