@@ -283,6 +283,23 @@ export function createAgentService(deps: AgentServiceDeps) {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
     if (current.status === "retired") throw new ConflictError("Retired agents cannot be paused", { status: "retired" });
+    /**
+     * P10c R1, R3, R4: the Chief of Staff is never paused.
+     *
+     * She is how the Boss learns that anything else stopped. A pause also saves no money: an agent that does not
+     * run has no cost, the run is the unit of cost, and her runs are already bounded by `maxDailyRuns` and
+     * `maxDailyCostCents`. A budget stop still pauses every other agent, still writes its blockers, and still
+     * refuses her runs at her own caps. The work stops. She stays able to say so.
+     *
+     * This returns the row rather than throwing, because three internal callers reach this function:
+     * `budgets.ts` for a hard stop, `supervision.ts`, and `portability.ts` on import. A throw here would abort a
+     * company-wide budget stop part way through and leave the hires running. The HTTP route tests the role
+     * itself and answers 409, so a person who asks for this gets a sentence.
+     */
+    if (current.role === "chief_of_staff") {
+      log.info("pause skipped: the Chief of Staff is never paused", { companyId, agentId: id, name: current.name, reason });
+      return current;
+    }
     // Already paused: the status does not change, but the reason does, and `pausedForBudget` is what stops the
     // cascade of finishes from re-pausing forever. The column only — the agent is already blocked and its pending
     // wakes are already refused.

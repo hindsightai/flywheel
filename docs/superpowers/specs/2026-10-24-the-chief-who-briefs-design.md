@@ -105,7 +105,7 @@ Each requirement is testable. The test column names the condition that proves it
 | R6 | The fake adapter must not write prompt text into a task comment. Regression guard. Shipped in `bc2068b`. | The comment contains the task identifier. The comment contains no prompt text. |
 | R7 | Migration 0055 must set every paused Chief of Staff to `active`. | After the migration, no agent row has role `chief_of_staff` and status `paused`. |
 | R8 | The agent page must not show a pause control for the Chief of Staff. | The page for a `chief_of_staff` agent contains no pause button. |
-| R50 | The interface must call the human "Boss" in every place. The word "Operator" must not name the human. | `apps/web/src/messages/en.json` lines 18, 2337 and 2358 use "Boss". No string in `en.json` names the human "Operator". |
+| R50 | The interface must call the human "Boss". | `shell.operator` in `apps/web/src/messages/en.json` is "Boss". The access-control tier names (`access.members.role.*`, `access.invites.role.*`) are permission levels, not names for the human, and do not change. |
 
 ### 5.2 Project structure
 
