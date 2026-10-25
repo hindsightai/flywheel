@@ -57,7 +57,8 @@ describe("POST /companies/{id}/onboarding", () => {
     const comments = threadItems.filter((i) => i.type === "comment");
     expect(comments).toHaveLength(3);
     expect(comments[0]?.comment?.body).toMatch(/^Hi, Boss\. I'm your chief of staff\. You can call me Chief\./);
-    expect(comments[2]?.comment?.body).toContain("Use LinkedIn to advance my career");
+    // The starters are buttons on the page, so the greeting does not name them as well.
+    expect(comments[2]?.comment?.body).toContain("Pick one below");
     for (const c of comments) expect(c.comment?.author).toEqual({ kind: "agent", id: body.chief.id });
     expect(threadItems.filter((i) => i.type === "activity").map((i) => i.activity?.kind)).toEqual(["created"]);
 

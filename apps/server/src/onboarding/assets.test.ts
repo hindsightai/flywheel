@@ -16,16 +16,29 @@ describe("onboarding assets", () => {
     expect(charter).not.toContain("`draft_okr`");
     expect(charter).toContain("okrs-that-hold");
     // The cost guard: a quiet Boss is not a reason to post, schedule, or run.
-    expect(charter).toContain("## Quiet is a signal to stay quiet");
-    expect(charter).toContain("never for waiting on a person");
+    expect(charter).toContain("## When nothing has changed");
+    expect(charter).toContain("Never use it to wait for a person.");
+    // The charter is written the way it tells her to write: short sentences, no slogans.
+    expect(charter).toContain("Simplified Technical English");
+    expect(charter).not.toContain("—");
     expect(charter.endsWith("\n")).toBe(true);
   });
 
-  it("returns the Chief's greeting as three paragraphs, the first word for word", () => {
+  /**
+   * Three short lines, and none of them lists the starter objectives: the page shows those as buttons, so naming
+   * them in the text makes the Boss read the same thing twice. The second line used to say she was excited.
+   */
+  it("returns the Chief's greeting as three short paragraphs that do not repeat the buttons", () => {
     const paragraphs = renderChiefGreeting();
     expect(paragraphs).toHaveLength(3);
     expect(paragraphs[0]).toBe("Hi, Boss. I'm your chief of staff. You can call me Chief.");
-    expect(paragraphs[2]).toContain('"Use LinkedIn to advance my career" or "Create a YouTube channel to make money"');
-    for (const p of paragraphs) expect(p).not.toContain("\n");
+    expect(paragraphs[1]).toBe("You give me an objective. Driving it is my job, not yours.");
+    expect(paragraphs[2]).toBe("Pick one below, or tell me your own. You can add more later, so start with one.");
+    for (const p of paragraphs) {
+      expect(p).not.toContain("\n");
+      expect(p).not.toContain("Use LinkedIn");
+      expect(p).not.toContain("YouTube");
+      expect(p.length).toBeLessThan(120);
+    }
   });
 });

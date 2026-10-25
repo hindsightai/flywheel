@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { TaskComment, ThreadItem } from "@hindsight-os/shared";
+import { Markdown } from "@/components/markdown";
 import { cn } from "@hindsight-os/ui";
 import styles from "./chief-home.module.css";
 
@@ -101,9 +102,19 @@ function Line({ comment, chiefName, speaking, onSpoken }: { comment: TaskComment
       <div className={styles.who}>{speaker}</div>
       {/* Assistive tech hears the whole line once when it lands; the typed fragments are for eyes only. */}
       {typing ? <span className="sr-only">{comment.body}</span> : null}
+      {/*
+        While she types, the words are plain: half a bullet or an unclosed bold would flicker as it arrives.
+        Once the line has landed it renders as markdown, so a short list or a bold word reads the way she meant.
+      */}
       <div ref={sayRef} className={styles.say} aria-hidden={typing || undefined}>
-        {shown}
-        {typing ? <span className={styles.cursor} aria-hidden="true" /> : null}
+        {typing ? (
+          <>
+            {shown}
+            <span className={styles.cursor} aria-hidden="true" />
+          </>
+        ) : (
+          <Markdown className="gap-2">{comment.body}</Markdown>
+        )}
       </div>
     </article>
   );

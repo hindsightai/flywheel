@@ -165,7 +165,7 @@ describe("P7: the supervisor's brief and the supervisor's instructions", () => {
     expect(at).toBeLessThan(prompt.indexOf("Shorter please"));
     expect(at).toBeLessThan(prompt.indexOf("## Task"));
     expect(prompt).toContain("fixed progression: objective, then key results, then agreement, then the team, then go");
-    expect(prompt).toContain("STAGE: choosing the objective.");
+    expect(prompt).toContain("STAGE: the Boss is choosing the objective.");
     for (const absent of [buildRunPrompt(base).prompt, buildRunPrompt({ ...base, orientation: null }).prompt]) expect(absent).not.toContain("## Orientation");
   });
 });

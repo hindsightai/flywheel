@@ -28,14 +28,14 @@ const aNumber = (over: Partial<OrientationPromptKeyResult> = {}): OrientationPro
 describe("orientationBrief", () => {
   it("teaches the frame and forbids drafting at the objective stage", () => {
     const b = orientationBrief(at("objective"));
-    expect(b).toMatch(/Do not draft key results yet/);
+    expect(b).toMatch(/Do not write key results yet/);
     expect(b).toMatch(/Use LinkedIn to advance my career/);
     // P10b: the four moves she has on the Boss's words, and the one thing she may never do with them.
-    expect(b).toMatch(/take it as it is; clarify it/);
-    expect(b).toMatch(/scope it/);
-    expect(b).toMatch(/push back/);
-    expect(b).toMatch(/Never hand the Boss a menu of rewrites/);
-    expect(b).toMatch(/those words are the objective and they stay the objective/);
+    expect(b).toMatch(/Take them as they are/);
+    expect(b).toMatch(/Scope them/);
+    expect(b).toMatch(/Push back/);
+    expect(b).toMatch(/Never give him a menu of rewrites/);
+    expect(b).toMatch(/his words are the objective/);
     expect(b).toMatch(/okrs-that-hold/);
   });
 
@@ -46,11 +46,11 @@ describe("orientationBrief", () => {
    */
   it("asks one question at a time, points at the method, and offers to find out instead", () => {
     const b = orientationBrief(at("details", { questionsAsked: 1 }));
-    expect(b).toMatch(/Ask ONE question per message/);
-    expect(b).toMatch(/Never two, never a list/);
+    expect(b).toMatch(/Ask ONE question in each message/);
+    expect(b).toMatch(/Never two\. Never a list/);
     expect(b).toMatch(/setting-direction/);
-    expect(b).toMatch(/always offer the one where you go and find out instead/);
-    expect(b).toMatch(/say in one sentence what his answer removed/);
+    expect(b).toMatch(/you go and find out/);
+    expect(b).toMatch(/what his answer removed/);
   });
 
   /**
@@ -60,12 +60,12 @@ describe("orientationBrief", () => {
    */
   it("does not treat the two starters as a template for every objective", () => {
     const b = orientationBrief(at("details", { questionsAsked: 1 }));
-    expect(b).toMatch(/the two starters are not a template/);
+    expect(b).toMatch(/The two starters are not a template/);
     expect(b).not.toMatch(/Partner Program/);
     expect(b).not.toMatch(/1,000 subscribers|4,000 public watch hours|10 million Shorts/);
     // The rule that survived from the old brief: she names a road, she never recites its current numbers.
-    expect(b).toMatch(/Name it, never quote it/);
-    expect(b).toMatch(/Never draft from the starter alone/);
+    expect(b).toMatch(/Name a rule\. Never quote one/);
+    expect(b).toMatch(/Never draft from a starter alone/);
     expect(b).toMatch(/call `start_decomposition`/);
   });
 
@@ -73,17 +73,17 @@ describe("orientationBrief", () => {
     const b = orientationBrief(at("research"));
     expect(b).toMatch(/two tasks/);
     expect(b).toMatch(/blocked by the first/);
-    expect(b).toMatch(/proposing the team, comes once the Boss has agreed/);
+    expect(b).toMatch(/proposing the team, arrives after the Boss agrees/);
     expect(b).toMatch(/record_fact/);
     expect(b).toMatch(/record_assumption/);
-    expect(b).toMatch(/post what you find as you find it/);
+    expect(b).toMatch(/Post what you find as you find it/);
     expect(b).toMatch(/Do not go quiet/);
   });
 
   it("at okr: how much evidence the draft rests on, and the stale and unmeasured marks it carries", () => {
     const bare = orientationBrief(at("okr", { evidence: { findings: 0, assumptions: 0 } }));
     expect(bare).toContain("rests on 0 facts and 0 named guesses");
-    expect(bare).toMatch(/That is nothing at all/);
+    expect(bare).toMatch(/That is nothing/);
     expect(bare).not.toMatch(/stale/);
 
     const b = orientationBrief(
@@ -93,8 +93,8 @@ describe("orientationBrief", () => {
       }),
     );
     expect(b).toContain("rests on 2 facts and 1 named guess");
-    expect(b).not.toMatch(/That is nothing at all/);
-    expect(b).toContain("1 number on the board rests on a fact that has since been replaced (stale)");
+    expect(b).not.toMatch(/That is nothing/);
+    expect(b).toContain("1 number on the board rests on a fact that has been replaced (stale)");
     expect(b).toContain("1 number has nobody reading it (unmeasured)");
     // Every change still goes through the tree tool, which is the board's only writer.
     expect(b).toMatch(/draft_okr_tree/);
