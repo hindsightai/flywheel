@@ -1,4 +1,6 @@
-import { TaskKey } from "@hindsight-os/shared";
+import { ProjectCreate, TaskKey } from "@hindsight-os/shared";
+import { createCompany, UNKNOWN_ID } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
 import { deriveProjectKey } from "./projects";
 
 /**
@@ -71,5 +73,77 @@ describe("deriveProjectKey", () => {
     const every: string[] = [];
     for (let a = 0; a < 26; a += 1) for (let b = 0; b < 26; b += 1) every.push(`${String.fromCharCode(65 + a)}${String.fromCharCode(65 + b)}`);
     expect(() => derive("X", every)).toThrow(/Every project key/);
+  });
+});
+
+/**
+ * P10c R9, R10, R15. What a project is now: a container with a parent, a deliverable, and an end.
+ *
+ * The walk on 2026-10-24 found four projects named after metrics with no dates, no deliverable and twenty-eight
+ * tasks between them. The service is where the two structural rules live — a parent is this company's, and the
+ * hierarchy is one level deep — because the shape cannot see the other rows.
+ */
+describe("a project with a parent and a deliverable", () => {
+  let ctx: TestContext;
+  beforeAll(async () => {
+    ctx = await createTestContext();
+  });
+  afterAll(() => ctx.close());
+  beforeEach(() => ctx.reset());
+
+  const aCompany = async (over: Record<string, unknown> = {}) => (await createCompany(ctx, { name: "Acme Video", slug: "acme-video", ...over })) as { id: string };
+
+  it("takes a parent in the same company, and keeps it on the row the Boss reads", async () => {
+    const company = await aCompany();
+    const parent = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "EFG", name: "Earn from gear" }));
+    const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id, deliverable: "Ten pitches sent and three replies read" }));
+    expect(child.parentProjectId).toBe(parent.id);
+    expect(child.deliverable).toBe("Ten pitches sent and three replies read");
+    expect((await ctx.services.projects.get(company.id, child.id)).parentProjectId).toBe(parent.id);
+  });
+
+  /** R9: another company's project is not a parent, and it is not a hint that the id exists either. */
+  it("refuses a parent from another company as not found", async () => {
+    const mine = await aCompany();
+    const theirs = await aCompany({ name: "Northwind", slug: "northwind" });
+    const elsewhere = await ctx.services.projects.create(theirs.id, ProjectCreate.parse({ key: "NW", name: "Their work" }));
+    await expect(ctx.services.projects.create(mine.id, ProjectCreate.parse({ key: "MINE", name: "My work", parentProjectId: elsewhere.id }))).rejects.toMatchObject({ status: 404 });
+    await expect(ctx.services.projects.create(mine.id, ProjectCreate.parse({ key: "MINE", name: "My work", parentProjectId: UNKNOWN_ID }))).rejects.toMatchObject({ status: 404 });
+  });
+
+  /** R10: two levels is a hierarchy the Boss can read; three is a filing cabinet, which is what P10c is undoing. */
+  it("refuses a sub-project of a sub-project, naming the field", async () => {
+    const company = await aCompany();
+    const parent = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "EFG", name: "Earn from gear" }));
+    const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id }));
+    await expect(ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "DEEP", name: "Deeper still", parentProjectId: child.id }))).rejects.toMatchObject({
+      status: 400,
+      details: { fields: [{ path: "parentProjectId", message: expect.stringContaining("one level") }] },
+    });
+  });
+
+  /** R15: the five dateless projects that predate this phase stay readable rather than being refused. */
+  it("still opens a project with a key and a name alone", async () => {
+    const company = await aCompany();
+    const old = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "OLD", name: "Production" }));
+    expect(old).toMatchObject({ startDate: null, targetDate: null, deliverable: "", parentProjectId: null, deliverableArtifactId: null });
+  });
+
+  /** R9, R10, R11: a project opened before the phase is given an end by hand, and the same two rules apply. */
+  it("gives a project its parent and its deliverable by patch, under the same two rules", async () => {
+    const company = await aCompany();
+    const parent = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "EFG", name: "Earn from gear" }));
+    const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id }));
+    const old = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "OLD", name: "Production" }));
+
+    const given = await ctx.services.projects.patch(company.id, old.id, { parentProjectId: parent.id, deliverable: "A week of footage, cut" });
+    expect(given).toMatchObject({ parentProjectId: parent.id, deliverable: "A week of footage, cut" });
+    expect((await ctx.services.projects.patch(company.id, old.id, { parentProjectId: null })).parentProjectId).toBeNull();
+
+    await expect(ctx.services.projects.patch(company.id, old.id, { parentProjectId: child.id })).rejects.toMatchObject({ status: 400 });
+    await expect(ctx.services.projects.patch(company.id, old.id, { parentProjectId: UNKNOWN_ID })).rejects.toMatchObject({ status: 404 });
+    // A project cannot be inside itself, and a project that already holds sub-projects cannot be put inside one.
+    await expect(ctx.services.projects.patch(company.id, old.id, { parentProjectId: old.id })).rejects.toMatchObject({ status: 400 });
+    await expect(ctx.services.projects.patch(company.id, parent.id, { parentProjectId: old.id })).rejects.toMatchObject({ status: 400 });
   });
 });

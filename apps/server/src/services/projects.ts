@@ -73,13 +73,26 @@ export function deriveProjectKey(name: string, taken: Set<string>, companyTaskKe
   throw new ConflictError("Every project key of two to six letters is taken in this company", { field: "key" });
 }
 
-/** P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left to the defaults. */
-export interface AgentProjectCreate {
+/**
+ * P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left
+ * to the defaults.
+ *
+ * P10c R13: the deliverable and both dates are required here and optional on `ProjectCreate`, which is the whole
+ * difference between the agent door and the person's. Named `AgentProjectInput` rather than `AgentProjectCreate`
+ * because the shared shape of that name is the HTTP body, and this is what the route hands on after resolving the
+ * lead from the principal.
+ */
+export interface AgentProjectInput {
   name: string;
   /** Absent: derived from the name under the company lock, so two creates at once cannot land on the same letters. */
   key?: string | undefined;
+  /** P10c R11: what the work hands over, named as a thing. One to six hundred characters; the shape enforces it. */
+  deliverable: string;
+  startDate: string;
+  targetDate: string;
   goalId?: string | null | undefined;
   keyResultId?: string | null | undefined;
+  parentProjectId?: string | null | undefined;
   lead: Actor | null;
 }
 
@@ -94,6 +107,23 @@ export function createProjectService(deps: ProjectServiceDeps) {
 
   const keyTaken = (key: string) => new ConflictError(`Project key "${key}" is already in use in this company`, { field: "key" });
 
+  const parentNotOneLevel = () =>
+    new ValidationError("Request validation failed", { fields: [{ path: "parentProjectId", message: "Sub-projects are one level deep: a project that has a parent cannot be one" }] });
+
+  /**
+   * P10c R9, R10: the project a new or edited project may sit inside.
+   *
+   * R9: the parent is this company's or it is not found — another company's id is not a parent and is not a hint
+   * that the id exists. R10: two levels is a hierarchy the Boss can read on one page; three is a filing cabinet,
+   * which is the thing this phase is undoing. So a project that already has a parent cannot be given children.
+   */
+  async function requireParentProject(tx: Executor, companyId: string, parentProjectId: string): Promise<repo.ProjectRow> {
+    const parent = await repo.findProject(tx, companyId, parentProjectId);
+    if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
+    if (parent.parentProjectId) throw parentNotOneLevel();
+    return parent;
+  }
+
   /**
    * Everything a project create does inside its transaction: the key checks, the lead and goal checks, the insert.
    * P1's onboarding calls it inside its own transaction.
@@ -107,6 +137,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
     }
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, companyId, input.lead, "lead");
+    if (input.parentProjectId) await requireParentProject(tx, companyId, input.parentProjectId);
     if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     // P10b D11: the number this project exists to move. It must be the company's own, and when a goal is named too
     // the two must agree — a project on one objective moving another objective's number is a mistake, not a shape.
@@ -133,6 +164,9 @@ export function createProjectService(deps: ProjectServiceDeps) {
         leadId: lead.id,
         startDate: input.startDate,
         targetDate: input.targetDate,
+        parentProjectId: input.parentProjectId,
+        deliverable: input.deliverable,
+        deliverableArtifactId: input.deliverableArtifactId,
       });
     } catch (err) {
       // Lost a race with a concurrent create of the same key; the pre-check above handles the common case.
@@ -160,7 +194,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
      * they did not — and the derivation reads the taken keys inside the transaction, under the company lock, so two
      * agents naming the same project at the same moment get `TTL` and `TTLA` rather than one conflict.
      */
-    async createDerivingKey(companyId: string, input: AgentProjectCreate): Promise<Project> {
+    async createDerivingKey(companyId: string, input: AgentProjectInput): Promise<Project> {
       return db.transaction(async (tx) => {
         const company = await lockCompany(tx, companyId);
         if (!company) throw new NotFoundError("Company not found", { companyId });
@@ -173,8 +207,12 @@ export function createProjectService(deps: ProjectServiceDeps) {
           goalId: input.goalId ?? null,
           keyResultId: input.keyResultId ?? null,
           lead: input.lead,
-          startDate: null,
-          targetDate: null,
+          // P10c R13: the agent door required all three, so none of them is null here.
+          startDate: input.startDate,
+          targetDate: input.targetDate,
+          parentProjectId: input.parentProjectId ?? null,
+          deliverable: input.deliverable,
+          deliverableArtifactId: null,
         });
       });
     },
@@ -206,6 +244,18 @@ export function createProjectService(deps: ProjectServiceDeps) {
         if (patch.goalId !== undefined) {
           if (patch.goalId !== null) await requireGoal(tx, companyId, patch.goalId);
           changes.goalId = patch.goalId;
+        }
+        if (patch.deliverable !== undefined) changes.deliverable = patch.deliverable;
+        if (patch.deliverableArtifactId !== undefined) changes.deliverableArtifactId = patch.deliverableArtifactId;
+        if (patch.parentProjectId !== undefined) {
+          if (patch.parentProjectId !== null) {
+            // A project inside itself is a cycle of one, and the same page would draw it forever.
+            if (patch.parentProjectId === id) throw parentNotOneLevel();
+            await requireParentProject(tx, companyId, patch.parentProjectId);
+            // R10 the other way round: this project already holds sub-projects, so it cannot become one.
+            if ((await repo.countChildProjects(tx, companyId, id)) > 0) throw parentNotOneLevel();
+          }
+          changes.parentProjectId = patch.parentProjectId;
         }
         const updated = await repo.updateProject(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });

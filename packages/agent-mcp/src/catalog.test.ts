@@ -73,6 +73,53 @@ describe("tool catalog", () => {
     expect(z.object(hire.input).safeParse({ role: "chief_vibes" }).success).toBe(false);
   });
 
+  /**
+   * P10c R13. The walk on 2026-10-24 opened four projects through this tool — named after metrics, no dates, no
+   * deliverable — and twenty-eight tasks went into them in one evening. The tool now asks for the three fields
+   * that make a project finishable, and says what a deliverable is, because a model that is told "a project" with
+   * no end makes a folder.
+   */
+  it("create_project asks for a deliverable and both dates, and says to name the deliverable as a thing", async () => {
+    const create = CATALOG.find((t) => t.name === "create_project")!;
+    expect(create.stub).toBeUndefined();
+    expect(create.claims).toEqual(["delegation:tasks:create"]);
+    expect(Object.keys(create.input).sort()).toEqual(["deliverable", "goalId", "key", "keyResultId", "leadAgentId", "name", "parentProjectId", "startDate", "targetDate"]);
+    expect(create.description).toMatch(/bounded piece of work/i);
+    expect(create.description).toMatch(/not as an activity/i);
+
+    const input = z.object(create.input);
+    // A name alone is what the walk sent: it is no longer a project.
+    expect(input.safeParse({ name: "Production" }).success).toBe(false);
+    expect(input.safeParse({ name: "Production", deliverable: "A week of footage, cut", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(true);
+    // A deliverable the model left blank, and a date that is not one, never reach the server.
+    expect(input.safeParse({ name: "Production", deliverable: "", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(false);
+    expect(input.safeParse({ name: "Production", deliverable: "A week of footage, cut", startDate: "next Friday", targetDate: "2026-11-21" }).success).toBe(false);
+
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof create.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await create.call(input.parse({ name: "Pitch the ten brands", deliverable: "Ten pitches sent and three replies read", startDate: "2026-10-24", targetDate: "2026-11-21" }), api, env);
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/agents/me/projects",
+        body: { name: "Pitch the ten brands", deliverable: "Ten pitches sent and three replies read", startDate: "2026-10-24", targetDate: "2026-11-21" },
+      },
+    ]);
+  });
+
+  /** P10c R20: a temp is an agent hired for one project; the tool is where the Chief says which project. */
+  it("hire_agent can name the project a temp is hired for, and still hires without one", async () => {
+    const hire = CATALOG.find((t) => t.name === "hire_agent")!;
+    const input = z.object(hire.input);
+    expect(input.parse({ role: "general" }).hiredForProjectId).toBeUndefined();
+    expect(input.parse({ role: "general", hiredForProjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" }).hiredForProjectId).toBe("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50");
+    expect(hire.description).toMatch(/retired when the project/i);
+  });
+
   it("asking and suggesting both go to the interactions door on the bound task, and a suggestion needs no key to invent", async () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     const calls: { method: string; path: string; body: unknown }[] = [];

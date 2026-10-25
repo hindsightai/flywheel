@@ -1,4 +1,4 @@
-import { AGENT_ROLE_HEARTBEATS, type ApprovalSubject, type Task } from "@hindsight-os/shared";
+import { AGENT_ROLE_HEARTBEATS, ProjectCreate, type ApprovalSubject, type Task } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import { createCompany, createGoal, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -30,7 +30,7 @@ const anOrgProposal = (subject: Record<string, unknown> = { kind: "org_proposal"
 
 /** The project the handoff opens for her own breakdown; the orientation records it when it moves to `research`. */
 const aProject = async (key = "OBJ") =>
-  (await ctx.services.projects.create(companyId, { key, name: "The objective", summary: "", status: "active", goalId: null, keyResultId: null, lead: { kind: "agent", id: chiefId }, startDate: null, targetDate: null })).id;
+  (await ctx.services.projects.create(companyId, ProjectCreate.parse({ key, name: "The objective", status: "active", lead: { kind: "agent", id: chiefId } }))).id;
 
 /** Walks the machine to `research`, which is where a tree may first be drafted; returns the project id. */
 async function toResearch(): Promise<string> {

@@ -47,6 +47,7 @@ export function toAgent(row: AgentRow): Agent {
     pauseReason: row.pauseReason,
     reportsToAgentId: row.reportsToAgentId,
     hiredByAgentId: row.hiredByAgentId,
+    hiredForProjectId: row.hiredForProjectId,
     harness: row.harness ?? null,
     environmentId: row.environmentId,
     heartbeat,
