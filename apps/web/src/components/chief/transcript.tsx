@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { TaskComment, ThreadItem } from "@hindsight-os/shared";
 import { Markdown } from "@/components/markdown";
@@ -18,10 +18,19 @@ export const TYPE_MS = 12;
 /** However long the line, it is all there within this; a page of text is not a minute of waiting. */
 export const MAX_TYPE_MS = 4_000;
 
-/** Brings the newest words into view: the log the element sits in scrolls to its end. Nothing else on the page moves. */
+/**
+ * Brings the newest words into view. Nothing else on the page moves.
+ *
+ * To the words, not to the bottom of the log. A board she puts on the desk is taller than the box, so scrolling
+ * to the end of the log put the board on screen and left the line that introduced it, and anything typed after
+ * it, above the top edge. The newest words go to the top of the view, or the log scrolls as far as it goes,
+ * whichever is the shorter move.
+ */
 export function scrollToEnd(element: HTMLElement | null): void {
   const log = element?.closest<HTMLElement>("[data-log]") ?? null;
-  if (log) log.scrollTop = log.scrollHeight;
+  if (!log || !element) return;
+  const top = element.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
+  log.scrollTop = Math.max(0, Math.min(top, log.scrollHeight - log.clientHeight));
 }
 
 /** True when the reader asked for no motion: words then appear whole and the caret does not blink. */
@@ -64,8 +73,13 @@ export function useTypewriter(text: string, active: boolean): { shown: string; d
  * right under "You". A line of hers that arrives while the page is open is spoken — typed out with a caret, whole on
  * a click — and never one that was already there when the page opened, nor one the Boss just streamed live
  * (`speakNew` is false then). `children` is the live line, rendered after the settled ones inside the same log.
+ *
+ * `desk` is what she has put down: the board, the accounts she is waiting on, what she found. It goes straight
+ * after her newest line, so an answer the Boss types to it lands underneath it, where the newest thing said
+ * belongs. It used to sit at the end of the log whatever had been said since, which put every reply above a
+ * board taller than the box and read as the message vanishing.
  */
-export function Transcript({ items, chiefName, speakNew = true, children }: { items: ThreadItem[]; chiefName: string; speakNew?: boolean | undefined; children?: React.ReactNode }) {
+export function Transcript({ items, chiefName, speakNew = true, desk, children }: { items: ThreadItem[]; chiefName: string; speakNew?: boolean | undefined; desk?: React.ReactNode; children?: React.ReactNode }) {
   const t = useTranslations("chief");
   const turns = spokenTurns(items);
   // Which ids were on screen before this render, and which line is being spoken. Derived during render so the new
@@ -79,20 +93,35 @@ export function Transcript({ items, chiefName, speakNew = true, children }: { it
     setKnown({ seen, speaking: spoken });
   }
   const endRef = useRef<HTMLLIElement>(null);
-  // A new turn, from either side, scrolls the log to its end so the latest words are on screen.
+  // A new turn, from either side, brings the latest words on screen.
   useEffect(() => scrollToEnd(endRef.current), [turns.length]);
+  // After her newest line. Null when she has not spoken yet, and the desk goes at the end of the list instead.
+  const lastOfHers = turns.map((turn) => turn.author?.kind !== "user").lastIndexOf(true);
+  const deskAfter = lastOfHers === -1 ? null : lastOfHers;
+  const deskNode = desk ? (
+    <div className={styles.deskRow} data-testid="desk">
+      {desk}
+    </div>
+  ) : null;
 
   return (
     <div className={styles.log} data-log data-testid="log" aria-live="polite" aria-relevant="additions">
       {turns.length === 0 ? (
-        <p className={styles.hush}>{t("empty", { name: chiefName })}</p>
+        <>
+          <p className={styles.hush}>{t("empty", { name: chiefName })}</p>
+          {deskNode}
+        </>
       ) : (
         <ol aria-label={t("transcript", { name: chiefName })}>
           {turns.map((comment, index) => (
-            <li key={comment.id} ref={index === turns.length - 1 ? endRef : null}>
-              <Line comment={comment} chiefName={chiefName} speaking={comment.id === known.speaking} onSpoken={() => setKnown((k) => (k.speaking === comment.id ? { ...k, speaking: null } : k))} />
-            </li>
+            <Fragment key={comment.id}>
+              <li ref={index === turns.length - 1 ? endRef : null}>
+                <Line comment={comment} chiefName={chiefName} speaking={comment.id === known.speaking} onSpoken={() => setKnown((k) => (k.speaking === comment.id ? { ...k, speaking: null } : k))} />
+              </li>
+              {index === deskAfter ? <li>{deskNode}</li> : null}
+            </Fragment>
           ))}
+          {deskAfter === null ? <li>{deskNode}</li> : null}
         </ol>
       )}
       {children}

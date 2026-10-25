@@ -116,18 +116,13 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
   return (
     <div className={styles.talk} data-testid="talk">
       {thread ? (
-        <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew}>
+        /*
+          What she put on the desk sits in the conversation, under the words that put it there, not in a panel
+          beside it and not at the end of the log. P10b: there is more than one card — the accounts she needs,
+          what she found, the board — so the slot stacks them in the order the desk hands them over.
+        */
+        <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew} desk={desk}>
           {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
-          {/*
-            What she put on the desk sits in the conversation where she said so, not in a panel beside it. P10b:
-            there is more than one card — the accounts she needs, what she found, the board — so the slot stacks
-            them in the order the desk hands them over.
-          */}
-          {desk ? (
-            <div data-testid="desk" className="flex w-full flex-col gap-3 self-stretch pt-1">
-              {desk}
-            </div>
-          ) : null}
         </Transcript>
       ) : threadError ? (
         <ErrorState error={threadError} onRetry={retryThread} />

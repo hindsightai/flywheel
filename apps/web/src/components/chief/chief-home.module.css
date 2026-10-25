@@ -171,6 +171,15 @@
   display: flex;
   flex-direction: column;
 }
+/* What she put down, stacked under the line that put it there and as wide as the log. */
+.deskRow {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  align-self: stretch;
+  padding-top: 4px;
+}
 .line {
   display: flex;
   flex-direction: column;

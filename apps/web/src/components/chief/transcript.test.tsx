@@ -29,6 +29,38 @@ describe("Transcript", () => {
     expect(lines[1]?.querySelector(".who")).toHaveTextContent("You");
   });
 
+  /**
+   * The order is the whole point of the fix. Feedback on the board used to look like it vanished: the desk sat at
+   * the end of the log whatever had been said since, so a reply landed above a board taller than the box.
+   */
+  describe("the desk", () => {
+    const board = <p data-testid="board">the board</p>;
+    const before = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it("sits under her newest line, and a reply the Boss types lands under the desk", () => {
+      render(<Transcript items={opening} chiefName="Chief" desk={board} />);
+      const desk = screen.getByTestId("desk");
+      const [hers, mine] = screen.getAllByRole("article");
+      expect(before(hers!, desk)).toBe(true);
+      expect(before(desk, mine!)).toBe(true);
+      expect(desk).toContainElement(screen.getByTestId("board"));
+    });
+
+    it("moves back under her line when she answers", () => {
+      const { rerender } = render(<Transcript items={opening} chiefName="Chief" desk={board} />);
+      rerender(<Transcript items={[...opening, chiefSaid(NEW_ID, "Done, Boss.")]} chiefName="Chief" desk={board} />);
+      const lines = screen.getAllByRole("article");
+      expect(before(lines[2]!, screen.getByTestId("desk"))).toBe(true);
+    });
+
+    it("is in the log before she has said anything, and is absent when there is nothing on it", () => {
+      const { rerender } = render(<Transcript items={[bossSaid(ids.comment, "Hi.")]} chiefName="Chief" desk={board} />);
+      expect(before(screen.getByRole("article"), screen.getByTestId("desk"))).toBe(true);
+      rerender(<Transcript items={opening} chiefName="Chief" />);
+      expect(screen.queryByTestId("desk")).toBeNull();
+    });
+  });
+
   it("renders the live line, when given, after the settled ones in the same log", () => {
     render(
       <Transcript items={opening} chiefName="Chief">
@@ -112,14 +144,41 @@ describe("spokenTurns", () => {
 });
 
 describe("scrollToEnd", () => {
-  it("scrolls the enclosing log to its end, and does nothing outside one", () => {
+  /** A log 400 tall holding 2000 of content, with the line at `top` inside it. */
+  const aLog = (top: number) => {
     const log = document.createElement("div");
     log.setAttribute("data-log", "");
-    Object.defineProperty(log, "scrollHeight", { value: 999 });
+    Object.defineProperty(log, "scrollHeight", { value: 2000 });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
+    log.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    const line = document.createElement("p");
+    line.getBoundingClientRect = () => ({ top }) as DOMRect;
+    log.append(line);
+    return { log, line };
+  };
+
+  it("brings the newest words to the top of the log, so what she put under them is read by scrolling", () => {
+    const { log, line } = aLog(900);
+    scrollToEnd(line);
+    // 900, not 1600: the board is below the words, and the words are what the reader needs first.
+    expect(log.scrollTop).toBe(900);
+  });
+
+  it("scrolls as far as the log goes when the newest words are the last thing in it", () => {
+    const { log, line } = aLog(1800);
+    scrollToEnd(line);
+    expect(log.scrollTop).toBe(1600);
+  });
+
+  it("stays at the top when the whole conversation fits, and does nothing outside a log", () => {
+    const log = document.createElement("div");
+    log.setAttribute("data-log", "");
+    Object.defineProperty(log, "scrollHeight", { value: 120 });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
     const line = document.createElement("p");
     log.append(line);
     scrollToEnd(line);
-    expect(log.scrollTop).toBe(999);
+    expect(log.scrollTop).toBe(0);
     expect(() => scrollToEnd(document.createElement("p"))).not.toThrow();
     expect(() => scrollToEnd(null)).not.toThrow();
   });
