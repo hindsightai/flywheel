@@ -3393,7 +3393,10 @@
       "settingUp": "Setting up…",
       "noneOpenHint": "Open one here and use it: click and type in it yourself. Sign in to a site once and the team reuses that session.",
       "settings": "Browser settings"
-    }
+    },
+    "address": "Address",
+    "addressPlaceholder": "Type an address, such as youtube.com",
+    "go": "Go"
   },
   "learnings": {
     "title": "Learnings",

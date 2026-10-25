@@ -165,6 +165,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tasks/{id}/browsers/{browserId}/control", "tasks:write"],
   ["POST", "tasks/{id}/browsers/{browserId}/viewport", "tasks:write"],
   ["POST", "tasks/{id}/browsers/{browserId}/input", "tasks:write"],
+  /** The address bar: the same hand as the mouse and keyboard that are already replayed in that browser. */
+  ["POST", "tasks/{id}/browsers/{browserId}/navigate", "tasks:write"],
   ["POST", "tasks/{id}/browsers/{browserId}/save-login", "tasks:write"],
   ["DELETE", "tasks/{id}/attachments/{attachmentId}", "tasks:write"],
   ["POST", "folders", "tasks:write"],
@@ -348,6 +350,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tool-connections/{id}/browser-identities/{identityId}/sign-in", "tools:configure"],
   /** Opening a browser as yourself: the same capability as signing a saved login in, because it is the same browser. */
   ["POST", "browsers", "tools:configure"],
+
   ["POST", "tool-gateways", "tools:configure"],
   ["DELETE", "tool-gateways/{id}", "tools:configure"],
   ["PATCH", "tool-gateways/{id}", "tools:configure"],

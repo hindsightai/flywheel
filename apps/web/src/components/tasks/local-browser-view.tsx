@@ -16,29 +16,68 @@ const BUTTONS = ["left", "middle", "right"] as const;
  * the person's pointer and keys on that image go back as input the server replays. Coordinates are scaled from
  * the drawn size to the page's own, so a click lands where it was aimed at any zoom.
  */
-export function LocalBrowserView({ companyId, taskId, browserId, streamUrl, style }: { companyId: string; taskId: string; browserId: string; streamUrl: string; style: CSSProperties }) {
+export function LocalBrowserView({ companyId, taskId, browserId, streamUrl, style, placeholderStyle }: { companyId: string; taskId: string; browserId: string; streamUrl: string; style: CSSProperties; placeholderStyle?: CSSProperties }) {
   const t = useTranslations("browsers");
   const input = useBrowserInput(companyId, taskId);
-  const [frame, setFrame] = useState<{ data: string; width: number; height: number } | null>(null);
+  /**
+   * A frame is drawn straight onto the image, outside React.
+   *
+   * Frames arrive as fast as the page repaints, and typing repaints on every keystroke. Holding each one in
+   * state re-rendered this tree and decoded a fresh 100KB data URL many times a second, which ate the main
+   * thread until the person's own keys stopped being handled. So the newest frame is written to the element and
+   * older ones are dropped, and React is told only the two things that change the layout: the first frame, and
+   * whether the stream is lost.
+   */
+  const [ready, setReady] = useState(false);
   const [lost, setLost] = useState(false);
   const img = useRef<HTMLImageElement>(null);
+  const size = useRef({ width: 0, height: 0 });
+  const pending = useRef<string | null>(null);
+  const painting = useRef<number | null>(null);
+  const live = useRef({ ready: false, lost: false });
   const queue = useRef<BrowserInputEvent[]>([]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMove = useRef(0);
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
+    const paint = () => {
+      painting.current = null;
+      const data = pending.current;
+      pending.current = null;
+      if (data && img.current) img.current.src = `data:image/jpeg;base64,${data}`;
+    };
     const source = new EventSource(streamUrl, { withCredentials: true });
     source.addEventListener("frame", (event) => {
+      let frame: { data: string; width: number; height: number };
       try {
-        setFrame(JSON.parse((event as MessageEvent<string>).data));
-        setLost(false);
+        frame = JSON.parse((event as MessageEvent<string>).data);
       } catch {
-        // A frame that is not JSON is dropped; the next one is whole.
+        return; // A frame that is not JSON is dropped; the next one is whole.
+      }
+      size.current = { width: frame.width, height: frame.height };
+      pending.current = frame.data;
+      // One paint per animation frame, with the newest frame: the ones in between are already out of date.
+      if (painting.current === null) painting.current = requestAnimationFrame(paint);
+      if (!live.current.ready) {
+        live.current.ready = true;
+        setReady(true);
+      }
+      if (live.current.lost) {
+        live.current.lost = false;
+        setLost(false);
       }
     });
-    source.onerror = () => setLost(true);
-    return () => source.close();
+    source.onerror = () => {
+      if (live.current.lost) return;
+      live.current.lost = true;
+      setLost(true);
+    };
+    return () => {
+      source.close();
+      if (painting.current !== null) cancelAnimationFrame(painting.current);
+      painting.current = null;
+    };
   }, [streamUrl]);
 
   const send = (event: BrowserInputEvent) => {
@@ -52,10 +91,11 @@ export function LocalBrowserView({ companyId, taskId, browserId, streamUrl, styl
   };
   const at = (e: { clientX: number; clientY: number }) => {
     const el = img.current;
-    if (!el || !frame || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return { x: 0, y: 0 };
+    const page = size.current;
+    if (!el || page.width === 0 || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return { x: 0, y: 0 };
     const rect = el.getBoundingClientRect();
-    const sx = rect.width > 0 ? frame.width / rect.width : 1;
-    const sy = rect.height > 0 ? frame.height / rect.height : 1;
+    const sx = rect.width > 0 ? page.width / rect.width : 1;
+    const sy = rect.height > 0 ? page.height / rect.height : 1;
     return { x: Math.round((e.clientX - rect.left) * sx), y: Math.round((e.clientY - rect.top) * sy) };
   };
   const onPointer = (kind: "down" | "up" | "move") => (e: ReactPointerEvent<HTMLImageElement>) => {
@@ -91,14 +131,14 @@ export function LocalBrowserView({ companyId, taskId, browserId, streamUrl, styl
       onContextMenu={(e) => e.preventDefault()}
       data-testid="local-browser-view"
     >
-      {frame ? (
-        <img ref={img} alt={t("viewTitle")} src={`data:image/jpeg;base64,${frame.data}`} draggable={false} style={{ ...style, cursor: "default", userSelect: "none" }} className="block bg-background" onPointerDown={onPointer("down")} onPointerUp={onPointer("up")} onPointerMove={onPointer("move")} onWheel={onWheel} />
-      ) : (
-        <div style={style} className="flex items-center justify-center text-[13px] text-muted-foreground">
+      {/* Mounted from the start so the first frame has an element to be written onto; hidden until it arrives. */}
+      <img ref={img} alt={t("viewTitle")} hidden={!ready} draggable={false} style={{ ...style, cursor: "default", userSelect: "none" }} className="mx-auto block bg-background" onPointerDown={onPointer("down")} onPointerUp={onPointer("up")} onPointerMove={onPointer("move")} onWheel={onWheel} />
+      {ready ? null : (
+        <div style={placeholderStyle ?? style} className="flex items-center justify-center text-[13px] text-muted-foreground">
           {lost ? t("viewUnavailable") : t("connecting")}
         </div>
       )}
-      {lost && frame ? <div className="absolute inset-x-0 bottom-0 bg-background/90 px-3 py-1 text-[12px] text-danger">{t("viewLost")}</div> : null}
+      {lost && ready ? <div className="absolute inset-x-0 bottom-0 bg-background/90 px-3 py-1 text-[12px] text-danger">{t("viewLost")}</div> : null}
     </div>
   );
 }

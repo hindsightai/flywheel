@@ -61,6 +61,25 @@ describe("the task's Browser tab", () => {
     expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
   });
 
+  it("has an address bar that shows where the browser is and sends it somewhere else", async () => {
+    const calls = mockFetch([
+      { path: base, body: { items: [browser()] } },
+      { path: `${base}/${browserId}/viewer?viewport=fit`, body: { url: "https://live.browser-use.com/view/abc?token=viewer-secret", viewport: "fit" } },
+      { method: "POST", path: `${base}/${browserId}/presence`, status: 200, body: { accepted: true } },
+      { path: `${base}/${browserId}/page`, body: { url: "https://studio.youtube.com/", title: "YouTube Studio" } },
+      { method: "POST", path: `${base}/${browserId}/navigate`, status: 200, body: { url: "https://www.youtube.com/", title: "YouTube" } },
+    ]);
+    open();
+    const address = await screen.findByRole("textbox", { name: "Address" });
+    await waitFor(() => expect(address).toHaveValue("https://studio.youtube.com/"));
+    await userEvent.clear(address);
+    // A person types a host, not a URL. The scheme is added for them.
+    await userEvent.type(address, "youtube.com");
+    await userEvent.click(screen.getByRole("button", { name: "Go" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/navigate"))).toBe(true));
+    expect(calls.find((c) => c.url.endsWith("/navigate"))!.body).toEqual({ url: "https://youtube.com" });
+  });
+
   it("the controls send the action by name, and a kept-open browser says so", async () => {
     const calls = mockFetch([
       { path: base, body: { items: [browser({ status: "idle", runStatus: "completed", result: "Renewed for a year.", idleDeadline: "2026-10-22T12:10:00.000Z" })] } },

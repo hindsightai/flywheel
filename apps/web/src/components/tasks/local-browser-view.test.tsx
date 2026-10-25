@@ -34,6 +34,32 @@ afterEach(() => {
 });
 
 describe("the live view of a browser this instance runs", () => {
+  it("draws the frame at the size it is given and holds the reserved box until one arrives", async () => {
+    const source = fakeEventSource();
+    mockFetch([{ method: "POST", path: `${base}/input`, status: 204, body: null }]);
+    renderWithProviders(
+      <LocalBrowserView companyId={ids.company} taskId={ids.task1} browserId={browserId} streamUrl={`${base}/stream`} style={{ maxWidth: "100%", height: "auto" }} placeholderStyle={{ width: "100%", aspectRatio: "16 / 10" }} />,
+      { company: co },
+    );
+    // Before a frame: the reserved box, so the page does not jump when one lands. (jsdom drops `aspect-ratio`.)
+    expect(screen.getByText("Connecting to the browser…").getAttribute("style")).toContain("width: 100%");
+    source.listeners.frame!({ data: JSON.stringify({ data: "/9j/abc", width: 1280, height: 800 }) });
+    const img = await screen.findByRole("img", { name: "Live browser" });
+    // The frame keeps its own proportions: a width and a height together stretch the page sideways.
+    expect(img.getAttribute("style")).toContain("max-width: 100%");
+    expect(img.getAttribute("style")).not.toContain("aspect-ratio");
+  });
+
+  it("paints the newest frame and drops the ones behind it, so a burst of frames cannot eat the tab", async () => {
+    const source = fakeEventSource();
+    mockFetch([{ method: "POST", path: `${base}/input`, status: 204, body: null }]);
+    renderWithProviders(<LocalBrowserView companyId={ids.company} taskId={ids.task1} browserId={browserId} streamUrl={`${base}/stream`} style={{ maxWidth: "100%" }} />, { company: co });
+    // Typing repaints the page on every keystroke, so frames arrive far faster than a screen can draw them.
+    for (let n = 0; n < 12; n++) source.listeners.frame!({ data: JSON.stringify({ data: `/9j/frame${n}`, width: 1280, height: 800 }) });
+    const img = await screen.findByRole("img", { name: "Live browser" });
+    await waitFor(() => expect(img).toHaveAttribute("src", "data:image/jpeg;base64,/9j/frame11"));
+  });
+
   it("draws the frames it is sent, and sends the person's clicks and keys back scaled to the page", async () => {
     const source = fakeEventSource();
     const calls = mockFetch([{ method: "POST", path: `${base}/input`, status: 204, body: null }]);
@@ -42,7 +68,8 @@ describe("the live view of a browser this instance runs", () => {
     expect(screen.getByText("Connecting to the browser…")).toBeInTheDocument();
     source.listeners.frame!({ data: JSON.stringify({ data: "/9j/abc", width: 1280, height: 800 }) });
     const img = await screen.findByRole("img", { name: "Live browser" });
-    expect(img).toHaveAttribute("src", "data:image/jpeg;base64,/9j/abc");
+    // The frame is painted on the next animation frame, outside React: the newest one wins and the rest are dropped.
+    await waitFor(() => expect(img).toHaveAttribute("src", "data:image/jpeg;base64,/9j/abc"));
     // The image is drawn at half size; a click at (100, 50) on it is (200, 100) on the page.
     jest.spyOn(img, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 640, height: 400, right: 640, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerDown(img, { clientX: 100, clientY: 50, button: 0 });

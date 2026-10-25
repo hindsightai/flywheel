@@ -467,6 +467,19 @@ describe("the company's browsers", () => {
     expect(items.find((row: { id: string }) => row.id === where.browserId)).toMatchObject({ agentId: null, agentName: null, status: "running" });
   });
 
+  it("says where it is and goes where the person sends it, which is what the address bar does", async () => {
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).json();
+    const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
+    const page = await (await ctx.request("GET", `${path}/page`)).json();
+    expect(page).toMatchObject({ url: expect.any(String), title: expect.any(String) });
+    const went = await ctx.request("POST", `${path}/navigate`, { url: "https://example.com/" });
+    expect(went.status, await went.clone().text()).toBe(200);
+    expect(await went.json()).toMatchObject({ url: "https://example.com/", title: "Example Domain" });
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://example.com/");
+    // The person's address bar is held to the same rule as the agent's tool: the public web only.
+    expect((await ctx.request("POST", `${path}/navigate`, { url: "http://127.0.0.1/" })).status).toBe(400);
+  });
+
   it("opens a blank one when no address is given, and one with a saved login when asked", async () => {
     const identity = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Channel", origins: ["https://studio.youtube.com"] })).json();
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, {})).status).toBe(200);

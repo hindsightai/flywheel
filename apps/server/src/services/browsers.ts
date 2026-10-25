@@ -11,6 +11,7 @@ import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
 import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
 import { createRelayLauncher, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
+import { assertPublicHttpUrl } from "./browser-local";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
 import type { TaskService } from "./tasks";
@@ -1137,6 +1138,32 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       }
     },
     /** The person's own mouse and keyboard, replayed in the browser — on the display, for the full view. Renews the idle clock: somebody is plainly here. */
+    /**
+     * Where the browser is, and where the person sends it.
+     *
+     * A browser without an address bar is not a browser: a person who opens a blank one has no way to go
+     * anywhere, and a person watching one has no way to see where it is. Both read the live handle, so they work
+     * only while the browser is open, and only for a browser this instance runs.
+     */
+    async page(companyId: string, taskId: string, browserId: string): Promise<{ url: string; title: string }> {
+      const handle = await personHandle(companyId, taskId, browserId);
+      const snapshot = await handle.snapshot();
+      return { url: snapshot.url, title: snapshot.title };
+    },
+
+    async navigate(companyId: string, taskId: string, browserId: string, url: string): Promise<{ url: string; title: string }> {
+      // The person's address bar is held to the rule the agent's own tool is held to: the public web only, so a
+      // browser the company runs cannot be pointed at this machine's own services.
+      try {
+        assertPublicHttpUrl(url);
+      } catch (err) {
+        throw new ValidationError(messageOf(err), { url });
+      }
+      const handle = await personHandle(companyId, taskId, browserId);
+      const snapshot = await handle.navigate(url);
+      return { url: snapshot.url, title: snapshot.title };
+    },
+
     async input(companyId: string, taskId: string, browserId: string, events: BrowserInputEvent[]): Promise<void> {
       const { s } = await humanBrowser(companyId, taskId, browserId);
       if (s.provider !== "self_hosted") throw new ConflictError("This browser is driven at the provider; use its live view");
@@ -1561,6 +1588,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       keys.set(sessionId, apiKey);
     },
   };
+
+  /** The open handle of a browser a person is looking at, or a sentence saying why there is none. */
+  async function personHandle(companyId: string, taskId: string, browserId: string): Promise<LocalBrowserSession> {
+    const { s } = await humanBrowser(companyId, taskId, browserId);
+    if (s.provider !== "self_hosted") throw new ConflictError("This browser is driven at the provider; use its live view");
+    requireLocal();
+    const handle = LIVE.includes(s.status as BrowserSessionStatus) ? await reach(s) : null;
+    if (!handle) throw new ConflictError("This browser is not open any more");
+    return handle;
+  }
 
   async function humanBrowser(companyId: string, taskId: string, browserId: string): Promise<{ s: SessionRow; instance: InstanceRow | null }> {
     const [instance] = await db.select().from(browserInstances).where(and(eq(browserInstances.companyId, companyId), eq(browserInstances.id, browserId))).limit(1);

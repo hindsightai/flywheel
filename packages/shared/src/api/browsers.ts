@@ -101,6 +101,13 @@ export const CompanyBrowserList = z.object({ items: z.array(CompanyBrowser) }).m
 export const BrowserOpen = z.object({ url: z.url().max(2048).optional(), identityId: Id.optional() }).meta({ id: "BrowserOpen" });
 export type BrowserOpen = z.infer<typeof BrowserOpen>;
 
+/** Where an open browser is: what the address bar shows, and the page's title. */
+export const BrowserPage = z.object({ url: z.string().max(2048), title: z.string().max(400) }).meta({ id: "BrowserPage" });
+export type BrowserPage = z.infer<typeof BrowserPage>;
+/** Where the person sends it. The server refuses anything that is not a public http address, as it does for an agent. */
+export const BrowserNavigate = z.object({ url: z.url().max(2048) }).meta({ id: "BrowserNavigate" });
+export type BrowserNavigate = z.infer<typeof BrowserNavigate>;
+
 /** The live view. The URL carries a viewer credential, so it is answered to the tab and kept in memory there, never stored. */
 export const BrowserViewer = z.object({ url: z.string(), viewport: BrowserViewportPreset }).meta({ id: "BrowserViewer" });
 export type BrowserViewer = z.infer<typeof BrowserViewer>;

@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserOpen, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
+import { BrowserControl, BrowserEgressPut, BrowserIdentity, BrowserIdentityCreate, BrowserIdentityList, BrowserIdentityPatch, BrowserInputBatch, BrowserNavigate, BrowserOpen, BrowserPage, BrowserProfileList, BrowserSaveLogin, BrowserSettings, BrowserSignIn, BrowserViewer, BrowserViewportPreset, BrowserViewportRequest, Company, CompanyBrowserList, TaskBrowserList, TaskBrowser } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
@@ -44,6 +44,8 @@ const r = {
   control: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/control", tags, summary: "Cancel the run, close the browser, or keep it open", request: { params: BrowserParam, ...body(BrowserControl) }, responses: { 200: json("Browser", TaskBrowser), 404: notFound, 409: gone } }),
   viewport: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/viewport", tags, summary: "Resize the browser to a preset", request: { params: BrowserParam, ...body(BrowserViewportRequest) }, responses: { 200: json("Viewport", z.object({ preset: BrowserViewportPreset })), 404: notFound, 409: gone, 502: errorResponse("The browser could not be resized") } }),
   stream: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/stream", tags, summary: "A self-hosted browser's screen, as server-sent frames", request: { params: BrowserParam }, responses: { 200: { description: "text/event-stream; each `frame` is a JPEG (base64) with its width and height", content: { "text/event-stream": { schema: z.string() } } }, 404: notFound, 409: gone } }),
+  page: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/page", tags, summary: "Where this browser is: the address and the page title", request: { params: BrowserParam }, responses: { 200: json("Page", BrowserPage), 404: notFound, 409: gone } }),
+  navigate: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/navigate", tags, summary: "Send this browser to an address, as the person watching it", request: { params: BrowserParam, ...body(BrowserNavigate) }, responses: { 200: json("Page", BrowserPage), 400: errorResponse("Not a public http address"), 404: notFound, 409: gone } }),
   input: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/input", tags, summary: "The person's mouse and keyboard, replayed in a self-hosted browser", request: { params: BrowserParam, ...body(BrowserInputBatch) }, responses: { 204: { description: "Replayed" }, 404: notFound, 409: gone } }),
   settings: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Which saved profiles agents may open through this connection, and the most one run may cost", request: { params: ConnectionParam }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
@@ -139,6 +141,16 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   app.openapi(r.open, async (c) => {
     const user = await requireUser(deps.principal, c);
     return c.json(await browsers.openForPerson(c.req.valid("param").companyId, c.req.valid("json"), { id: user.id }), 200);
+  });
+
+  app.openapi(r.page, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json(await browsers.page(companyId, id, browserId), 200);
+  });
+
+  app.openapi(r.navigate, async (c) => {
+    const { companyId, id, browserId } = c.req.valid("param");
+    return c.json(await browsers.navigate(companyId, id, browserId, c.req.valid("json").url), 200);
   });
 
   app.openapi(r.saveLogin, async (c) => {

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset, type TaskBrowser } from "@hindsight-os/shared";
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
-import { isLiveBrowser, useBrowserControl, useBrowserPresence, useBrowserViewer, useBrowserViewport, useTaskBrowsers } from "@/lib/api/browsers";
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { isLiveBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
 import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
@@ -67,7 +67,16 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
   if (!current) return <p className="text-[12px] text-muted-foreground">{t("none")}</p>;
 
   const size = BROWSER_VIEWPORT_PRESETS.find((p) => p.id === preset);
+  /**
+   * Two boxes, because they answer two questions.
+   *
+   * `frameStyle` is the space the layout holds while no frame has arrived, and the box a hosted browser's iframe
+   * fills. `imageStyle` is the live frame itself. It never sets both a width and a height, because that stretches
+   * the page sideways whenever the panel is wider than the browser. On Fit the frame draws at its own size and
+   * only shrinks: blowing a 1280-wide page up to fill the panel is a blurry copy of the same thing.
+   */
   const frameStyle = size ? { width: `${size.width}px`, height: `${size.height}px`, maxWidth: "100%" } : { width: "100%", aspectRatio: "16 / 10" };
+  const imageStyle = size ? { width: `${size.width}px`, maxWidth: "100%", height: "auto" } : { maxWidth: "100%", height: "auto" };
   const hint = current.provider === "self_hosted" ? t("takeoverHintLocal") : t("takeoverHint");
 
   return (
@@ -96,12 +105,13 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
           </Select>
         ) : null}
       </div>
+      {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
       {current.error ? <p className="text-[13px] text-danger">{current.error}</p> : null}
       {watchable ? (
         view ? (
           watchable.provider === "self_hosted" ? (
-            <LocalBrowserView companyId={companyId} taskId={taskId} browserId={watchable.id} streamUrl={view.url} style={frameStyle} />
+            <LocalBrowserView companyId={companyId} taskId={taskId} browserId={watchable.id} streamUrl={view.url} style={imageStyle} placeholderStyle={frameStyle} />
           ) : (
             <div className="overflow-auto rounded-[10px] border border-border/60 bg-muted/30">
               <iframe title={t("viewTitle")} src={view.url} style={frameStyle} className="block bg-background" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write" />
@@ -162,4 +172,46 @@ export function TaskBrowserPanel({ companyId, taskId }: { companyId: string; tas
       ) : null}
     </section>
   );
+}
+
+/**
+ * The address bar.
+ *
+ * A browser without one is a dead end: a person who opens a blank browser has nowhere to go, and a person
+ * watching an agent cannot see where it is. The field shows where the browser is until the person types, and
+ * then it is theirs until they send it. The address is re-read every few seconds, because clicking a link in
+ * the view changes it.
+ */
+function AddressBar({ companyId, taskId, browserId }: { companyId: string; taskId: string; browserId: string }) {
+  const t = useTranslations("browsers");
+  const page = useBrowserPage(companyId, taskId, browserId);
+  const navigate = useBrowserNavigate(companyId, taskId);
+  const [typed, setTyped] = useState<string | null>(null);
+  const here = page.data?.url && page.data.url !== "about:blank" ? page.data.url : "";
+  const value = typed ?? here;
+
+  return (
+    <form
+      className="flex items-center gap-2"
+      data-testid="browser-address-bar"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const url = withScheme(value.trim());
+        if (!url) return;
+        navigate.mutate({ browserId, url }, { onSuccess: (answer) => setTyped(answer.url === "about:blank" ? "" : answer.url) });
+      }}
+    >
+      <Input value={value} onChange={(event) => setTyped(event.target.value)} placeholder={t("addressPlaceholder")} aria-label={t("address")} inputMode="url" className="h-8 flex-1" />
+      <Button type="submit" size="sm" variant="outline" disabled={navigate.isPending || withScheme(value.trim()) === null}>
+        {t("go")}
+      </Button>
+    </form>
+  );
+}
+
+/** `youtube.com` is what a person types; the server takes a full address. Null for anything that is not one. */
+function withScheme(input: string): string | null {
+  if (input === "") return null;
+  const url = /^https?:\/\//i.test(input) ? input : `https://${input}`;
+  return /^https?:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/.test(url) ? url : null;
 }

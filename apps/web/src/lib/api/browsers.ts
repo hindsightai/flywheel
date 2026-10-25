@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrowserProfileList, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BrowserPage, BrowserProfileList, BrowserSettings, BrowserSignIn, BrowserViewer, CompanyBrowserList, TaskBrowser, TaskBrowserList, type BrowserControl, type BrowserInputEvent, type BrowserOpen, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 
@@ -38,6 +38,28 @@ export function useTaskBrowsers(companyId: string, taskId: string) {
     queryKey: taskBrowsersKey(companyId, taskId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers`, { schema: TaskBrowserList, signal }),
     refetchInterval: (query) => (query.state.data?.items.some(isLiveBrowser) ? 5000 : false),
+  });
+}
+
+/** Where an open browser is, for the address bar. Re-read while it is open: the person clicks links in it. */
+export function useBrowserPage(companyId: string, taskId: string, browserId: string | null) {
+  return useQuery({
+    queryKey: ["company", companyId, "tasks", "detail", taskId, "browsers", browserId, "page"] as const,
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/page`, { schema: BrowserPage, signal }),
+    enabled: browserId !== null,
+    refetchInterval: 5000,
+    retry: false,
+  });
+}
+
+/** The address bar. The server refuses anything that is not a public http address, as it does for an agent. */
+export function useBrowserNavigate(companyId: string, taskId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ browserId, url }: { browserId: string; url: string }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/browsers/${browserId}/navigate`, { method: "POST", body: { url }, schema: BrowserPage }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["company", companyId, "tasks", "detail", taskId, "browsers"] }),
+    onError: (err) => toastError(err),
   });
 }
 
