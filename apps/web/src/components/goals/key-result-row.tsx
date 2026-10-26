@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BasisKind, KeyResult } from "@hindsight-os/shared";
+import { keyResultPercent, type BasisKind, type KeyResult } from "@hindsight-os/shared";
 import { Badge, type BadgeProps } from "@hindsight-os/ui";
 import { ActorChip } from "@/components/actor-chip";
 import { formatDate, formatKeyResultValue } from "@/lib/format";
@@ -12,7 +12,7 @@ import { formatDate, formatKeyResultValue } from "@/lib/format";
  */
 const BASIS_TONE: Record<BasisKind, BadgeProps["variant"]> = { finding: "success", assumption: "warning", boss: "default" };
 
-const percentOf = (current: number, target: number): number => Math.max(0, Math.min(100, Math.round((current / target) * 100)));
+
 
 /**
  * P10c R30, R31; spec §8.2. One number on the objective page: what it measures, what kind of number it is, what
@@ -57,7 +57,7 @@ export function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: stri
           </Badge>
         ) : null}
         {kr.latestProgress ? (
-          <span className="text-[13px] tabular-nums text-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target })}</span>
+          <span className="text-[13px] tabular-nums text-foreground">{t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target })}</span>
         ) : (
           <span className="text-[13px] tabular-nums text-muted-foreground">{to("targetOnly", { target })}</span>
         )}
@@ -82,7 +82,7 @@ export function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: stri
           aria-valuenow={kr.current}
           className="h-1 w-full overflow-hidden rounded-full bg-muted"
         >
-          <div className="h-full rounded-full bg-primary" style={{ width: `${percentOf(kr.current, kr.target)}%` }} />
+          <div className="h-full rounded-full bg-primary" style={{ width: `${keyResultPercent(kr)}%` }} />
         </div>
       ) : null}
     </li>

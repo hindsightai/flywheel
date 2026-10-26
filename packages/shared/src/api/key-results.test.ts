@@ -1,4 +1,4 @@
-import { KeyResultCreate, KeyResultPatch, KeyResultProgressCreate, KeyResultSummary } from "./key-results";
+import { KeyResultCreate, keyResultMet, KeyResultPatch, keyResultPercent, KeyResultProgressCreate, KeyResultSummary } from "./key-results";
 
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
@@ -14,6 +14,7 @@ describe("KeyResultCreate", () => {
       target: 1000,
       dueDate: "2027-04-01",
       kind: "lagging",
+      direction: "at_least",
       basis: { kind: "boss", id: null, note: "You said a thousand subscribers by April" },
       measurement: { kind: "boss", cadence: "weekly", connectionId: null },
     });
@@ -95,9 +96,48 @@ describe("KeyResultProgressCreate", () => {
 
 describe("KeyResultSummary", () => {
   it("carries the two derived marks the tree shows, and insists on both", () => {
-    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false };
+    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", direction: "at_least", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false };
     expect(KeyResultSummary.parse(summary).unmeasured).toBe(true);
     const { stale: _stale, ...noStale } = summary;
     expect(KeyResultSummary.safeParse(noStale).success).toBe(false);
+  });
+});
+
+/**
+ * A ceiling is not a target.
+ *
+ * Agents wrote caps as targets because a target was all the product offered. One company's board read
+ * "Maximum interior page count 0 of 128", so the book was 0% of the way to a limit it must never reach and
+ * would read done at the moment it ran out of room. Another read "A5 booklet page ceiling 40 of 40" and
+ * called it met.
+ */
+describe("which way a number is meant to go", () => {
+  it("counts up to a target, and is met once it arrives", () => {
+    expect(keyResultPercent({ current: 0, target: 40, direction: "at_least" })).toBe(0);
+    expect(keyResultPercent({ current: 20, target: 40, direction: "at_least" })).toBe(50);
+    expect(keyResultMet({ current: 39, target: 40, direction: "at_least" })).toBe(false);
+    expect(keyResultMet({ current: 40, target: 40, direction: "at_least" })).toBe(true);
+  });
+
+  it("counts a ceiling as met while it is under it, and falls away as it climbs", () => {
+    // Being under the ceiling is the whole job, so there is no partial credit for being far under it.
+    expect(keyResultPercent({ current: 0, target: 40, direction: "at_most" })).toBe(100);
+    expect(keyResultPercent({ current: 40, target: 40, direction: "at_most" })).toBe(100);
+    expect(keyResultPercent({ current: 60, target: 40, direction: "at_most" })).toBe(50);
+    expect(keyResultPercent({ current: 80, target: 40, direction: "at_most" })).toBe(0);
+    expect(keyResultMet({ current: 40, target: 40, direction: "at_most" })).toBe(true);
+    expect(keyResultMet({ current: 41, target: 40, direction: "at_most" })).toBe(false);
+  });
+
+  it("reads as reaching the target when a writer says nothing, which is what every number written before meant", () => {
+    const parsed = KeyResultCreate.parse({
+      metric: "Guide pages",
+      unit: "count",
+      target: 32,
+      dueDate: "2027-01-01",
+      kind: "lagging",
+      basis: { kind: "boss", note: "You said thirty two" },
+    });
+    expect(parsed.direction).toBe("at_least");
   });
 });

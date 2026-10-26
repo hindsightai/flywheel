@@ -159,7 +159,7 @@ F8. **She said the tree is on my desk and I cannot see it.** "The objective tree
     desk" is followed in the conversation by the objective sentence and then the team
     proposal. The six key results she just wrote are not on the screen anywhere near the
     words that announce them.
-30. **A cap is written as a target and the product cannot tell the difference.**
+30. **A cap is written as a target and the product cannot tell the difference.** FIXED.
     "Maximum interior page count 0 → 128" on Fernwood's tree. The book must stay *under*
     128 pages. As written, the company's own board says it is 0% of the way to 128 pages
     and will read "done" when the book is at its limit. A key result needs a direction:
@@ -529,3 +529,14 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     number nobody earned from a number nobody typed in, and only the second is one question away.
     A key result should carry when it was last measured. A number never measured, or not measured
     since the work that should have moved it closed, is not the same as a number at zero.
+
+58. **A key result now says which way is good (30).** FIXED.
+    Agents wrote caps as targets because a target was all the product offered. Fernwood's tree carried
+    "Maximum interior page count 0 of 128", so the board said the book was 0% of the way to a limit it
+    must never reach and would read done at the moment it ran out of room. Ridgeway carried "A5 booklet
+    page ceiling 40 of 40", which the board called at target when it meant the booklet had run out of room.
+    A key result carries a direction: `at_least` reaches the target, `at_most` stays at or under it. A
+    ceiling reads "24 of stay under 40", its meter is full while the number is under it, and it falls away
+    as the number climbs. Every number written before this reads `at_least`, which is what it meant.
+    `draft_okr_tree` takes the direction and the OKR skill says when to use it, so the Chief stops writing
+    limits as targets in the first place.

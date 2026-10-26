@@ -26,16 +26,16 @@ const task = {
 describe("Inbox", () => {
   it("tags every item with one of the four reasons and an unread flag, and carries the unread count", () => {
     expect(InboxReason.options).toEqual(["needs_you", "awaiting_review", "assigned_to_you", "waiting"]);
-    const parsed = Inbox.parse({ items: [{ task, reason: "awaiting_review", unread: true }], unreadCount: 1, decisions: [] });
+    const parsed = Inbox.parse({ items: [{ task, reason: "awaiting_review", unread: true, stoppedBehind: 0, waitingSince: null }], unreadCount: 1, decisions: [] });
     expect(parsed.items[0]?.unread).toBe(true);
     expect(parsed.unreadCount).toBe(1);
-    expect(Inbox.safeParse({ items: [{ task, reason: "mentioned", unread: false }], unreadCount: 0, decisions: [] }).success).toBe(false);
+    expect(Inbox.safeParse({ items: [{ task, reason: "mentioned", unread: false, stoppedBehind: 0, waitingSince: null }], unreadCount: 0, decisions: [] }).success).toBe(false);
     expect(Inbox.safeParse({ items: [{ task, reason: "awaiting_review" }], unreadCount: 0, decisions: [] }).success).toBe(false);
   });
 
   it("requires the decisions array and no longer carries P1's hires: a hire is an approval row now", () => {
     expect(Inbox.safeParse({ items: [], unreadCount: 0 }).success).toBe(false);
-    const parsed = Inbox.parse({ items: [{ task, reason: "needs_you", unread: false }], unreadCount: 0, decisions: [] });
+    const parsed = Inbox.parse({ items: [{ task, reason: "needs_you", unread: false, stoppedBehind: 0, waitingSince: null }], unreadCount: 0, decisions: [] });
     expect(parsed.decisions).toEqual([]);
     expect(parsed).not.toHaveProperty("hires");
   });

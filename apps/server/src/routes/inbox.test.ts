@@ -13,7 +13,7 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const inbox = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
-const me = () => ({ kind: "user", id: ctx.operator.id });
+const me = () => ({ kind: "user" as const, id: ctx.operator.id });
 
 describe("GET .../inbox", () => {
   it("lists open tasks assigned to the current user as assigned_to_you, excluding done, cancelled, and other assignees", async () => {
@@ -177,7 +177,7 @@ describe("what a row says about the work behind it", () => {
     const c = (await createCompany(ctx, { name: "Handover", slug: "handover" })) as { id: string };
     const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Reader" })) as { id: string };
     const mine = (await createTask(ctx, c.id, { title: "Print the proof", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await ctx.services.tasks.patch(c.id, mine.id, { assignee: me() }, { kind: "agent", id: agent.id });
+    await ctx.services.tasks.patch(c.id, mine.id, { assignee: me() }, { kind: "agent" as const, id: agent.id });
 
     const read = async () => {
       const items = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/inbox`)).json()).items as { task: { id: string }; waitingSince: string | null }[];

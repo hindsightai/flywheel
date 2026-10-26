@@ -20,6 +20,34 @@ export const KeyResultKind = z.enum(["gate", "leading", "lagging", "outcome"]);
 export type KeyResultKind = z.infer<typeof KeyResultKind>;
 
 /**
+ * Which way is good: `at_least` reaches the target, `at_most` stays at or under it.
+ *
+ * Agents wrote caps as targets because a target was all the product offered. One board read
+ * "Maximum interior page count 0 of 128", so the company was 0% of the way to a limit it must never reach,
+ * and would read done at the moment the book ran out of room. Mirrors `key_result_direction` in
+ * packages/db/src/schema.ts.
+ */
+export const KeyResultDirection = z.enum(["at_least", "at_most"]);
+export type KeyResultDirection = z.infer<typeof KeyResultDirection>;
+
+/**
+ * How far a number has come, 0 to 100, in the direction it is meant to go.
+ *
+ * A ceiling is not a target divided the other way round. Being under a ceiling is the whole job, so anything
+ * at or below it is 100, and progress falls away as the number climbs toward it. `target` is positive
+ * everywhere, so there is no divide by zero here.
+ */
+export function keyResultPercent(input: { current: number; target: number; direction: KeyResultDirection }): number {
+  const ratio = input.direction === "at_most" ? (input.target - input.current) / input.target + 1 : input.current / input.target;
+  return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+}
+
+/** Whether the number is where it should be. A ceiling is met while it is at or under the target. */
+export function keyResultMet(input: { current: number; target: number; direction: KeyResultDirection }): boolean {
+  return input.direction === "at_most" ? input.current <= input.target : input.current >= input.target;
+}
+
+/**
  * P10b: what a number rests on. Every key result names one, because a target with no source behind it is a wish: a
  * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which is
  * a perfectly good reason and the only one that needs no row.
@@ -86,6 +114,8 @@ export const KeyResult = z
     target: z.number().positive(),
     dueDate: CalendarDate,
     kind: KeyResultKind,
+    /** Reach the target, or stay at or under it. */
+    direction: KeyResultDirection,
     basis: KeyResultBasis,
     measurement: KeyResultMeasurement,
     owner: Actor.nullable(),
@@ -111,6 +141,7 @@ export const KeyResultSummary = z
     metric: Metric,
     unit: KeyResultUnit,
     kind: KeyResultKind,
+    direction: KeyResultDirection,
     current: z.number(),
     target: z.number().positive(),
     dueDate: CalendarDate,
@@ -143,6 +174,8 @@ export const KeyResultCreate = z
     target: z.number().positive(),
     dueDate: CalendarDate,
     kind: KeyResultKind,
+    /** Defaults to reaching the target, which is what every number written before this meant. */
+    direction: KeyResultDirection.default("at_least"),
     basis: KeyResultBasisInput,
     measurement: KeyResultMeasurementInput.default({ kind: "boss", cadence: "weekly", connectionId: null }),
   })
@@ -163,6 +196,7 @@ export const KeyResultPatch = z
     target: z.number().positive().optional(),
     dueDate: CalendarDate.optional(),
     kind: KeyResultKind.optional(),
+    direction: KeyResultDirection.optional(),
     basis: KeyResultBasisInput.optional(),
     measurement: KeyResultMeasurementInput.optional(),
     owner: Actor.nullable().optional(),

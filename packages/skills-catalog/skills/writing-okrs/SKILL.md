@@ -53,6 +53,16 @@ The **basis** is what the target rests on, and there are only three:
 
 Never write a key result with no basis. When the Boss asks why that number, the basis is the answer. If the basis is an assumption, say so.
 
+The **direction** says which way is good, and there are two:
+
+- **at_least** — reach the number. Subscribers, pages written, taxa covered.
+- **at_most** — stay at or under it. A page ceiling, a cost limit, a weight, a response time.
+
+Pick the direction the number really has. A limit written as `at_least` reads backwards on the board: the
+company shows no progress until it approaches the limit, and reads done at the moment it runs out of room.
+If the sentence you would write is "maximum", "ceiling", "no more than", or "under", the direction is
+`at_most`.
+
 ## 5. Research precedes numbers
 
 Before any gate or mechanism gets a number, find out what is actually true. Read the source that sets it: the published rule, the terms, the price, the measured rate. Record each one with `record_fact`: the statement, the source you read it from, and the date you read it. Record every guess you are relying on with `record_assumption`, with the task that will test it; when the test answers, `resolve_assumption`.

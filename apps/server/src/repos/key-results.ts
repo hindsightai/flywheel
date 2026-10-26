@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { keyResultProgress, keyResults, type Executor } from "@hindsight-os/db";
-import type { ActorKind, BasisKind, KeyResult, KeyResultKind, KeyResultSummary, KeyResultUnit, MeasurementCadence, MeasurementKind } from "@hindsight-os/shared";
+import type { ActorKind, BasisKind, KeyResult, KeyResultDirection, KeyResultKind, KeyResultSummary, KeyResultUnit, MeasurementCadence, MeasurementKind } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type KeyResultRow = typeof keyResults.$inferSelect;
@@ -19,6 +19,7 @@ export interface KeyResultChanges {
   ownerId?: string | null;
   /** P10b: what the number is for, what it rests on, and how it is read. A basis and a measurement are written whole, never half. */
   kind?: KeyResultKind;
+  direction?: KeyResultDirection;
   basisKind?: BasisKind;
   basisId?: string | null;
   basisNote?: string;
@@ -58,6 +59,7 @@ export function toKeyResult(row: KeyResultRow | KeyResultWithProgress, stale = f
     target: Number(row.target),
     dueDate: row.dueDate,
     kind: row.kind,
+    direction: row.direction,
     basis: { kind: row.basisKind, id: row.basisId, note: row.basisNote },
     measurement: { kind: row.measurementKind, cadence: row.measurementCadence as MeasurementCadence, connectionId: row.connectionId },
     owner: toActor(row.ownerKind, row.ownerId),
@@ -80,6 +82,7 @@ export function toKeyResultSummary(row: KeyResultRow, stale = false): KeyResultS
     metric: row.metric,
     unit: row.unit as KeyResultUnit,
     kind: row.kind,
+    direction: row.direction,
     current: Number(row.current),
     target: Number(row.target),
     dueDate: row.dueDate,

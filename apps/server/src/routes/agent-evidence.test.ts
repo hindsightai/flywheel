@@ -46,6 +46,7 @@ async function aKeyResultRestingOn(findingId: string): Promise<KeyResult> {
     target: 500,
     dueDate: "2027-04-01",
     kind: "lagging",
+    direction: "at_least",
     basis: { kind: "finding", id: findingId, note: "" },
     measurement: { kind: "boss", cadence: "weekly", connectionId: null },
   });

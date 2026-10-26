@@ -1118,6 +1118,7 @@
       "heading": "Key results",
       "draft": "Draft",
       "progress": "{current} → {target}",
+      "progressAtMost": "{current} → stay under {target}",
       "due": "by {date}",
       "unowned": "unowned",
       "kind": {
@@ -3541,6 +3542,7 @@
       "keyResults": "Key results",
       "keyResultsOn": "Key results for {objective}",
       "progress": "{current} → {target} by {date}",
+      "progressAtMost": "{current} → stay under {target} by {date}",
       "ownerName": "owner: {name}",
       "kind": {
         "gate": "gate",

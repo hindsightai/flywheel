@@ -140,6 +140,7 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
           target: numeric(input.target),
           dueDate: input.dueDate,
           kind: input.kind,
+          direction: input.direction,
           ...(await basisChanges(tx, companyId, input.basis)),
           ...(await measurementChanges(tx, companyId, input.measurement)),
           ownerKind: null,
@@ -173,6 +174,7 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
           target: numeric(input.target),
           dueDate: input.dueDate,
           kind: input.kind,
+          direction: input.direction,
           ...(await basisChanges(executor, companyId, input.basis)),
           ...(await measurementChanges(executor, companyId, input.measurement)),
           ownerKind: null,
@@ -198,6 +200,7 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       if (patch.target !== undefined) changes.target = numeric(patch.target);
       if (patch.dueDate !== undefined) changes.dueDate = patch.dueDate;
       if (patch.kind !== undefined) changes.kind = patch.kind;
+      if (patch.direction !== undefined) changes.direction = patch.direction;
       if (patch.basis !== undefined) Object.assign(changes, await basisChanges(db, companyId, patch.basis));
       if (patch.measurement !== undefined) Object.assign(changes, await measurementChanges(db, companyId, patch.measurement));
       if (patch.owner !== undefined) Object.assign(changes, await ownerChanges(db, companyId, patch.owner));

@@ -84,3 +84,15 @@ describe("KeyResultRow", () => {
     expect(screen.getByTestId("objective-key-result")).toHaveTextContent("Apr 30, 2027");
   });
 });
+
+/**
+ * A ceiling reads the other way round.
+ *
+ * Agents wrote caps as targets because a target was all the product offered. One board read "A5 booklet page
+ * ceiling 40 of 40" and called it met, when it meant the booklet had run out of room.
+ */
+it("says to stay under a ceiling, and fills the meter while the number is under it", () => {
+  renderRow(measuredKeyResult({ metric: "A5 booklet page ceiling", direction: "at_most", current: 24, target: 40 }));
+  expect(screen.getByText("24 → stay under 40")).toBeInTheDocument();
+  expect(screen.getByTestId("key-result-meter").firstElementChild).toHaveStyle({ width: "100%" });
+});

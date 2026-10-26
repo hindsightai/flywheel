@@ -224,6 +224,13 @@ export const decisionUrgency = hos.enum("decision_urgency", ["whenever", "soon",
  */
 export const keyResultKind = hos.enum("key_result_kind", ["gate", "leading", "lagging", "outcome"]);
 /**
+ * Which way is good: reach the number, or stay under it.
+ *
+ * Agents wrote caps as targets because a target was all the product offered. One company's board said a book
+ * was 0% of the way to a 128 page maximum and would read done at the moment it hit its limit.
+ */
+export const keyResultDirection = hos.enum("key_result_direction", ["at_least", "at_most"]);
+/**
  * What a number rests on. Every key result names one, because a target with no source behind it is a wish: a
  * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which
  * is a perfectly good reason and the only one that needs no row.
@@ -415,6 +422,8 @@ export const keyResults = hos.table(
     dueDate: date("due_date").notNull(),
     /** P10b: what this number is for. Rows written before P10b read as `lagging`, which is what a board of three results was. */
     kind: keyResultKind("kind").notNull().default("lagging"),
+    /** Reach the target, or stay at or under it. Rows written before this read as `at_least`, which is what they meant. */
+    direction: keyResultDirection("direction").notNull().default("at_least"),
     /**
      * P10b: what the number rests on.
      *

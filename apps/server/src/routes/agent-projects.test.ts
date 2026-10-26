@@ -37,6 +37,7 @@ async function aKeyResultElsewhere(): Promise<KeyResult> {
     target: 1000,
     dueDate: "2027-04-01",
     kind: "lagging",
+    direction: "at_least",
     basis: { kind: "boss", id: null, note: "The Boss said so" },
     measurement: { kind: "boss", cadence: "weekly", connectionId: null },
   });
