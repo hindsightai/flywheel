@@ -1,5 +1,6 @@
 import type { Database, Executor } from "@hindsight-os/db";
 import {
+  asksToReadTheWeb,
   isNeedsYou,
   type Actor,
   type BlockedReasonParams,
@@ -181,6 +182,9 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
    *
    * `connect` rather than `approve`, because nothing is approved here: the operator goes and connects the account,
    * and the row's first button takes them to the page that does it. Declining is the decision, and stays one.
+   *
+   * An ask for web reading is a different ask and gets a different button. No connector grants `WebSearch` and
+   * `WebFetch`; the asking agent's harness switch does. `allow_web` turns that switch on and closes the ask.
    */
   for (const request of await deps.accessRequests.pending(companyId)) {
     const requester = await actorLabel(db, companyId, request.requestedBy);
@@ -189,7 +193,7 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
       sentence: "access_request",
       params: { requester, account: request.account },
       since: request.createdAt,
-      actions: ["connect", "decline"],
+      actions: [asksToReadTheWeb(request) ? "allow_web" : "connect", "decline"],
       request,
     });
   }

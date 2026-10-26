@@ -309,7 +309,8 @@
       "raise_budget": "Raise the budget",
       "publish": "Publish",
       "keep_hidden": "Keep hidden",
-      "connect": "Connect it"
+      "connect": "Connect it",
+      "allow_web": "Let it read the web"
     },
     "page": {
       "title": "Decisions",

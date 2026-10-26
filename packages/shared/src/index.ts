@@ -55,6 +55,7 @@ export * from "./domain/claims";
 export * from "./domain/tool-policy";
 export * from "./domain/environments";
 export * from "./domain/browsers";
+export * from "./domain/web-access";
 export * from "./api/approvals";
 export * from "./api/interactions";
 export * from "./api/budgets";

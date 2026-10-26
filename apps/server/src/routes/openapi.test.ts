@@ -81,6 +81,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies",
       "/api/v1/companies/by-slug/{slug}",
       "/api/v1/companies/{companyId}/access-requests",
+      "/api/v1/companies/{companyId}/access-requests/{id}/allow-web",
       "/api/v1/companies/{companyId}/access-requests/{id}/decide",
       "/api/v1/companies/{companyId}/access-requests/{id}/sign-in",
       "/api/v1/companies/{companyId}/activity",

@@ -44,6 +44,23 @@ export function useSignInForAccessRequest(companyId: string) {
   });
 }
 
+/**
+ * "Let it read the web": the answer to an ask no connector can answer.
+ *
+ * `WebSearch` and `WebFetch` are a switch on the asking agent's harness, so the server turns that switch on and
+ * closes the ask together. The Boss presses one button. Before this the row sent him to the connector catalogue,
+ * which holds nothing that grants web reading.
+ */
+export function useAllowWebForAccessRequest(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/companies/${companyId}/access-requests/${id}/allow-web`, { method: "POST" }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
 export function useDeclineAccessRequest(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation({

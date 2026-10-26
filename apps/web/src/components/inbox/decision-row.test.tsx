@@ -19,6 +19,7 @@ function withDecision(decision: Inbox["decisions"][number]): { calls: RecordedCa
     { method: "POST", path: `${base}/secret-proposals/${ids.proposal}/approve`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/secret-proposals/${ids.proposal}/reject`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: () => ((answered = true), { ok: true }) },
+    { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/allow-web`, status: 200, body: () => ((answered = true), { ok: true }) },
   ]);
   return { calls };
 }
@@ -126,12 +127,32 @@ describe("the account ask in the inbox", () => {
     expect(screen.getByText("The analyst reads watch hours from Studio; without it the gate is unmeasured.")).toBeInTheDocument();
   });
 
-  /** Connecting is not a request: the Connectors page is where the product already does it, so the row links there. */
-  it("sends the operator to the company's Connectors page rather than deciding the connection inline", async () => {
+  /**
+   * Connecting is not a request: the Connectors page is where the product already does it, so the row links there.
+   * The account goes with it as the browse filter, so the page opens on the matches rather than on the whole
+   * catalogue — the same link the Chief's own access card builds.
+   */
+  it("sends the operator to the company's Connectors page, filtered to the account, rather than deciding the connection inline", async () => {
     withDecision(accessDecision());
     renderWithProviders(<InboxPage />, { company: co });
     const connect = await screen.findByRole("link", { name: "Connect it" });
-    expect(connect).toHaveAttribute("href", `/c/${co.slug}/connectors`);
+    expect(connect).toHaveAttribute("href", `/c/${co.slug}/connectors?section=browse&q=YouTube%20Studio`);
+  });
+
+  /**
+   * F21: an ask for web reading got the same button, and the Boss who pressed it arrived at a marketplace of
+   * connectors, none of which grants `WebSearch` and `WebFetch`. Harbourline Safety stood still for five hours on
+   * it. The switch is on the asking agent's harness, so the row posts the answer that flips it.
+   */
+  it("answers an ask for web reading with the agent's own switch, not with the connector catalogue", async () => {
+    const request = accessRequest({ account: "Web page reading: RNLI, RLSS and British Canoeing", purpose: "My web search and page fetch tools are not approved, so no agent can open a source page." });
+    const { calls } = withDecision(accessDecision({ params: { requester: "Chief", account: request.account }, actions: ["allow_web", "decline"], request }));
+    renderWithProviders(<InboxPage />, { company: co });
+
+    expect(screen.queryByRole("link", { name: "Connect it" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Let it read the web" }));
+    await waitFor(() => expect(screen.queryByText(`Chief needs access to ${request.account}.`)).not.toBeInTheDocument());
+    expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/access-requests/${ids.accessRequest}/allow-web`))).toBe(true);
   });
 
   it("declines through the decide route and the row goes", async () => {

@@ -532,7 +532,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
   // P10b Task 9: the sibling door, for an *account* rather than a value. A decision is said on the Chief's
   // conversation, so it takes the orientation (which task that is) and the task service (the comment that wakes her).
-  const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks, connectorDirect, browsers });
+  const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks, connectorDirect, browsers, registry });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same

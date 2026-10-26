@@ -36,6 +36,12 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * company's browser if there is none and makes a saved login, which is connecting a tool by another door.
    */
   ["POST", "access-requests/{id}/sign-in", "tools:configure"],
+  /**
+   * "Let it read the web": `agents:configure`, because that is what it changes. The capability's own comment names
+   * the web-access switch as one of the decisions it covers, and this answer flips that switch on one agent. The
+   * ask closing is the smaller half of what happens.
+   */
+  ["POST", "access-requests/{id}/allow-web", "agents:configure"],
   ["PATCH", COMPANY_ITSELF, "company:configure"],
   ["DELETE", COMPANY_ITSELF, "company:delete"],
   ["POST", "agents", "agents:hire"],

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
 import { Button, Checkbox, IconButton, Input, Label } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useDeclineAccessRequest } from "@/lib/api/access-requests";
+import { useAllowWebForAccessRequest, useDeclineAccessRequest } from "@/lib/api/access-requests";
 import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { useDismissInboxTask } from "@/lib/api/inbox";
@@ -39,6 +39,7 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const answerSecret = useAnswerSecretProposal(companyId);
   const declineSecret = useDeclineSecretProposal(companyId);
   const declineAccess = useDeclineAccessRequest(companyId);
+  const allowWeb = useAllowWebForAccessRequest(companyId);
   const pending =
     approve.isPending ||
     reject.isPending ||
@@ -48,7 +49,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
     rejectTool.isPending ||
     answerSecret.isPending ||
     declineSecret.isPending ||
-    declineAccess.isPending;
+    declineAccess.isPending ||
+    allowWeb.isPending;
 
   // The second step the two P5a rows have, and the only one either of them has: a tick box before a yes, and a
   // field before a credential. Neither is a page, a dialog, or a name to invent.
@@ -81,7 +83,9 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
       if (action === "answer") return setValue("");
       return declineSecret.mutate(decision.proposal.id);
     }
-    // `connect` is a link, not a request (it is rendered as one below): only the decline is answered from here.
+    // `connect` is a link, not a request (it is rendered as one below). `allow_web` is a request: no connector
+    // grants `WebSearch` and `WebFetch`, so the server turns the asking agent's own switch on and closes the ask.
+    if (decision.kind === "access_request" && action === "allow_web") return allowWeb.mutate(decision.request.id);
     if (decision.kind === "access_request" && action === "decline") return declineAccess.mutate(decision.request.id);
   };
 
@@ -215,8 +219,14 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
               <Link href={`/c/${slug}/tasks/${answerAt.identifier}`}>{t(`action.${action}`)}</Link>
             </Button>
           ) : // An account is connected on the Connectors page, which is where the product already does it. The row
-          // takes the operator there rather than growing a second connector flow inside a list item.
-          action === "connect" ? (
+          // takes the operator there rather than growing a second connector flow inside a list item. The account
+          // text goes with it as the browse filter, so the page opens on the matches and not on fifteen hundred
+          // entries — the same link the Chief's own access card builds.
+          action === "connect" && decision.kind === "access_request" ? (
+            <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" asChild>
+              <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(decision.request.account)}`}>{t(`action.${action}`)}</Link>
+            </Button>
+          ) : action === "connect" ? (
             <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" asChild>
               <Link href={`/c/${slug}/connectors`}>{t(`action.${action}`)}</Link>
             </Button>

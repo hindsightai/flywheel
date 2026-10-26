@@ -23,7 +23,7 @@ export const InboxItem = z
 export type InboxItem = z.infer<typeof InboxItem>;
 
 /** The one or two verbs a decision row offers. The web maps each to a button and one request. */
-export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden", "connect"]);
+export const InboxAction = z.enum(["approve", "decline", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden", "connect", "allow_web"]);
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
@@ -48,6 +48,10 @@ export const InboxDecision = z
      * `connect` is the only inbox action that is not a request: the operator connects the account on the
      * Connectors page, where the product already does that, and the row links there rather than growing a
      * second connector flow inside a list item. Declining is a decision, and stays one.
+     *
+     * `allow_web` replaces `connect` on an ask that wants to read the web rather than to hold an account
+     * (`asksToReadTheWeb`). No connector grants `WebSearch` and `WebFetch`; the asking agent's own harness switch
+     * does, so that answer turns the switch on and closes the ask in one request.
      */
     z.object({ kind: z.literal("access_request"), ...decision, request: AccessRequest }),
   ])

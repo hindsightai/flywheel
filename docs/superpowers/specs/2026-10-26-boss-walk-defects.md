@@ -464,3 +464,15 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     A `commented` wake on a task with no agent assignee is admitted when the agent wrote
     that task. A wake on a task another agent now owns is still dropped, and a timer on a
     person's task is still not the agent's to pick up.
+54. **The remedy for a web-access request opened a connector marketplace (F21).** FIXED.
+    `request_access` is the only door an agent has for "I cannot do this and you can let me",
+    so the Chief used it to ask for web page reading. The inbox answered it the one way it
+    knows for an account ask: a button to the Connectors catalogue. Composio, Arcade and
+    Zapier grant no `WebSearch` and no `WebFetch`. The Boss pressed Connect it and arrived at
+    fifteen hundred entries, none of which answered the ask he had just read. Harbourline
+    Safety stood still for five hours.
+    The inbox now reads the ask. One that names web reading gets `Let it read the web`, which
+    turns the asking agent's own harness switch on and closes the ask in one request, and the
+    Chief reads one sentence on her conversation. An account ask keeps `Connect it`, and that
+    link now carries the account as the browse filter, as the Chief's own access card already
+    did.

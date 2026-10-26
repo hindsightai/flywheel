@@ -72,11 +72,30 @@ const signInRoute = createRoute({
   },
 });
 
+/**
+ * "Let it read the web": the answer to an ask the Connectors page cannot answer.
+ *
+ * It turns the asking agent's web switch on and closes the ask in one request, so the Boss presses one button and
+ * the Chief reads one sentence. The inbox offers it in place of `Connect it` whenever `asksToReadTheWeb` holds.
+ */
+const allowWebRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/access-requests/{id}/allow-web",
+  tags: operatorTags,
+  summary: "Let the agent that asked read the web: turn its harness switch on and close the ask",
+  request: { params: AccessRequestIdParam },
+  responses: {
+    200: { description: "Web reading is on for the agent that asked", content: { "application/json": { schema: AccessRequest } } },
+    404: errorResponse("No such ask, or the agent that asked is gone"),
+    409: errorResponse("Already decided, or this harness has no web switch"),
+  },
+});
+
 export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims">;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "allowWeb">;
 }
 
 /**
@@ -112,6 +131,11 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     const actor = await deps.currentActor(c);
     // The browser runs on the company's sign-in task, which belongs to the person who opened it.
     return c.json(await deps.accessRequests.signIn(companyId, id, c.req.valid("json"), { id: actor.id }), 200);
+  });
+
+  app.openapi(allowWebRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.accessRequests.allowWeb(companyId, id, await deps.currentActor(c)), 200);
   });
 
   app.openapi(decideRoute, async (c) => {
