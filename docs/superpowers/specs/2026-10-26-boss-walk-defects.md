@@ -1197,3 +1197,60 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      answer in the time I watched, and both are still done, so the two tasks on this company stay wrong in the
      record. The fix is for the next company, not this one. The runtime suite passes 128.
      Still open and the Boss's to decide: 93, 95's second half, 96's disagreement, 97, 99, 101 and 105.
+
+## The Boss's review of the finished company, 2026-10-26 evening
+
+107. **The Chief closes her own conversation task, and the Boss's channel to her dies silently.** OPEN, and it
+     is the most serious of this batch, because it loses the Boss's words with no mark anywhere.
+     The record, to the second:
+     - 18:52:12.920 the Chief comments "Print-ready field guides delivered is now 1 of 1".
+     - 18:52:12.950, the same run, she moves TIDEWA-1 from `in_review` to `done`.
+     - 18:57:51 the Boss posts a message on TIDEWA-1 asking her to set two tasks to cancelled and to say so if
+       she cannot.
+     - No wake row exists for that comment. She ran five more times, at 18:59, 19:04, 19:10, 19:20 and 19:25,
+       and never answered. The 19:04 run's own summary is "Check-in complete. No Boss update was required."
+     The rule is deliberate and right for an ordinary task. `services/tasks.ts` line 362 reads
+     `if (!silent && !selfComment && !isClosed(task.status))`, so a comment on a closed task wakes nobody.
+     The Chief's conversation task is not an ordinary task. It is the only channel the Boss has to her, and she
+     can close it herself.
+     What the Boss sees: the composer works, the message posts, it sits in the thread looking delivered. There
+     is no "this conversation is closed", no refusal, no mark. He finds out by noticing she never replied.
+
+108. **The finished product is not an artifact, and 93 working notes are.** OPEN. This is the Boss's own
+     report, that finding the deliverables is harder here than in Paperclip, and the numbers are worse than
+     the complaint.
+     Tidewater produced one deliverable: a 31 MB, 29-page printable field guide at
+     `_shared/production/tidewater-seaweed-guide-release.pdf`, hash 2e769c7d. It is not in the gallery. It is
+     not an artifact row. Nothing in the product can reach it.
+     The gallery holds 93 artifacts. Every one is `kind: document`. Not one has a file attached. Their titles
+     are "Upload size caps on the three free preflight services", "Current PDF image verdicts", "Blocked source
+     link resolution", "TIDEWA-69 gate fix and rerun record". These are a working team's notes, not what the
+     company made.
+     The cause is in `services/documents.ts` line 106, and the comment there says it plainly: the gallery was
+     empty, so every document an agent writes is now registered as an artifact. The fix for an empty gallery
+     filled it with everything.
+     The other half is that an agent cannot register a file even if it wanted to. `auth/agent-surface.ts`
+     carries no artifacts route at all, and the same comment says "the only writer is `POST /artifacts`, which
+     is not on the agent surface". So the one thing the company exists to produce is the one thing it has no
+     way to hand to the Boss.
+
+109. **A key result tells the Boss nothing about itself and goes nowhere.** OPEN. On the objective page,
+     "Jurisdiction rule panels, leading, assumption, 2 to 2, by Dec 31 2026, Rules and Rights Lead".
+     The Boss cannot tell what a jurisdiction rule panel is, what two of them means, what "leading" and
+     "assumption" are telling him, or what the dropdown is for. The row is not a link and nothing on it opens.
+     The metric name is the only description a number ever gets, and a number's basis, which is the thing the
+     "assumption" chip is reporting, is written down somewhere he cannot reach from the chip.
+
+110. **A project page does not say what the project is for.** OPEN. The project behind "Jurisdiction rule
+     panels" has no summary on its page, so the page never says what it set out to deliver. It also never
+     says what it actually produced, so there is no way to read the intended deliverable against the real one.
+
+111. **The top objective's page does not show the thing the company made.** OPEN. "I want a printable field
+     guide to edible seaweeds of the Pacific Northwest" is achieved, and its page does not show the guide. The
+     deliverable is the answer to the objective and it is the one thing missing from the page about it.
+
+112. **A task does not say what is really stopping the work.** OPEN. The Boss read TIDEWA-13 expecting to find
+     the reason the final output was held up and could not see it. TIDEWA-13 is in fact `done`, carrying a
+     `supervisor_finding`, and the thing still open on this company is the specialist safety review, which
+     needs a marine biologist. Nothing on the task or near it says that in words a person can read.
+     That the Boss could read the task and come away with the wrong blocker is the defect, not his reading.
