@@ -369,3 +369,25 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     `todo` and `in_progress`. On Fernwood, STRK-3, STRK-4 and STRK-5 sat in one ladder for
     twenty-five minutes reading "Waiting on SWTT-1" while SWTT-1 was marked done.
     A blocked task with no open blockers now counts as work its agent has.
+
+## What a working company looked like, once 44 through 49 were in
+
+Fernwood, run 4, with no intervention beyond the Boss answering questions:
+
+- The Chief researched the objective, drafted a four-level tree with seven numbers, agreed
+  it, and proposed four hires each carrying the id of the number it owns.
+- Each hire planned its own number and broke it into a ladder: SWTT-2 → 3 → 4, VPRG-2 → 4 →
+  5, ISPDC-2 → 3 → 5, with cross-agent dependencies (STRK-3 waits on SWTT-1).
+- The Chief's check-in reads "I will read the inbox, review finished work, and start each
+  approved hire", and in one run she read ten documents, found two real production defects
+  ("the intake table covers ten taxa, and the proof conflicts with the approved print
+  specification"), commented on six tasks, updated thirteen, woke four agents and recorded
+  two findings. Done went from 3 to 14 in that single run.
+- Two numbers moved without anyone being told to move them: "Selected winter tree taxa"
+  reached 24 of 24, and "Identification statements with public-domain citations" reported
+  7.9%, which then drove two corrective tasks to replace the failing citations.
+- Print Production hit a real limit — "a person must print, cut, fold, and inspect the
+  proof" — and when told to split it, closed its own task, wrote VPRG-6 and assigned it to
+  the Boss with the steps, then carried on with the page masters.
+- The Boss's inbox: one item, that physical task. Twenty-three tasks done, nothing waiting
+  on him, and the two blocked tasks name the task they wait on.
