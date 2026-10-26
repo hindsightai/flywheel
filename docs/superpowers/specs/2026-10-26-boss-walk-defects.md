@@ -633,3 +633,45 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     Overpass gap that left stages 2 to 6 route-only, and a section headed "Human checks before
     printing". It claims nothing about me. Two key results moved to target in the next ninety
     seconds: six stage maps and six daily stage plans.
+
+## Found by the Boss, not by me (2026-10-26, Ridgeway)
+
+These are the Boss's own words and his own evidence. He found all of them on a company I had been
+watching for two hours and reporting on as if it were healthy.
+
+65. **Project target dates are a month out for work that takes minutes.** OPEN.
+    The projects table on Ridgeway, on a day when every one of these projects ran to completion
+    inside two hours:
+
+        CDSP    complete daily stage plans                  Route Guide Lead             Nov 23, 2026
+        CITAUD  operational claims with printed citations   Trail Services Verification  Nov 30, 2026
+        PROBF   print-ready offline booklet files           Print Production 2           Nov 23, 2026
+        SMFLOR  stage maps from licensed open route data    Trail Cartography            Nov 23, 2026
+        VDSCR   verified daily service and contingency      Trail Services Verification  Nov 23, 2026
+
+    Four weeks out, for work that was finished the same morning. The dates come from an agent
+    guessing in human calendar units, and nothing in the product tells it that a project here is
+    measured in minutes. This is the same fault as 34, in the one place the Boss reads a schedule.
+    Every date on that table is wrong by three orders of magnitude.
+
+66. **The artifacts view is unreadable and does not reach the artifact.** OPEN.
+    The Boss: "The artifacts view is a mess, I have no idea what I'm looking at and I have no way to
+    get to the actual artifact." The page named for what the company makes does not open what it made.
+
+67. **References to work are not links, so navigation is broken site wide.** OPEN.
+    The Boss: "Site wide, references to issues aren't linked so the site navigation is completely
+    broken." An identifier printed as text is a dead end on every page that prints one.
+
+68. **The product still says "goals" where it means objectives, and the objectives page is useless.** OPEN.
+    The Boss: "We still call objectives goals in too many places and the objectives page is fucking
+    useless." The route is `/goals`, the table is `goals`, the service is `goals.ts`, and the nav
+    says Objectives.
+
+69. **I was asked for an at-a-glance view and a UX analysis many times and did neither.** OPEN.
+    The Boss, after four companies: "I have asked so many times for an easy at-a-glance view of the
+    work and organization and even after all these attempts at building and deleting companies you
+    have not done the UX analysis I asked for and you have missed dozens if not hundreds of obvious
+    UX friction points both big and small."
+    He is right. I fixed the things I tripped over while driving a company and called that the walk.
+    I never once opened every screen in order and wrote down what a person cannot do on it. Items
+    65 to 68 were all found by him, on a company I had been reporting on as healthy for two hours.
