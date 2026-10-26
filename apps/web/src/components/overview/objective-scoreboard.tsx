@@ -8,12 +8,16 @@ import { Link } from "@/i18n/navigation";
 import { formatKeyResultValue } from "@/lib/format";
 import { useGoalTree } from "@/lib/api/goals";
 
-/** Every number on the tree, in reading order, with the objective each one sits under. */
-function flatten(nodes: readonly GoalTreeNode[], top: string | null = null): { kr: KeyResultSummary; under: string }[] {
-  return nodes.flatMap((node) => {
-    const name = top ?? node.title;
-    return [...node.keyResults.map((kr) => ({ kr, under: name })), ...flatten(node.children, name)];
-  });
+/**
+ * Every number on the tree, in reading order, labelled with the objective it hangs off.
+ *
+ * The label used to be the root objective's title, carried down the whole tree. A company has one root, so
+ * every row on the board repeated the same sentence: seven rows reading "I want a printable field guide to
+ * edible seaweeds of the Pacific Northwest", seventy-three characters wide, the widest thing on the row and
+ * the same on all of them. The number's own sub-objective is the part that differs and the part he wants.
+ */
+function flatten(nodes: readonly GoalTreeNode[]): { kr: KeyResultSummary; under: string }[] {
+  return nodes.flatMap((node) => [...node.keyResults.map((kr) => ({ kr, under: node.title })), ...flatten(node.children)]);
 }
 
 /**
@@ -30,6 +34,8 @@ export function ObjectiveScoreboard({ companyId, slug }: { companyId: string; sl
   const rows = flatten(tree.data?.roots ?? []);
   if (rows.length === 0) return null;
 
+  // One label on every row is no label: it is the heading again, seven times. Show it only where rows differ.
+  const grouped = new Set(rows.map((row) => row.under)).size > 1;
   const met = rows.filter((row) => keyResultMet(row.kr)).length;
   const unmeasured = rows.filter((row) => row.kr.lastMeasuredAt === null).length;
   return (
@@ -52,7 +58,7 @@ export function ObjectiveScoreboard({ companyId, slug }: { companyId: string; sl
               <li key={kr.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]" data-testid="scoreboard-row">
                 <Target aria-hidden className={cn("size-3.5 shrink-0", done ? "text-success" : "text-muted-foreground")} />
                 <span className="min-w-0 flex-1 truncate text-foreground">{kr.metric}</span>
-                <span className="shrink-0 text-[12px] text-muted-foreground">{under}</span>
+                {grouped ? <span className="min-w-0 shrink basis-44 truncate text-[12px] text-muted-foreground">{under}</span> : null}
                 <span className="w-24 shrink-0 text-right tabular-nums text-foreground">
                   {t({ at_most: "ofCeiling", exactly: "ofExactly", at_least: "ofTarget" }[kr.direction], { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}
                 </span>

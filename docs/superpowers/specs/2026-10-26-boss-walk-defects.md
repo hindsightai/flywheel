@@ -909,7 +909,7 @@ watching for two hours and reporting on as if it were healthy.
     Each bucket is now named once. Verified on Tidewater Foraging, eight hours old: three charts, one
     date each.
 
-90. **The scoreboard prints the objective title on all seven rows.** OPEN. "Where the company stands"
+90. **The scoreboard prints the objective title on all seven rows.** FIXED. "Where the company stands"
     shows the objective, "I want a printable field guide to edible seaweeds of the Pacific Northwest",
     in the middle column of every row. All seven numbers serve the one objective, so the column is the
     same 73 characters seven times. It is the widest thing on the row and it carries no information.
@@ -982,3 +982,10 @@ watching for two hours and reporting on as if it were healthy.
     The fix is a design decision and belongs in the next spec, not in a patch: either a new task
     inherits the project of the task that spawned it, or an agent that owns a key result attaches work
     to that key result, or both. Until then every objective page lies about its own work.
+
+    90 FIXED. The label beside a number was the root objective's title, carried down the whole tree, so every
+    row repeated the same seventy-three characters. It now names the sub-objective the number hangs off, and it
+    disappears when every row would carry the same one, because one label on all rows is the heading again.
+    On the live company the column now reads three groups, "Build reliable beginner species content",
+    "Make the guide legal and reusable" and "Validate and deliver the printable guide", against seven numbers.
+    Both tests fail against the old labelling.

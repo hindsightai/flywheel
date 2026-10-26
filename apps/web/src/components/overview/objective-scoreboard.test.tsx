@@ -58,6 +58,40 @@ describe("ObjectiveScoreboard", () => {
   });
 
   /**
+   * The label beside a number names its sub-objective, and disappears when every row would carry the same one.
+   *
+   * It used to name the root objective, carried down the whole tree, so all seven rows on a live company read
+   * "I want a printable field guide to edible seaweeds of the Pacific Northwest": seventy-three characters,
+   * the widest thing on the row, identical on every row.
+   */
+  it("names the sub-objective a number serves, and says nothing when there is only one", async () => {
+    const root = {
+      ...node([]),
+      title: "I want a printable field guide to edible seaweeds of the Pacific Northwest",
+      children: [
+        { ...node([keyResultSummary(measuredKeyResult({ id: ids.keyResult1, metric: "Species profiles", current: 8, target: 8 }))]), id: ids.childGoal, slug: "species", title: "Build reliable beginner species content" },
+        { ...node([keyResultSummary(measuredKeyResult({ id: ids.keyResult2, metric: "Guide pages", current: 29, target: 30 }))]), id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f82", slug: "deliver", title: "Validate and deliver the printable guide" },
+      ],
+    };
+    mockFetch([{ path: new RegExp("/goals/tree"), body: { roots: [root] } }]);
+    renderWithProviders(<ObjectiveScoreboard companyId={ids.company} slug="acme" />, { company: company() });
+    const rows = await screen.findAllByTestId("scoreboard-row");
+    expect(rows[0]).toHaveTextContent("Build reliable beginner species content");
+    expect(rows[1]).toHaveTextContent("Validate and deliver the printable guide");
+    // Never the root: that is the heading, and it is the same on every row.
+    expect(rows[0]).not.toHaveTextContent("printable field guide to edible seaweeds");
+  });
+
+  it("drops the sub-objective label when every number sits under the same one", async () => {
+    render([
+      keyResultSummary(measuredKeyResult({ id: ids.keyResult1, metric: "Species profiles", current: 8, target: 8 })),
+      keyResultSummary(measuredKeyResult({ id: ids.keyResult2, metric: "Guide pages", current: 29, target: 30 })),
+    ]);
+    const rows = await screen.findAllByTestId("scoreboard-row");
+    expect(rows[0]).not.toHaveTextContent("Become the channel runners come back to");
+  });
+
+  /**
    * Which way a number last moved.
    *
    * A number falling looks exactly like a regression and often is not. One company reported assets with
