@@ -253,3 +253,9 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     Boss's board read zero. The run prompt names the tool in both its tool lists, every
     charter says the number you own is yours to report, and the Chief's charter says she
     checks the number when she accepts a hire's work.
+38. **The reviewer skipped her timer while the work she had to review sat in review.**
+    FIXED. "Actionable work" counted only tasks assigned to the agent. The Chief of Staff
+    skips her timer when nothing is actionable, which is right for an empty inbox, so on
+    Fernwood she had seven of her team's finished deliverables waiting on her, nothing
+    assigned to her, and declined to run. Every agent went idle behind her and the board
+    stayed at zero. Work in review by somebody who reports to you is now work you have.

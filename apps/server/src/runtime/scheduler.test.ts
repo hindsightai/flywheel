@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests } from "@hindsight-os/db";
+import { countActionableTasksForAgent } from "../repos/tasks";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -205,5 +206,25 @@ describe("scheduler kick (runtime: auto)", () => {
     } finally {
       await auto.close(); // releases the sleeping run and drains before the pool closes
     }
+  });
+
+  /**
+   * An agent that skips its idle timer skipped it while its team's finished work sat in review. On a live company
+   * the Chief of Staff had seven deliverables waiting on her, nothing assigned to her, and an hourly timer she
+   * declined to use: every agent idle and the board at zero.
+   */
+  it("counts work in review by somebody who reports to the agent as actionable", async () => {
+    const chief = await hireAgent(ctx, companyId, { name: "Chief", title: "Chief of Staff" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${chief.id}`, { heartbeat: { intervalSec: 60, skipTimerWhenNoActionableWork: true } });
+    const hire = await hireAgent(ctx, companyId, { name: "Dendrology Lead", title: "Dendrology Lead", reportsToAgentId: chief.id });
+
+    // Nothing of her own, and nothing of theirs finished: she skips.
+    await ctx.runtime.tick(new Date(Date.now() + 120_000));
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${chief.id}`)).json()).runtime.blockedReason?.code).toBe("nothing_actionable");
+
+    // Their work lands in review: that is hers to read, so she runs.
+    const theirs = await createTask(ctx, companyId, { title: "Forty species accounts", assignee: { kind: "agent", id: hire.id } });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${theirs.id}`, { status: "in_review" });
+    expect(await countActionableTasksForAgent(ctx.db, companyId, chief.id)).toBe(1);
   });
 });

@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { tasks, type Executor } from "@hindsight-os/db";
+import { alias } from "drizzle-orm/pg-core";
+import { agents, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -255,10 +256,29 @@ export async function listAssignedTasksForAgent(db: Executor, companyId: string,
 
 /** Paperclip's hasActionableTimerWork: assigned todo/in_progress tasks; none means an idle timer is skipped. */
 export async function countActionableTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
+  /*
+   * Work waiting for your review is work you have to do.
+   *
+   * This counted only tasks assigned to the agent, so an agent that skips its timer when nothing is actionable
+   * skipped it while its team's finished work sat in review. On a live company the Chief of Staff had seven
+   * deliverables waiting on her, nothing assigned to her, and an hourly timer she declined to use: the company
+   * stopped with every agent idle and the board at zero.
+   */
+  const reviewer = alias(agents, "reviewer");
   const [row] = await db
     .select({ n: count() })
     .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])));
+    .leftJoin(reviewer, and(eq(tasks.assigneeKind, "agent"), eq(reviewer.id, tasks.assigneeId)))
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(tasks.assigneeKind, "agent"),
+        or(
+          and(eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])),
+          and(eq(tasks.status, "in_review"), eq(reviewer.reportsToAgentId, agentId), isNull(tasks.conversationAgentId)),
+        ),
+      ),
+    );
   return row?.n ?? 0;
 }
 
