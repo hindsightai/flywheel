@@ -1,0 +1,186 @@
+# Beating Paperclip
+
+From the side-by-side of 2026-10-26, where both products were given the same job: competitive battlecards and
+a competitive analysis for Hindsight Agent Memory. Notes in `2026-10-26-paperclip-vs-hindsight-ux.md`.
+
+## The one sentence
+
+Hindsight has the better model and Paperclip has the better manners. Hindsight turned a paragraph into nine
+measurable numbers and sourced every fact with a read date; Paperclip has no goal, no number and no scoreboard
+anywhere. Paperclip asks its questions as forms, approves scope line by line, and reads a document beside the
+work that made it; Hindsight asks in prose, approves all-or-nothing, and navigates away.
+
+Nobody buys a model. They buy the manners and discover the model.
+
+## What makes this cheap
+
+Four of the five biggest items are not builds. The machinery is already here and is not wired up.
+
+- `ask_user_questions` is in the agent tool catalog, with options, single or multi select, and allow-other.
+  `InteractionCard` already renders it as a form on a task. The Chief does not use either.
+- `InteractionCard` is rendered read-only in the task thread and live at the foot. The Chief's conversation
+  renders neither.
+- Artifacts already group by task; the toggle exists and flat is the default.
+- `priceUsage` already falls back to a rate card when an adapter reports no cost. The card has no OpenAI rows
+  and `codex-local/parse.ts` throws the model name away.
+
+## Wave 1: the places the Boss acts
+
+Everything here is about the moment a person has to decide something. It is where Paperclip is best and where
+Hindsight loses people.
+
+### 1.1 A question with options is a control (defect 117)
+
+The Chief writes "Tell me a name to add or drop" and four indented lines, and the Boss retypes his answer into
+a one line box. Twice in ten minutes.
+
+- Teach the Chief in `chief-charter.md`: when you have enumerated the choices, ask with `ask_user_questions`.
+  Prose is for when you do not know the options.
+- Render interactions in the Chief's conversation, which means using `InteractionCard` there as the task page
+  already does.
+- Keep the free text box underneath. The point is not to remove typing, it is to stop requiring it.
+
+Measure: the share of Chief questions that arrive with options and are answered by clicking.
+
+### 1.2 Approve a scope, not a proposal (the single biggest gap)
+
+Hindsight's team proposal is Approve or Decline, in the Inbox, away from the conversation. Paperclip's is
+seven checkboxes with a sentence each, "7 selected · at least 1", a stated consequence for unchecking, and a
+button reading "Accept — start on the checked scope", with "Request changes" beside it.
+
+- Make `org_proposal` itemised: a checkbox per hire, and per scope line where the proposal has them.
+- Add "Request changes" beside Approve, which returns the Boss's words to the Chief rather than killing it.
+- Put the live rule under the list: how many are selected and what the minimum is.
+- Name the consequence of unchecking, as Paperclip does: "unchecking both hires means I run it solo".
+- Rename the button to say what it does.
+- Show the proposal where it was raised as well as in the Inbox.
+
+Hindsight's content is already better: each hire carries a mission in the Boss's own words and says "Owns a
+key result". It is only the controls that lose.
+
+### 1.3 Name the irreversible act in full
+
+Paperclip asks "Publish "Carnegie Gave Away Libraries. His Workers Faced Rifles." at Wed, 2026-10-28, 08:00
+CT?" with the agent's checksum evidence in the comment above and "Changes" beside "Approve".
+
+- Every approval card states the act, its object and its time in one sentence.
+- "Request changes" everywhere a reject exists today.
+
+### 1.4 One composer rule, and say it
+
+Enter sends to the Chief; Command and Enter send on a task. Both are now labelled (commit 680b736) but they
+still disagree. Pick the task composer's rule, because the Chief's box is where the Boss writes the most
+prose, and make the Chief's box `rows={2}`.
+
+## Wave 2: seeing what came out
+
+### 2.1 Finish the handover (108, 115)
+
+The route, the tool and the teaching now exist. What is left:
+
+- Make the gallery's unit the work, not the artifact: group by task by default, with a count and the newest
+  content as the card, and a stack that opens, which is Paperclip's shape.
+- An empty gallery should say what makes something appear in it.
+
+### 2.2 Read a deliverable beside the work that made it
+
+Paperclip keeps the conversation on the left and opens the document in a tabbed right panel with a revision
+line and a comment count. Hindsight navigates to a dialog.
+
+- Open a document in the task's right rail as a tab, not a dialog.
+- Carry revision and comment count on it.
+
+### 2.3 Link every identifier, everywhere (the Boss's own report)
+
+`TIDEWA-13`, `HINDSI-1` and the rest are plain text inside documents, comments and the Chief's sentences. She
+wrote "the tree is on your desk" and gave no way to open it.
+
+- Linkify identifiers in the markdown renderer, which covers comments and documents at once.
+- Teach the Chief to name objects by their identifier so the linkifier has something to catch.
+
+## Wave 3: not lying to the Boss
+
+These are small and they are what makes a product feel trustworthy.
+
+### 3.1 A ceiling nobody measured is not met (113)
+
+"1 of 9 numbers at target" on a four-minute-old company, and the one at target is "pages per battlecard, 0,
+under 1", green, with no battlecard in existence. `keyResultMet` answers `current <= target` and never asks
+whether anybody took a reading, while the same row says "Not measured".
+
+- `keyResultMet` returns false when there is no reading.
+- The headline counts met, open and unmeasured separately.
+
+### 3.2 The budget must bind (101)
+
+"Month spend $70.16 of $2,500.00" counted 26 Claude runs and ignored 153 Codex runs. A Codex-only company can
+never trip its cap.
+
+- Capture the model in `codex-local/parse.ts` instead of hardcoding null.
+- Add OpenAI rows to the rate card.
+- Until both land, the spend tile says what it cannot see.
+
+### 3.3 Eighteen warnings on a two-minute-old board
+
+Nine "Not measured" and nine "No owner" chips on a tree that is two minutes old. At that age "never measured"
+is the expected state, not a warning.
+
+- Suppress the marks until a number is old enough for silence to mean something.
+- Say it once in the header rather than nine times in the rows.
+
+### 3.4 Dates and identifiers a person would choose (97, 99, 105, 114)
+
+- `AgentProjectCreate` requires a `targetDate` the agent cannot know, so it invents a month. Make it nullable
+  and teach the Chief to set one only when the world fixes the day. This reverses R15 and is the Boss's call.
+- The refresh routine fires every seven days and checks facts older than seven days, on companies that finish
+  in hours. Inert twice over.
+- A project key built from "I Want Competitive BattleCards And" gives `IWCBCA-1`. Paperclip takes the key from
+  the organization and every task reads `HIN-4`. Take it from a name somebody chose.
+
+## Wave 4: the thing neither product has
+
+The plan document and the objective tree are the same promise written twice. Paperclip's is readable and
+unmeasurable. Hindsight's is measurable and unreadable: nine rows that do not explain themselves and do not
+open (defect 109), under a nav item the Boss has called useless.
+
+Generate the plan **from** the tree:
+
+- One page the Boss reads before anything is hired: what we are trying to do, how we will know, who will do
+  it, what we are not doing.
+- Present it as the itemised approval of 1.2, so the page and the checkboxes are the same object.
+- Keep tracking it as numbers afterwards. One object, two views: argue with it as prose, run the company
+  against it as a scoreboard.
+
+This is the feature Paperclip cannot copy without building objectives first, and it is the reason to choose
+Hindsight.
+
+## Wave 5: orientation, once the above is true
+
+- A "recent" list in the sidebar that survives navigation and carries live badges. Paperclip's is the way back
+  to what you were looking at a minute ago; Hindsight has nothing.
+- Live state in one voice. The Chief page said "Nothing is running on this just now" while the sidebar said
+  "1 running" and the composer said "CHIEF IS SPEAKING".
+- Say the model, not the harness, on the agents page, and let the Boss set it per task as Paperclip does.
+- One word for one thing: the wizard says organization, the switcher says company, the page title says
+  company.
+- Starter examples a buyer recognises. "Use LinkedIn to advance my career" and "Create a YouTube channel to
+  make money" read as a consumer app to anyone evaluating this for a team.
+
+## Order, and why
+
+1. **1.1** is first because it is a charter change and a component already written, and it fixes the thing a
+   new user hits in their first two minutes.
+2. **1.2** is the biggest single gap and the clearest theft from Paperclip.
+3. **3.1** before anything is demonstrated, because a scoreboard that opens by overstating is worse than none.
+4. **2.1 and 2.3** next: they are what the Boss has complained about twice, in his words, about finding the
+   work product and moving between things.
+5. **Wave 4** when the above is solid. It is the differentiator and it is wasted on a product people cannot
+   drive.
+
+## What I would not do
+
+- Do not copy Paperclip's dark theme or its mascot. The mascot is charming and it is not why anyone would
+  switch.
+- Do not add a plan document as a second object alongside the tree. That is the duplication Wave 4 removes.
+- Do not drop the Chief for Paperclip's name-your-own-first-agent. Starting with a manager who proposes a team
+  is Hindsight's better answer; it is the approval of that team that needs the work.
