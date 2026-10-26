@@ -2,7 +2,7 @@ import type { BlockedReason } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
 import { formatDateTime } from "./format";
 
-type Catalog = { blocked: Record<string, string>; blockedFallback: Record<string, string> };
+type Catalog = { blocked: Record<string, string>; blockedFallback: Record<string, string>; blockedWithout: Record<string, string> };
 const catalog = messages as unknown as Catalog;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
@@ -11,7 +11,15 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
  * the React hook in components/blocked-reason.tsx wraps it with next-intl for locale switching later.
  */
 export function renderBlockedSentence(reason: BlockedReason): string {
-  const template = catalog.blocked[reason.code] ?? reason.code;
+  /*
+   * A blocker is a stored row, so its params are whatever the code wrote the day it was written.
+   *
+   * Adding `{cap}` to the two daily-limit sentences turned every blocker already in the database into "has spent
+   * its daily limit of $." — the placeholder had no value and no fallback word, so the sentence kept the currency
+   * sign and lost the number. A sentence that needs a value the row does not carry is told the plainer way.
+   */
+  const missing = (template: string) => [...template.matchAll(/\{(\w+)\}/g)].some(([, key]) => reason.params[key!] === undefined && catalog.blockedFallback[key!] === undefined);
+  const template = missing(catalog.blocked[reason.code] ?? "") && catalog.blockedWithout[reason.code] ? catalog.blockedWithout[reason.code]! : (catalog.blocked[reason.code] ?? reason.code);
   const filled = template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = reason.params[key];
     if (value === undefined) return catalog.blockedFallback[key] ?? "";

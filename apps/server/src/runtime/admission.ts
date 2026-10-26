@@ -97,8 +97,10 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
 
   const policy = s.agent.heartbeat;
   const byPerson = PERSON_WAKES.includes(s.wake.reason);
-  if (!byPerson && policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: agentParams, keep: true, agentLevel: true };
-  if (!byPerson && policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: agentParams, keep: true, agentLevel: true };
+  // The cap goes into the sentence. "stopped by the daily cost cap of the Safety Researcher" named no number and no
+  // page, on a company whose budget was thousands: the Boss read it as a limit he had never set and could not find.
+  if (!byPerson && policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: { ...agentParams, cap: policy.maxDailyRuns }, keep: true, agentLevel: true };
+  if (!byPerson && policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: { ...agentParams, cap: policy.maxDailyCostCents / 100 }, keep: true, agentLevel: true };
   // The caps are the agent's own policy and are checked first, so their sentence wins when both apply.
   if (s.budget) return { kind: "refuse", code: s.budget.code, params: { ...agentParams, ...s.budget.params }, keep: true, agentLevel: true };
 

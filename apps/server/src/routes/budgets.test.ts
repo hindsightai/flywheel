@@ -23,6 +23,34 @@ describe("budgets", () => {
     expect((await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000, warnPercent: 100 })).status).toBe(400);
   });
 
+  /**
+   * The sentence the product shows says "work resumes when you raise the limit". It has to be true.
+   *
+   * Raising the limit used to write the number and stop there: the agent stayed paused for a budget it was no
+   * longer over, and the next re-evaluation needed a booked cost that a paused agent could never produce. The Boss
+   * raised his company's budget to $2,500 and watched the team stay stopped.
+   */
+  it("starts the work again when the limit is raised past what is spent", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
+
+    const raised = await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 250_000 });
+    expect(await raised.json()).toMatchObject({ state: "ok", pausedForBudget: false });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+  });
+
+  it("leaves the agent stopped when the new limit is still under what is spent", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 450 });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
   it("warns at the warn percent and hard-stops at the limit, pausing the agent for budget", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };

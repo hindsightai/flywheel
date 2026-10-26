@@ -104,4 +104,15 @@ describe("blocked reason sentences", () => {
       expect(sentence).not.toContain("{");
     }
   });
+
+  /**
+   * A blocker is a stored row. Adding `{cap}` to the daily-limit sentences turned every blocker already written
+   * into "has spent its daily limit of $." on the Boss's agents page.
+   */
+  it("tells it the plainer way when the stored row has no number for the sentence", () => {
+    const since = "2026-10-25T19:00:00.000Z";
+    expect(renderBlockedSentence({ code: "daily_cost_cap", params: { agent: "Guide Writer", cap: 5 }, since })).toBe("Guide Writer has spent its daily limit of $5. Work starts again tomorrow, or when you raise the limit on the agent's page.");
+    expect(renderBlockedSentence({ code: "daily_cost_cap", params: { agent: "Guide Writer" }, since })).toBe("Guide Writer has spent its daily limit. Work starts again tomorrow, or when you raise the limit on the agent's page.");
+    expect(renderBlockedSentence({ code: "daily_run_cap", params: { agent: "Guide Writer" }, since })).toBe("Guide Writer has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page.");
+  });
 });

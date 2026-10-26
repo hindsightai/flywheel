@@ -110,6 +110,28 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     }
   }
 
+  /**
+   * The limit changed, so the stop is re-decided now.
+   *
+   * Raising a limit used to change a number and nothing else. The scope stayed paused, the blockers kept their
+   * sentences, and the work waited for the next booked cost to re-evaluate a policy that could no longer book one:
+   * the Boss raised his company's budget to $2,500 and watched the team stay stopped. The sentence the product
+   * shows says "work resumes... when you raise the limit", so raising it has to be what resumes the work.
+   */
+  async function reconsider(row: policies.PolicyRow, now: Date): Promise<void> {
+    if (!row.isActive || row.amountCents <= 0 || !row.hardStopEnabled) {
+      // The budget no longer stops anything, so neither does its pause.
+      if (await pausedForBudget(row)) await resumeScope(row);
+      return;
+    }
+    const { observedCents, heldCents } = await observe(db, row, now);
+    if (stateOf(row, observedCents, heldCents) === "hard_stop") return await evaluate(row, now);
+    if (await pausedForBudget(row)) {
+      await resumeScope(row);
+      deps.log.info("budget raised; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
+    }
+  }
+
   const service = {
     /**
      * The admission gate, pure of side effects: the first covering policy that cannot take this run.
@@ -182,7 +204,9 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
-      return service.present(row, new Date());
+      const now = new Date();
+      await reconsider(row, now);
+      return service.present(row, now);
     },
 
     async present(row: policies.PolicyRow, now: Date): Promise<BudgetPolicy> {

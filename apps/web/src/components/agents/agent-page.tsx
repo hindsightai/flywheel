@@ -22,6 +22,7 @@ import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
 import { WhereItRuns } from "@/components/agents/where-it-runs";
 import { BudgetSection } from "@/components/budgets/budget-section";
+import { DailyLimits } from "@/components/agents/daily-limits";
 import type { AgentSection } from "@/components/agents/agent-sections";
 
 export { nearestCheckInMinutes } from "@/components/agents/agent-overview";
@@ -94,7 +95,13 @@ export function AgentPage({ agentId, section = "overview" }: { agentId: string; 
       case "documents":
         return <DocumentsPanel ownerKind="agent" ownerId={current.id} />;
       case "budget":
-        return <BudgetSection companyId={company.id} scopeKind="agent" scopeId={current.id} />;
+        return (
+          <div className="flex flex-col gap-4">
+            <BudgetSection companyId={company.id} scopeKind="agent" scopeId={current.id} />
+            {/* The caps that stop this agent on its own clock, beside the budget that stops it on money. */}
+            <DailyLimits companyId={company.id} agent={current} />
+          </div>
+        );
       default:
         return <AgentOverview agent={current} agents={all} slug={company.slug} />;
     }

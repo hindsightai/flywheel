@@ -26,8 +26,8 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "scheduled", taskId: "t" }, task: { ...base.task!, runningRunId: "r1" } })).toEqual({ kind: "refuse", code: "deferred", params: { agent: "Writer" }, keep: true, silent: true });
   });
   it("refuses on the daily caps (UTC day), keeping the wake for tomorrow", () => {
-    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2 } }, runsToday: 2 })).toMatchObject({ kind: "refuse", code: "daily_run_cap", keep: true });
-    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 500 } }, costTodayCents: 500 })).toMatchObject({ kind: "refuse", code: "daily_cost_cap", keep: true });
+    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2 } }, runsToday: 2 })).toMatchObject({ kind: "refuse", code: "daily_run_cap", keep: true, params: { cap: 2 } });
+    expect(decideAdmission({ ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 500 } }, costTodayCents: 500 })).toMatchObject({ kind: "refuse", code: "daily_cost_cap", keep: true, params: { cap: 5 } });
   });
   it("admits a wake a person caused past both daily caps", () => {
     const capped = { ...base, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyRuns: 2, maxDailyCostCents: 500 } }, runsToday: 9, costTodayCents: 900 };

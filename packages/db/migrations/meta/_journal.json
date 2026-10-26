@@ -407,6 +407,13 @@
       "when": 1792970448131,
       "tag": "0057_a_budget_stops_spending",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1793056848131,
+      "tag": "0058_the_budget_is_the_spending_limit",
+      "breakpoints": true
     }
   ]
 }
