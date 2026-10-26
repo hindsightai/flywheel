@@ -152,6 +152,24 @@ describe("result contract", () => {
     expect(runs.items.every((r: { status: string }) => r.status === "failed")).toBe(true);
     expect((await task(t.id)).blockedReason).toMatchObject({ code: "retry_exhausted", params: { attempts: 3 } });
   });
+  /**
+   * A restart is not the agent failing. `retry_exhausted` said "{agent} failed 2 times in a row… change its setup",
+   * and on Harbourline Safety five tasks carried that sentence at once; the agent pages it sent the Boss to had
+   * nothing on them to change. An orphan is retried once, and the second one says what really happened.
+   */
+  it("a run a restart stopped twice says restart_stopped, not that the agent failed", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ failWith: "orphaned", failMessage: "Interrupted by a server restart" });
+    for (let i = 0; i < 2; i += 1) {
+      await run();
+      await ctx.runtime.tick(new Date(Date.now() + 60_000 * (i + 1)));
+      await ctx.runtime.drain();
+    }
+    const reason = (await task(t.id)).blockedReason;
+    expect(reason).toMatchObject({ code: "restart_stopped" });
+    expect(reason.code).not.toBe("retry_exhausted");
+  });
+
   it("an auth failure puts the agent in error with auth_required and no retry", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ failWith: "auth_required", failMessage: "Not logged in" });

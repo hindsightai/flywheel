@@ -50,7 +50,12 @@ export const PAGE_STALLS = 20;
 export const SILENT_RUN_MS = 10 * 60_000;
 
 /** The four causes the supervisor owns. Everything else on a task is the operator's or the runtime's own. */
-const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "orphaned", "stranded", "provider_quota"];
+/**
+ * `restart_stopped` sits beside `retry_exhausted` and is handled by the same branch. A restart that stopped a run
+ * twice is the one stall the supervisor is most able to clear: nothing is wrong with the agent, and one more
+ * attempt after the cool-down is the whole answer. Left out, it would page the Boss and wait for him.
+ */
+const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "restart_stopped", "orphaned", "stranded", "provider_quota"];
 
 export function createSupervisorService(deps: SupervisorServiceDeps) {
   const { db } = deps;
@@ -103,20 +108,22 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const { agentId, params } = await subject(blocker);
         const base = { companyId: blocker.companyId, taskId: blocker.taskId, runId: blocker.runId, agentId };
 
-        if (blocker.cause === "retry_exhausted") {
-          // One more attempt after a cool-down, once per run; if that one failed too, say so and stop.
+        if (blocker.cause === "retry_exhausted" || blocker.cause === "restart_stopped") {
+          // One more attempt after a cool-down, once per run; if that one failed too, say so and stop. The count is
+          // kept under the stall's own cause, so a restart and an exhausted retry chain hold separate budgets.
+          const cause = blocker.cause;
           if (now.getTime() - blocker.since.getTime() < RETRY_COOLDOWN_MS) continue;
           if (!blocker.runId) continue;
-          if ((await repo.countActionsForRun(db, blocker.runId, "retry_exhausted")) >= MAX_RETRIES_PER_RUN) continue;
-          if ((await repo.countActionsForTask(db, blocker.taskId, "retry_exhausted")) >= MAX_RETRIES_PER_RUN) {
+          if ((await repo.countActionsForRun(db, blocker.runId, cause)) >= MAX_RETRIES_PER_RUN) continue;
+          if ((await repo.countActionsForTask(db, blocker.taskId, cause)) >= MAX_RETRIES_PER_RUN) {
             // The detail is passed only when there is a readable clause to pass; en.json's fallback owns the rest.
-            await record({ ...base, cause: "retry_exhausted", action: "retried", code: "supervisor_retried_failed", params: { ...params, ...detailParam(typeof blocker.params.detail === "string" ? blocker.params.detail : null) } });
+            await record({ ...base, cause, action: "retried", code: "supervisor_retried_failed", params: { ...params, ...detailParam(typeof blocker.params.detail === "string" ? blocker.params.detail : null) } });
             acted += 1;
             continue;
           }
           const retry = await deps.runs.retryNow(blocker.companyId, blocker.runId, null);
           if (unableToAct(blocker, retry.refused?.code ?? null)) continue;
-          await record({ ...base, cause: "retry_exhausted", action: "retried", code: "supervisor_retried", params });
+          await record({ ...base, cause, action: "retried", code: "supervisor_retried", params });
           acted += 1;
           continue;
         }

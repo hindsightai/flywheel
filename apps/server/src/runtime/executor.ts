@@ -443,7 +443,11 @@ export function createExecutor(deps: ExecutorDeps) {
         // choose the value its coding tool just refused, so "change its setup on the agent page" would send the
         // operator to a page with nothing on it to change; that case says where the value came from instead.
         const setupCause: BlockedReasonCode = Object.keys(agent.harness?.config ?? {}).length > 0 ? "setup_invalid" : "setup_invalid_default";
-        const cause: BlockedReasonCode = failureCode === "setup_invalid" ? setupCause : plan.reason === "exhausted" || plan.reason === "orphan_once" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
+        // A restart that stopped the run twice says so in its own words. `retry_exhausted` reads "{agent} failed N
+        // times in a row… change its setup", and neither clause is true of a restart: the agent did not fail and
+        // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
+        const cause: BlockedReasonCode =
+          failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });

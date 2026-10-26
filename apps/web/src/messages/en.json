@@ -469,6 +469,7 @@
     "deadline": "The last run finished but could not be wrapped up in time; it was marked failed and will be retried.",
     "orphaned": "A run was interrupted by a restart; it will be retried.",
     "retry_exhausted": "{agent} failed {attempts} times in a row: {detail}. Retry now, change its setup, or reassign.",
+    "restart_stopped": "A restart stopped this run twice, so it will not start again on its own. Nothing is wrong with {agent} or its setup. Retry it.",
     "completed_without_progress": "{agent} finished a run without changing this task; it will be nudged once more.",
     "stranded": "{agent} could not make progress here. Comment with guidance, reassign, or close the task.",
     "agent_blocked": "{agent} is blocked: {detail}.",

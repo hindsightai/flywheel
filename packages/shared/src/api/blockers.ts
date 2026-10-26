@@ -29,6 +29,16 @@ export const BLOCKED_REASON_CODES = [
   "deadline",
   "orphaned",
   "retry_exhausted",
+  /**
+   * A restart stopped the run, twice. An orphan is retried once (`processLossRetryCount < 1`), so the second one
+   * ends the chain and the task stops.
+   *
+   * Its own code because `retry_exhausted` said the wrong thing about it: "{agent} failed 2 times in a row…
+   * change its setup". The agent did not fail and its setup is not the reason. On Harbourline Safety five tasks
+   * carried that sentence at once and sent the Boss to five agent pages with nothing on them to change. A stall
+   * sentence that names the wrong cause sends whoever reads it to the wrong place.
+   */
+  "restart_stopped",
   "completed_without_progress",
   "stranded",
   "agent_blocked",
@@ -105,7 +115,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
  * P3's four `supervisor_*` "did it" codes stay out: the system handled them, and nothing is asked of the operator.
  */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
-  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
   "supervisor_finding",

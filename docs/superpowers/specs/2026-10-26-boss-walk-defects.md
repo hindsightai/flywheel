@@ -476,3 +476,13 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     Chief reads one sentence on her conversation. An account ask keeps `Connect it`, and that
     link now carries the account as the browse filter, as the Chief's own access card already
     did.
+55. **A restart stopped the run, and the board said the agent failed.** FIXED. An orphaned
+    run is retried once, and the second one ended the chain under `retry_exhausted`. That
+    sentence reads "{agent} failed 2 times in a row: Interrupted by a server restart. Retry
+    now, change its setup, or reassign." Both clauses are false. The agent did not fail and
+    its setup is not the reason. On Harbourline Safety five tasks carried that sentence at
+    once, and every agent page it sent me to had nothing on it to change. The thread on the
+    same task said the truth two lines above: "A run was interrupted by a restart; it will
+    be retried." A restart now has its own stall, `restart_stopped`, which says what
+    happened and that the setup is fine. The Chief retries it on the same cool-down she
+    already uses for an exhausted retry chain, so it rarely reaches the Boss at all.
