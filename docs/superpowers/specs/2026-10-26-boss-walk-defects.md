@@ -239,3 +239,9 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     it showed the Boss eight finished deliverables to check, every one already with the
     Chief of Staff. The inbox now keeps work in review only when nobody above the agent
     reviews it. What is left is what is actually his.
+36. **"Propose the team" stayed open after the team was proposed and approved.** FIXED.
+    The Chief's own task asking her to propose a team was never closed when she proposed
+    one. It stayed her actionable task, so ten minutes later the single line under the
+    Boss's "Needs you" read: "Propose the team. Chief is waiting on you: nothing else is
+    scheduled for this task. Reply in the thread, or reassign it." She had proposed the
+    team and he had approved it. The proposal closes the task that asked for it.

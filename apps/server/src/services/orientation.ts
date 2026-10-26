@@ -32,7 +32,7 @@ export interface OrientationServiceDeps {
    * this one in `app.ts` — so it arrives in a holder rather than as a reference, the same way the key-result service
    * takes the orientation.
    */
-  tasks: { current: Pick<TaskService, "createWithin"> | null };
+  tasks: { current: Pick<TaskService, "createWithin" | "list" | "patch"> | null };
 }
 
 export interface OrientationCreate {
@@ -209,6 +209,20 @@ export function createOrientationService(deps: OrientationServiceDeps) {
    * another open `org_proposal`: the orientation only shows what it put on the desk, so a proposal some other agent
    * raised (or one the Boss already decided) never appears as the Chief's.
    */
+  /**
+   * Marks one of the Chief's own three tasks done, by the title the product gave it.
+   *
+   * By title because nothing stores their ids: the three are opened from these constants and are hers, in her
+   * objective project, so the title identifies one. A task already closed, or never opened, is left alone.
+   */
+  async function closeChiefTask(tx: Executor, companyId: string, row: OrientationRow, title: string): Promise<void> {
+    const tasks = deps.tasks.current;
+    if (!tasks) return;
+    const open = await tasks.list(companyId, { status: ["todo", "in_progress", "in_review"], assignee: { kind: "agent", id: row.chiefAgentId }, limit: 50 });
+    const hers = open.items.find((task) => task.title === title);
+    if (hers) await tasks.patch(companyId, hers.id, { status: "done" }, { kind: "agent", id: row.chiefAgentId });
+  }
+
   async function pendingProposal(companyId: string, proposalApprovalId: string | null): Promise<Approval | null> {
     if (!proposalApprovalId) return null;
     const open = (await deps.approvals.list(companyId, "pending")).items;
@@ -370,9 +384,19 @@ export function createOrientationService(deps: OrientationServiceDeps) {
     async onProposal(companyId: string, approvalId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         if (!(await findApproval(tx, companyId, approvalId))) throw new NotFoundError("Approval not found", { companyId, approvalId });
-        return transition(tx, companyId, ["team_pending", "team"], "team", { proposalApprovalId: approvalId }, (stage) =>
+        const row = await transition(tx, companyId, ["team_pending", "team"], "team", { proposalApprovalId: approvalId }, (stage) =>
           BEFORE_AGREEMENT.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
         );
+        /*
+         * The task that asked for this is done, because this is the thing it asked for.
+         *
+         * "Propose the team" stayed open after the team was proposed and approved. It was still the Chief's
+         * actionable task, so ten minutes later the Boss's inbox had one line under "Needs you": a task telling
+         * him the Chief was waiting on him to reply about proposing a team she had already proposed and he had
+         * already approved.
+         */
+        await closeChiefTask(tx, companyId, row, PROPOSE_TEAM_TASK.title);
+        return row;
       });
     },
 

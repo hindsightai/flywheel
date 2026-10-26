@@ -405,3 +405,21 @@ describe("orientation: forPrompt", () => {
     expect(await orientation().forPrompt(companyId)).toBeNull();
   });
 });
+/**
+ * "Propose the team" stayed open after the team was proposed and approved. It was still the Chief's actionable
+ * task, so ten minutes later the Boss's inbox had one line under "Needs you": a task saying the Chief was waiting
+ * on him to reply about proposing a team she had proposed and he had approved.
+ */
+describe("the Chief's own propose-team task", () => {
+  it("is done once she has proposed the team", async () => {
+    await toTeamPending();
+    const open = await ctx.services.tasks.list(companyId, { status: ["todo", "in_progress"], limit: 50 });
+    const asked = open.items.find((task) => task.title === "Propose the team");
+    expect(asked).toBeDefined();
+
+    const approval = await anOrgProposal();
+    await orientation().onProposal(companyId, approval.id);
+    expect((await ctx.services.tasks.get(companyId, asked!.id)).status).toBe("done");
+  });
+});
+

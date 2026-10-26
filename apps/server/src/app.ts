@@ -365,7 +365,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10a: the Chief of Staff's orientation stage machine (D2); its transitions are the only writes to `chief_orientations`.
   // P10b Task 8: `onAgreed` opens the Chief's propose-team task, and the task service is built below this one —
   // so it arrives through a holder, the way the key-result service takes the orientation.
-  const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
+  const tasksRef: { current: Pick<TaskService, "createWithin" | "list" | "patch"> | null } = { current: null };
   const orientation = createOrientationService({ db: deps.db, goals, approvals, runs, agents, evidence, tasks: tasksRef });
   orientationRef.current = orientation;
   // P10b: the objective tree, which is the board. The only writer of it (D12), and the only place that knows how a
