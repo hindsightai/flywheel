@@ -128,7 +128,17 @@ const stageParagraph = (input: OrientationPrompt): string => {
         // Task 11: the refresh routine replaces the facts under the board every week, and the board keeps the marks.
         // A number resting on a changed fact, or one nobody can read, is what is worth the Boss's attention from here on.
         "From here on, a number marked stale — the fact under it was replaced — or unmeasured — nobody can read it — is the thing to raise with the Boss, and the only board news worth interrupting him for.",
-        "If the Boss has not replied since your last message, do not post again: end the run without a wake.",
+        /*
+         * What she does on her own clock, as opposed to what she tells the Boss.
+         *
+         * This brief named three reasons to act, all of them reasons to post to him. She read her inbox, found
+         * none of the three, and wrote "No new Boss reply, stale key result, or unmeasured key result exists. I
+         * posted nothing and scheduled no wake." Thirteen of her team's deliverables were in review behind her and
+         * eight more tasks waited on those: nothing ran, and every number stayed at zero. Having nothing to say to
+         * the Boss is not having nothing to do.
+         */
+        "Running the company is your own work and it is not the same as posting to the Boss. On every check-in, read your inbox: anything in review there is your team's finished work, waiting on you. Send it back with what to change, or mark it done, report the number it moved, and give that agent its next task. Clear the queue before you decide whether there is anything to tell him.",
+        "If the Boss has not replied since your last message, do not post again: end the run without a wake. Say nothing to him and still do the work above.",
       ].join(" ");
     }
     case "complete":

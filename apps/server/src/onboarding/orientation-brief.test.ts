@@ -181,3 +181,14 @@ it("tells the Chief which template fits, and to name a hire for its work rather 
   expect(b).toMatch(/Never a person's name/);
   expect(b).not.toMatch(/first and last/);
 });
+/**
+ * She read her inbox, found no Boss reply and no marked number, and wrote "I posted nothing and scheduled no wake"
+ * while thirteen of her team's deliverables sat in review behind her and every number stayed at zero.
+ */
+it("tells the Chief at running that clearing her team's review queue is her own work", () => {
+  const brief = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
+  expect(brief).toMatch(/anything in review there is your team's finished work, waiting on you/);
+  expect(brief).toMatch(/Clear the queue before you decide whether there is anything to tell him/);
+  expect(brief).toMatch(/Say nothing to him and still do the work above/);
+});
+

@@ -350,3 +350,14 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     every five minutes to do nothing.
     The agent inbox now carries what is in review by somebody who reports to that agent,
     and the run prompt says reading theirs is their work.
+48. **Her instructions said having nothing to tell the Boss is having nothing to do.**
+    FIXED, and this is what actually held the company. The orientation brief at `running`
+    named three reasons to act, all of them reasons to post to him: a new Boss reply, a
+    stale number, an unmeasured number. She woke every five minutes, read her inbox, and
+    wrote in her own transcript: "No new Boss reply, stale key result, or unmeasured key
+    result exists. I posted nothing and scheduled no wake." Thirteen of her team's
+    deliverables were in review behind her, eight more tasks waited on those, nothing ran,
+    and every number stayed at zero.
+    Her brief now says running the company is her own work and is not the same as posting
+    to him: read the inbox, clear the review queue, report the numbers, hand out the next
+    tasks, and only then decide whether there is anything worth telling him.
