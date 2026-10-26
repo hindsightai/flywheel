@@ -675,3 +675,51 @@ watching for two hours and reporting on as if it were healthy.
     He is right. I fixed the things I tripped over while driving a company and called that the walk.
     I never once opened every screen in order and wrote down what a person cannot do on it. Items
     65 to 68 were all found by him, on a company I had been reporting on as healthy for two hours.
+
+## The walk, done properly (2026-10-26, Ridgeway, every screen in order)
+
+70. **The Dashboard does not say whether the company is winning.** OPEN. This is the at-a-glance
+    view the Boss asked for, many times. It carries: four agent cards, agents enabled, tasks in
+    progress, month spend, pending approvals, run activity, tasks by status, success rate, recent
+    activity, recent tasks. Not one of them is the objective. At that moment five of six numbers
+    were at target and the page could not say so. The one fact the Boss runs the company on is the
+    one fact the dashboard leaves out.
+
+71. **Every chart is a fortnight wide on a company two hours old.** OPEN. "Run activity, last 14
+    days", "Tasks by status, created in the last 14 days", "Success rate, last 14 days". All three
+    draw one bar hard against the right edge and thirteen days of white space. Same root cause as
+    65 and 34: human calendar units for work measured in minutes.
+
+72. **"Tasks in progress 0" while four agents are working on the same screen.** OPEN. The number
+    counts the `in_progress` status only, so work sitting in review reads as nothing happening. The
+    four cards directly above it said "Finished now", "Finished 2m ago", twice more.
+
+73. **The artifact link is invisible and the wrong link is prominent.** OPEN, and this is the exact
+    shape of 66. The artifact title does link to its task with the document open. It is rendered as
+    plain dark text. "View run" beneath it is rendered blue, and that one opens a transcript. So the
+    only thing that looks clickable goes to the wrong place, and the Boss concluded there was no way
+    to reach the artifact. There is; it does not look like one.
+
+74. **An artifact card is nine tenths grey icon.** OPEN. Each card is a large document glyph that
+    conveys nothing, over a title. Every card is identical at a glance. Nothing shows the first line
+    of a text artifact, which is the one thing that would tell them apart.
+
+75. **One artifact per row, one row per task.** OPEN. Grouping by task puts a single card in a
+    full-width section, so twelve artifacts need twelve sections and most of the screen is empty.
+
+76. **The nav says Objectives and the page says GOALS.** OPEN, and it is 68 on one screen. The
+    sidebar item reads "Objectives", the page header reads "GOALS", the button reads "Create goal",
+    the route is `/goals`. The Boss is told two different words for the same thing in one glance.
+
+77. **The objectives page shows no progress, no owner and no date.** OPEN. Six numbers as bare
+    pairs: "6 → 6", "13.68% → 100%", "40 → stay under 40". No bar, no rollup, nothing that says five
+    of six are at target. The Boss has to compare twelve numbers in his head to learn what one line
+    could tell him. The only badges are "leading" and "outcome", which are the two words he does not
+    need (16), and they take more visual weight than the numbers.
+
+78. **A number that moved does not say it moved, or which way.** OPEN. Citations read 29.59% and
+    then 13.68% twenty minutes later, an honest re-measurement against a larger register. Nothing on
+    the board says it changed, by how much, or that the direction was down.
+
+79. **A project's lead is not a link.** OPEN. The projects table names the agent in its own column
+    and the name is plain text, so the one page that maps work to people cannot get to a person.
