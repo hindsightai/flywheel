@@ -1095,3 +1095,24 @@ for this and I had been finding things one at a time instead.
      and the summary read "4 failed, 172 passed".
      The rule for me: never read a test result through a pipe. Redirect to a file and read the summary, or run
      it bare. An exit code that passed through `tail` says nothing about the tests.
+
+105. **Root cause of 65 and 99: the agent door makes a project date compulsory.** OPEN, and it is a line of
+     schema, not a prompt problem. This is the Boss's own first complaint, "dates on projects are not aligned
+     to the reality of agent work, it's scheduling a month out", and it has now produced the same Nov 23 2026
+     on every project of a third company.
+     `packages/shared/src/api/projects.ts`, `AgentProjectCreate`: `startDate: CalendarDate` and
+     `targetDate: CalendarDate`. Neither is nullable and neither has a default, so an agent cannot open a
+     project without naming a day it finishes.
+     The Chief's charter tells it the opposite, in `chief-charter.md`: "A project's dates are not [real outside
+     dates]: the team runs in minutes, so never tell the Boss or an agent how many days or hours something will
+     take." The same file's tool table then says `create_project` takes "a deliverable, a start date and a
+     target date".
+     So the Chief is told a project has no meaningful end date and is then required to supply one. It supplies
+     a month, because a month is what a project looks like to anything trained on human project management.
+     `ProjectCreate`, the Boss's own door, already has both as `.nullable().default(null)`, and the one project
+     on Tidewater created that way shows a target of "—". The two doors disagree.
+     The fix is to make `targetDate` nullable on the agent door and say in the charter to set one only when
+     something outside the company fixes the day, which is the rule already written for key results. It reverses
+     R15, which required the three fields on the agent door deliberately, so it is the Boss's call rather than
+     mine. I did not make it.
+     It also needs a server restart, and Tidewater Foraging is mid-flight on its last number.
