@@ -76,7 +76,8 @@ export function toKeyResult(row: KeyResultRow | KeyResultWithProgress, stale = f
  * prose and the progress reading the goal page opens for. The same `stale` the full read takes, for the same reason:
  * it is the evidence's answer, asked once for a whole tree rather than once per leaf.
  */
-export function toKeyResultSummary(row: KeyResultRow, stale = false): KeyResultSummary {
+export function toKeyResultSummary(row: KeyResultRow | KeyResultWithProgress, stale = false): KeyResultSummary {
+  const latest = "latest" in row ? row.latest : null;
   return {
     id: row.id,
     metric: row.metric,
@@ -88,6 +89,7 @@ export function toKeyResultSummary(row: KeyResultRow, stale = false): KeyResultS
     dueDate: row.dueDate,
     unmeasured: row.measurementKind === "platform" && row.connectionId === null,
     stale,
+    lastMeasuredAt: latest ? latest.recordedAt.toISOString() : null,
   };
 }
 
@@ -132,13 +134,22 @@ export async function listKeyResults(db: Executor, companyId: string, goalId: st
  * node, ordered by goal and then position so the caller can group them in a single pass. No progress join: a tree
  * node shows the numbers and the marks, and `current` is already the newest reading.
  */
-export async function listKeyResultsForGoals(db: Executor, companyId: string, goalIds: readonly string[]): Promise<KeyResultRow[]> {
+/**
+ * The tree's key results, each with the newest reading of it beside it.
+ *
+ * The reading is here for one word on the row: whether anybody has ever read this number. A number at zero said
+ * nothing about whether the work was undone or merely unreported, and the two look the same on a board.
+ */
+export async function listKeyResultsForGoals(db: Executor, companyId: string, goalIds: readonly string[]): Promise<KeyResultWithProgress[]> {
   if (goalIds.length === 0) return [];
-  return db
-    .select()
+  const latest = latestProgressPerKeyResult(db, companyId);
+  const rows = await db
+    .select({ keyResult: keyResults, latest: { value: latest.value, source: latest.source, recordedAt: latest.recordedAt } })
     .from(keyResults)
+    .leftJoin(latest, eq(latest.keyResultId, keyResults.id))
     .where(and(eq(keyResults.companyId, companyId), inArray(keyResults.goalId, [...goalIds])))
     .orderBy(asc(keyResults.goalId), asc(keyResults.position), asc(keyResults.createdAt));
+  return rows.map(withProgress);
 }
 
 /**

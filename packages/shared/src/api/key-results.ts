@@ -147,6 +147,14 @@ export const KeyResultSummary = z
     dueDate: CalendarDate,
     unmeasured: z.boolean(),
     stale: z.boolean(),
+    /**
+     * When somebody last read this number, or null when nobody ever has.
+     *
+     * A number at zero said nothing about whether the work was undone or merely unreported, and the two look
+     * the same on a board. One company read 4 of 7 for hours when it was 6 of 7: two numbers were already
+     * earned and nobody had typed them in. The Boss had to ask his Chief to find that out.
+     */
+    lastMeasuredAt: z.iso.datetime().nullable(),
   })
   .meta({ id: "KeyResultSummary" });
 export type KeyResultSummary = z.infer<typeof KeyResultSummary>;

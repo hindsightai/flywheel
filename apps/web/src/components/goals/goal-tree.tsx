@@ -50,6 +50,18 @@ function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
           <Badge variant="outline" data-kind={kr.kind} title={t(`kindMeans.${kr.kind}`)}>
             {t(`kind.${kr.kind}`)}
           </Badge>
+          {/*
+           * A zero nobody has read is not a result.
+           *
+           * One company's board read 4 of 7 for hours when it was 6 of 7: two numbers were already earned and
+           * nobody had typed them in. Nothing on the row said which zeros were work and which were silence, so
+           * the Boss had to ask his Chief one by one.
+           */}
+          {kr.lastMeasuredAt === null ? (
+            <Badge variant="outline" data-testid="tree-never-measured" title={t("neverMeasuredMeans")}>
+              {t("neverMeasured")}
+            </Badge>
+          ) : null}
           {kr.stale ? (
             <Badge variant="warning" data-testid="tree-stale" title={t("staleMeans")}>
               {t("stale")}

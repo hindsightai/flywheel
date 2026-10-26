@@ -48,3 +48,27 @@ describe("GoalTree", () => {
     expect(keyResultSummary(first)).toMatchObject({ id: first.id, metric: first.metric, kind: "gate", current: 0, target: 500, unmeasured: false, stale: false });
   });
 });
+
+/**
+ * A zero nobody has read is not a result.
+ *
+ * One company's board read 4 of 7 for hours when it was really 6 of 7: two numbers were already earned and
+ * nobody had typed them in. Nothing on the row told the Boss which zeros were work and which were silence.
+ */
+it("marks a number nobody has ever read, and leaves a measured one alone", () => {
+  // The same tree, with the first number never read and the second read this morning.
+  const marked = roots().map((root) => ({
+    ...root,
+    children: root.children.map((child) => ({
+      ...child,
+      keyResults: child.keyResults.map((kr, i) => ({ ...kr, lastMeasuredAt: i === 0 ? null : "2026-10-26T12:00:00.000Z" })),
+      children: child.children.map((leaf) => ({ ...leaf, keyResults: leaf.keyResults.map((kr) => ({ ...kr, lastMeasuredAt: null })) })),
+    })),
+  }));
+  render(<GoalTree roots={marked} slug="acme" />);
+  const leaf = screen.getByRole("link", { name: "Earn a place in the Partner Programme" }).closest("li") as HTMLLIElement;
+  const rows = within(leaf).getAllByTestId("tree-key-result");
+  expect(within(rows[0]!).getByTestId("tree-never-measured")).toHaveTextContent("Not measured");
+  // The second has a reading, so it carries no mark: its number is a result, whatever it says.
+  expect(within(rows[1]!).queryByTestId("tree-never-measured")).toBeNull();
+});

@@ -1119,6 +1119,8 @@
       "draft": "Draft",
       "progress": "{current} → {target}",
       "progressAtMost": "{current} → stay under {target}",
+      "neverMeasured": "Not measured",
+      "neverMeasuredMeans": "Nobody has reported a reading of this number, so the zero is not a result",
       "due": "by {date}",
       "unowned": "unowned",
       "kind": {

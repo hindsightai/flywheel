@@ -520,15 +520,17 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     "at" is now optional, the zone in parentheses decides what the clock time means, and a zone
     this runtime does not know falls back to UTC rather than throwing on every later stall.
 
-57. **A number at zero does not say whether the work is undone or just unreported.** OPEN.
+57. **A number at zero does not say whether the work is undone or just unreported.** FIXED.
     Fernwood showed three numbers at 0: federal source coverage 0 of 24, Letter sheets 0 of 8,
     validated guide 0 of 1. They looked identical on the board. I asked the Chief which were
     unmeasured, and two of the three were already achieved and simply never reported: she
     measured and posted 24 of 24 and 8 per copy within one minute of being asked.
     So the company read 4 of 7 for hours when it was really 6 of 7. The board cannot tell a
     number nobody earned from a number nobody typed in, and only the second is one question away.
-    A key result should carry when it was last measured. A number never measured, or not measured
-    since the work that should have moved it closed, is not the same as a number at zero.
+    A key result now carries when it was last read, and the board marks a number nobody has ever read
+    "Not measured". A zero with that mark is silence; a zero without it is a result.
+    On the next company the board read four of six as not measured, which is the sentence I had to ask
+    the Chief for, on screen without asking.
 
 58. **A key result now says which way is good (30).** FIXED.
     Agents wrote caps as targets because a target was all the product offered. Fernwood's tree carried
