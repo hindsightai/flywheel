@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { companyOnboarding, newId, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_TITLES, BudgetPolicyUpsert, MANAGER_MONTHLY_BUDGET_CENTS, type Actor, type AgentHarness, type AgentHire, type AgentRole, type HeartbeatPolicy, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
+import { AGENT_ROLE_TITLES, BudgetPolicyUpsert, MANAGER_MONTHLY_BUDGET_CENTS, harnessConfigForRole, type Actor, type AgentHarness, type AgentHire, type AgentRole, type HeartbeatPolicy, type OnboardingRequest, type OnboardingResult } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import { NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -141,8 +141,19 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
           fields: [{ path: "harness.kind", message: `No adapter on this instance can run "${input.harness.kind}"` }],
         });
       }
-      // Omitted: the hire takes the registry's recommendation, exactly as a hire made by hand does.
-      const harness: AgentHarness | undefined = input.harness ? { kind: input.harness.kind, config: input.harness.model ? { model: input.harness.model } : {} } : undefined;
+      /*
+       * Omitted: the hire takes the registry's recommendation, exactly as a hire made by hand does.
+       *
+       * Named: the config still goes through the role, because this harness also *replaces* the one the Chief was
+       * hired with. The wizard asks for a kind and a model and nothing else, so the config it builds holds two keys
+       * at most. Written over her harness as it stands, it dropped `webAccess: true` — the one capability her role
+       * says she starts with. Observed on Harbourline Safety: the Chief could not open an RNLI page, raised an
+       * access request for it, and the whole company stopped for five hours on a switch that should have been on.
+       * Three of the four Chiefs on this instance had the same empty config.
+       */
+      const chosen: AgentHarness | undefined = input.harness ? { kind: input.harness.kind, config: input.harness.model ? { model: input.harness.model } : {} } : undefined;
+      const supported = chosen ? (deps.registry.get(chosen.kind)?.getConfigSchema() ?? []).map((field) => field.key) : [];
+      const harness: AgentHarness | undefined = chosen ? { ...chosen, config: harnessConfigForRole("chief_of_staff", chosen.config, supported) } : undefined;
       const actor: Actor = { kind: "user", id: operatorId };
 
       const outcome = await db.transaction(async (tx) => {

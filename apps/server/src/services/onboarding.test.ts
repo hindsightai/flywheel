@@ -87,6 +87,17 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(body.chief.harness).toMatchObject({ kind: "fake", config: { model: "fast" } });
   });
 
+  /**
+   * The harness the wizard picks replaces the one the Chief was hired with, so it has to carry her role's
+   * capabilities over. It did not. On Harbourline Safety the Chief could not open an RNLI page, raised an access
+   * request for web reading, and the company stopped for five hours on a switch her role says starts on. Three of
+   * the four Chiefs on that instance held the same empty config.
+   */
+  it("keeps the Chief's web reading on when Finish writes the harness the Boss picked", async () => {
+    const body = await (await onboard({ harness: { kind: "claude_local", model: "opus" } })).json();
+    expect(body.chief.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", webAccess: true } });
+  });
+
   it("repeats idempotently: every Finish is 200 with the same ids, no key, and nothing new", async () => {
     const first = await (await onboard()).json();
     const res = await onboard();

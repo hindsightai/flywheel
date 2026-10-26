@@ -447,3 +447,11 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     assignee and the assignee was a person. Four tasks stayed blocked and nothing ran.
     A person's comment on a task with no agent assignee now wakes the agent that wrote the
     task. That agent is the one waiting for the answer.
+53. **The wizard's harness pick erased the Chief's web reading.** FIXED. The Chief is hired
+    when the company is created, and `harnessConfigForRole` fills `webAccess: true` for her
+    role. The wizard's Finish then writes the harness the Boss picked over the top, and the
+    config it builds holds a kind and a model and nothing else. The switch went back to off.
+    Harbourline Safety stopped for five hours on it: the Chief could not open an RNLI page,
+    raised an access request for web reading, and all nine of her numbers stayed unmeasured.
+    Three of the four Chiefs on this instance held the same empty config. Finish now runs
+    the chosen config through the role before it saves it.
