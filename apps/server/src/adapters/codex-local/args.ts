@@ -6,6 +6,14 @@ export interface CodexConfig {
   command?: string;
   model?: string;
   sandbox?: "read-only" | "workspace-write" | "danger-full-access";
+  /**
+   * Whether the shell may reach the network: downloads, checksums of what it downloaded, package installs.
+   *
+   * `workspace-write` gives a shell with no outbound DNS, so every fetch dies on "Could not resolve host". Two
+   * companies stopped on it. The only sandbox that already allowed the network was `danger-full-access`, which
+   * also drops every write protection, so reaching one file meant handing over the machine.
+   */
+  networkAccess?: boolean;
   bypassApprovalsAndSandbox?: boolean;
   reasoningEffort?: "low" | "medium" | "high";
   cwd?: string;
@@ -36,7 +44,13 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
   const { config } = input;
   const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-C", input.cwd, "-c", 'approval_policy="never"'];
   if (config.bypassApprovalsAndSandbox) args.push("--dangerously-bypass-approvals-and-sandbox");
-  else args.push("-s", config.sandbox ?? "workspace-write");
+  else {
+    const sandbox = config.sandbox ?? "workspace-write";
+    args.push("-s", sandbox);
+    // Verified against codex-cli 0.145.0: without this, `curl https://example.com` answers "Could not resolve
+    // host"; with it, 200. It only means anything inside `workspace-write`, which is the sandbox it names.
+    if (config.networkAccess && sandbox === "workspace-write") args.push("-c", "sandbox_workspace_write.network_access=true");
+  }
   if (config.model) args.push("-m", config.model);
   if (config.reasoningEffort) args.push("-c", `model_reasoning_effort="${config.reasoningEffort}"`);
   args.push(...codexMcpOverrides(input.mcp));

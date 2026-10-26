@@ -132,6 +132,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       return [
         { key: "model", label: "Model", type: "text", hint: "Empty uses the CLI's default." },
         { key: "sandbox", label: "Sandbox", type: "select", options: ["read-only", "workspace-write", "danger-full-access"].map((v) => ({ label: v, value: v })), default: "workspace-write" },
+        { key: "networkAccess", label: "Let this agent's shell reach the network", type: "toggle", default: false, hint: "Downloads and anything else that needs a host. Off by default: a shell that can reach the network is a way out for anything the agent has read." },
         { key: "bypassApprovalsAndSandbox", label: "Bypass approvals and the sandbox", type: "toggle", default: false, hint: "Only inside an environment that is sandboxed some other way." },
         { key: "reasoningEffort", label: "Reasoning effort", type: "select", options: ["low", "medium", "high"].map((v) => ({ label: v, value: v })) },
         { key: "cwd", label: "Working directory", type: "text", hint: "Where the agent runs; its files live here." },

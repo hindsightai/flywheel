@@ -237,6 +237,13 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         "Work that needs a command belongs to somebody whose harness has one: hand it over with `reassign_task`, or write the exact commands into a document and `create_task` for whoever will run them.",
         "Do not block a task to ask for a shell. Say what you established without one, and name who should run the rest.",
       );
+    } else if (input.abilities && !input.abilities.fetchesFiles) {
+      lines.push(
+        "",
+        "Your shell cannot reach the network on this run: every download answers \"Could not resolve host\".",
+        "You can still read a page with your own web tools, and you can hash, build and check a file that is already here.",
+        "If the work needs a file fetched, write down the exact URL and the command, and ask the Boss to turn on network access for you rather than trying another way around it.",
+      );
     }
   } else {
     lines.push(

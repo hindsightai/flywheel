@@ -69,3 +69,28 @@ describe("buildCodexArgs", () => {
     expect(args).not.toContain("--dangerously-bypass-hook-trust");
   });
 });
+
+/**
+ * A shell that cannot reach a host.
+ *
+ * `workspace-write` gives a shell with no outbound DNS, so every download dies on "Could not resolve host".
+ * Two companies stopped on it: one agent had web tools and no shell, the next had a shell and no network.
+ * Verified against codex-cli 0.145.0: plain `workspace-write` answers "Could not resolve host" for
+ * `curl https://example.com`, and the same run with this override answers 200.
+ */
+describe("network access", () => {
+  const hasNetwork = (config: Record<string, unknown>) => buildCodexArgs({ config, mcp, cwd: "/w", session: null, forceFreshSession: true }).includes("sandbox_workspace_write.network_access=true");
+
+  it("is off until the operator turns it on", () => {
+    expect(hasNetwork({})).toBe(false);
+    expect(hasNetwork({ networkAccess: true })).toBe(true);
+  });
+
+  it("is not written for a sandbox the key does not govern", () => {
+    // The key names workspace_write. On the other two it would say nothing, so it is left off rather than
+    // suggesting the sandbox was changed.
+    expect(hasNetwork({ networkAccess: true, sandbox: "read-only" })).toBe(false);
+    expect(hasNetwork({ networkAccess: true, sandbox: "danger-full-access" })).toBe(false);
+    expect(hasNetwork({ networkAccess: true, bypassApprovalsAndSandbox: true })).toBe(false);
+  });
+});

@@ -57,7 +57,7 @@ export const Agent = z
      * a download-and-checksum task to an agent on Claude, which can read the web and call its tools and nothing
      * else. It spent a run finding out, then stopped. Two companies hit the same wall the same way.
      */
-    abilities: z.object({ runsCommands: z.boolean(), readsWeb: z.boolean() }),
+    abilities: z.object({ runsCommands: z.boolean(), readsWeb: z.boolean(), fetchesFiles: z.boolean() }),
     /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
     environmentId: z.uuid().nullable(),
     heartbeat: HeartbeatPolicy,

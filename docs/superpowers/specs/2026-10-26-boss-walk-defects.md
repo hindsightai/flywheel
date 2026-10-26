@@ -583,3 +583,19 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     read so it cannot drift from what the run really gets. A run with no shell is told so at the top,
     with what to do instead: hand the task to somebody whose harness has one, or write the exact
     commands down for whoever will run them, and do not block the task to ask the Boss for a shell.
+
+62. **No agent in the product could download a file.** FIXED, and this is the other half of 61.
+    After the Chief moved SMFLOR-6 to an agent that does have a shell, it ran, tried, and stopped
+    again: "The runner needs outbound DNS and HTTPS access to environment.data.gov.uk". A Codex run
+    is given `-s workspace-write`, which is a shell with no network. So the whole product read:
+    Claude has web tools and no shell; Codex has a shell and no network. Between them, nobody could
+    fetch a file and hash it, which is what both companies were trying to do.
+    The only sandbox that already allowed the network was `danger-full-access`, which also drops every
+    write protection. Reaching one public file meant handing over the machine.
+    Checked against codex-cli 0.145.0: under a plain `workspace-write`, `curl https://example.com`
+    answers "Could not resolve host"; the same run with
+    `-c sandbox_workspace_write.network_access=true` answers 200.
+    That is now a per-agent switch beside the sandbox, off by default and worded like the Claude web
+    switch, because a shell that can reach the network is a way out for anything the agent has read.
+    `abilities` gained `fetchesFiles`, so the Chief can see who can actually fetch before she assigns,
+    and a run with a shell but no network is told to name the URL and ask rather than find a way round.

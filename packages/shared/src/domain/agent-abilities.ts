@@ -13,6 +13,14 @@ export interface AgentAbilities {
   runsCommands: boolean;
   /** Can search the web and open a page. */
   readsWeb: boolean;
+  /**
+   * Can reach a host from the shell: download a file, then hash what it downloaded.
+   *
+   * Separate from `readsWeb`, because the two are not the same thing and the gap is what stopped two companies.
+   * An agent could read a page, name the file it needed, and have no way to fetch it; another had a shell that
+   * could hash a file it had no way to obtain.
+   */
+  fetchesFiles: boolean;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
@@ -23,25 +31,31 @@ const asRecord = (value: unknown): Record<string, unknown> => (typeof value === 
  * An agent with no harness has none of these: nothing can run for it at all.
  */
 export function agentAbilities(harness: AgentHarness | null): AgentAbilities {
-  if (!harness) return { runsCommands: false, readsWeb: false };
+  if (!harness) return { runsCommands: false, readsWeb: false, fetchesFiles: false };
   const config = asRecord(harness.config);
   if (harness.kind === "claude_local") {
     // The run is given `mcp__hindsight_os` and, when the switch is on, `WebSearch` and `WebFetch`. There is no
     // Bash in that list, so there is no shell, whatever the permission mode says.
-    return { runsCommands: false, readsWeb: config.webAccess === true };
+    // `WebFetch` reads a page into the model; it does not put a file on disk for a checksum or a build.
+    return { runsCommands: false, readsWeb: config.webAccess === true, fetchesFiles: false };
   }
   if (harness.kind === "codex_local") {
     // `read-only` is the one sandbox that cannot write or run; the default is `workspace-write`.
     const sandbox = typeof config.sandbox === "string" ? config.sandbox : "workspace-write";
-    return { runsCommands: config.bypassApprovalsAndSandbox === true || sandbox !== "read-only", readsWeb: true };
+    const bypassed = config.bypassApprovalsAndSandbox === true;
+    // `workspace-write` has no outbound DNS of its own: every fetch answers "Could not resolve host" unless the
+    // operator turns the switch on. `danger-full-access` and a bypassed sandbox already have it.
+    const networked = bypassed || sandbox === "danger-full-access" || (sandbox === "workspace-write" && config.networkAccess === true);
+    return { runsCommands: bypassed || sandbox !== "read-only", readsWeb: true, fetchesFiles: networked && (bypassed || sandbox !== "read-only") };
   }
   // An HTTP agent or a harness this build does not know: say nothing rather than promise something.
-  return { runsCommands: false, readsWeb: false };
+  return { runsCommands: false, readsWeb: false, fetchesFiles: false };
 }
 
 /** One short sentence for a prompt or a page: what this agent can do. */
 export function describeAbilities(abilities: AgentAbilities): string {
-  const can = [abilities.runsCommands ? "run commands" : null, abilities.readsWeb ? "read the web" : null].filter(Boolean);
+  const can = [abilities.runsCommands ? "run commands" : null, abilities.readsWeb ? "read the web" : null, abilities.fetchesFiles ? "download files" : null].filter(Boolean);
   if (can.length === 0) return "Cannot run commands and cannot read the web.";
-  return `Can ${can.join(" and ")}.${abilities.runsCommands ? "" : " Cannot run commands: no shell, so no downloads, checksums or builds."}`;
+  const cannot = [abilities.runsCommands ? null : "run commands: no shell", abilities.fetchesFiles ? null : "download a file"].filter(Boolean);
+  return `Can ${can.join(", ")}.${cannot.length ? ` Cannot ${cannot.join(" or ")}.` : ""}`;
 }
