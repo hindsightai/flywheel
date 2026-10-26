@@ -92,6 +92,21 @@ describe("ObjectiveScoreboard", () => {
   });
 
   /**
+   * A ceiling nobody has read is not at target.
+   *
+   * `current` starts at zero and zero is under every ceiling, so a live board opened on "1 of 9 numbers at
+   * target" four minutes old, the one at target being "pages per battlecard, 0, under 1", green, with no
+   * battlecard in existence, on a row that also read "Not measured".
+   */
+  it("does not count an unmeasured ceiling as at target", async () => {
+    render([
+      { ...keyResultSummary(measuredKeyResult({ id: ids.keyResult1, metric: "Pages per battlecard", direction: "at_most", current: 0, target: 1 })), lastMeasuredAt: null },
+      { ...keyResultSummary(measuredKeyResult({ id: ids.keyResult2, metric: "Cards delivered", current: 0, target: 7 })), lastMeasuredAt: null },
+    ]);
+    expect(await screen.findByTestId("scoreboard-headline")).toHaveTextContent("0 of 2 numbers at target");
+  });
+
+  /**
    * Which way a number last moved.
    *
    * A number falling looks exactly like a regression and often is not. One company reported assets with

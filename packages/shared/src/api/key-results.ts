@@ -52,8 +52,30 @@ export function keyResultPercent(input: { current: number; target: number; direc
   return Math.max(0, Math.min(100, Math.round(ratio * 100)));
 }
 
-/** Whether the number is where it should be. A ceiling is met while it is at or under the target. */
-export function keyResultMet(input: { current: number; target: number; direction: KeyResultDirection }): boolean {
+/**
+ * Whether anybody has taken a reading. A number nobody has read is not a number, which is the rule the
+ * "never measured" mark on the board already states.
+ *
+ * Read from whichever provenance the caller carries: a summary's `lastMeasuredAt`, a full key result's
+ * `latestProgress`. A caller that carries neither is saying nothing about provenance and is taken at its word.
+ */
+export function keyResultMeasured(input: { lastMeasuredAt?: string | null | undefined; latestProgress?: { at: string } | null | undefined }): boolean {
+  if (input.lastMeasuredAt !== undefined) return input.lastMeasuredAt !== null;
+  if (input.latestProgress !== undefined) return input.latestProgress !== null;
+  return true;
+}
+
+/**
+ * Whether the number is where it should be. A ceiling is met while it is at or under the target, and only
+ * once somebody has read it.
+ *
+ * `current` starts at zero, and zero is under every ceiling, so an `at_most` key result was met the moment it
+ * was written and stayed met until the work began to fail it. One company's board opened on "1 of 9 numbers at
+ * target" four minutes after it was created: the one at target was "pages per battlecard, 0, under 1", drawn
+ * green, with no battlecard in existence, on a row that also read "Not measured".
+ */
+export function keyResultMet(input: { current: number; target: number; direction: KeyResultDirection; lastMeasuredAt?: string | null | undefined; latestProgress?: { at: string } | null | undefined }): boolean {
+  if (!keyResultMeasured(input)) return false;
   if (input.direction === "at_most") return input.current <= input.target;
   if (input.direction === "exactly") return input.current === input.target;
   return input.current >= input.target;

@@ -1,4 +1,4 @@
-import { KeyResultCreate, keyResultMet, KeyResultPatch, keyResultPercent, KeyResultProgressCreate, KeyResultSummary } from "./key-results";
+import { KeyResultCreate, keyResultMeasured, keyResultMet, KeyResultPatch, keyResultPercent, KeyResultProgressCreate, KeyResultSummary } from "./key-results";
 
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
@@ -150,5 +150,38 @@ describe("which way a number is meant to go", () => {
       basis: { kind: "boss", note: "You said thirty two" },
     });
     expect(parsed.direction).toBe("at_least");
+  });
+});
+
+/**
+ * A ceiling nobody has read is not met.
+ *
+ * `current` starts at zero and zero is under every ceiling, so one company's board opened on "1 of 9 numbers
+ * at target" four minutes old, the one at target being "pages per battlecard, 0, under 1" with no battlecard
+ * in existence, on a row that also read "Not measured".
+ */
+describe("keyResultMet, against a reading", () => {
+  const ceiling = { current: 0, target: 1, direction: "at_most" as const };
+
+  it("is not met while nobody has read it, whichever provenance the caller carries", () => {
+    expect(keyResultMet({ ...ceiling, lastMeasuredAt: null })).toBe(false);
+    expect(keyResultMet({ ...ceiling, latestProgress: null })).toBe(false);
+  });
+
+  it("is met once there is a reading", () => {
+    expect(keyResultMet({ ...ceiling, lastMeasuredAt: "2026-10-26T00:00:00.000Z" })).toBe(true);
+    expect(keyResultMet({ ...ceiling, latestProgress: { at: "2026-10-26T00:00:00.000Z" } })).toBe(true);
+  });
+
+  it("holds the same way for a target and an exact number", () => {
+    expect(keyResultMet({ current: 40, target: 40, direction: "at_least", lastMeasuredAt: null })).toBe(false);
+    expect(keyResultMet({ current: 40, target: 40, direction: "at_least", lastMeasuredAt: "2026-10-26T00:00:00.000Z" })).toBe(true);
+    expect(keyResultMet({ current: 7, target: 7, direction: "exactly", lastMeasuredAt: null })).toBe(false);
+  });
+
+  /** A caller that says nothing about provenance is taken at its word, so the arithmetic callers still work. */
+  it("answers the arithmetic alone when no provenance is given", () => {
+    expect(keyResultMet(ceiling)).toBe(true);
+    expect(keyResultMeasured({})).toBe(true);
   });
 });
