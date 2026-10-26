@@ -39,6 +39,7 @@ import * as repo from "../repos/agents";
 import { findCompanyById, lockCompany as lockCompanyRow, type CompanyRow } from "../repos/companies";
 import { findEnvironment } from "../repos/environments";
 import { findProject } from "../repos/projects";
+import { listCheckoutsForAgents } from "../repos/checkouts";
 import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
@@ -159,10 +160,10 @@ export function createAgentService(deps: AgentServiceDeps) {
     return harness;
   }
 
-  /** The API shape with the live run count filled in. */
-  async function present(executor: Executor, row: repo.AgentRow): Promise<Agent> {
+  /** The API shape with the live run count filled in, and what the agent is holding when a caller knows it. */
+  async function present(executor: Executor, row: repo.AgentRow, working: Agent["working"] = null): Promise<Agent> {
     const agent = repo.toAgent(row);
-    return { ...agent, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.id) } };
+    return { ...agent, working, runtime: { ...agent.runtime, runningRuns: await countRunningForAgent(executor, row.id) } };
   }
 
   /**
@@ -418,7 +419,11 @@ export function createAgentService(deps: AgentServiceDeps) {
 
     async list(companyId: string): Promise<Agent[]> {
       await requireCompany(companyId);
-      return Promise.all((await repo.listAgents(db, companyId)).map((row) => present(db, row)));
+      const rows = await repo.listAgents(db, companyId);
+      // One query for the whole list: the checkout table is keyed by task, so a per-row read would be one each.
+      const held = await listCheckoutsForAgents(db, companyId, rows.map((row) => row.id));
+      const byAgent = new Map(held.map((row) => [row.agentId, { taskId: row.taskId, identifier: row.identifier, title: row.title }]));
+      return Promise.all(rows.map((row) => present(db, row, byAgent.get(row.id) ?? null)));
     },
 
     /** Roadmap P0: the role fills whatever the request leaves out. The 201 carries the standing key's plaintext, this once. */

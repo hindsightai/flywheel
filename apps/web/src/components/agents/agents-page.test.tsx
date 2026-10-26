@@ -235,4 +235,22 @@ describe("what an agent row says about itself", () => {
     const other = (await screen.findByText("Builder")).closest("a") as HTMLElement;
     expect(within(other).queryByTestId("agent-no-shell")).toBeNull();
   });
+
+  /**
+   * Who is on what.
+   *
+   * The row carried name, role, harness and idle time. It could not say what anybody was working on, which is
+   * the question a list of the team exists to answer, so the Boss opened tasks one at a time to find out.
+   */
+  it("says what an agent is holding, and who they are when they are holding nothing", async () => {
+    const busy = rowFor({ name: "Builder", working: { taskId: ids.task1, identifier: "ACME-4", title: "Build the map template" } });
+    const idle = rowFor({ name: "Reader" });
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [busy, idle] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const busyRow = (await screen.findByText("Builder")).closest("a") as HTMLElement;
+    expect(within(busyRow).getByTestId("agent-working")).toHaveTextContent("ACME-4 Build the map template");
+    const idleRow = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(within(idleRow).queryByTestId("agent-working")).toBeNull();
+    expect(idleRow).toHaveTextContent("Researcher");
+  });
 });

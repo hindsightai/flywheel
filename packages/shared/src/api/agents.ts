@@ -58,6 +58,13 @@ export const Agent = z
      * else. It spent a run finding out, then stopped. Two companies hit the same wall the same way.
      */
     abilities: z.object({ runsCommands: z.boolean(), readsWeb: z.boolean(), fetchesFiles: z.boolean() }),
+    /**
+     * The task this agent is holding right now, or null when it is holding none.
+     *
+     * The people page listed name, role, harness and idle time. It could not say who was on what, which is the
+     * one question a list of the team exists to answer, so the Boss had to open tasks one at a time to find out.
+     */
+    working: z.object({ taskId: Id, identifier: z.string(), title: z.string() }).nullable(),
     /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
     environmentId: z.uuid().nullable(),
     heartbeat: HeartbeatPolicy,

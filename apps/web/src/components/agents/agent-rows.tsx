@@ -43,11 +43,24 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
               <Identity id={agent.id} name={agent.name} size="md" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[13px] font-medium text-foreground">{agent.name}</span>
-                <span className="truncate text-[12px] text-muted-foreground">
-                  {/* Six of eight rows read "Researcher · Researcher" or "Route Guide Lead · Route Guide Lead". */}
-                  {tr(`${agent.role}.label`) === agent.title ? agent.title : `${tr(`${agent.role}.label`)} · ${agent.title}`}
-                  {manager ? ` · ${t("rows.reportsTo", { name: manager.name })}` : ""}
-                </span>
+                {/*
+                 * What this agent is holding, when it is holding something.
+                 *
+                 * The row said name, role, harness and idle time, and could not answer "who is on what", which
+                 * is the question a list of the team exists to answer. When nobody is holding anything the row
+                 * falls back to who they are, which is the next most useful thing.
+                 */}
+                {agent.working ? (
+                  <span className="truncate text-[12px] text-muted-foreground" data-testid="agent-working">
+                    <span className="font-mono">{agent.working.identifier}</span> {agent.working.title}
+                  </span>
+                ) : (
+                  <span className="truncate text-[12px] text-muted-foreground">
+                    {/* Six of eight rows read "Researcher · Researcher" or "Route Guide Lead · Route Guide Lead". */}
+                    {tr(`${agent.role}.label`) === agent.title ? agent.title : `${tr(`${agent.role}.label`)} · ${agent.title}`}
+                    {manager ? ` · ${t("rows.reportsTo", { name: manager.name })}` : ""}
+                  </span>
+                )}
               </span>
               <span className="hidden w-[220px] shrink-0 truncate font-mono text-[11px] text-muted-foreground md:block">{line ?? t("rows.noHarness")}</span>
               <span className="hidden w-14 shrink-0 text-right text-[11px] text-muted-foreground sm:block">{agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} /> : "—"}</span>

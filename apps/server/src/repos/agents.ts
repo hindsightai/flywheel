@@ -50,6 +50,8 @@ export function toAgent(row: AgentRow): Agent {
     hiredForProjectId: row.hiredForProjectId,
     harness: row.harness ?? null,
     abilities: agentAbilities(row.harness ?? null),
+    // Filled by the service, which reads every checkout in one query rather than one per row.
+    working: null,
     environmentId: row.environmentId,
     heartbeat,
     runtime: {

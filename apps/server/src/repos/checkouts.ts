@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { taskCheckouts, type Executor } from "@hindsight-os/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { taskCheckouts, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskCheckout } from "@hindsight-os/shared";
 
 export type CheckoutRow = typeof taskCheckouts.$inferSelect;
@@ -29,4 +29,20 @@ export async function listCheckoutsForRun(db: Executor, runId: string): Promise<
 export async function updateCheckoutRun(tx: Executor, taskId: string, runId: string): Promise<CheckoutRow | null> {
   const [row] = await tx.update(taskCheckouts).set({ runId }).where(eq(taskCheckouts.taskId, taskId)).returning();
   return row ?? null;
+}
+
+/**
+ * What each of these agents is holding right now, by agent.
+ *
+ * The people page listed name, role, harness and idle time, and could not answer "who is on what", which is
+ * the question it exists to answer. The checkout table is keyed by task, so reading it per agent needed its
+ * own query rather than one per row.
+ */
+export async function listCheckoutsForAgents(db: Executor, companyId: string, agentIds: readonly string[]): Promise<{ agentId: string; taskId: string; identifier: string; title: string }[]> {
+  if (agentIds.length === 0) return [];
+  return db
+    .select({ agentId: taskCheckouts.agentId, taskId: taskCheckouts.taskId, identifier: tasks.identifier, title: tasks.title })
+    .from(taskCheckouts)
+    .innerJoin(tasks, eq(tasks.id, taskCheckouts.taskId))
+    .where(and(eq(taskCheckouts.companyId, companyId), inArray(taskCheckouts.agentId, [...agentIds])));
 }

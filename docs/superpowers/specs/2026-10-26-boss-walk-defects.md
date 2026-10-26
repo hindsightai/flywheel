@@ -738,7 +738,7 @@ watching for two hours and reporting on as if it were healthy.
     Staff", "Route Guide Lead · Route Guide Lead", "Researcher · Researcher". Six of eight rows
     repeat themselves.
 
-83. **The people page does not say what anybody is working on.** OPEN. Name, role, harness, idle
+83. **The people page does not say what anybody is working on.** FIXED. Name, role, harness, idle
     time, status. No task. The one page that lists the team cannot answer "who is on what", which is
     the question it exists to answer.
 
@@ -845,3 +845,10 @@ watching for two hours and reporting on as if it were healthy.
     drift. `draft_okr_tree` and `amend_key_result` take it, and the OKR skill says when: a count of
     things that must exist is usually this one, because a seventh stage map is a mistake somebody has
     to find, not a bonus.
+
+    83 FIXED, which closes the organisation half of what the Boss asked for. An agent carries what it is
+    holding right now, read from the checkout table in one query for the whole list rather than one per
+    row. The row shows the identifier and the title of that task; an agent holding nothing falls back to
+    who it is, which is the next most useful thing. Together with 70 and 77 the Boss can now open two
+    pages and see where the company stands and who is on what, which is what he asked for and did not
+    have at any point today.
