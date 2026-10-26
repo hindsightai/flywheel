@@ -965,23 +965,23 @@ watching for two hours and reporting on as if it were healthy.
     Verified as the Boss on the live company: "Assets with verified reuse rights" went from nobody to
     the Rules and Rights Lead from the row, and the tree confirms the write.
 
-95. **Work does not attach to the objective it serves, so every objective page says nobody is working
-    on it.** OPEN. This is the root of "no at-a-glance view of the work and organization", and it is
-    the largest open item after 93.
-    On Tidewater Foraging, with four agents running and the dashboard reading "Work in hand 7":
-    - "Build reliable beginner species content" says "Nobody is working on this objective right now".
-    - "Validate and deliver the printable guide" says the same.
-    - 46 of 76 tasks carry no project. Every one of the seven unfinished tasks carries no project.
-    - TIDEWA-11, urgent and on the critical path, reads "Project: No project, Objective: No objective".
-    The objective page builds "in flight" from objective to project to task. Agents create tasks
-    directly and never attach one, so the chain breaks at the last link and the page tells the Boss
-    his company is idle while it is at its busiest.
-    This is not a rendering fault. The page is reporting what the data says. The data is wrong because
-    nothing makes an agent say which objective a new task serves, and the thirty tasks that do carry a
-    project got it from the project planner, not from an agent.
-    The fix is a design decision and belongs in the next spec, not in a patch: either a new task
-    inherits the project of the task that spawned it, or an agent that owns a key result attaches work
-    to that key result, or both. Until then every objective page lies about its own work.
+95. **An objective page says nobody is working on it while its own task sits blocked.** HALF FIXED.
+    I recorded this first as "work does not attach to the objective it serves" and that was wrong in
+    its mechanism. `listTasksForProjectsAndGoals` reads both `projectId` and `goalId`, so a task that
+    names its objective directly does reach the page. I checked the service after writing the claim,
+    not before. What follows is what the code and the live company actually show.
+    Two true faults sit underneath it.
+    First, `inFlight` filters on `status === "in_progress"` alone. TIDEWA-13, "Build the release
+    candidate guide PDF", carries the objective "Validate and deliver the printable guide" and had
+    been blocked on a dependency for 64 minutes. Its blocker is `dependency`, which is not a
+    needs-you code, so it is absent from `openWithBoss` too. The page therefore knew about the one
+    task that moves "Print-ready field guides delivered" from 0 to 1, and said "Nobody is working on
+    this objective right now". Not in flight, not waiting on the Boss, invisible.
+    Second, 46 of 76 tasks carry neither a project nor an objective. Five of the seven unfinished ones
+    carry neither, TIDEWA-11 among them, which is urgent and on the critical path. Those are invisible
+    to every objective page by construction, and that part of the original note stands.
+    The first fault is a patch: the panel must show work that is stopped and is not waiting on the
+    Boss. The second is a design decision about what makes an agent name the objective it serves.
 
     90 FIXED. The label beside a number was the root objective's title, carried down the whole tree, so every
     row repeated the same seventy-three characters. It now names the sub-objective the number hangs off, and it
@@ -989,3 +989,15 @@ watching for two hours and reporting on as if it were healthy.
     On the live company the column now reads three groups, "Build reliable beginner species content",
     "Make the guide legal and reusable" and "Validate and deliver the printable guide", against seven numbers.
     Both tests fail against the old labelling.
+
+    95, first half FIXED. The panel now carries work that is stopped on something other than the Boss's answer,
+    behind the work that is moving, each row marked with what stopped it.
+    The filter keys off the blocked reason and not the `blocked` status. `blockers.block` never touches
+    `status`: it writes the reason and leaves the status where the agent left it. The release candidate PDF read
+    `blocked` only because an agent had also changed the status by hand, and a task whose agent did not would
+    have been stopped and invisible in exactly the same way. The first version of this fix keyed off the status
+    and the test caught it.
+    On the live company the panel now reads "Build the release candidate guide PDF, Print Production Lead,
+    Waiting" where it read "Nobody is working on this objective right now".
+    The second half stands: 46 of 76 tasks carry neither a project nor an objective, so they reach no objective
+    page at all. That is the design decision.

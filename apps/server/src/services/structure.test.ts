@@ -3,6 +3,7 @@ import { projects as projectRows, tasks as taskRows } from "@hindsight-os/db";
 import { ObjectiveStructure, ProjectCreate, type GoalTreeNode, type KeyResult, type Task } from "@hindsight-os/shared";
 import { aChiefCompanyWithAgreedOkr, createGoal, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { createBlockerService } from "./blockers";
 
 /**
  * P10c R25-R29; spec §7.2. The one read behind the objective page.
@@ -194,8 +195,31 @@ describe("the objective's structure", () => {
     await createTask(ctx, companyId, { title: "Cut video two", projectId: project.id, status: "todo" });
 
     const structure = await structureOf(companyId, objectiveId);
-    expect(structure.inFlight).toEqual([{ taskId: moving.id, identifier: moving.identifier, title: "Lock the 20-video slate", agentName: chief.name, dueDate: "2026-10-30" }]);
+    expect(structure.inFlight).toEqual([{ taskId: moving.id, identifier: moving.identifier, title: "Lock the 20-video slate", agentName: chief.name, dueDate: "2026-10-30", blockedCode: null }]);
     expect(structure.decision).toEqual({ decision: "clarified", note: "You said a channel runners come back to; I read that as subscribers who watch more than one video." });
+  });
+
+  /**
+   * Work stopped on another task is not waiting on the Boss and is not moving either.
+   *
+   * One company's release candidate PDF, the only task that moves "Print-ready field guides delivered" off
+   * zero, sat blocked on a dependency for sixty-four minutes. A `dependency` blocker is not a needs-you code,
+   * so it was absent from his list too, and the page said "Nobody is working on this objective right now".
+   */
+  it("shows work that stopped on another task, and keeps it behind the work that is moving", async () => {
+    const { companyId, objectiveId, everyWeek, chief } = await anAgreedObjective();
+    const project = await aProject(companyId, { key: "PITCH", name: "Pitch the ten brands", goalId: everyWeek.id });
+    const moving = (await createTask(ctx, companyId, { title: "Lock the slate", projectId: project.id, assignee: { kind: "agent", id: chief.id }, status: "in_progress" })) as Task;
+    const stopped = (await createTask(ctx, companyId, { title: "Build the release candidate PDF", projectId: project.id, status: "todo" })) as Task;
+    await createBlockerService({ db: ctx.db }).block(ctx.db, { companyId, taskId: stopped.id, cause: "dependency", params: { blocker: "ACME-9" } });
+
+    const structure = await structureOf(companyId, objectiveId);
+    expect(structure.inFlight.map((item) => [item.identifier, item.blockedCode])).toEqual([
+      [moving.identifier, null],
+      [stopped.identifier, "dependency"],
+    ]);
+    // It stopped on another task, so it is not his to answer.
+    expect(structure.openWithBoss).toEqual([]);
   });
 
   /** A goal this company does not have is not found, rather than an empty page that looks like an objective with no plan. */

@@ -110,6 +110,11 @@ export function ObjectivePanel({
                 </Link>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Who name={item.agentName} fallback={tt("unassigned")} />
+                  {/*
+                    Stopped, and not on his answer. This list held work in progress only, so the one task that
+                    moved a number off zero was invisible here while it sat blocked on another task.
+                  */}
+                  {item.blockedCode ? <Badge variant={KIND_TONE[blockedKind(item.blockedCode)]}>{tk(`kind.${blockedKind(item.blockedCode)}`)}</Badge> : null}
                   {/* A task with no due date says nothing about one: a dash reads as a date that is set to nothing. */}
                   {item.dueDate ? <span className="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">{t("dueOn", { date: formatDate(item.dueDate) })}</span> : null}
                 </div>

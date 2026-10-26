@@ -86,7 +86,14 @@ export const OpenWithBossItem = z
   .meta({ id: "OpenWithBossItem" });
 export type OpenWithBossItem = z.infer<typeof OpenWithBossItem>;
 
-/** Work an agent is doing right now. */
+/**
+ * Work that is not waiting on the Boss: what an agent is doing right now, and what has stopped without him.
+ *
+ * This held `in_progress` alone. One company's release candidate PDF, the only task that moves "Print-ready
+ * field guides delivered" off zero, sat blocked on a dependency for sixty-four minutes. A `dependency` blocker
+ * is not a needs-you code, so it was absent from his list as well, and the objective page said "Nobody is
+ * working on this objective right now" about its own critical path.
+ */
 export const InFlightItem = z
   .object({
     taskId: Id,
@@ -94,6 +101,8 @@ export const InFlightItem = z
     title: z.string().min(1).max(200),
     agentName: z.string().max(200).nullable(),
     dueDate: CalendarDate.nullable(),
+    /** Null while the work moves; the code it stopped on otherwise. */
+    blockedCode: BlockedReasonCode.nullable(),
   })
   .meta({ id: "InFlightItem" });
 export type InFlightItem = z.infer<typeof InFlightItem>;

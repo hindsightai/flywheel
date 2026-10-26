@@ -216,11 +216,42 @@ export function createStructureService(deps: StructureServiceDeps) {
         ),
       ].sort((a, b) => b.sinceDays - a.sinceDays || a.identifier.localeCompare(b.identifier));
 
-      /** What is moving without him. Soonest due first, and a task with no date after the ones that have one. */
+      /**
+       * What is not waiting on him: work moving, then work stopped on something other than his answer.
+       *
+       * This held `in_progress` alone. TIDEWA-13, "Build the release candidate guide PDF", is the one task that
+       * moves "Print-ready field guides delivered" off zero. It carried its objective, it had been blocked on a
+       * dependency for sixty-four minutes, and a `dependency` blocker is not a needs-you code, so it was absent
+       * from `openWithBoss` as well. The page knew about it and said "Nobody is working on this objective right
+       * now".
+       *
+       * Moving first, then stopped, each soonest due first, and a task with no date after the ones that have one.
+       */
+      /*
+       * A blocked reason, not the `blocked` status. `blockers.block` never touches `status`: it writes the
+       * reason and leaves the status where the agent left it. On the live company the release candidate PDF
+       * read `blocked` only because an agent had also changed the status by hand, and a task whose agent did
+       * not would have been stopped and invisible just the same.
+       */
+      const FINISHED: readonly string[] = ["done", "cancelled"];
+      const stoppedWithoutHim = (task: Task) =>
+        task.blockedReason !== null && !isNeedsYou(task.blockedReason) && !FINISHED.includes(task.status) && task.status !== "in_progress";
       const inFlight: InFlightItem[] = tasks
-        .filter((task) => task.status === "in_progress")
-        .map((task) => ({ taskId: task.id, identifier: task.identifier, title: task.title, agentName: nameOf(task.assignee), dueDate: task.dueDate }))
-        .sort((a, b) => (a.dueDate ?? "9999-12-31").localeCompare(b.dueDate ?? "9999-12-31") || a.identifier.localeCompare(b.identifier));
+        .filter((task) => task.status === "in_progress" || stoppedWithoutHim(task))
+        .map((task) => ({
+          taskId: task.id,
+          identifier: task.identifier,
+          title: task.title,
+          agentName: nameOf(task.assignee),
+          dueDate: task.dueDate,
+          blockedCode: stoppedWithoutHim(task) ? (task.blockedReason?.code ?? null) : null,
+        }))
+        .sort(
+          (a, b) =>
+            Number(a.blockedCode !== null) - Number(b.blockedCode !== null) ||
+            (a.dueDate ?? "9999-12-31").localeCompare(b.dueDate ?? "9999-12-31") ||
+            a.identifier.localeCompare(b.identifier),
+        );
 
       const everyProject = [...objectiveProjects, ...structureNodes.flatMap((node) => node.projects)];
       const projectsByStatus = {} as StructureCounts["projectsByStatus"];

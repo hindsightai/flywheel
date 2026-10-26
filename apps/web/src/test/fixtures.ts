@@ -1567,8 +1567,8 @@ export function objectiveStructure(overrides: Partial<ObjectiveStructure> = {}):
       { kind: "project", id: ids.project2, identifier: "PITCH", title: "Your route inventory", agentName: null, blockedCode: null, sinceDays: 0 },
     ],
     inFlight: [
-      { taskId: ids.task2, identifier: "ACME-2", title: "Lock the 20-video slate", agentName: "Casey Morgan", dueDate: "2026-10-30" },
-      { taskId: ids.task3, identifier: "OPS-1", title: "Size the search demand", agentName: "Rafa Linde", dueDate: null },
+      { taskId: ids.task2, identifier: "ACME-2", title: "Lock the 20-video slate", agentName: "Casey Morgan", dueDate: "2026-10-30", blockedCode: null },
+      { taskId: ids.task3, identifier: "OPS-1", title: "Size the search demand", agentName: "Rafa Linde", dueDate: null, blockedCode: null },
     ],
     ...overrides,
   };
