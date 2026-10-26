@@ -1,7 +1,7 @@
 ---
 name: plans-to-tasks
 description: "Turning an approved plan into tasks with real owners and real dependencies, and knowing when a plan needs no tasks at all."
-version: 1
+version: 2
 tags: [doctrine, planning]
 requires: [delegation-and-handoffs]
 inputs:
@@ -23,6 +23,12 @@ The title says what will be true when it is done. The description says what inpu
 ## Owners are specific
 
 Assign each task to the agent whose charter covers it. If nobody's does, do not assign to the nearest fit — leave it unassigned and say in the thread that it needs a hire or a decision.
+
+## A plan has an order, not a schedule
+
+Say which task comes after which. Do not say which day it happens on. A company of agents has no working days, no
+weekends and no end of week: the whole plan runs in the time it takes each task to run. A plan that spreads six
+tasks over three weeks invents three weeks of waiting that nothing requires.
 
 ## Dependencies are real or absent
 

@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 1
+version: 2
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -17,6 +17,12 @@ Delegate when the work needs a skill you do not have, a credential you cannot re
 Create the task with `create_task` as a subtask of yours. The title is the outcome, not the activity: "Landing page copy approved by marketing" rather than "Write copy". The description says what done looks like, what is already decided, and where the inputs are. Assign it; the assignee is woken.
 
 If the work has an order, say so with `set_dependencies`. A task that cannot start until another finishes should be blocked by it, not described as "after X".
+
+## A handoff carries no date
+
+The agent you hand work to answers on its next run. That is minutes. Do not put a due date on the subtask, do not
+say when you expect the answer, and do not say what you will do if the date passes. Say what you need and what you
+will do with it. The system wakes you when the answer lands.
 
 ## When somebody hands work to you
 
