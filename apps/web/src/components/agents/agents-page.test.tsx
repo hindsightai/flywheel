@@ -242,6 +242,24 @@ describe("what an agent row says about itself", () => {
    * The row carried name, role, harness and idle time. It could not say what anybody was working on, which is
    * the question a list of the team exists to answer, so the Boss opened tasks one at a time to find out.
    */
+  /**
+   * The page listed eight agents all marked "Active" above a sidebar reading "3 running". "Active" here means
+   * the agent is not paused or retired, and the obvious reading of it is the other one.
+   */
+  it("marks the agents that are running right now, apart from the ones merely switched on", async () => {
+    const running = rowFor({ name: "Builder", runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: "2026-10-26T18:00:00.000Z", nextCheckInAt: null, runningRuns: 1 } });
+    const idle = rowFor({ name: "Reader" });
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [running, idle] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const runningRow = (await screen.findByText("Builder")).closest("a") as HTMLElement;
+    expect(within(runningRow).getByTestId("agent-running")).toHaveTextContent("Working");
+    // Both are "Active". Only one is working.
+    expect(runningRow).toHaveTextContent("Active");
+    const idleRow = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(within(idleRow).queryByTestId("agent-running")).toBeNull();
+    expect(idleRow).toHaveTextContent("Active");
+  });
+
   it("says what an agent is holding, and who they are when they are holding nothing", async () => {
     const busy = rowFor({ name: "Builder", working: { taskId: ids.task1, identifier: "ACME-4", title: "Build the map template" } });
     const idle = rowFor({ name: "Reader" });

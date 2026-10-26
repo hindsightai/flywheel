@@ -2136,7 +2136,11 @@
       "reportsTo": "reports to {name}",
       "noHarness": "no harness",
       "noShell": "No shell",
-      "noShellMeans": "This agent cannot run a command, so it cannot download, hash or build anything"
+      "noShellMeans": "This agent cannot run a command, so it cannot download, hash or build anything",
+      "running": "Working",
+      "runningMeans": "A run is going right now.",
+      "runningFor": "Running for this long",
+      "lastRun": "Time since its last run"
     },
     "hero": {
       "assignTask": "Assign task"

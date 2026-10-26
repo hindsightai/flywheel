@@ -1045,7 +1045,7 @@ for this and I had been finding things one at a time instead.
     serve, so "Beginner species profiles" is both a project and a number and the row does not say which. And
     the fifth project is named with the whole objective sentence, keyed `IWPFGE`.
 
-100. **"Active" means two things one page apart.** OPEN. The agents page lists eight agents, all marked
+100. **"Active" means two things one page apart.** FIXED. The agents page lists eight agents, all marked
      "Active", above a sidebar reading "3 running". Here "Active" means enabled, not working. The tab filter
      above the list is also called "Active". The time column beside each agent has no header and no unit.
 
@@ -1071,3 +1071,10 @@ for this and I had been finding things one at a time instead.
      The lesson for me is the other half: do not edit server code while a live company is working.
      Separately, "Failed today 55" appears only on the Audit page. The dashboard draws the failures as an
      unlabelled red band and never gives the Boss the count.
+
+     100 FIXED. An agent with a run going now carries a "Working" mark, and "Active" keeps its own meaning,
+     which is not paused and not retired. `runtime.runningRuns` was already on the row and nothing read it.
+     On the live company the page now shows four "Working" marks against a sidebar reading "4 running". It used
+     to show eight "Active" against three.
+     The time beside each agent also meant two opposite things, elapsed while a run goes and idle while none
+     does. It now says which on hover. The test fails against the old row.

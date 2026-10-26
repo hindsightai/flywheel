@@ -63,7 +63,13 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
                 )}
               </span>
               <span className="hidden w-[220px] shrink-0 truncate font-mono text-[11px] text-muted-foreground md:block">{line ?? t("rows.noHarness")}</span>
-              <span className="hidden w-14 shrink-0 text-right text-[11px] text-muted-foreground sm:block">{agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} /> : "—"}</span>
+              {/*
+               * The same figure meant two opposite things. While a run is going it is how long the run has been
+               * going; while nothing runs it is how long since the last one. Nothing on the row said which.
+               */}
+              <span className="hidden w-14 shrink-0 text-right text-[11px] text-muted-foreground sm:block" title={t(agent.runtime.runningRuns > 0 ? "rows.runningFor" : "rows.lastRun")}>
+                {agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} /> : "—"}
+              </span>
               {/*
                * An agent with no shell cannot download, hash or build anything, and the harness name does not
                * say so. Two companies stopped on a task given to an agent that could never do it.
@@ -79,6 +85,16 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
                * the column beside this already says when it last ran. Only a stall a person must clear is shown.
                */}
               {agent.runtime.blockedReason && isNeedsYou(agent.runtime.blockedReason) ? <BlockedPill reason={agent.runtime.blockedReason} /> : null}
+              {/*
+               * Working now, against merely switched on. The page listed eight agents all marked "Active" above
+               * a sidebar reading "3 running". Here "Active" means the agent is not paused or retired, and the
+               * obvious reading of it is the other one.
+               */}
+              {agent.runtime.runningRuns > 0 ? (
+                <Badge variant="default" data-testid="agent-running" title={t("rows.runningMeans")}>
+                  {t("rows.running")}
+                </Badge>
+              ) : null}
               <AgentStatusBadge status={agent.status} />
             </Link>
           </li>
