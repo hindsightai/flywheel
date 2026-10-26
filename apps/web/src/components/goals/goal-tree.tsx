@@ -46,7 +46,7 @@ function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
       {rows.map((kr) => (
         <li key={kr.id} data-testid="tree-key-result" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1">
           <span className="text-[13px] text-foreground">{kr.metric}</span>
-          <span className="text-[12px] tabular-nums text-muted-foreground">{t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+          <span className="text-[12px] tabular-nums text-muted-foreground">{t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
           <Badge variant="outline" data-kind={kr.kind} title={t(`kindMeans.${kr.kind}`)}>
             {t(`kind.${kr.kind}`)}
           </Badge>
