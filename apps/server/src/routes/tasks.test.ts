@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
-import { aChiefCompany, createCompany, createGoal, createProject, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aChiefCompany, boundAgent, createCompany, createGoal, createProject, createTask, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -335,4 +335,23 @@ describe("a task blocked by more than one task", () => {
     expect(after.blockedReason).toMatchObject({ code: "dependency", params: { blocker: second.identifier } });
   });
 });
+/**
+ * An agent wrote a task for the Boss, assigned it to him, and blocked its own work behind it. The Boss answered
+ * on that task. Nobody was woken, because the assignee is a person, so four tasks stayed blocked with nothing
+ * running until somebody noticed.
+ */
+describe("a comment on a task that belongs to a person", () => {
+  it("wakes the agent that wrote the task", async () => {
+    const c = (await createCompany(ctx, { name: "Answer Reaches", slug: "answer-reaches" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "general", name: "Print Production" })) as { id: string; apiKey: { token: string } };
+    const run = await startRun(ctx, c.id, agent.id, null);
+    const asked = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Print and fold the proof", description: "A person has to do this one.", parentTaskId: null }, boundAgent(agent.apiKey.token, run.id))).json();
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${asked.id}`, { assignee: null });
+
+    const before = (await wakesFor(ctx, c.id, agent.id)).length;
+    await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${asked.id}/comments`, { body: "I cannot print it tonight. Publish as a release candidate." });
+    expect((await wakesFor(ctx, c.id, agent.id)).length).toBeGreaterThan(before);
+  });
+});
+
 

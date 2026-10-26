@@ -440,3 +440,10 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     approved, accepted, decided or confirmed anything. You know only what they wrote
     themselves. Say what you did and what you read, and if you need a person, say what you
     need and wait.
+52. **The Boss answered and nobody heard it.** FIXED. Print Production wrote VPRG-6, a
+    physical print-and-fold check, assigned it to the Boss, and blocked its own publish
+    task behind it. The Boss answered on VPRG-6 saying he could not print tonight and to
+    publish as a release candidate. No agent was woken, because a comment wakes the
+    assignee and the assignee was a person. Four tasks stayed blocked and nothing ran.
+    A person's comment on a task with no agent assignee now wakes the agent that wrote the
+    task. That agent is the one waiting for the answer.

@@ -347,6 +347,15 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!silent && !selfComment && !isClosed(task.status)) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      } else if (actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
+        /*
+         * A person's answer on a task that belongs to a person still reaches the agent that asked.
+         *
+         * An agent wrote a task for the Boss, assigned it to him, and blocked its own work behind it. The Boss
+         * answered on that task. Nobody was woken, because the assignee is a person, so the answer sat there and
+         * four tasks stayed blocked with nothing running. The agent that wrote the task is the one waiting for it.
+         */
+        await deps.wakes.enqueue(tx, { companyId, agentId: task.createdById, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       }
       /**
        * A mention wakes an agent nobody assigned, which is a privilege, and `extractMentions` reads it out of the
