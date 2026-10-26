@@ -335,3 +335,9 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     Accepting work now has a second half: report the number it moved if the author did not,
     and give that agent its next task with what done looks like, or say the number has
     reached its target. An objective is a sequence, and nobody was driving the sequence.
+46. **The Boss's inbox filled with the company working normally.** FIXED. It took every
+    open task carrying any blocked reason. A minute after the team started, it held ten
+    rows: "Waiting on SWTT-2", "Waiting on STRK-3", "Waiting on ISPDC-2, ISPDC-3", "Print
+    Production is busy". That is a dependency ladder doing its job, and none of it was
+    waiting on him. The inbox now keeps only the causes a person has to clear; a task
+    waiting on another task belongs on the board, where the ladder is the point.

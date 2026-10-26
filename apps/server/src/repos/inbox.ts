@@ -1,5 +1,6 @@
-import { and, desc, eq, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import { agents, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
+import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
 
 export interface InboxRow {
@@ -51,8 +52,15 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
             isNull(tasks.conversationAgentId),
             or(ne(tasks.assigneeKind, "agent"), isNull(tasks.assigneeId), notExists(db.select({ one: sql`1` }).from(agents).where(and(eq(agents.id, tasks.assigneeId), isNotNull(agents.reportsToAgentId))))),
           ),
-          // P2: every open task that carries a blocked reason (needs_you or waiting).
-          and(isNotNull(tasks.blockedReasonCode), notInArray(tasks.status, ["done", "cancelled"])),
+          /*
+           * An open task stopped on something only a person can clear.
+           *
+           * This took every open task carrying any blocked reason. A minute after a team started work, the Boss's
+           * inbox held ten rows reading "Waiting on SWTT-2", "Waiting on STRK-3", "Print Production is busy" —
+           * the normal state of a company with a dependency ladder, and none of it waiting on him. A task waiting
+           * on another task belongs on the board, where the ladder is the point.
+           */
+          and(inArray(tasks.blockedReasonCode, [...NEEDS_YOU_CODES]), notInArray(tasks.status, ["done", "cancelled"])),
         ),
         or(isNull(taskInboxDismissals.dismissedAt), lt(taskInboxDismissals.dismissedAt, latestAt)),
         // P6b W3: archived is for good, where a dismissal is only "not now". So no `lt` here — an archived

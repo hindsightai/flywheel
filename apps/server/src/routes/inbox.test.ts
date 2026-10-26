@@ -123,4 +123,24 @@ describe("work in review", () => {
     expect(items.map((row) => row.task.id)).toContain(mine.id);
   });
 });
+/**
+ * A minute after a team started work, the Boss's inbox held ten rows reading "Waiting on SWTT-2", "Waiting on
+ * STRK-3", "Print Production is busy" — the normal state of a company with a dependency ladder, none of it
+ * waiting on him.
+ */
+describe("a blocked task", () => {
+  it("reaches the inbox when a person must clear it, and stays off it when another task must", async () => {
+    const c = (await createCompany(ctx, { name: "Ladder", slug: "ladder" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Reader" })) as { id: string };
+    const waiting = await createTask(ctx, c.id, { title: "Second rung", assignee: { kind: "agent", id: agent.id } });
+    const mine = await createTask(ctx, c.id, { title: "Needs a person", assignee: { kind: "agent", id: agent.id } });
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: waiting.id, cause: "dependency", params: { agent: "Reader", blocker: "LADDER-1" } });
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: mine.id, cause: "question_pending", params: { agent: "Reader" } });
+
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/inbox`)).json()).items as { task: { id: string } }[];
+    expect(items.map((row) => row.task.id)).not.toContain(waiting.id);
+    expect(items.map((row) => row.task.id)).toContain(mine.id);
+  });
+});
+
 
