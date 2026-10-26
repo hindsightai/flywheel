@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, tasks, type Executor } from "@hindsight-os/db";
+import { agents, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -285,6 +285,20 @@ export async function countActionableTasksForAgent(db: Executor, companyId: stri
    * stopped with every agent idle and the board at zero.
    */
   const reviewer = alias(agents, "reviewer");
+  /*
+   * A task left `blocked` whose blockers have all finished is work again.
+   *
+   * Closing a task releases whatever it was blocking, but only tasks that were already waiting on it at that
+   * moment. A dependency set on a task that has since finished leaves its dependant sitting in `blocked` with
+   * nothing actually blocking it, and no event will ever come for it. It was then invisible here, so its agent
+   * skipped its timer and never looked again: on a live company three tasks in one ladder sat that way for
+   * twenty-five minutes while the task they waited on was marked done.
+   */
+  const freed = and(
+    eq(tasks.status, "blocked"),
+    eq(tasks.assigneeId, agentId),
+    sql`not exists (select 1 from ${taskRelations} r join ${tasks} b on b.id = r.task_id where r.company_id = ${companyId} and r.kind = 'blocks' and r.related_task_id = ${tasks.id} and b.status not in ('done','cancelled'))`,
+  );
   const [row] = await db
     .select({ n: count() })
     .from(tasks)
@@ -295,6 +309,7 @@ export async function countActionableTasksForAgent(db: Executor, companyId: stri
         eq(tasks.assigneeKind, "agent"),
         or(
           and(eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])),
+          freed,
           and(eq(tasks.status, "in_review"), eq(reviewer.reportsToAgentId, agentId), isNull(tasks.conversationAgentId)),
         ),
       ),

@@ -227,4 +227,23 @@ describe("scheduler kick (runtime: auto)", () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${theirs.id}`, { status: "in_review" });
     expect(await countActionableTasksForAgent(ctx.db, companyId, chief.id)).toBe(1);
   });
+
+  /**
+   * Closing a task releases whatever it was blocking, but only what was waiting on it at that moment. A dependency
+   * set on a task that has since finished leaves its dependant in `blocked` with nothing blocking it and no event
+   * coming. On a live company three tasks in one ladder sat that way for twenty-five minutes.
+   */
+  it("counts a blocked task whose blockers have all finished as actionable", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Key Designer", title: "Key Designer" });
+    const blocker = await createTask(ctx, companyId, { title: "The one it waits on" });
+    const waiting = await createTask(ctx, companyId, { title: "The one that waits", assignee: { kind: "agent", id: agent.id } });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${blocker.id}/relations`, { relatedTaskId: waiting.id, kind: "blocks" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${waiting.id}`, { status: "blocked" });
+
+    // While the blocker is open, it is not the agent's to act on.
+    expect(await countActionableTasksForAgent(ctx.db, companyId, agent.id)).toBe(0);
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
+    expect(await countActionableTasksForAgent(ctx.db, companyId, agent.id)).toBe(1);
+  });
 });

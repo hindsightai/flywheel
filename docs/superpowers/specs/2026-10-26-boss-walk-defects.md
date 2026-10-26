@@ -361,3 +361,11 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     Her brief now says running the company is her own work and is not the same as posting
     to him: read the inbox, clear the review queue, report the numbers, hand out the next
     tasks, and only then decide whether there is anything worth telling him.
+49. **A task whose blocker had finished stayed blocked for good.** FIXED. Closing a task
+    releases whatever it was blocking, but only the tasks that were waiting on it at that
+    moment. A dependency set on a task that has since finished leaves its dependant sitting
+    in `blocked` with nothing actually blocking it and no event ever coming for it.
+    It was invisible to its own agent's timer too, because actionable work counted only
+    `todo` and `in_progress`. On Fernwood, STRK-3, STRK-4 and STRK-5 sat in one ladder for
+    twenty-five minutes reading "Waiting on SWTT-1" while SWTT-1 was marked done.
+    A blocked task with no open blockers now counts as work its agent has.
