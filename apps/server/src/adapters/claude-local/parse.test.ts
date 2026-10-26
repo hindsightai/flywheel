@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createClaudeStreamParser } from "./parse";
+import { createClaudeStreamParser, parseResetTime } from "./parse";
 
 const fixture = readFileSync(new URL("./__fixtures__/stream.jsonl", import.meta.url), "utf8");
 
@@ -52,5 +52,42 @@ describe("claude stream-json parser", () => {
     expect(err("something else", ',"api_error_status":404').failureCode).toBe("setup_invalid");
     expect(err("The 'opus-9' model is not supported when using Claude with this account.").failureCode).toBe("setup_invalid");
     expect(err("x").records).toBe(1);
+  });
+});
+
+/**
+ * When the limit actually lifts.
+ *
+ * This killed a live company. The pattern required the word "at", and the harness prints
+ * "You've hit your session limit · resets 8:40am (America/Denver)". Nothing matched, so the stall
+ * fell back to one hour while the limit had 1h49m left. The retry failed, and three of those ended
+ * five tasks for good on a stall that would have cleared itself.
+ */
+describe("parseResetTime", () => {
+  // 06:51 in Denver, 12:51 UTC.
+  const now = new Date("2026-10-26T12:51:00Z");
+
+  it("reads the message the harness really prints, in the zone it names", () => {
+    expect(parseResetTime("You've hit your session limit · resets 8:40am (America/Denver)", now).toISOString()).toBe("2026-10-26T14:40:00.000Z");
+  });
+
+  it("keeps reading the forms with 'at', and takes UTC when no zone is named", () => {
+    expect(parseResetTime("reset at 7pm (UTC)", now).toISOString()).toBe("2026-10-26T19:00:00.000Z");
+    expect(parseResetTime("resets at 19:30", now).toISOString()).toBe("2026-10-26T19:30:00.000Z");
+  });
+
+  it("reads a zone whose offset is not the one it had yesterday", () => {
+    // British Summer Time ended on 25 October 2026, so London is UTC+0 on the 26th.
+    expect(parseResetTime("resets 3:15pm (Europe/London)", now).toISOString()).toBe("2026-10-26T15:15:00.000Z");
+  });
+
+  it("takes tomorrow when the time has gone, and one hour when the message gives none", () => {
+    expect(parseResetTime("resets 6:00am (America/Denver)", now).toISOString()).toBe("2026-10-27T12:00:00.000Z");
+    expect(parseResetTime("usage limit reached", now).toISOString()).toBe("2026-10-26T13:51:00.000Z");
+  });
+
+  it("falls back to UTC for a zone this runtime does not know, rather than throwing on every later stall", () => {
+    // 09:00 UTC has already gone at 12:51, so it rolls to tomorrow, which is the UTC reading and not the Denver one.
+    expect(parseResetTime("resets 9:00am (Mars/Olympus)", now).toISOString()).toBe("2026-10-27T09:00:00.000Z");
   });
 });

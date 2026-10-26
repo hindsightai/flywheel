@@ -46,16 +46,61 @@ export function classifyClaudeFailure(text: string, apiErrorStatus: number | nul
   return { code: "adapter_failed", retryNotBefore: null };
 }
 
-/** "reset at 7pm (UTC)" / "resets at 19:30" → the next such time; otherwise one hour. */
+/**
+ * The time the provider says the limit lifts. One hour from now when it says nothing.
+ *
+ * Two faults killed a live company. The pattern required the word "at", and the message the harness
+ * actually prints is "You've hit your session limit · resets 8:40am (America/Denver)". It matched
+ * nothing, so every quota stall fell back to one hour. The limit had 1h49m left to run, so the retry
+ * failed, and three of those exhausted the chain and ended the task for good.
+ *
+ * The time was also read as UTC while the message names the zone beside it. 8:40am America/Denver is
+ * 14:40 UTC, and reading it as UTC retries six hours early.
+ *
+ * So "at" is optional and the zone in parentheses decides what the clock time means.
+ */
 export function parseResetTime(text: string, now = new Date()): Date {
-  const m = /reset(?:s)? at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(text);
+  const m = /reset(?:s)?(?: at)? (\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(text);
   if (!m) return new Date(now.getTime() + 60 * 60_000);
   let hour = Number(m[1]);
   const minute = Number(m[2] ?? "0");
   if (m[3]?.toLowerCase() === "pm" && hour < 12) hour += 12;
   if (m[3]?.toLowerCase() === "am" && hour === 12) hour = 0;
-  const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute));
+  const zone = parseZone(text);
+  const at = zonedTime(now, hour, minute, zone);
   return at.getTime() <= now.getTime() ? new Date(at.getTime() + 24 * 3600_000) : at;
+}
+
+/** The IANA zone the message prints beside the time, as in "(America/Denver)". UTC when there is none. */
+function parseZone(text: string): string {
+  const m = /\(([A-Za-z]+(?:\/[A-Za-z_+-]+)+|UTC|GMT)\)/.exec(text);
+  if (!m?.[1]) return "UTC";
+  const zone = m[1] === "GMT" ? "UTC" : m[1];
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    // A zone this runtime does not know is worse than no zone: it would throw on every later quota stall.
+    return "UTC";
+  }
+}
+
+/** Today's `hour:minute` as read on a clock in `zone`, as an instant. */
+function zonedTime(now: Date, hour: number, minute: number, zone: string): Date {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  const guess = Date.UTC(get("year"), get("month") - 1, get("day"), hour, minute);
+  // One correction is enough: the offset at the guess is the offset at the answer, except across a
+  // changeover, where the hour it lands on does not exist on that clock anyway.
+  return new Date(guess - zoneOffsetMs(new Date(guess), zone));
+}
+
+/** How far `zone` is ahead of UTC at that instant, in milliseconds. */
+function zoneOffsetMs(at: Date, zone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
 }
 
 export function createClaudeStreamParser(emit: Emit) {

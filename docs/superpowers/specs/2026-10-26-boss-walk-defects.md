@@ -506,3 +506,16 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     age is `waitingSince`: when an agent last handed the task over, and null once the Boss has
     answered. Rows with work behind them sort first, then by how long they have waited.
     On Harbourline Safety the list immediately read "stops 2, stops 2, stops 1", then the rest.
+
+56. **The product read the quota reset time wrong and killed a whole company for it.** FIXED,
+    and this is the one that ended Harbourline Safety. The harness prints
+    "You've hit your session limit · resets 8:40am (America/Denver)". The pattern required the
+    word "at", so nothing matched, and every quota stall fell back to one hour. The limit had
+    1h49m left to run. The retry failed, the next one failed, and three of those marked the task
+    `retry_exhausted`: dead for good, on a stall that would have cleared itself.
+    Six tasks died that way. All five agents on that company ran on Claude, so the company had
+    nothing left to run at all.
+    The time was also read as UTC while the message names the zone beside it. 8:40am
+    America/Denver is 14:40 UTC, so even a match retried six hours early.
+    "at" is now optional, the zone in parentheses decides what the clock time means, and a zone
+    this runtime does not know falls back to UTC rather than throwing on every later stall.
