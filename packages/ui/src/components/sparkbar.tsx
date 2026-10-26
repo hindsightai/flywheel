@@ -39,7 +39,12 @@ export function Sparkbar({ title, subtitle, series, buckets, max, empty, classNa
   const H = 40;
   const gap = 1.2;
   const bw = (W - gap * (buckets.length - 1)) / Math.max(1, buckets.length);
+  /*
+   * The x axis names the first, the middle and the last bucket. On a company one day old there is one bucket,
+   * so the same date was printed three times across the foot of every chart. Name each bucket once.
+   */
   const mid = Math.floor((buckets.length - 1) / 2);
+  const ticks = [...new Set([0, mid, buckets.length - 1])].filter((i) => i >= 0);
   return (
     <div className={cn("flex flex-col gap-3 rounded-lg border border-border bg-card p-4", className)} {...props}>
       <div className="flex flex-col">
@@ -67,10 +72,10 @@ export function Sparkbar({ title, subtitle, series, buckets, max, empty, classNa
           })}
         </svg>
       )}
-      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-        <span>{buckets[0]?.label}</span>
-        <span>{buckets[mid]?.label}</span>
-        <span>{buckets[buckets.length - 1]?.label}</span>
+      <div className={cn("flex items-center text-[10px] text-muted-foreground", ticks.length > 1 ? "justify-between" : "justify-center")}>
+        {ticks.map((i) => (
+          <span key={i}>{buckets[i]?.label}</span>
+        ))}
       </div>
       <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
         {series.map((s) => (

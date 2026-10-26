@@ -65,9 +65,10 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("of $500.00 budget")).toBeInTheDocument();
   });
 
+  /** An explicit age: the window follows the company's own, so a fixture dated last week would drift with the clock. */
   it("draws three fourteen-day charts from the series", async () => {
     mockFetch(routes());
-    renderWithProviders(<OverviewPage />, { company: company() });
+    renderWithProviders(<OverviewPage />, { company: company({ createdAt: "2026-01-01T00:00:00.000Z" }) });
     const charts = await screen.findByTestId("overview-charts");
     expect(within(charts).getByRole("img", { name: "Run activity" })).toBeInTheDocument();
     expect(within(charts).getByRole("img", { name: "Tasks by status" })).toBeInTheDocument();
@@ -109,5 +110,31 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("Agents enabled")).toBeInTheDocument();
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  /**
+   * A fortnight wide on a company two hours old.
+   *
+   * All three charts asked for fourteen days whatever the company's age, so a new one drew a single bar hard
+   * against the right edge under a line reading "Last 14 days".
+   */
+  it("asks for no more history than the company has, and says so", async () => {
+    const hoursOld = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    mockFetch([{ path: `${base}/overview/series?days=1`, body: overviewSeries() }, ...routes()]);
+    renderWithProviders(<OverviewPage />, { company: company({ createdAt: hoursOld }) });
+    // Run activity and success rate share one line. The tasks chart counts what was created, so it says so.
+    expect(await screen.findAllByText("Since this company started")).toHaveLength(2);
+    expect(screen.getByText("Created since this company started, by where they are now")).toBeInTheDocument();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/overview/series?days=1"), expect.anything()));
+  });
+
+  /** The axis names the first, the middle and the last bucket. With one bucket those are the same day. */
+  it("names a single day once under each chart, not three times", async () => {
+    const hoursOld = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const oneDay = { days: [overviewSeries().days[2]!] };
+    mockFetch([{ path: `${base}/overview/series?days=1`, body: oneDay }, ...routes()]);
+    renderWithProviders(<OverviewPage />, { company: company({ createdAt: hoursOld }) });
+    // Three charts, one label each.
+    await waitFor(() => expect(screen.getAllByText("10/23")).toHaveLength(3));
   });
 });

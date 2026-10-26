@@ -12,12 +12,25 @@ const axis = (date: string) => {
   return `${Number(m)}/${Number(d)}`;
 };
 
-/** P9 W3: three fourteen-day charts — runs by outcome, tasks created by where they are now, the success rate. */
-export function OverviewCharts({ companyId }: { companyId: string }) {
+/** At most a fortnight, and never more days than the company has been alive. One day minimum: a chart needs a bar. */
+export function windowDays(createdAt: string, now: Date = new Date()): number {
+  const days = Math.ceil((now.getTime() - new Date(createdAt).getTime()) / 86_400_000);
+  return Math.max(1, Math.min(14, Number.isFinite(days) ? days : 14));
+}
+
+/**
+ * Three charts of what the company has been doing, over as much of its life as there is.
+ *
+ * They were fixed at fourteen days. A company here is often two hours old, so all three drew one bar hard
+ * against the right edge and thirteen days of white space, under a line that said "Last 14 days". The window is
+ * now the company's own age, and the line says so when that is all of it.
+ */
+export function OverviewCharts({ companyId, createdAt }: { companyId: string; createdAt: string }) {
   const t = useTranslations("overview.charts");
   const tr = useTranslations("runs.status");
   const ts = useTranslations("tasks.status");
-  const series = useOverviewSeries(companyId);
+  const asked = windowDays(createdAt);
+  const series = useOverviewSeries(companyId, asked);
   if (series.isPending) {
     return (
       <div className="grid gap-4 md:grid-cols-3">
@@ -29,7 +42,11 @@ export function OverviewCharts({ companyId }: { companyId: string }) {
   }
   if (series.error) return <ErrorState error={series.error} onRetry={() => void series.refetch()} />;
   const days: OverviewSeries["days"] = series.data.days;
-  const subtitle = t("lastDays", { count: days.length });
+  // "Last 14 days" is a lie on a company that has not lived one; say what the window really is.
+  const young = asked < 14;
+  const subtitle = young ? t("sinceStart") : t("lastDays", { count: days.length });
+  // The middle chart counts what was created, so it says so in its own words.
+  const tasksSubtitle = young ? t("tasksSinceStart") : t("tasksHint", { count: days.length });
   return (
     <div className="grid gap-4 md:grid-cols-3" data-testid="overview-charts">
       <Sparkbar
@@ -45,7 +62,7 @@ export function OverviewCharts({ companyId }: { companyId: string }) {
       />
       <Sparkbar
         title={t("tasks")}
-        subtitle={t("tasksHint")}
+        subtitle={tasksSubtitle}
         empty={t("noTasks")}
         series={[
           { key: "done", label: ts("done"), className: "text-status-done", color: "var(--status-done)" },

@@ -87,7 +87,7 @@ export function OverviewPage() {
         <StatTile label={t("monthSpend")} value={formatMoney(data.spendMonthCents)} sub={data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })} icon={<Coins />} iconBadgeClassName="bg-success/10 text-success" />
         <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning" />
       </div>
-      <OverviewCharts companyId={company.id} />
+      <OverviewCharts companyId={company.id} createdAt={company.createdAt} />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="flex flex-col gap-3" aria-labelledby="overview-activity">
           <SectionLabel id="overview-activity" action={<Link href={`/c/${company.slug}/audit`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allActivity")}</Link>}>

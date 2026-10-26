@@ -219,11 +219,13 @@
     "charts": {
       "runs": "Run activity",
       "tasks": "Tasks by status",
-      "tasksHint": "Created in the last 14 days, by where they are now",
+      "tasksHint": "Created in the last {count} days, by where they are now",
+      "tasksSinceStart": "Created since this company started, by where they are now",
       "successRate": "Success rate",
       "lastDays": "Last {count} days",
       "noRuns": "No runs in this period",
-      "noTasks": "No tasks created in this period"
+      "noTasks": "No tasks created in this period",
+      "sinceStart": "Since this company started"
     },
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",

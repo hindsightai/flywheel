@@ -685,7 +685,7 @@ watching for two hours and reporting on as if it were healthy.
     were at target and the page could not say so. The one fact the Boss runs the company on is the
     one fact the dashboard leaves out.
 
-71. **Every chart is a fortnight wide on a company two hours old.** OPEN. "Run activity, last 14
+71. **Every chart is a fortnight wide on a company two hours old.** FIXED. "Run activity, last 14
     days", "Tasks by status, created in the last 14 days", "Success rate, last 14 days". All three
     draw one bar hard against the right edge and thirteen days of white space. Same root cause as
     65 and 34: human calendar units for work measured in minutes.
@@ -900,3 +900,17 @@ watching for two hours and reporting on as if it were healthy.
     company I had been reporting as healthy for two hours. Eighteen of the twenty are fixed. What was
     missing was never the finding, it was opening every screen in order instead of only the ones I
     tripped over.
+
+    71 FIXED. The window is now the company's own age, to a maximum of a fortnight, and the line under
+    each chart says "Since this company started" when that is all of it. The tasks chart counts what was
+    created, so it says "Created since this company started, by where they are now".
+    The axis was a second lie underneath the first. It names the first, the middle and the last bucket,
+    and a company one day old has one bucket, so every chart printed 10/26 three times across its foot.
+    Each bucket is now named once. Verified on Tidewater Foraging, eight hours old: three charts, one
+    date each.
+
+90. **The scoreboard prints the objective title on all seven rows.** OPEN. "Where the company stands"
+    shows the objective, "I want a printable field guide to edible seaweeds of the Pacific Northwest",
+    in the middle column of every row. All seven numbers serve the one objective, so the column is the
+    same 73 characters seven times. It is the widest thing on the row and it carries no information.
+    The objective belongs above the table, once.
