@@ -3,6 +3,7 @@ import { agentApiKeys, companyOnboarding } from "@hindsight-os/db";
 import { MANAGER_MONTHLY_BUDGET_CENTS, type Routine } from "@hindsight-os/shared";
 import { createCompanyWithChief, createGoal, createProject, createTask, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { REFRESH_EVERY_MINUTES, REFRESH_PERIOD_HOURS } from "./onboarding";
 
 let ctx: TestContext;
 let companyId: string;
@@ -141,7 +142,7 @@ describe("POST /companies/{id}/onboarding", () => {
    * P10b Task 11: the habit that keeps the board honest. Nothing in the company notices when a fact it believes
    * changes, so the Chief re-checks them once a week — hers, one at a time, and created exactly once.
    */
-  it("gives the Chief a weekly refresh of the findings, and a repeat Finish creates no second one", async () => {
+  it("gives the Chief a daily refresh of the findings, and a repeat Finish creates no second one", async () => {
     const list = async () => (await items("/routines")) as unknown as Routine[];
     const body = await (await onboard()).json();
     const all = await list();
@@ -157,7 +158,7 @@ describe("POST /companies/{id}/onboarding", () => {
       goalId: null,
       priority: 1,
       enabled: true,
-      // One open refresh at a time: a week she did not get to it is not a reason to stack a second.
+      // One open refresh at a time: a day she did not get to it is not a reason to stack a second.
       skipWhenOpen: true,
       lastRun: null,
       revisionCount: 1,
@@ -167,9 +168,15 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(routine?.instructions).toContain("`supersedes`");
     expect(routine?.instructions).toContain("If nothing changed, say nothing and end the run.");
     expect(routine?.triggers).toHaveLength(1);
-    expect(routine?.triggers[0]).toMatchObject({ kind: "schedule", enabled: true, schedule: { kind: "interval", everyMinutes: 10_080 }, lastFiredAt: null, publicId: null });
-    // Seven days out, not now: on the day she is hired there is nothing a week old to re-check.
-    expect(new Date(routine?.nextDueAt ?? 0).getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
+    /**
+     * One day, not seven. It used to fire weekly and re-check facts older than seven days, which was inert twice
+     * over: a company here is finished in hours or days, so it never fired once in its life.
+     */
+    expect(routine?.triggers[0]).toMatchObject({ kind: "schedule", enabled: true, schedule: { kind: "interval", everyMinutes: REFRESH_EVERY_MINUTES }, lastFiredAt: null, publicId: null });
+    // The one number both halves are read from, so the cadence and the age threshold cannot drift apart again.
+    expect(routine?.instructions).toContain(`older than ${REFRESH_PERIOD_HOURS} hours`);
+    // A period out, not now: on the day she is hired there is nothing old enough to re-read.
+    expect(new Date(routine?.nextDueAt ?? 0).getTime()).toBeGreaterThan(Date.now() + (REFRESH_PERIOD_HOURS - 1) * 3600_000);
     // And nothing has been materialised yet, so the company is still her and the conversation.
     // The Chief's conversation is a task and is deliberately not on the task list.
     expect(await items("/tasks")).toHaveLength(0);

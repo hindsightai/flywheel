@@ -205,8 +205,12 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       const said = (await listCommentsForTask(tx, p.companyId, orientation.conversationTaskId)).filter((comment) => comment.authorKind === "user");
       const objective = objectiveWords(company.name, said[0]?.body ?? null);
       const taken = new Set((await listProjects(tx, p.companyId)).map((row) => row.key));
+      // The key comes from the company's name, not from the project's. The project is named after what the Boss
+      // said, which is a sentence rather than a name: "I want competitive battlecards and competitive analysis
+      // for Hindsight Agent Memory" gave `IWCBCA`, and every task under it read `IWCBCA-4`. The company's name is
+      // the one name somebody chose, and Paperclip keys the whole organization off exactly that.
       const opened = await deps.projects.createWithin(tx, p.companyId, {
-        key: deriveProjectKey(objective, taken, company.taskKey),
+        key: deriveProjectKey(company.name, taken, company.taskKey),
         name: objective,
         summary: "",
         // The work starts now: she is woken for the research task in the same breath.

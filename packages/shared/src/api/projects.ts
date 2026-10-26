@@ -92,9 +92,14 @@ export type ProjectPatch = z.infer<typeof ProjectPatch>;
  * P10c R13, R14: what an agent must give to open a project.
  *
  * The Boss walked into four projects named after metrics, with no dates, no deliverable and twenty-eight tasks
- * between them. A project an agent opens is a bounded piece of work or it is a folder, so the three fields that
- * bound it are required here while `ProjectCreate` leaves them to the person who opened the project by hand. The
- * key is derived from the name when it is not given (`deriveProjectKey`).
+ * between them. A project an agent opens is a bounded piece of work or it is a folder, so the fields that bound
+ * it are required here while `ProjectCreate` leaves them to the person who opened the project by hand. The key
+ * is derived from the name when it is not given (`deriveProjectKey`).
+ *
+ * `targetDate` is the exception, and this reverses R15 on the Boss's call. An agent cannot know when a project
+ * ends: the team runs in minutes and the world does not, so a required field made the Chief invent a month and
+ * the board then reported a date nobody had chosen. It is nullable, and the charter says to set one only when
+ * something outside fixes the day.
  */
 export const AgentProjectCreate = z
   .object({
@@ -103,14 +108,15 @@ export const AgentProjectCreate = z
     summary: ProjectSummary.default(""),
     deliverable: z.string().trim().min(1).max(600),
     startDate: CalendarDate,
-    targetDate: CalendarDate,
+    targetDate: CalendarDate.nullable().default(null),
     goalId: Id.nullable().default(null),
     keyResultId: Id.nullable().default(null),
     parentProjectId: Id.nullable().default(null),
     /** The caller leads what it opened unless it hands the project to somebody else. */
     leadAgentId: Id.nullable().default(null),
   })
-  .refine((project) => project.targetDate >= project.startDate, { path: ["targetDate"], message: "A project ends on the day it starts, or after it" })
+  // R14 still holds wherever there is an end to check: a project ends on the day it starts, or after it.
+  .refine((project) => project.targetDate === null || project.targetDate >= project.startDate, { path: ["targetDate"], message: "A project ends on the day it starts, or after it" })
   .meta({ id: "AgentProjectCreate" });
 export type AgentProjectCreate = z.infer<typeof AgentProjectCreate>;
 export type AgentProjectCreateInput = z.input<typeof AgentProjectCreate>;

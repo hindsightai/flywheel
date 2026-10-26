@@ -102,7 +102,8 @@ export interface AgentProjectInput {
   /** P10c R11: what the work hands over, named as a thing. One to six hundred characters; the shape enforces it. */
   deliverable: string;
   startDate: string;
-  targetDate: string;
+  /** P10c R15 reversed: null when nothing outside fixes the day. An invented month is worse than no date. */
+  targetDate: string | null;
   goalId?: string | null | undefined;
   keyResultId?: string | null | undefined;
   parentProjectId?: string | null | undefined;

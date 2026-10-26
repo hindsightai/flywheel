@@ -171,12 +171,18 @@ and the Boss read it as "somebody should go and count this" when nobody was ever
 
 ### 3.4 Dates and identifiers a person would choose (97, 99, 105, 114)
 
-- `AgentProjectCreate` requires a `targetDate` the agent cannot know, so it invents a month. Make it nullable
-  and teach the Chief to set one only when the world fixes the day. This reverses R15 and is the Boss's call.
-- The refresh routine fires every seven days and checks facts older than seven days, on companies that finish
-  in hours. Inert twice over.
-- A project key built from "I Want Competitive BattleCards And" gives `IWCBCA-1`. Paperclip takes the key from
-  the organization and every task reads `HIN-4`. Take it from a name somebody chose.
+**Done.**
+
+- `AgentProjectCreate.targetDate` is nullable, which reverses R15 on the Boss's call. An agent cannot know when
+  a project ends: the team runs in minutes and the world does not, so a required field made the Chief invent a
+  month and the board reported it as chosen. R14 still holds wherever there is an end to check. The charter and
+  the `create_project` tool both say to give a date only when something outside fixes the day.
+- The refresh routine fired every seven days and re-checked facts older than seven days, on companies finished
+  in hours: inert twice over, and two numbers written independently in two places that had to agree. There is
+  one number now, `REFRESH_PERIOD_HOURS`, and it is 24.
+- The objective project's key comes from the company's name, not the project's. A project is named after what
+  the Boss said, which is a sentence: his gave `IWCBCA`, and every task under it read `IWCBCA-4`. The company's
+  name is the one name somebody chose, which is what Paperclip keys its whole organization off.
 
 ## Wave 4: the thing neither product has
 

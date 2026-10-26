@@ -98,10 +98,15 @@ describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
     const body = (await res.json()) as DecompositionStarted;
 
     // The project is the objective in the Boss's own words — the FIRST thing he said, not the discovery he answered
-    // afterwards — hers to lead, with a letter key derived from them.
+    // afterwards — hers to lead.
     expect(body.project).toMatchObject({ name: BOSS_OBJECTIVE, status: "active", lead: { kind: "agent", id: chief.id }, goalId: null, keyResultId: null });
     expect(body.project.name).not.toContain("Trail running");
-    expect(body.project.key).toMatch(/^[A-Z]{2,6}$/);
+    /**
+     * The key comes from the company's name, not the project's. A project is named after what the Boss said, which
+     * is a sentence: "I want competitive battlecards and competitive analysis for Hindsight Agent Memory" gave
+     * `IWCBCA`, and every task under it read `IWCBCA-4`. "Acme Video" gives `AV`.
+     */
+    expect(body.project.key).toBe("AV");
 
     // Two tasks of her own, both in that project, the research first and the drafting behind it, each with its
     // deliverable and the tool that hands it over in the description.

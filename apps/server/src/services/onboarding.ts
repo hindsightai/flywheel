@@ -46,13 +46,20 @@ export const CONVERSATION_TITLE = "Chief of Staff";
  * P10b Task 11: the habit that keeps the board honest.
  *
  * Every number on the board rests on a fact somebody read somewhere once. Nothing in the company notices when that
- * fact changes, so once a week the Chief goes back to the sources, supersedes what has moved, and says in the Boss's
+ * fact changes, so the Chief goes back to the sources, supersedes what has moved, and says in the Boss's
  * conversation which numbers now rest on a changed fact. The name is the idempotency key: a repeat Finish finds it
  * and creates no second one.
+ *
+ * It used to fire every seven days and re-check facts older than seven days, which was inert twice over: a company
+ * here is finished in hours or days, so the routine never fired once in its life, and a fact that did survive to
+ * the seventh day was checked on the same day it became eligible. Those were two numbers written independently in
+ * two places that had to agree. `REFRESH_PERIOD_HOURS` is now the only one, and both are read from it.
  */
 export const REFRESH_ROUTINE_NAME = "Refresh the findings";
-/** Seven days, in the minutes an interval schedule is written in. */
-export const REFRESH_EVERY_MINUTES = 10_080;
+/** How often the Chief re-reads the sources, and how old a fact must be to be worth re-reading. One number. */
+export const REFRESH_PERIOD_HOURS = 24;
+/** The same period, in the minutes an interval schedule is written in. */
+export const REFRESH_EVERY_MINUTES = REFRESH_PERIOD_HOURS * 60;
 
 type OnboardingRow = typeof companyOnboarding.$inferSelect;
 
@@ -106,7 +113,7 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
           name: REFRESH_ROUTINE_NAME,
           description: "Re-check what the company believes against its sources.",
           instructions:
-            "Re-check every fact older than seven days against the source you read it from. When it has changed, record the new one with `record_fact` and point `supersedes` at the old. Then say in the Boss's conversation which key results now rest on a changed fact. If nothing changed, say nothing and end the run.",
+            `Re-check every fact older than ${REFRESH_PERIOD_HOURS} hours against the source you read it from. When it has changed, record the new one with \`record_fact\` and point \`supersedes\` at the old. Then say in the Boss's conversation which key results now rest on a changed fact. If nothing changed, say nothing and end the run.`,
           taskTitle: `${REFRESH_ROUTINE_NAME} ({date})`,
           agentId: chiefAgentId,
           projectId: null,

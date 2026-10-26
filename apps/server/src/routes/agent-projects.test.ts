@@ -138,13 +138,21 @@ describe("an agent opens a project for the work that moves one key result", () =
    * tasks between them. An agent that cannot say what the work hands over and when it ends has not opened a
    * project, it has opened a folder — so the door names all three fields rather than filling them in silently.
    */
-  it("refuses a project with no deliverable and no dates, naming all three fields", async () => {
+  /**
+   * R15 reversed on the Boss's call: an agent cannot know when a project ends. The team runs in minutes and the
+   * world does not, so a required end date made the Chief invent a month and the board reported it as chosen.
+   */
+  it("refuses a project with no deliverable and no start date, and takes one with no end date", async () => {
     const chief = await aChiefCompany(ctx);
     const res = await open(chief.token, { name: "Production" });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: { details: { fields: { path: string }[] } } };
-    expect(body.error.details.fields.map((field) => field.path).sort()).toEqual(["deliverable", "startDate", "targetDate"]);
+    expect(body.error.details.fields.map((field) => field.path).sort()).toEqual(["deliverable", "startDate"]);
     expect(await listProjects(chief.company.id)).toEqual([]);
+
+    const open_ended = await open(chief.token, { name: "Production", deliverable: "The ranked topic list", startDate: "2026-10-24" });
+    expect(open_ended.status).toBe(201);
+    expect(((await open_ended.json()) as { targetDate: string | null }).targetDate).toBeNull();
   });
 
   /** R14: a project that ends before it starts is a date mistake nobody should have to find on the page later. */

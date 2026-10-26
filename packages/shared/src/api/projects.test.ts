@@ -44,10 +44,23 @@ describe("ProjectCreate", () => {
  * three fields that bound it rather than leaving them to the model's judgement.
  */
 describe("AgentProjectCreate", () => {
-  it("refuses a project with no deliverable and no dates, naming all three fields", () => {
+  it("refuses a project with no deliverable and no start date, naming both fields", () => {
     const parsed = AgentProjectCreate.safeParse({ name: "Launch the channel", keyResultId: ID });
     expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues.map((issue) => issue.path.join(".")).sort()).toEqual(["deliverable", "startDate", "targetDate"]);
+    expect(parsed.error?.issues.map((issue) => issue.path.join(".")).sort()).toEqual(["deliverable", "startDate"]);
+  });
+
+  /**
+   * R15 reversed on the Boss's call. An agent cannot know when a project ends: the team runs in minutes and the
+   * world does not, so a required end date made the Chief invent a month, and the board then reported a date
+   * nobody had chosen. R14 still holds wherever there is an end to check.
+   */
+  it("takes a project with no end date, and still refuses one that ends before it starts", () => {
+    const open = AgentProjectCreate.parse({ name: "Launch the channel", deliverable: "A live channel and video one", startDate: "2026-10-24" });
+    expect(open.targetDate).toBeNull();
+    const backwards = AgentProjectCreate.safeParse({ name: "Launch the channel", deliverable: "A live channel", startDate: "2026-10-24", targetDate: "2026-10-23" });
+    expect(backwards.success).toBe(false);
+    expect(backwards.error?.issues.map((issue) => issue.path.join("."))).toEqual(["targetDate"]);
   });
 
   it("takes a deliverable, both dates, and an optional parent, and leaves the key for the server to derive", () => {
