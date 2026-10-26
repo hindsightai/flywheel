@@ -11,7 +11,7 @@ const NEW_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7b01";
 
 describe("Transcript", () => {
   it("says the Chief is on her way when nothing has been said yet, inside the log", () => {
-    render(<Transcript items={[{ type: "activity", activity: activity() }]} companyId={ids.company} chiefName="Chief" />);
+    renderWithProviders(<Transcript items={[{ type: "activity", activity: activity() }]} companyId={ids.company} chiefName="Chief" />, { company: company() });
     expect(screen.getByText("Chief will open the conversation in a moment.")).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
     expect(screen.getByTestId("log")).toHaveClass("log");
@@ -37,7 +37,7 @@ describe("Transcript", () => {
   });
 
   it("renders lines: the Chief's on the left under her name, the Boss's on the right under You, authorless comments as hers", () => {
-    render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+    renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
     const lines = screen.getAllByRole("article");
     expect(lines.map((line) => line.getAttribute("aria-label"))).toEqual(["Chief", "You"]);
     expect(lines.map((line) => line.getAttribute("data-side"))).toEqual(["left", "right"]);
@@ -62,7 +62,7 @@ describe("Transcript", () => {
     const before = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
     it("sits under her newest line, and a reply the Boss types lands under the desk", () => {
-      render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" desk={board} />);
+      renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" desk={board} />, { company: company() });
       const desk = screen.getByTestId("desk");
       const [hers, mine] = screen.getAllByRole("article");
       expect(before(hers!, desk)).toBe(true);
@@ -71,14 +71,14 @@ describe("Transcript", () => {
     });
 
     it("moves back under her line when she answers", () => {
-      const { rerender } = render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" desk={board} />);
+      const { rerender } = renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" desk={board} />, { company: company() });
       rerender(<Transcript items={[...opening, chiefSaid(NEW_ID, "Done, Boss.")]} companyId={ids.company} chiefName="Chief" desk={board} />);
       const lines = screen.getAllByRole("article");
       expect(before(lines[2]!, screen.getByTestId("desk"))).toBe(true);
     });
 
     it("is in the log before she has said anything, and is absent when there is nothing on it", () => {
-      const { rerender } = render(<Transcript items={[bossSaid(ids.comment, "Hi.")]} companyId={ids.company} chiefName="Chief" desk={board} />);
+      const { rerender } = renderWithProviders(<Transcript items={[bossSaid(ids.comment, "Hi.")]} companyId={ids.company} chiefName="Chief" desk={board} />, { company: company() });
       expect(before(screen.getByRole("article"), screen.getByTestId("desk"))).toBe(true);
       rerender(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
       expect(screen.queryByTestId("desk")).toBeNull();
@@ -86,10 +86,11 @@ describe("Transcript", () => {
   });
 
   it("renders the live line, when given, after the settled ones in the same log", () => {
-    render(
+    renderWithProviders(
       <Transcript items={opening} companyId={ids.company} chiefName="Chief">
         <p data-testid="live">now</p>
       </Transcript>,
+      { company: company() },
     );
     const log = screen.getByTestId("log");
     expect(log).toContainElement(screen.getByTestId("live"));
@@ -101,13 +102,13 @@ describe("Transcript", () => {
     afterEach(() => jest.useRealTimers());
 
     it("shows every line whole on the first render: nothing already said is typed out", () => {
-      render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+      renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
       expect(screen.getAllByRole("article")[0]).toHaveTextContent("Hello, Boss.");
       expect(document.querySelector(".cursor")).toBeNull();
     });
 
     it("types out a Chief line that arrives after the page is open, two characters every twelve milliseconds, with the caret", () => {
-      const { rerender } = render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+      const { rerender } = renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
       rerender(<Transcript items={[...opening, chiefSaid(NEW_ID, "Good question, Boss.")]} companyId={ids.company} chiefName="Chief" />);
       const line = screen.getAllByRole("article")[2]!;
       expect(line).toHaveAttribute("data-speaking", "true");
@@ -122,7 +123,7 @@ describe("Transcript", () => {
     });
 
     it("a click on the line being spoken shows it whole", () => {
-      const { rerender } = render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+      const { rerender } = renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
       rerender(<Transcript items={[...opening, chiefSaid(NEW_ID, "Good question, Boss.")]} companyId={ids.company} chiefName="Chief" />);
       const line = screen.getAllByRole("article")[2]!;
       act(() => jest.advanceTimersByTime(TYPE_MS));
@@ -133,7 +134,7 @@ describe("Transcript", () => {
     });
 
     it("does not type the Boss's own line, nor hers when speakNew is off (she was just heard live)", () => {
-      const { rerender } = render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+      const { rerender } = renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
       rerender(<Transcript items={[...opening, bossSaid(NEW_ID, "Two videos a week.")]} companyId={ids.company} chiefName="Chief" />);
       expect(screen.getAllByRole("article")[2]).toHaveTextContent("Two videos a week.");
       expect(document.querySelector(".cursor")).toBeNull();
@@ -148,7 +149,7 @@ describe("Transcript", () => {
       window.matchMedia = jest.fn((query: string) => ({ ...matchMedia(query), matches: query.includes("reduce") })) as typeof window.matchMedia;
       try {
         expect(prefersStill()).toBe(true);
-        const { rerender } = render(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />);
+        const { rerender } = renderWithProviders(<Transcript items={opening} companyId={ids.company} chiefName="Chief" />, { company: company() });
         rerender(<Transcript items={[...opening, chiefSaid(NEW_ID, "Good question, Boss.")]} companyId={ids.company} chiefName="Chief" />);
         expect(screen.getAllByRole("article")[2]?.querySelector(".say")?.textContent).toBe("Good question, Boss.");
         expect(document.querySelector(".cursor")).toBeNull();

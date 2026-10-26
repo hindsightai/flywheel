@@ -3,6 +3,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@hindsight-os/ui";
+import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
 
 /**
  * Markdown as React elements (never HTML): raw HTML in the source is skipped, and react-markdown's
@@ -10,11 +11,13 @@ import { cn } from "@hindsight-os/ui";
  * DESIGN.md's scale and tokens only. Headings render one level down (a document's `#` is an h2) so a
  * document never adds a second page h1; only http(s) links open in a new tab.
  */
-export function Markdown({ children, className }: { children: string; className?: string | undefined }) {
+export function Markdown({ children, className, slug }: { children: string; className?: string | undefined; slug?: string | undefined }) {
+  // With a company to point at, a task identifier written in prose becomes a link to that task.
+  const plugins = slug ? [remarkGfm, linkifyIdentifiers(slug)] : [remarkGfm];
   return (
     <div className={cn("flex flex-col gap-3 text-[13px] leading-[19px] text-foreground", className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={plugins}
         skipHtml
         components={{
           h1: ({ node: _node, ...props }) => <h2 className="mt-2 text-[16px] font-semibold tracking-tight" {...props} />,

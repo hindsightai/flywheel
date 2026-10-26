@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { TaskComment, TaskInteraction, ThreadItem } from "@hindsight-os/shared";
 import { Markdown } from "@/components/markdown";
+import { useCompany } from "@/components/company-context";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { cn, RelativeTime } from "@hindsight-os/ui";
 import styles from "./chief-home.module.css";
@@ -183,6 +184,7 @@ export function Transcript({ items, companyId, chiefName, speakNew = true, desk,
 /** One line of the log. A comment with no author is the Chief's: nobody else speaks on her task. */
 function Line({ comment, chiefName, speaking, onSpoken }: { comment: TaskComment; chiefName: string; speaking: boolean; onSpoken: () => void }) {
   const t = useTranslations("chief");
+  const company = useCompany();
   const mine = comment.author?.kind === "user";
   const speaker = mine ? t("you") : chiefName;
   const { shown, done, finish } = useTypewriter(comment.body, speaking);
@@ -218,7 +220,7 @@ function Line({ comment, chiefName, speaking, onSpoken }: { comment: TaskComment
             <span className={styles.cursor} aria-hidden="true" />
           </>
         ) : (
-          <Markdown className="gap-2">{comment.body}</Markdown>
+          <Markdown className="gap-2" slug={company.slug}>{comment.body}</Markdown>
         )}
       </div>
     </article>

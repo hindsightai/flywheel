@@ -30,6 +30,7 @@ import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, use
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { ActorMark, useActorLabel } from "@/components/actor-chip";
+import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
@@ -166,6 +167,7 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
 /** The description as the opening turn: the creator's mark, when, the markdown; long ones fold at six-ish lines. */
 function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: string }) {
   const t = useTranslations("task");
+  const company = useCompany();
   const label = useActorLabel(companyId);
   const patch = usePatchTask(companyId, task.id);
   const [editing, setEditing] = useState(false);
@@ -225,7 +227,7 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
       ) : task.description ? (
         <>
           <div className={cn("relative", long && !expanded && "max-h-40 overflow-hidden")}>
-            <Markdown>{task.description}</Markdown>
+            <Markdown slug={company.slug}>{task.description}</Markdown>
             {long && !expanded ? <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" /> : null}
           </div>
           {long ? (
@@ -267,6 +269,7 @@ function RunEntry({ run, task, companyId }: { run: Run; task: TaskDetail; compan
 }
 
 function CommentEntry({ comment, companyId, own }: { comment: TaskComment; companyId: string; own: boolean }) {
+  const company = useCompany();
   const t = useTranslations("task");
   const tt = useTranslations("tasks");
   const label = useActorLabel(companyId);
@@ -378,7 +381,7 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
           </div>
         </form>
       ) : (
-        <Markdown>{comment.body}</Markdown>
+        <Markdown slug={company.slug}>{comment.body}</Markdown>
       )}
     </article>
   );

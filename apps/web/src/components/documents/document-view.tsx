@@ -25,6 +25,7 @@ import {
 } from "@hindsight-os/ui";
 import { useDeleteDocument, useDocument, useRenameDocument, useReviseDocument, useRevision } from "@/lib/api/documents";
 import { formatDateTime } from "@/lib/format";
+import { useCompany } from "@/components/company-context";
 import { useActorLabel } from "@/components/actor-chip";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
@@ -33,6 +34,7 @@ import { RevisionHistory } from "@/components/documents/revision-history";
 
 /** The selected document: title (rename), current body as markdown, edit → new revision with a summary, history, delete. */
 export function DocumentView({ companyId, documentId, onDeleted }: { companyId: string; documentId: string; onDeleted: () => void }) {
+  const company = useCompany();
   const t = useTranslations("documents");
   const tt = useTranslations("tasks");
   const label = useActorLabel(companyId);
@@ -179,7 +181,7 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
       ) : !shown ? (
         <Skeleton className="h-32 w-full" />
       ) : (
-        <Markdown>{shown.body}</Markdown>
+        <Markdown slug={company.slug}>{shown.body}</Markdown>
       )}
     </article>
   );
