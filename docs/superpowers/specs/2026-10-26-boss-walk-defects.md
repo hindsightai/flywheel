@@ -299,3 +299,18 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     eleven pool connections queued behind it, and every page in the product hung on a blank
     skeleton. The close now goes through the task repository on the caller's own
     transaction. A write that runs inside someone else's transaction takes the executor.
+F18. **A decision card does not show the question.** The Inbox row reads "Asset Auditor is
+     waiting on an answer about FERNWO-4: Three inputs the asset audit cannot supply", and
+     its "Details" disclosure opens to one line: "Raised: Oct 25, 2026, 10:49 PM". The
+     three inputs are not on it. To find out what is being asked, the Boss has to leave
+     the inbox and open the task. The one place built for answering questions does not
+     carry the question.
+F19. **Answering in the thread does not answer the question.** Both agents raised real
+     decisions. I read them on the task and replied in the composer, which is the obvious
+     thing to do when the question is sitting above the box. The decisions stayed open and
+     both agents stayed blocked. The answer only counts through the radio form higher up
+     the page, which I had scrolled past. Either the composer should answer the open
+     question, or the composer should say that it will not.
+F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the Chief
+     having accepted it, above an orange strip reading "Production Researcher is waiting
+     on an answer". Finishing the work did not withdraw the question.
