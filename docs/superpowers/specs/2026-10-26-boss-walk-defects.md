@@ -291,3 +291,11 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     he had the review queue of a team he had never met. A hire now reports to whoever asked
     for it, then to a CEO, then to nobody: an agent that hires somebody is the one who will
     read their work.
+43. **A service call inside a transaction deadlocked the whole product.** FIXED, and it was
+    mine: 36 closed the "Propose the team" task through the task service, from inside the
+    orientation transaction that already held the company row. The service opens its own
+    transaction on another connection, which then waited for a lock the outer one would not
+    release until the inner returned. One idle transaction sat for ten minutes while nine of
+    eleven pool connections queued behind it, and every page in the product hung on a blank
+    skeleton. The close now goes through the task repository on the caller's own
+    transaction. A write that runs inside someone else's transaction takes the executor.

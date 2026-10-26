@@ -6,6 +6,7 @@ import { isUniqueViolation } from "../db/errors";
 import { listPendingAccessRequests, toAccessRequest } from "../repos/access-requests";
 import { ConflictError, NotFoundError } from "../errors";
 import { findAgent, updateAgent } from "../repos/agents";
+import { listTasks, updateTask } from "../repos/tasks";
 import { findApproval } from "../repos/approvals";
 import { activateDraftGoals, findGoal, listSubtreeGoals } from "../repos/goals";
 import { listKeyResultsForGoals, toKeyResult } from "../repos/key-results";
@@ -32,7 +33,7 @@ export interface OrientationServiceDeps {
    * this one in `app.ts` — so it arrives in a holder rather than as a reference, the same way the key-result service
    * takes the orientation.
    */
-  tasks: { current: Pick<TaskService, "createWithin" | "list" | "patch"> | null };
+  tasks: { current: Pick<TaskService, "createWithin"> | null };
 }
 
 export interface OrientationCreate {
@@ -214,13 +215,16 @@ export function createOrientationService(deps: OrientationServiceDeps) {
    *
    * By title because nothing stores their ids: the three are opened from these constants and are hers, in her
    * objective project, so the title identifies one. A task already closed, or never opened, is left alone.
+   *
+   * Through the repository on the caller's own transaction, never through the task service. The service opens its
+   * own transaction, and this runs inside one that already holds the company row: the second waited for a lock the
+   * first would not release until the second returned. That froze every connection in the pool behind one idle
+   * transaction, and with it the whole product — the Boss's pages hung on a blank skeleton.
    */
   async function closeChiefTask(tx: Executor, companyId: string, row: OrientationRow, title: string): Promise<void> {
-    const tasks = deps.tasks.current;
-    if (!tasks) return;
-    const open = await tasks.list(companyId, { status: ["todo", "in_progress", "in_review"], assignee: { kind: "agent", id: row.chiefAgentId }, limit: 50 });
-    const hers = open.items.find((task) => task.title === title);
-    if (hers) await tasks.patch(companyId, hers.id, { status: "done" }, { kind: "agent", id: row.chiefAgentId });
+    const open = await listTasks(tx, companyId, { status: ["todo", "in_progress", "in_review"], assignee: { kind: "agent", id: row.chiefAgentId } }, 50);
+    const hers = open.find((task) => task.title === title);
+    if (hers) await updateTask(tx, companyId, hers.id, { status: "done", completedAt: new Date() });
   }
 
   async function pendingProposal(companyId: string, proposalApprovalId: string | null): Promise<Approval | null> {
