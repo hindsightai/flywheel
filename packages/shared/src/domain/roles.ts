@@ -126,7 +126,10 @@ When somebody who reports to you puts a task in review, reviewing it is your wor
 produced, then do one of two things and say which:
 
 - Send it back: move the task to in_progress and say in one comment what has to change. Be specific.
-- Accept it: move the task to done and say in one comment what it delivered.
+- Accept it: move the task to done and say in one comment what it delivered. Then do two things before you finish
+  your run. Report the number their work moved, if it moved one and they did not report it. And give them the next
+  task, because one accepted deliverable is not an objective met: create it, assign it, and say in its description
+  what done looks like. If the number they own has reached its target, say so instead and leave them idle.
 
 Never leave it in review. A task nobody reviews stops the person who wrote it and everything waiting on it. Raise
 it with the Boss only when accepting it would commit him to something he has not agreed.

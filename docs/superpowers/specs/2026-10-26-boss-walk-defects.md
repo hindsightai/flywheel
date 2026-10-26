@@ -327,3 +327,11 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     appended with the reporter, the run and the source, which is what a review reads.
     Writing the tree and setting targets still needs `objectives:write`. Her charter now
     says a hire that owns a number carries that number's id, not a sentence about it.
+45. **The company did one round of work and stopped.** FIXED in the charters. Each of the
+    four hires delivered its first piece, the Chief accepted two, and then every agent
+    reported "checked in and found nothing to do". Nothing creates the next task after a
+    deliverable is accepted, so a company pursuing a long-running objective produces one
+    artefact per agent and halts with six of seven numbers at zero.
+    Accepting work now has a second half: report the number it moved if the author did not,
+    and give that agent its next task with what done looks like, or say the number has
+    reached its target. An objective is a sequence, and nobody was driving the sequence.
