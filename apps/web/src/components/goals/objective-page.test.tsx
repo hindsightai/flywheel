@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { api, company, ids, objectiveStructure, objectiveStructureRoutes } from "@/test/fixtures";
+import { api, company, goalDetail, ids, measuredKeyResult, objectiveStructure, objectiveStructureRoutes } from "@/test/fixtures";
 import { apiError, mockFetch } from "@/test/mock-fetch";
 import { expectNoHorizontalOverflow } from "@/test/helpers";
 import { renderWithProviders } from "@/test/render";
@@ -58,6 +58,26 @@ describe("ObjectivePage", () => {
     renderPage();
     expect(await screen.findByText("No sub-objectives yet")).toBeInTheDocument();
     expect(screen.queryByTestId("objective-node")).toBeNull();
+  });
+
+  /**
+   * The page counted the objective's own numbers in the header and never showed them. A number hangs off a
+   * leaf, and an objective with no sub-objectives is a leaf, so every one-level objective lost all of its.
+   */
+  it("shows the objective's own numbers, not just a count of them", async () => {
+    const own = measuredKeyResult({ goalId: ids.goal, metric: "Assets with verified reuse rights" });
+    mockFetch(
+      objectiveStructureRoutes(
+        objectiveStructure({
+          objective: goalDetail({ title: "Make the guide legal and reusable", keyResults: [own] }),
+          nodes: [],
+          objectiveProjects: [],
+        }),
+      ),
+    );
+    renderPage(goalDetail().slug);
+    const section = await screen.findByTestId("objective-own-key-results");
+    expect(within(section).getByText("Assets with verified reuse rights")).toBeInTheDocument();
   });
 
   /** The Boss reads this on a phone in a lift. Nothing on it may be wider than the screen (DESIGN.md). */

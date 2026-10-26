@@ -11,6 +11,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { KeyResultRow } from "@/components/goals/key-result-row";
 import { ObjectiveHeader } from "@/components/goals/objective-header";
 import { ObjectiveNode } from "@/components/goals/objective-node";
 import { ObjectivePanel } from "@/components/goals/objective-panel";
@@ -69,6 +70,7 @@ export function ObjectivePage({ goalSlug }: { goalSlug: string }) {
 
 function ObjectivePageContent({ structure, companyId, slug }: { structure: ObjectiveStructure; companyId: string; slug: string }) {
   const t = useTranslations("goals.objective");
+  const tk = useTranslations("goals.keyResults");
   const tn = useTranslations("nav");
 
   return (
@@ -78,6 +80,27 @@ function ObjectivePageContent({ structure, companyId, slug }: { structure: Objec
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-8">
+          {/*
+            The objective's own numbers, first, because they are the objective.
+
+            The page counted them in the header and never showed them. "Make the guide legal and reusable" read
+            "Numbers 2, 1 on facts, 1 on guesses or your own words" and then drew sub-objectives, work, and an
+            empty state. Both of its numbers were missing from the page named after them. A number hangs off a
+            leaf, and an objective with no children is a leaf, so every one-level objective lost all of its.
+          */}
+          {structure.objective.keyResults.length > 0 ? (
+            <section data-testid="objective-own-key-results" aria-labelledby="objective-own-numbers-heading" className="flex flex-col gap-3">
+              <SectionLabel id="objective-own-numbers-heading" count={structure.objective.keyResults.length}>
+                {tk("heading")}
+              </SectionLabel>
+              <ul className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
+                {structure.objective.keyResults.map((kr) => (
+                  <KeyResultRow key={kr.id} kr={kr} companyId={companyId} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           {/*
             R28: the projects that serve the objective itself and carry no number. They go first because they are
             the ones that answer a question before it costs a season — and because under a sub-objective they have
