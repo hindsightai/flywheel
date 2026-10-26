@@ -64,7 +64,12 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         {t("composerLabel", { name: chiefName })}
       </Label>
       <Textarea ref={ref} id="chief-message" value={body} onChange={onChange} onKeyDown={onKeyDown} placeholder={t("composerPlaceholder", { name: chiefName })} rows={1} disabled={disabled} />
-      <Button type="submit" disabled={!canSend}>
+      {/*
+        Which key sends. The two composers in this product disagree: Enter sends here, Command and Enter send on
+        a task. The Boss wrote the Chief six paragraphs, the first Enter sent line one, and the rest never
+        appeared anywhere. Neither box said a word about it.
+      */}
+      <Button type="submit" disabled={!canSend} title={t("sendKey")} aria-keyshortcuts="Enter">
         {sending ? t("sending") : t("send")}
       </Button>
     </form>

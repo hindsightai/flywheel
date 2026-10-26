@@ -1012,7 +1012,8 @@
       "checking": "Asking…",
       "paged": "The supervisor has been asked to look at this task.",
       "cannotPage": "No supervisor, or the hourly limit is spent."
-    }
+    },
+    "sendKey": "Command and Enter send. Enter starts a new line."
   },
   "projects": {
     "title": "Projects",
@@ -3697,6 +3698,7 @@
       "decisions": "{count, plural, one {One decision is waiting on you} other {# decisions are waiting on you}}{other, plural, =0 {} one {, and one task} other {, and # tasks}}",
       "tasks": "{count, plural, one {One task is waiting on you} other {# tasks are waiting on you}}",
       "open": "Open the inbox"
-    }
+    },
+    "sendKey": "Enter sends. Shift and Enter start a new line."
   }
 }

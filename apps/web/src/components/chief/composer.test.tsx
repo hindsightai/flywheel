@@ -54,3 +54,14 @@ describe("Composer", () => {
     expect(screen.getByRole("button", { name: "Say it" })).toBeDisabled();
   });
 });
+
+/**
+ * The two composers disagree on which key sends, and neither said so. The Boss wrote the Chief six paragraphs;
+ * the first Enter sent line one and the rest never appeared. A screen reader is told the shortcut too.
+ */
+it("says which key sends", () => {
+  render(<Composer chiefName="Chief" send={jest.fn(() => Promise.resolve())} />);
+  const send = screen.getByRole("button", { name: "Say it" });
+  expect(send).toHaveAttribute("title", "Enter sends. Shift and Enter start a new line.");
+  expect(send).toHaveAttribute("aria-keyshortcuts", "Enter");
+});

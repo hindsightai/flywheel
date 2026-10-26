@@ -69,7 +69,8 @@ export function CommentComposer({ companyId, taskId, liveRun = false, assigneeNa
             {t("interruptComment")}
           </Button>
         ) : null}
-        <Button type="submit" size="sm" disabled={!body.trim() || pending} aria-label={liveRun ? t("queueComment") : t("comment")}>
+        {/* Which key sends; the Chief's composer uses the other one and neither used to say. */}
+        <Button type="submit" size="sm" disabled={!body.trim() || pending} aria-label={liveRun ? t("queueComment") : t("comment")} title={t("sendKey")} aria-keyshortcuts="Meta+Enter Control+Enter">
           {liveRun ? (queue.isPending ? t("queueing") : t("queueComment")) : create.isPending ? t("commenting") : t("comment")}
           <ArrowUp />
         </Button>

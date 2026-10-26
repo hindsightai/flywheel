@@ -1015,3 +1015,10 @@ watching for two hours and reporting on as if it were healthy.
     The Chief's box is also `rows={1}`. The one place in the product where the Boss gives direction in
     prose is the one that looks like a search field.
     I am not sure which rule is right. I am sure they should not disagree, and that the box should say.
+
+    96, the surprise FIXED, the disagreement left open. Each send button now carries the key that sends it, as a
+    title and as `aria-keyshortcuts`, so neither box can swallow a paragraph without having said how it works.
+    I did not make the two agree. Both rules are deliberate and written down: the Chief's box says "Enter says
+    it, Shift+Enter is a new line, as in every chat box", and the task composer says it "sends on Command or
+    Control and Enter". Reversing either is the Boss's call, not mine, and the thing that cost me the paragraphs
+    was that neither said which. That part is closed.
