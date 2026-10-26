@@ -399,3 +399,25 @@ Fernwood, run 4, with no intervention beyond the Boss answering questions:
     wrong blocker sends whoever reads it to the wrong task, and it sent me to the wrong
     task twice. Closing a blocker now rewrites the sentence of everything still waiting,
     with the blockers that are actually still open.
+
+## The delivered output, 50 minutes in
+
+VPRG-8 "Assemble the first complete 32-page guide" produced a real artefact, not a
+description of one:
+
+- `guide-logical.pdf`, 32 quarter-letter pages at 306 by 396 points, and
+  `guide-imposed.pdf`, eight Letter sides for four duplex sheets.
+- `build-guide.mjs`, `validate-guide.mjs` and `build.sh` that build and check it, plus
+  `guide-data.json` as the content source and `imposition-map.json` for page placement.
+- Eight checks run against `pdfinfo` and all passing: page count, finished page size,
+  page-box consistency, imposed side count and size, intake limits, page labels, file
+  integrity. Checksums for all five files.
+- All 24 selected taxa present, and all seven corrections from the botanical audit applied.
+
+And it is honest about what it does not have: "Thirty-one pages contain at least one
+marked missing input... No missing content is invented... This proof does not pass final
+print acceptance. VPRG-6 still owns the numbered physical proof. The validated print-ready
+guide key result remains 0."
+
+It refused to claim a number it had not earned, which is the behaviour the whole board
+depends on.
