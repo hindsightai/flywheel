@@ -207,7 +207,7 @@ F15. **Every hire needs a separate approval and the Boss is never told how many 
      expect.** Three in the first round, three more a few minutes later as the
      researchers hired researchers. Each is its own card with its own button, found by
      noticing a red pill on the board. Nothing says "three hires are waiting for you".
-F16. **The Objectives page tells the Boss to do the Chief's job, in video language.**
+F16. **The Objectives page tells the Boss to do the Chief's job, in video language.** FIXED.
      Before the tree is drafted it reads "No goals yet. Create a goal for one
      deliverable, such as one video, then add its stage tasks." The Boss gives an
      objective in the conversation and the Chief writes the tree. He is never meant to

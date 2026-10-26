@@ -1054,7 +1054,7 @@
     "subtitle": "Deliverables, with the tasks that produce them as stages.",
     "create": "Create goal",
     "empty": "No goals yet",
-    "emptyHint": "Create a goal for one deliverable, such as one video, then add its stage tasks.",
+    "emptyHint": "Tell the Chief of Staff what you want. She writes the objective and its numbers here.",
     "status": {
       "draft": "Draft",
       "active": "Active",
