@@ -777,7 +777,7 @@ watching for two hours and reporting on as if it were healthy.
     row; that is left open deliberately until 65 is fixed, because the dates agents write today are a
     month out and putting a wrong date on every row is worse than leaving it off.
 
-87. **`at_least` reads as met when the requirement is exact.** OPEN. I told the Chief to drop British
+87. **`at_least` reads as met when the requirement is exact.** FIXED. I told the Chief to drop British
     Columbia, so she lowered Jurisdiction rule panels from 3 to 2 and left the third panel standing.
     The board read "3 of 2", bar full, counted among the met. There are three directions a number can
     have and the product offers two: reach it, stay under it, and hit it exactly. The third is the one
@@ -837,3 +837,11 @@ watching for two hours and reporting on as if it were healthy.
     The first check was worthless and I nearly shipped on it. It used `/tmp`, which codex allows
     anyway, so the control passed too and proved nothing. The second used a path under the instance
     root, where the control fails as it should.
+
+    FIXED. A number can be `exactly` as well as `at_least` and `at_most`. It is met only on the number,
+    and its bar falls away on both sides, so an overshoot reads as the miss it is: 3 against a target
+    of 2 is 50 percent and not met, where `at_least` called it 100 and done.
+    The three places that render a number share one map of direction to wording now, so they cannot
+    drift. `draft_okr_tree` and `amend_key_result` take it, and the OKR skill says when: a count of
+    things that must exist is usually this one, because a seventh stage map is a mistake somebody has
+    to find, not a bonus.

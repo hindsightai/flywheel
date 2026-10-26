@@ -96,7 +96,7 @@ describe("KeyResultProgressCreate", () => {
 
 describe("KeyResultSummary", () => {
   it("carries the two derived marks the tree shows, and insists on both", () => {
-    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", direction: "at_least", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false, lastMeasuredAt: null };
+    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", direction: "at_least", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false, owner: null, lastMeasuredAt: null };
     expect(KeyResultSummary.parse(summary).unmeasured).toBe(true);
     const { stale: _stale, ...noStale } = summary;
     expect(KeyResultSummary.safeParse(noStale).success).toBe(false);
@@ -127,6 +127,17 @@ describe("which way a number is meant to go", () => {
     expect(keyResultPercent({ current: 80, target: 40, direction: "at_most" })).toBe(0);
     expect(keyResultMet({ current: 40, target: 40, direction: "at_most" })).toBe(true);
     expect(keyResultMet({ current: 41, target: 40, direction: "at_most" })).toBe(false);
+  });
+
+  it("counts an exact number as met only on the number, and falls away on both sides", () => {
+    // The board read "3 of 2" with a full bar and called it met, because at_least is happy with an overshoot.
+    expect(keyResultMet({ current: 3, target: 2, direction: "exactly" })).toBe(false);
+    expect(keyResultMet({ current: 2, target: 2, direction: "exactly" })).toBe(true);
+    expect(keyResultMet({ current: 1, target: 2, direction: "exactly" })).toBe(false);
+    expect(keyResultPercent({ current: 2, target: 2, direction: "exactly" })).toBe(100);
+    expect(keyResultPercent({ current: 1, target: 2, direction: "exactly" })).toBe(50);
+    expect(keyResultPercent({ current: 3, target: 2, direction: "exactly" })).toBe(50);
+    expect(keyResultPercent({ current: 4, target: 2, direction: "exactly" })).toBe(0);
   });
 
   it("reads as reaching the target when a writer says nothing, which is what every number written before meant", () => {

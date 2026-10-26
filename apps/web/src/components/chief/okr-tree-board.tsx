@@ -9,7 +9,7 @@ import { useAgents } from "@/lib/api/agents";
 import { useAgreeOkr } from "@/lib/api/chief";
 import { useGoalTree } from "@/lib/api/goals";
 import { usePatchKeyResult, useTreeKeyResults } from "@/lib/api/key-results";
-import { formatDate, formatKeyResultValue, hasDigit, PERCENT_CAP, steppedTarget } from "@/lib/format";
+import { DIRECTION_SUFFIX, formatDate, formatKeyResultValue, hasDigit, PERCENT_CAP, steppedTarget } from "@/lib/format";
 
 /**
  * How loudly each decision reads. `as_is` is the quiet case — she kept his words — and `pushed_back` is the one the
@@ -128,7 +128,7 @@ export function OkrTreeBoard({ goal, agreed, compact = false, companyId, finding
                 ) : null}
               </span>
               <span className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">
-                {t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
+                {t(`progress${DIRECTION_SUFFIX[kr.direction]}`, { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
               </span>
               {compact ? null : <BasisChip kind={kr.basis.kind} statement={basisStatement(kr)} />}
               {ownerLine(kr) ? <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span> : null}

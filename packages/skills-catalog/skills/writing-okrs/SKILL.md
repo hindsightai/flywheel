@@ -57,6 +57,8 @@ The **direction** says which way is good, and there are two:
 
 - **at_least** — reach the number. Subscribers, pages written, taxa covered.
 - **at_most** — stay at or under it. A page ceiling, a cost limit, a weight, a response time.
+- **exactly** — hit the number. An overshoot is a miss, not a win. A count of things that must exist is usually
+  this one: six stage maps means six, and a seventh is a mistake somebody has to find.
 
 Pick the direction the number really has. A limit written as `at_least` reads backwards on the board: the
 company shows no progress until it approaches the limit, and reads done at the moment it runs out of room.

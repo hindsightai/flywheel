@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { keyResultMet, keyResultPercent, type GoalTreeNode, type KeyResultSummary } from "@hindsight-os/shared";
 import { Badge, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { formatDate, formatKeyResultValue } from "@/lib/format";
+import { DIRECTION_SUFFIX, formatDate, formatKeyResultValue } from "@/lib/format";
 import { GoalStatusBadge } from "@/components/goal-status-badge";
 
 /** Spec §8: the goal tree as nested lists; each row links to the goal page. */
@@ -49,7 +49,7 @@ function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
           {/* Met or not, before the figures: the Boss reads the state, not the arithmetic. */}
           <Target aria-hidden className={cn("size-3.5 shrink-0", keyResultMet(kr) ? "text-success" : "text-muted-foreground/60")} />
           <span className="text-[13px] text-foreground">{kr.metric}</span>
-          <span className="text-[12px] tabular-nums text-muted-foreground">{t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+          <span className="text-[12px] tabular-nums text-muted-foreground">{t(`progress${DIRECTION_SUFFIX[kr.direction]}`, { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
           <span aria-hidden className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
             <span className={cn("block h-full rounded-full", keyResultMet(kr) ? "bg-success" : "bg-primary")} style={{ width: `${keyResultPercent(kr)}%` }} />
           </span>

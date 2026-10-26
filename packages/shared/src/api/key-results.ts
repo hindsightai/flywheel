@@ -20,14 +20,18 @@ export const KeyResultKind = z.enum(["gate", "leading", "lagging", "outcome"]);
 export type KeyResultKind = z.infer<typeof KeyResultKind>;
 
 /**
- * Which way is good: `at_least` reaches the target, `at_most` stays at or under it.
+ * Which way is good: `at_least` reaches the target, `at_most` stays at or under it, `exactly` hits it.
+ *
+ * `exactly` is the one that catches an overshoot. The Boss told the Chief to drop one of three jurisdictions;
+ * she lowered the target from 3 to 2 and left the third panel standing, and the board read "3 of 2" with a full
+ * bar and counted it among the numbers at target. A count of things that must exist is usually this one.
  *
  * Agents wrote caps as targets because a target was all the product offered. One board read
  * "Maximum interior page count 0 of 128", so the company was 0% of the way to a limit it must never reach,
  * and would read done at the moment the book ran out of room. Mirrors `key_result_direction` in
  * packages/db/src/schema.ts.
  */
-export const KeyResultDirection = z.enum(["at_least", "at_most"]);
+export const KeyResultDirection = z.enum(["at_least", "at_most", "exactly"]);
 export type KeyResultDirection = z.infer<typeof KeyResultDirection>;
 
 /**
@@ -38,13 +42,21 @@ export type KeyResultDirection = z.infer<typeof KeyResultDirection>;
  * everywhere, so there is no divide by zero here.
  */
 export function keyResultPercent(input: { current: number; target: number; direction: KeyResultDirection }): number {
-  const ratio = input.direction === "at_most" ? (input.target - input.current) / input.target + 1 : input.current / input.target;
+  // An exact number falls away on both sides of its target, so an overshoot reads as the miss it is.
+  const ratio =
+    input.direction === "at_most"
+      ? (input.target - input.current) / input.target + 1
+      : input.direction === "exactly"
+        ? 1 - Math.abs(input.target - input.current) / input.target
+        : input.current / input.target;
   return Math.max(0, Math.min(100, Math.round(ratio * 100)));
 }
 
 /** Whether the number is where it should be. A ceiling is met while it is at or under the target. */
 export function keyResultMet(input: { current: number; target: number; direction: KeyResultDirection }): boolean {
-  return input.direction === "at_most" ? input.current <= input.target : input.current >= input.target;
+  if (input.direction === "at_most") return input.current <= input.target;
+  if (input.direction === "exactly") return input.current === input.target;
+  return input.current >= input.target;
 }
 
 /**
@@ -147,6 +159,15 @@ export const KeyResultSummary = z
     dueDate: CalendarDate,
     unmeasured: z.boolean(),
     stale: z.boolean(),
+    /**
+     * Whose job it is to move this number, or null when it is nobody's.
+     *
+     * A number with no owner never moves, because moving it is not anybody's work. On a live company five of
+     * six numbers reached target and the sixth read zero, never measured once, for one reason: it had no
+     * owner. The board said "Not measured", which reads as "nobody has counted it yet" and sends the Boss to
+     * ask for a count. The real answer was that nobody was ever going to.
+     */
+    owner: Actor.nullable(),
     /**
      * When somebody last read this number, or null when nobody ever has.
      *

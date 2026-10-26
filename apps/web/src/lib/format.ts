@@ -1,4 +1,4 @@
-import type { KeyResultUnit } from "@hindsight-os/shared";
+import type { KeyResultDirection, KeyResultUnit } from "@hindsight-os/shared";
 /**
  * An instant, in the reader's own clock. No `timeZone`, so `Intl` uses the runtime's — the browser's, for every
  * caller: nothing in this app fetches on the server, so a component that shows a time has no data until the client
@@ -76,3 +76,11 @@ export function steppedTarget(target: number, unit: KeyResultUnit, direction: -1
   if (unit === "%" && next > PERCENT_CAP) return PERCENT_CAP;
   return next;
 }
+
+/**
+ * The message-key suffix for a key result's direction, so three renderers cannot drift apart.
+ *
+ * `at_least` is the plain one and keeps the bare key, which is also what every number written before the
+ * direction existed reads as.
+ */
+export const DIRECTION_SUFFIX = { at_least: "", at_most: "AtMost", exactly: "Exactly" } as const satisfies Record<KeyResultDirection, string>;

@@ -229,7 +229,7 @@ export const keyResultKind = hos.enum("key_result_kind", ["gate", "leading", "la
  * Agents wrote caps as targets because a target was all the product offered. One company's board said a book
  * was 0% of the way to a 128 page maximum and would read done at the moment it hit its limit.
  */
-export const keyResultDirection = hos.enum("key_result_direction", ["at_least", "at_most"]);
+export const keyResultDirection = hos.enum("key_result_direction", ["at_least", "at_most", "exactly"]);
 /**
  * What a number rests on. Every key result names one, because a target with no source behind it is a wish: a
  * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which

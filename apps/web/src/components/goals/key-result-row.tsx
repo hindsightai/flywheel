@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { keyResultPercent, type BasisKind, type KeyResult } from "@hindsight-os/shared";
 import { Badge, type BadgeProps } from "@hindsight-os/ui";
 import { ActorChip } from "@/components/actor-chip";
-import { formatDate, formatKeyResultValue } from "@/lib/format";
+import { DIRECTION_SUFFIX, formatDate, formatKeyResultValue } from "@/lib/format";
 
 /**
  * How certain the target is, in the badge's own tone: a fact the company established reads as settled, a guess it
@@ -57,7 +57,7 @@ export function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: stri
           </Badge>
         ) : null}
         {kr.latestProgress ? (
-          <span className="text-[13px] tabular-nums text-foreground">{t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target })}</span>
+          <span className="text-[13px] tabular-nums text-foreground">{t(`progress${DIRECTION_SUFFIX[kr.direction]}`, { current: formatKeyResultValue(kr.current, kr.unit), target })}</span>
         ) : (
           <span className="text-[13px] tabular-nums text-muted-foreground">{to("targetOnly", { target })}</span>
         )}

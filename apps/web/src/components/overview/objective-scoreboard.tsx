@@ -54,7 +54,7 @@ export function ObjectiveScoreboard({ companyId, slug }: { companyId: string; sl
                 <span className="min-w-0 flex-1 truncate text-foreground">{kr.metric}</span>
                 <span className="shrink-0 text-[12px] text-muted-foreground">{under}</span>
                 <span className="w-24 shrink-0 text-right tabular-nums text-foreground">
-                  {t(kr.direction === "at_most" ? "ofCeiling" : "ofTarget", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}
+                  {t({ at_most: "ofCeiling", exactly: "ofExactly", at_least: "ofTarget" }[kr.direction], { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}
                 </span>
                 <span aria-hidden className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
                   <span className={cn("block h-full rounded-full", done ? "bg-success" : "bg-primary")} style={{ width: `${keyResultPercent(kr)}%` }} />

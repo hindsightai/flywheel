@@ -236,7 +236,8 @@
       "unmeasured": "{count} never measured",
       "ofTarget": "{current} of {target}",
       "ofCeiling": "{current}, under {target}",
-      "never": "Not measured"
+      "never": "Not measured",
+      "ofExactly": "{current}, need exactly {target}"
     }
   },
   "inbox": {
@@ -1135,6 +1136,7 @@
       "draft": "Draft",
       "progress": "{current} → {target}",
       "progressAtMost": "{current} → stay under {target}",
+      "progressExactly": "{current} → exactly {target}",
       "neverMeasured": "Not measured",
       "neverMeasuredMeans": "Nobody has reported a reading of this number, so the zero is not a result",
       "noOwner": "No owner",
@@ -3565,6 +3567,7 @@
       "keyResultsOn": "Key results for {objective}",
       "progress": "{current} → {target} by {date}",
       "progressAtMost": "{current} → stay under {target} by {date}",
+      "progressExactly": "{current} → exactly {target} by {date}",
       "ownerName": "owner: {name}",
       "kind": {
         "gate": "gate",
