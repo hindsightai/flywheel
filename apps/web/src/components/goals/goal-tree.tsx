@@ -1,8 +1,9 @@
 "use client";
 
+import { Target } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { GoalTreeNode, KeyResultSummary } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { keyResultMet, keyResultPercent, type GoalTreeNode, type KeyResultSummary } from "@hindsight-os/shared";
+import { Badge, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatDate, formatKeyResultValue } from "@/lib/format";
 import { GoalStatusBadge } from "@/components/goal-status-badge";
@@ -45,8 +46,13 @@ function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
     <ul aria-label={t("heading")} className="ml-4 flex flex-col gap-1 border-l border-border/60 pl-4">
       {rows.map((kr) => (
         <li key={kr.id} data-testid="tree-key-result" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1">
+          {/* Met or not, before the figures: the Boss reads the state, not the arithmetic. */}
+          <Target aria-hidden className={cn("size-3.5 shrink-0", keyResultMet(kr) ? "text-success" : "text-muted-foreground/60")} />
           <span className="text-[13px] text-foreground">{kr.metric}</span>
           <span className="text-[12px] tabular-nums text-muted-foreground">{t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit) })}</span>
+          <span aria-hidden className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
+            <span className={cn("block h-full rounded-full", keyResultMet(kr) ? "bg-success" : "bg-primary")} style={{ width: `${keyResultPercent(kr)}%` }} />
+          </span>
           <Badge variant="outline" data-kind={kr.kind} title={t(`kindMeans.${kr.kind}`)}>
             {t(`kind.${kr.kind}`)}
           </Badge>
@@ -60,6 +66,18 @@ function KeyResultRows({ rows }: { rows: readonly KeyResultSummary[] }) {
           {kr.lastMeasuredAt === null ? (
             <Badge variant="outline" data-testid="tree-never-measured" title={t("neverMeasuredMeans")}>
               {t("neverMeasured")}
+            </Badge>
+          ) : null}
+          {/*
+           * Nobody's number is nobody's job.
+           *
+           * Five of six numbers on a live company reached target; the sixth read zero and had never been
+           * measured once, because it had no owner. "Not measured" reads as "nobody has counted it yet" and
+           * sends the Boss to ask for a count. The real answer was that nobody was ever going to.
+           */}
+          {kr.owner === null ? (
+            <Badge variant="warning" data-testid="tree-no-owner" title={t("noOwnerMeans")}>
+              {t("noOwner")}
             </Badge>
           ) : null}
           {kr.stale ? (

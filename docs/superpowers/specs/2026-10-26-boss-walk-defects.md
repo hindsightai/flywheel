@@ -711,7 +711,7 @@ watching for two hours and reporting on as if it were healthy.
     sidebar item reads "Objectives", the page header reads "GOALS", the button reads "Create goal",
     the route is `/goals`. The Boss is told two different words for the same thing in one glance.
 
-77. **The objectives page shows no progress, no owner and no date.** OPEN. Six numbers as bare
+77. **The objectives page shows no progress, no owner and no date.** FIXED, except the date. Six numbers as bare
     pairs: "6 → 6", "13.68% → 100%", "40 → stay under 40". No bar, no rollup, nothing that says five
     of six are at target. The Boss has to compare twelve numbers in his head to learn what one line
     could tell him. The only badges are "leading" and "outcome", which are the two words he does not
@@ -770,3 +770,17 @@ watching for two hours and reporting on as if it were healthy.
     and a mark on any nobody has ever read. A ceiling reads "40, under 40" and counts as met while it
     is under. On the company that had just finished it reads "6 of 6 numbers at target", which is the
     sentence the page could not say an hour ago.
+
+    FIXED. The board opens with one line, "2 of 7 numbers at target", and says beside it how many have
+    never been measured and how many nobody owns. Every row carries a mark for met or not and a bar,
+    so the state is read rather than worked out from two figures. The due date is still not on the
+    row; that is left open deliberately until 65 is fixed, because the dates agents write today are a
+    month out and putting a wrong date on every row is worse than leaving it off.
+
+87. **`at_least` reads as met when the requirement is exact.** OPEN. I told the Chief to drop British
+    Columbia, so she lowered Jurisdiction rule panels from 3 to 2 and left the third panel standing.
+    The board read "3 of 2", bar full, counted among the met. There are three directions a number can
+    have and the product offers two: reach it, stay under it, and hit it exactly. The third is the one
+    that catches an overshoot, and a count of things that must exist is usually that one.
+    Found by the new rollup on its first live company: the board said two of seven were met and one of
+    the two was wrong.
