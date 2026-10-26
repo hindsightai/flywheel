@@ -133,6 +133,7 @@ export function createScheduler(deps: SchedulerDeps) {
         projectId: task.projectId,
         status: task.status,
         assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
+        authorAgentId: task.createdByKind === "agent" ? task.createdById : null,
         openBlockers: (await listOpenBlockersForTask(tx, wake.companyId, task.id)).map((b) => b.identifier),
         openChildren: await countOpenChildren(tx, wake.companyId, task.id),
         checkout: checkout ? { agentId: checkout.agentId, agentName: other?.name ?? agent.name, forced: checkout.forced } : null,

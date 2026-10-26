@@ -9,7 +9,7 @@ const base: AdmissionSnapshot = {
   runsToday: 0,
   costTodayCents: 0,
   budget: null,
-  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", openBlockers: [], openChildren: 0, checkout: null, runningRunId: null },
+  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", authorAgentId: null, openBlockers: [], openChildren: 0, checkout: null, runningRunId: null },
   noProgressStreak: 0,
   lastRunFinishedAt: null,
   now: new Date("2026-10-19T12:00:00Z"),
@@ -117,3 +117,22 @@ describe("decideAdmission", () => {
     });
   });
 });
+/**
+ * An agent writes a task, assigns it to the Boss, and blocks its own work behind it. When the Boss answers, the
+ * wake names the agent that wrote the task, and this used to drop it because the Boss is the assignee. On a live
+ * company the Boss answered and four tasks stayed blocked for hours with nothing running.
+ */
+describe("an answer on a task a person owns", () => {
+  const onBosssTask = { ...base, task: { ...base.task!, assigneeAgentId: null, authorAgentId: "a" } };
+
+  it("reaches the agent that wrote the task", () => {
+    expect(decideAdmission({ ...onBosssTask, wake: { reason: "commented", taskId: "t" } })).toMatchObject({ kind: "admit" });
+  });
+
+  it("still drops a wake on a task somebody else now owns", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "someone-else" }, wake: { reason: "commented", taskId: "t" } })).toMatchObject({ kind: "drop", why: "task_reassigned" });
+    // Only a comment: a timer on a person's task is not this agent's to pick up.
+    expect(decideAdmission({ ...onBosssTask, wake: { reason: "timer", taskId: "t" } })).toMatchObject({ kind: "drop", why: "task_reassigned" });
+  });
+});
+

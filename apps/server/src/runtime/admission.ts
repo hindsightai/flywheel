@@ -16,7 +16,7 @@ export interface AdmissionSnapshot {
   costTodayCents: number;
   /** From `budgets.checkAdmission`: the first covering policy that refuses, or null. Loaded under the claim lock. */
   budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams } | null;
-  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
+  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
   /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
   actionableTasks?: number | undefined;
   noProgressStreak: number;
@@ -80,7 +80,16 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (!s.harnessConfigured) return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
-    if (s.task.assigneeAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
+    /*
+     * The answer on a person's task reaches the agent that asked for it.
+     *
+     * A wake on a task somebody else now owns is stale, and dropping it is right. A task a person owns is a
+     * different thing: an agent writes it, assigns it to the Boss, and blocks its own work behind it. When the
+     * Boss answers, the wake names the agent that wrote the task, and this dropped it because the Boss is the
+     * assignee. On a live company the Boss answered and four tasks stayed blocked for hours with nothing running.
+     */
+    const answeredOnAPersonsTask = s.task.assigneeAgentId === null && s.task.authorAgentId === s.agent.id && s.wake.reason === "commented";
+    if (s.task.assigneeAgentId !== s.agent.id && !answeredOnAPersonsTask) return { kind: "drop", why: "task_reassigned" };
     // A timed wake (schedule_wake) is not deferred at enqueue; when it comes due while a run is still on the task it waits for
     // that run to end (the finalizer's kick claims it), without a sentence and without starting a second run on the same task.
     if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };

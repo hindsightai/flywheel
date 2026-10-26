@@ -455,3 +455,12 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     raised an access request for web reading, and all nine of her numbers stayed unmeasured.
     Three of the four Chiefs on this instance held the same empty config. Finish now runs
     the chosen config through the role before it saves it.
+53. **Admission threw away the Boss's answer.** FIXED, and this is the other half of 52.
+    The wake reached the right agent and admission dropped it as `task_reassigned`,
+    because Print Production is not the assignee of VPRG-6. The Boss is. So an agent can
+    write a task for a person, block its own work behind it, and never be able to hear the
+    answer. On Fernwood the Boss answered twice and four tasks stayed blocked for over four
+    hours with nothing running in the company.
+    A `commented` wake on a task with no agent assignee is admitted when the agent wrote
+    that task. A wake on a task another agent now owns is still dropped, and a timer on a
+    person's task is still not the agent's to pick up.
