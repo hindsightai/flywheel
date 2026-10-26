@@ -435,3 +435,8 @@
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
+
+/* A question she asked, with its answers. Full width of the log, so a form is not squeezed into a speech bubble. */
+.askRow {
+  margin: 10px 0;
+}

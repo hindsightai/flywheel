@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FileText, Image as ImageIcon, Images, LayoutGrid, Paperclip, Rows3, Type, Video, X, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ARTIFACT_KINDS, type Artifact, type ArtifactKind } from "@hindsight-os/shared";
+import { ARTIFACT_KINDS, type Artifact, type ArtifactGroup, type ArtifactKind } from "@hindsight-os/shared";
 import { Badge, Button, cn, Identity, IconButton, RelativeTime, SectionLabel, Toolbar } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifacts, useRemoveArtifact } from "@/lib/api/artifacts";
@@ -26,13 +26,19 @@ export function ArtifactsPage() {
   const [kinds, setKinds] = useState<ArtifactKind[]>([]);
   const [search, setSearch] = useState("");
   /*
-   * Flat by default: grouping by task gives one card a full-width row.
+   * Flat first, and grouping is now a stack rather than a run of sections.
    *
-   * Almost every task here produces one artifact, so grouping turned twelve deliverables into twelve
-   * sections, each a single card against a wide empty strip. The card already names its task, so flat loses
-   * nothing and packs three to a row. The grouping is still a click away.
+   * Grouping used to give every task a full-width section holding one card, so twelve deliverables became
+   * twelve strips of empty space. Sections were the fault, not grouping: a stack is one card whatever the
+   * task produced, carrying the count and the newest thing in it, so one artifact costs one card and five
+   * cost one card.
+   *
+   * Flat stays the default because most tasks here still deliver one thing, and the card already names its
+   * task. Grouping is a click away and is now worth the click.
    */
   const [grouped, setGrouped] = useState(false);
+  /** The stack the Boss opened, by task. Null is the shelf of stacks. */
+  const [openStack, setOpenStack] = useState<string | null>(null);
   const gallery = useArtifacts(company.id, { kinds, search });
 
   const toggleKind = (kind: ArtifactKind) => setKinds((current) => (current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]));
@@ -69,27 +75,81 @@ export function ArtifactsPage() {
       ) : gallery.data.total === 0 ? (
         <EmptyState icon={Images} title={t("empty")} description={t("emptyHint")} />
       ) : grouped ? (
-        <div className="flex flex-col gap-6">
-          {gallery.data.groups.map((group) => (
-            <section key={group.taskId ?? "unattached"} className="flex flex-col gap-2">
-              <SectionLabel count={group.count}>
-                {group.taskIdentifier ? (
-                  <Link href={`/c/${company.slug}/tasks/${group.taskIdentifier}`} className="font-mono text-foreground hover:underline">
-                    {group.taskIdentifier}
+        (() => {
+          const key = (group: { taskId: string | null }) => group.taskId ?? "unattached";
+          const open = openStack === null ? null : (gallery.data.groups.find((group) => key(group) === openStack) ?? null);
+          if (!open) return <Stacks groups={gallery.data.groups} onOpen={setOpenStack} keyOf={key} />;
+          return (
+            <div className="flex flex-col gap-3" data-testid="artifact-stack">
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <button type="button" onClick={() => setOpenStack(null)} className="text-muted-foreground hover:text-foreground hover:underline">
+                  {t("allStacks")}
+                </button>
+                {open.taskIdentifier ? (
+                  <Link href={`/c/${company.slug}/tasks/${open.taskIdentifier}`} className="font-mono text-foreground hover:underline">
+                    {open.taskIdentifier}
                   </Link>
                 ) : (
-                  <span>{t("noTask")}</span>
+                  <span className="text-muted-foreground">{t("noTask")}</span>
                 )}
-                <span className="ml-2 font-medium normal-case tracking-normal text-foreground">{group.taskTitle}</span>
-              </SectionLabel>
-              <Grid items={group.items} />
-            </section>
-          ))}
-        </div>
+                <span className="min-w-0 truncate font-medium text-foreground">{open.taskTitle}</span>
+              </div>
+              <Grid items={open.items} />
+            </div>
+          );
+        })()
       ) : (
         <Grid items={gallery.data.items} />
       )}
     </PageContainer>
+  );
+}
+
+/**
+ * The shelf: one card per piece of work, whatever it produced.
+ *
+ * The card carries the newest thing in the stack as its body, because the content is what a person recognises,
+ * with the count on the corner and the task underneath. One artifact or five, it costs one card.
+ */
+function Stacks({ groups, onOpen, keyOf }: { groups: ArtifactGroup[]; onOpen: (key: string) => void; keyOf: (group: ArtifactGroup) => string }) {
+  const t = useTranslations("artifacts");
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {groups.map((group) => {
+        const newest = group.items[0];
+        const text = newest ? (newest.kind === "text" ? newest.body : newest.preview) : null;
+        return (
+          <li key={keyOf(group)}>
+            <button
+              type="button"
+              onClick={() => onOpen(keyOf(group))}
+              data-testid="artifact-stack-card"
+              className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-border bg-card text-left transition-colors hover:border-foreground/20"
+            >
+              <div className="relative flex min-h-[112px] flex-col p-3">
+                {text ? (
+                  <p className="line-clamp-5 whitespace-pre-wrap text-[12px] leading-[17px] text-foreground/80">{text}</p>
+                ) : (
+                  <span className="m-auto text-[12px] text-muted-foreground">{newest ? t(`kind.${newest.kind}`) : ""}</span>
+                )}
+                <Badge variant="neutral" className="absolute right-2 top-2">
+                  {group.count}
+                </Badge>
+              </div>
+              <div className="flex flex-col gap-1 border-t border-border p-3">
+                <div className="flex items-center gap-2 text-[12px]">
+                  {group.taskIdentifier ? <span className="font-mono text-muted-foreground">{group.taskIdentifier}</span> : <span className="text-muted-foreground">{t("noTask")}</span>}
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{group.taskTitle}</span>
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {t("count", { count: group.count })} · <RelativeTime at={group.newestAt} />
+                </span>
+              </div>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

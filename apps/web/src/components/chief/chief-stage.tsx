@@ -123,7 +123,7 @@ function Talk({ companyId, state, thread, threadError, retryThread, onActed, des
           beside it and not at the end of the log. P10b: there is more than one card — the accounts she needs,
           what she found, the board — so the slot stacks them in the order the desk hands them over.
         */
-        <Transcript items={thread.items} chiefName={chiefName} speakNew={speakNew} desk={desk}>
+        <Transcript items={thread.items} companyId={companyId} chiefName={chiefName} speakNew={speakNew} desk={desk}>
           {state.liveRunId ? <LiveReply companyId={companyId} runId={state.liveRunId} chiefName={chiefName} /> : null}
         </Transcript>
       ) : threadError ? (

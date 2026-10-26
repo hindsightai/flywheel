@@ -87,19 +87,34 @@ describe("ArtifactsPage", () => {
   });
 
   /**
-   * Flat first, because almost every task here makes one artifact.
+   * Flat first, because most tasks here deliver one thing and the card already names its task.
    *
-   * Grouping by task gave each of those a full-width row with a single card on it, so twelve deliverables
-   * became twelve sections against a wide empty strip. The card already names its task.
+   * Grouping used to give each task a full-width section holding one card, so twelve deliverables became
+   * twelve strips of empty space. Sections were the fault, not grouping: a stack is one card whatever the
+   * task produced, and it opens on what is inside.
    */
-  it("opens flat and groups by task on request, without asking the server again", async () => {
-    mockFetch(gallery([artifact()]));
+  it("groups into one stack per task, which opens on what is in it, without asking the server again", async () => {
+    const second = artifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f83", title: "The appendix" });
+    mockFetch(gallery([artifact(), second]));
     renderWithProviders(<ArtifactsPage />, { company: company() });
     await screen.findByText("The summary");
     const before = (global.fetch as jest.Mock).mock.calls.length;
-    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(1); // the card alone
+
     await userEvent.click(screen.getByRole("button", { name: "Group by task" }));
-    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(2); // the group's heading and the card
+    // One card for the work, carrying its count, not one row per artifact.
+    const stacks = screen.getAllByTestId("artifact-stack-card");
+    expect(stacks).toHaveLength(1);
+    expect(stacks[0]).toHaveTextContent("Quarterly report");
+    expect(screen.queryByText("The summary")).toBeNull();
+
+    await userEvent.click(stacks[0]!);
+    expect(screen.getByTestId("artifact-stack")).toBeInTheDocument();
+    expect(screen.getByText("The summary")).toBeInTheDocument();
+    expect(screen.getByText("The appendix")).toBeInTheDocument();
+
+    // Back to the shelf, and the server was never asked again.
+    await userEvent.click(screen.getByRole("button", { name: "← All work" }));
+    expect(screen.getAllByTestId("artifact-stack-card")).toHaveLength(1);
     expect((global.fetch as jest.Mock).mock.calls.length).toBe(before);
   });
 

@@ -2,14 +2,38 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { TaskComment, ThreadItem } from "@hindsight-os/shared";
+import type { TaskComment, TaskInteraction, ThreadItem } from "@hindsight-os/shared";
 import { Markdown } from "@/components/markdown";
+import { InteractionCard } from "@/components/tasks/interaction-card";
 import { cn, RelativeTime } from "@hindsight-os/ui";
 import styles from "./chief-home.module.css";
 
-/** Only what was said. Activity rows and interactions belong to the task page; a conversation shows the words. */
+/** Only what was said. Activity rows belong to the task page; a conversation shows the words. */
 export function spokenTurns(items: ThreadItem[]): TaskComment[] {
   return items.flatMap((item) => (item.type === "comment" ? [item.comment] : []));
+}
+
+/**
+ * A turn in the conversation: something she said, or something she asked with the answers already written.
+ *
+ * Interactions used to be dropped here, on the reasoning that a conversation shows the words. The effect was
+ * that the Chief enumerated four choices as indented lines of prose and the Boss retyped his answer into a one
+ * line box, twice in ten minutes, while `ask_user_questions` and `InteractionCard` both already existed. A
+ * question whose options she has already written down is a control, not a paragraph.
+ *
+ * Activity rows stay out. They are not speech and they are not a question.
+ */
+export type Turn = { kind: "said"; at: string; id: string; comment: TaskComment } | { kind: "asked"; at: string; id: string; interaction: TaskInteraction };
+
+export function conversationTurns(items: ThreadItem[]): Turn[] {
+  const turns = items.flatMap<Turn>((item) =>
+    item.type === "comment"
+      ? [{ kind: "said", at: item.comment.createdAt, id: item.comment.id, comment: item.comment }]
+      : item.type === "interaction"
+        ? [{ kind: "asked", at: item.interaction.createdAt, id: item.interaction.id, interaction: item.interaction }]
+        : [],
+  );
+  return turns.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 /** The typewriter's pace, the prototype's: two characters every twelve milliseconds. */
@@ -97,8 +121,11 @@ export function useTypewriter(text: string, active: boolean): { shown: string; d
  * belongs. It used to sit at the end of the log whatever had been said since, which put every reply above a
  * board taller than the box and read as the message vanishing.
  */
-export function Transcript({ items, chiefName, speakNew = true, desk, children }: { items: ThreadItem[]; chiefName: string; speakNew?: boolean | undefined; desk?: React.ReactNode; children?: React.ReactNode }) {
+export function Transcript({ items, companyId, chiefName, speakNew = true, desk, children }: { items: ThreadItem[]; companyId: string; chiefName: string; speakNew?: boolean | undefined; desk?: React.ReactNode; children?: React.ReactNode }) {
   const t = useTranslations("chief");
+  const entries = conversationTurns(items);
+  // The typewriter speaks her words; a question she asked arrives whole, because a form that types itself in
+  // cannot be answered until it stops.
   const turns = spokenTurns(items);
   // Which ids were on screen before this render, and which line is being spoken. Derived during render so the new
   // line mounts already typing; the first render seeds the set and speaks nothing.
@@ -131,12 +158,18 @@ export function Transcript({ items, chiefName, speakNew = true, desk, children }
         </>
       ) : (
         <ol aria-label={t("transcript", { name: chiefName })}>
-          {turns.map((comment, index) => (
-            <Fragment key={comment.id}>
-              <li ref={index === turns.length - 1 ? endRef : null}>
-                <Line comment={comment} chiefName={chiefName} speaking={comment.id === known.speaking} onSpoken={() => setKnown((k) => (k.speaking === comment.id ? { ...k, speaking: null } : k))} />
+          {entries.map((entry, index) => (
+            <Fragment key={entry.id}>
+              <li ref={index === entries.length - 1 ? endRef : null}>
+                {entry.kind === "said" ? (
+                  <Line comment={entry.comment} chiefName={chiefName} speaking={entry.id === known.speaking} onSpoken={() => setKnown((k) => (k.speaking === entry.id ? { ...k, speaking: null } : k))} />
+                ) : (
+                  <div className={styles.askRow} data-testid="chief-question">
+                    <InteractionCard interaction={entry.interaction} companyId={companyId} />
+                  </div>
+                )}
               </li>
-              {index === deskAfter ? <li>{deskNode}</li> : null}
+              {entry.kind === "said" && turns.indexOf(entry.comment) === deskAfter ? <li>{deskNode}</li> : null}
             </Fragment>
           ))}
           {deskAfter === null ? <li>{deskNode}</li> : null}

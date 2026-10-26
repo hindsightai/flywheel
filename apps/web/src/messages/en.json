@@ -2728,7 +2728,8 @@
     "emptyHint": "The guide, the report, the deck: what an agent hands over lands here. Its working notes stay on the task that made them.",
     "download": "Download",
     "viewRun": "View run",
-    "remove": "Remove {title}"
+    "remove": "Remove {title}",
+    "allStacks": "← All work"
   },
   "chats": {
     "title": "Chats",
