@@ -556,3 +556,15 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     word. Then she guessed at the Boss's own route and got "PATCH /api/v1/key-results/... is the
     operator's: an agent key cannot call it". She then told me she could not do it and recorded the
     fault, which is the right thing to do with a wall. The wall was the defect.
+
+60. **An agent waiting on a colleague landed on the Boss's desk.** FIXED.
+    My inbox read "Integrate and verify all six daily plans, Needs you, stops 1, Agent stopped". The
+    answer was not mine. Route Guide Lead was waiting for Trail Cartography's six map assets, which
+    is the company working, not a person failing to act.
+    `block_task` always wrote `agent_blocked`, one of the causes only the operator can clear. Its own
+    description offers "and optionally which tasks must finish first", so an agent could use the tool
+    exactly as written and still put the task in front of the Boss, labelled as his to clear.
+    A block that names open tasks is now a `dependency`, which the runtime clears itself when the last
+    blocker closes and which never reaches the inbox. A block that names nothing stays `agent_blocked`,
+    because then a person really must act. A blocker that is already done does not count.
+    The tool now says to name the colleague's task, and says what happens if you do not.

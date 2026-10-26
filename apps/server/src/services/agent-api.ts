@@ -269,17 +269,33 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       }
       return task;
     },
-    /** Paperclip's block_task: status blocked, the reason as a comment and as the task's sentence, the checkout released. */
+    /**
+     * Paperclip's block_task: status blocked, the reason as a comment and as the task's sentence, the checkout released.
+     *
+     * An agent that names the tasks it is waiting for is waiting on the company, not on a person, so the stall is a
+     * `dependency` and the runtime clears it when the last blocker closes. Only a stall with nothing named is
+     * `agent_blocked`, which is one of the causes only the operator can clear and goes to his inbox.
+     *
+     * This always said `agent_blocked`, so an agent that used the tool exactly as its description offers — "and
+     * optionally which tasks must finish first" — still put the task on the Boss's desk, labelled as something only
+     * he could clear, when the answer was another agent finishing its own work.
+     */
     async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[]): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
       await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
       for (const blockerId of blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
+      // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
+      const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
+      const who = agent?.name ?? "The agent";
       await db.transaction(async (tx) => {
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
-        await deps.blockers.block(tx, { companyId: p.companyId, taskId, cause: "agent_blocked", params: { agent: agent?.name ?? "The agent", detail }, runId: p.runId });
+        const stall = open.length
+          ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
+          : ({ cause: "agent_blocked", params: { agent: who, detail } } as const);
+        await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
       });
       await mergeMarks(db, p.runId, { blocked: true });
       return deps.tasks.getPlain(p.companyId, taskId);

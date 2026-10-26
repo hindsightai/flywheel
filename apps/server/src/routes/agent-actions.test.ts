@@ -77,6 +77,31 @@ describe("agent action routes", () => {
     const kinds = (await thread()).map((i: { type: string; activity?: { kind: string } }) => i.activity?.kind ?? i.type);
     expect(kinds).toEqual(expect.arrayContaining(["status_changed", "blocked", "comment"]));
   });
+  /**
+   * An agent waiting on a colleague is waiting on the company, not on a person.
+   *
+   * Every block said `agent_blocked`, which is one of the causes only the operator can clear, so an agent that
+   * used the tool exactly as offered — "and optionally which tasks must finish first" — still put the task on the
+   * Boss's desk. On a live company the Boss's inbox read "Integrate and verify all six daily plans, Needs you",
+   * and the answer was another agent finishing its maps.
+   */
+  it("block_task names a dependency when it names the tasks, and keeps the operator's cause when it names none", async () => {
+    const maps = await createTask(ctx, companyId, { title: "Build the maps" });
+    const done = await createTask(ctx, companyId, { title: "Already finished" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${done.id}`, { status: "done" });
+
+    await me(`/tasks/${task.id}/checkout`, {});
+    await me(`/tasks/${task.id}/block`, { reason: "I need the six tested maps.", blockedByTaskIds: [maps.id, done.id] });
+    // Only the open one holds it up, and the cause is the one the runtime clears itself.
+    expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "dependency", params: { agent: "Writer", blocker: maps.identifier } } });
+
+    // Nothing named is still the operator's: a person really must act.
+    const other = await createTask(ctx, companyId, { title: "Needs a person", assignee: { kind: "agent", id: writer.id } });
+    await me(`/tasks/${other.id}/block`, { reason: "The brand guide is not anywhere I can read." });
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${other.id}`)).json();
+    expect(detail).toMatchObject({ blockedReason: { code: "agent_blocked" } });
+  });
+
   it("set_dependencies replaces the incoming blocks relations", async () => {
     const a = await createTask(ctx, companyId, { title: "A" });
     const b = await createTask(ctx, companyId, { title: "B" });
