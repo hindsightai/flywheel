@@ -79,7 +79,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
     const r = await spawnWithStreams({
       command: path,
-      args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, session: ctx.session, forceFreshSession }),
+      args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, sharedDir: ctx.sharedDir, session: ctx.session, forceFreshSession }),
       stdin: prompt,
       cwd,
       env: buildCodexEnv(process.env, ctx.env),
