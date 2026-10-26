@@ -548,3 +548,9 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     She now has `amend_key_result`: the metric, unit, target, due date, kind or direction of one number,
     sending only what changes. It needs `objectives:write`, because deciding what a target says is
     writing the tree, while reporting a reading stays open to everyone, as it is a measurement.
+    Her run is the evidence. She read all six numbers correctly, said only the ceiling was wrong, and
+    tried both doors she had. `draft_okr_tree` answered 409, "The objective is agreed; ask the Boss
+    before reopening it", which is the right answer: an agreed tree should not be redrawn over one
+    word. Then she guessed at the Boss's own route and got "PATCH /api/v1/key-results/... is the
+    operator's: an agent key cannot call it". She then told me she could not do it and recorded the
+    fault, which is the right thing to do with a wall. The wall was the defect.
