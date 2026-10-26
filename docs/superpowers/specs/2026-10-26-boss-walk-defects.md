@@ -746,3 +746,14 @@ watching for two hours and reporting on as if it were healthy.
     name, "Codex" or "Claude Code", which is the fact that caused 61 and 62: those two names are the
     difference between an agent that can build and check a file and one that cannot. The API now
     carries `abilities`; this page still prints the name and leaves the Boss to know what it means.
+
+85. **An agent that went silent and was given up on never reached the Boss.** FIXED, and I caused it
+    today. `NEEDS_YOU_CODES` is the set of causes that are always the operator's, and `inactivity` is
+    deliberately not in it: a silent run is his only once the watchdog calls it critical, which
+    `isNeedsYou` decides from the stall's own params. When I narrowed the inbox query to that list I
+    read the list alone, so every `inactivity` stall was dropped, critical ones included. An agent
+    could go quiet, be watched for fifteen minutes, be given up on, and never appear in the inbox.
+    The query now admits a critical `inactivity` alongside the list.
+    I found it because the watchdog test failed, three hours after I made the change. I had not run
+    the full server suite when I made it. Three test files encoded behaviour I had changed and I did
+    not know, and one of the three was a real hole rather than a stale expectation.

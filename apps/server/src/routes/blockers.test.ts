@@ -30,7 +30,14 @@ describe("GET .../tasks/{id}/blockers, the blocked list filter, and inbox groups
     expect(list.items.map((t: { title: string }) => t.title)).toEqual(["A"]);
   });
 
-  it("groups the inbox: needs_you for operator-only causes, waiting for runtime causes, review and assignment as before", async () => {
+  /**
+   * A stall the runtime will clear itself is not the Boss's, so it is not in his inbox at all.
+   *
+   * This used to expect a fourth row, `deferred` grouped as "waiting". A minute after a team started work the
+   * inbox held ten of those: "Waiting on SWTT-2", "Print Production is busy". That is the normal state of a
+   * company with a dependency ladder and none of it was waiting on him. The ladder belongs on the board.
+   */
+  it("groups the inbox: needs_you for operator-only causes, review and assignment as before, and leaves runtime stalls out", async () => {
     const blockers = createBlockerService({ db: ctx.db });
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const needs = await createTask(ctx, companyId, { title: "Needs", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });
@@ -44,8 +51,9 @@ describe("GET .../tasks/{id}/blockers, the blocked list filter, and inbox groups
       [needs.id, "needs_you"],
       [review.id, "awaiting_review"],
       [mine.id, "assigned_to_you"],
-      [waits.id, "waiting"],
     ]);
+    // The `deferred` one is still blocked and still on the board; it is simply not something he can clear.
+    expect(inbox.items.map((i: { task: { id: string } }) => i.task.id)).not.toContain(waits.id);
     expect(inbox.items[0].task.blockedReason.code).toBe("retry_exhausted");
   });
 });

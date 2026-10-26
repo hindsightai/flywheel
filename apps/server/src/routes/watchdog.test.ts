@@ -27,7 +27,8 @@ describe("watchdog over a silent run", () => {
     const task = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}`)).json();
     expect(task.blockedReason).toMatchObject({ code: "inactivity", params: { minutes: 6 } });
     let inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
-    expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === t.id).reason).toBe("waiting");
+    // Suspicious is not yet his: the watchdog is still watching, and only `critical` is something he can act on.
+    expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === t.id)).toBeUndefined();
     await ctx.runtime.tick(later(16));
     expect((await ctx.runtime.runs.get(companyId, run.id)).watchdog).toBe("critical");
     inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();

@@ -121,7 +121,21 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
            * the normal state of a company with a dependency ladder, and none of it waiting on him. A task waiting
            * on another task belongs on the board, where the ladder is the point.
            */
-          and(inArray(tasks.blockedReasonCode, [...NEEDS_YOU_CODES]), notInArray(tasks.status, ["done", "cancelled"])),
+          and(
+            or(
+              inArray(tasks.blockedReasonCode, [...NEEDS_YOU_CODES]),
+              /*
+               * `inactivity` is the one cause whose answer depends on its own params, so it is not in the list.
+               *
+               * The list is the set of causes that are always the operator's. A silent run is his only once the
+               * watchdog calls it critical; before that the watchdog is still watching. Reading the list alone
+               * dropped the critical ones too, so an agent that had gone quiet and been given up on never
+               * reached him at all. `isNeedsYou` has always known this; the query did not.
+               */
+              and(eq(tasks.blockedReasonCode, "inactivity"), sql`${tasks.blockedReasonParams} ->> 'level' = 'critical'`),
+            ),
+            notInArray(tasks.status, ["done", "cancelled"]),
+          ),
         ),
         or(isNull(taskInboxDismissals.dismissedAt), lt(taskInboxDismissals.dismissedAt, latestAt)),
         // P6b W3: archived is for good, where a dismissal is only "not now". So no `lt` here — an archived

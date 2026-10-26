@@ -50,9 +50,16 @@ describe("POST /companies/{id}/onboarding", () => {
     expect((await items("/agents")).map((a) => a.role)).toEqual(["chief_of_staff"]);
     expect(await items("/goals")).toHaveLength(0);
     expect(await items("/projects")).toHaveLength(0);
-    const tasks = await items("/tasks");
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ id: body.conversationTaskId, title: "Chief of Staff", status: "in_review", projectId: null, goalId: null, assignee: { kind: "agent", id: body.chief.id } });
+    /*
+     * The conversation is a task, and it is not on the task list.
+     *
+     * A chat is held as a task because everything here is, and it opens `in_review` because the work is with a
+     * person. The board then carried a card titled "Chief of Staff" in the IN REVIEW lane on every company for
+     * the life of the company. It is read on its own page, so the list leaves it out, as the inbox already did.
+     */
+    expect(await items("/tasks")).toHaveLength(0);
+    const conversation = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${body.conversationTaskId}`)).json();
+    expect(conversation).toMatchObject({ id: body.conversationTaskId, title: "Chief of Staff", status: "in_review", projectId: null, goalId: null, assignee: { kind: "agent", id: body.chief.id } });
 
     // Her greeting, four paragraphs as four comments, in order, and the thread's `created` row beside them.
     const { items: threadItems } = await thread(body.conversationTaskId);
@@ -109,7 +116,8 @@ describe("POST /companies/{id}/onboarding", () => {
     expect(second.conversationTaskId).toBe(first.conversationTaskId);
     expect(second.ceo).toBeUndefined();
     expect(await items("/agents")).toHaveLength(1);
-    expect(await items("/tasks")).toHaveLength(1);
+    // The Chief's conversation is a task and is deliberately not on the task list.
+    expect(await items("/tasks")).toHaveLength(0);
     expect((await thread(first.conversationTaskId)).items.filter((i) => i.type === "comment")).toHaveLength(4);
   });
 
@@ -163,7 +171,8 @@ describe("POST /companies/{id}/onboarding", () => {
     // Seven days out, not now: on the day she is hired there is nothing a week old to re-check.
     expect(new Date(routine?.nextDueAt ?? 0).getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
     // And nothing has been materialised yet, so the company is still her and the conversation.
-    expect(await items("/tasks")).toHaveLength(1);
+    // The Chief's conversation is a task and is deliberately not on the task list.
+    expect(await items("/tasks")).toHaveLength(0);
 
     expect((await onboard()).status).toBe(200);
     expect(await list()).toHaveLength(1);
