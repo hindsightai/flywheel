@@ -20,7 +20,7 @@ describe("agent roles", () => {
     expect(AGENT_ROLE_NAMES.chief_of_staff).toBe("Chief");
     expect(AGENT_ROLE_TITLES.chief_of_staff).toBe("Chief of Staff");
     // A quiet Boss is not a reason to run: the first real Chief spent $72 in seven hours on the supervisor's heartbeat.
-    expect(AGENT_ROLE_HEARTBEATS.chief_of_staff).toEqual({ intervalSec: 3600, skipTimerWhenNoActionableWork: true });
+    expect(AGENT_ROLE_HEARTBEATS.chief_of_staff).toEqual({ intervalSec: 300, skipTimerWhenNoActionableWork: true });
     // The supervisor keeps its own: it looks every quarter-hour whether or not there is work, and that is its job.
     expect(AGENT_ROLE_HEARTBEATS.supervisor).toEqual({ intervalSec: 900, skipTimerWhenNoActionableWork: false });
     expect(AGENT_ROLE_CHARTERS.chief_of_staff).toContain("Boss");

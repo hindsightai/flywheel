@@ -60,8 +60,10 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
  *
  * P10a: the Chief of Staff supervises too, but she is not a supervisor. Her first real company ran her on the
  * supervisor's heartbeat and she spent $72 in seven hours waiting for a Boss who was away: every quarter-hour she
- * looked, found nothing new, and posted another unanswered message. So she looks hourly and only when something is
- * actionable: an empty inbox costs nothing because she does not run. That is what stops the spending, and it is
+ * looked, found nothing new, and posted another unanswered message. So she looks only when something is actionable:
+ * an empty inbox costs nothing because she does not run at all. That is what holds the spending, which frees the
+ * interval to be short. Hourly was the wrong clock for a company whose agents finish a piece of work in minutes:
+ * her team's reviews waited an hour for her, and every agent behind them waited with it. That is what stops the spending, and it is
  * a test of whether there is work rather than a count of how much she has done. She had a fourteen-run daily cap
  * as well, and on a working company she spent it in twelve minutes answering the Boss and reviewing her team,
  * then stopped the company until the next day. Money is the company budget, which the Boss sets and can see.
@@ -83,8 +85,11 @@ export interface RoleHeartbeat {
  * started with its timer off. It then ran only when something woke it. Observed: a team of four, each given one
  * task, each finishing it into review, and none of them ever waking again. Five key results stayed at zero.
  *
- * It skips no tick either: their tasks sat in `in_review`, which is not actionable work, so a skipping timer
- * would have gone on skipping for good.
+ * It skips a tick when nothing is actionable, which costs an idle company nothing: admission refuses the wake
+ * before a run starts. The reason it did not skip was that a hire's own finished work sits in `in_review`, which
+ * is not actionable for the hire, so a skipping timer went on skipping for good. That hole is closed from the
+ * other side: work in review is actionable for whoever reviews it, so somebody runs and sends it back or accepts
+ * it, and either answer wakes the hire.
  *
  * It carries no daily caps of its own. Money is the company budget, which the Boss sets and can see. A count of
  * runs looked like a loop guard and is not one: a working agent answers comments, reviews what it is sent and is
@@ -92,11 +97,11 @@ export interface RoleHeartbeat {
  * `throttled` in admission, which backs an agent off when it runs without making progress, and that is a measure
  * of progress rather than of activity.
  */
-export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 3600, skipTimerWhenNoActionableWork: false };
+export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 300, skipTimerWhenNoActionableWork: true };
 
 export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true },
+  chief_of_staff: { intervalSec: 300, skipTimerWhenNoActionableWork: true },
 };
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */

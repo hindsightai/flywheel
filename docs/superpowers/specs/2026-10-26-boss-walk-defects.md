@@ -259,3 +259,11 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     Fernwood she had seven of her team's finished deliverables waiting on her, nothing
     assigned to her, and declined to run. Every agent went idle behind her and the board
     stayed at zero. Work in review by somebody who reports to you is now work you have.
+39. **An hourly clock on a company whose work finishes in minutes.** FIXED. The Chief of
+    Staff and every hire ran hourly, so one missed or coalesced wake cost an hour of dead
+    company. Both now run every five minutes and both skip the tick when nothing is
+    actionable, which is what holds the spending: admission refuses an idle wake before a
+    run starts, so an idle company costs nothing and a working one is never more than five
+    minutes from somebody looking. Hires could not skip before, because a hire's own
+    finished work sits in review and is not actionable for the hire; that hole is closed
+    from the other side by 38.
