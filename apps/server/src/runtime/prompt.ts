@@ -1,4 +1,4 @@
-import { WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { orientationBrief } from "../onboarding/orientation-brief";
 import type { OrientationPrompt } from "../services/orientation";
 
@@ -24,6 +24,13 @@ export interface PromptInput {
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
   tools: "mcp" | "http";
+  /**
+   * The one directory in the company that every task can read and write, where work product crosses.
+   *
+   * A task's own directory is scratch and nobody else sees it. An agent built a PDF on one task and could not
+   * read it on the next, and asked the Boss to place the file by hand.
+   */
+  sharedDir?: string | null | undefined;
   /**
    * What this agent's harness can actually do, so it does not spend a run finding out.
    *
@@ -157,6 +164,24 @@ function renderAnswer(a: AnsweredInteraction): string[] {
   return out;
 }
 
+/**
+ * The agent's own charter, with the company's working rules as they read today.
+ *
+ * `composeCharter` baked `HOW_YOU_WORK` into the charter at hire and the row never changed again, so fixing a
+ * rule fixed it only for companies created afterwards. A rule that told agents to wait for a person stopped
+ * three companies, and after it was corrected every agent already hired went on waiting, because each carried
+ * its own frozen copy. Rules are the company's, not the hire's.
+ *
+ * The agent-specific part above the rules is kept exactly as it is, including any edit the Boss made to it.
+ */
+export function withCurrentRules(charter: string): string {
+  const own = charter.split(RULES_HEADING)[0] ?? charter;
+  return `${own.trim()}\n\n${HOW_YOU_WORK}`.trim();
+}
+
+/** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
+const RULES_HEADING = "## How you work";
+
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const lines: string[] = [];
   const t = input.task;
@@ -229,6 +254,15 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",
     );
+    // Where output goes when somebody else has to pick it up. Saying it here is the difference between a file
+    // that survives the task and one that is lost the moment it closes.
+    if (input.sharedDir && input.abilities?.runsCommands) {
+      lines.push(
+        "",
+        `Your own directory is scratch and nobody else can read it. Anything somebody else needs, put in ${input.sharedDir} and say in your comment what you put there.`,
+        "A file you leave in your own directory is gone to everyone else, including you on your next task.",
+      );
+    }
     // What this run can actually do, before it tries. Saying it here costs one line; finding it out costs a run.
     if (input.abilities && !input.abilities.runsCommands) {
       lines.push(
@@ -237,6 +271,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         "Work that needs a command belongs to somebody whose harness has one: hand it over with `reassign_task`, or write the exact commands into a document and `create_task` for whoever will run them.",
         "Do not block a task to ask for a shell. Say what you established without one, and name who should run the rest.",
       );
+      // Nothing to say about a shared directory to a run that has no shell to reach it with.
     } else if (input.abilities && !input.abilities.fetchesFiles) {
       lines.push(
         "",
@@ -267,6 +302,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   lines.push("", WRITING_STYLE_INSTRUCTION);
   const prompt = lines.join("\n");
   // Every run gets the writing rule, after the charter, so a company that edits a charter cannot drop it.
-  const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, input.agent.charter.trim() ? `\n${input.agent.charter.trim()}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
+  const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, withCurrentRules(input.agent.charter) ? `\n${withCurrentRules(input.agent.charter)}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
   return { prompt, systemPrompt, metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length } };
 }

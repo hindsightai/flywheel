@@ -254,3 +254,55 @@ describe("what the run can do", () => {
     expect(prompt).not.toContain("no shell on this run");
   });
 });
+
+/**
+ * The company's working rules belong to the company, not to the hire.
+ *
+ * `composeCharter` baked them into the charter at hire and the row never changed again, so fixing a rule fixed
+ * it only for companies created afterwards. A rule that told agents to wait for a person stopped three
+ * companies; after it was corrected, every agent already hired went on waiting, each carrying its own frozen
+ * copy. On a live company all seven agents still read the old text.
+ */
+describe("the working rules a run is given", () => {
+  it("replaces a charter's frozen copy of the rules with the ones that read today", () => {
+    const stale = "# Trail Cartography\n\nYou make the maps.\n\n## How you work\n\n- Something we no longer say.";
+    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: stale } }).systemPrompt;
+    expect(prompt).toContain("You make the maps.");
+    expect(prompt).toContain("do not stop the company to wait for it");
+    expect(prompt).not.toContain("Something we no longer say");
+  });
+
+  it("gives the rules to a charter that never had them, and keeps the Boss's own words", () => {
+    const own = "# Route Research\n\nRead only sources the Boss named.";
+    const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: own } }).systemPrompt;
+    expect(prompt).toContain("Read only sources the Boss named.");
+    expect(prompt).toContain("## How you work");
+    // One copy, not two.
+    expect(prompt.split("## How you work")).toHaveLength(2);
+  });
+});
+
+/**
+ * Where work product crosses from one task to the next.
+ *
+ * Each task works in its own directory, which is right for scratch and wrong for output. An agent built a PDF
+ * on one task and could not read it on the next: "the task workspace contains no PDF. Please place the PDF at
+ * production/tidewater-seaweed-guide-prototype.pdf so I can reproduce every automated check." Asking the Boss
+ * to copy a file by hand was the only move it had.
+ */
+describe("the shared directory", () => {
+  const abilities = { runsCommands: true, readsWeb: true, fetchesFiles: true };
+
+  it("tells a run with a shell where to put what somebody else needs", () => {
+    const prompt = buildRunPrompt({ ...base, tools: "mcp" as const, abilities, sharedDir: "/w/_shared" }).prompt;
+    expect(prompt).toContain("/w/_shared");
+    expect(prompt).toContain("Your own directory is scratch");
+    expect(prompt).toContain("gone to everyone else");
+  });
+
+  it("says nothing to a run with no shell to reach it with, or when there is none", () => {
+    const noShell = buildRunPrompt({ ...base, tools: "mcp" as const, abilities: { ...abilities, runsCommands: false }, sharedDir: "/w/_shared" }).prompt;
+    expect(noShell).not.toContain("/w/_shared");
+    expect(buildRunPrompt({ ...base, tools: "mcp" as const, abilities }).prompt).not.toContain("Your own directory is scratch");
+  });
+});

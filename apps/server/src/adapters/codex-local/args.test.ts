@@ -94,3 +94,26 @@ describe("network access", () => {
     expect(hasNetwork({ networkAccess: true, bypassApprovalsAndSandbox: true })).toBe(false);
   });
 });
+
+/**
+ * The company's shared directory, writable beside the task's own.
+ *
+ * `workspace-write` roots writes at the cwd, which is this task's directory, so an agent that built a file on
+ * one task could not write or read it on the next. Checked against codex-cli 0.145.0 with a real run outside
+ * /tmp, which is writable anyway and made the first check meaningless: without the override the write is
+ * refused and no file appears; with it the file is written and read back.
+ */
+describe("the shared directory", () => {
+  const rootsIn = (config: Record<string, unknown>, sharedDir: string | null) =>
+    buildCodexArgs({ config, mcp, cwd: "/w", sharedDir, session: null, forceFreshSession: true }).find((a) => a.startsWith("sandbox_workspace_write.writable_roots=")) ?? null;
+
+  it("is handed to the sandbox when there is one", () => {
+    expect(rootsIn({}, "/w/_shared")).toBe('sandbox_workspace_write.writable_roots=["/w/_shared"]');
+    expect(rootsIn({}, null)).toBeNull();
+  });
+
+  it("is not written for a sandbox the key does not govern", () => {
+    expect(rootsIn({ sandbox: "read-only" }, "/w/_shared")).toBeNull();
+    expect(rootsIn({ bypassApprovalsAndSandbox: true }, "/w/_shared")).toBeNull();
+  });
+});

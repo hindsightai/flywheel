@@ -40,7 +40,7 @@ export function shouldResumeCodex(session: AdapterExecutionContext["session"], c
  * would force it is denied below). Everything this adapter needs is passed as an explicit flag or `-c` override, which
  * are read from argv and so survive the flag.
  */
-export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecutionContext["mcp"]; cwd: string; session: AdapterExecutionContext["session"]; forceFreshSession: boolean }): string[] {
+export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecutionContext["mcp"]; cwd: string; sharedDir?: string | null; session: AdapterExecutionContext["session"]; forceFreshSession: boolean }): string[] {
   const { config } = input;
   const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-C", input.cwd, "-c", 'approval_policy="never"'];
   if (config.bypassApprovalsAndSandbox) args.push("--dangerously-bypass-approvals-and-sandbox");
@@ -50,6 +50,14 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
     // Verified against codex-cli 0.145.0: without this, `curl https://example.com` answers "Could not resolve
     // host"; with it, 200. It only means anything inside `workspace-write`, which is the sandbox it names.
     if (config.networkAccess && sandbox === "workspace-write") args.push("-c", "sandbox_workspace_write.network_access=true");
+    /*
+     * The company's shared directory, writable beside this task's own.
+     *
+     * `workspace-write` roots writes at the cwd, which is this task's directory, so an agent that built a file
+     * on one task could not write or read it on the next. Verified against codex-cli 0.145.0: without this the
+     * write is refused and the file does not appear; with it the file is written and read back.
+     */
+    if (input.sharedDir && sandbox === "workspace-write") args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([input.sharedDir])}`);
   }
   if (config.model) args.push("-m", config.model);
   if (config.reasoningEffort) args.push("-c", `model_reasoning_effort="${config.reasoningEffort}"`);

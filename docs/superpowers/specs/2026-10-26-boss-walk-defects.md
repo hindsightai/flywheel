@@ -805,7 +805,7 @@ watching for two hours and reporting on as if it were healthy.
     83 stays open: the page still cannot say what anybody is working on. That needs the current task
     on the agent read, which is an API change rather than a row change.
 
-88. **Work product cannot cross from one task to the next.** OPEN, and this is structural.
+88. **Work product cannot cross from one task to the next.** FIXED.
     An agent built a PDF, then could not read it on the very next task. It asked me to place the file
     for it, which was the only move it had: "the task workspace contains no PDF. Please place the PDF
     at production/tidewater-seaweed-guide-prototype.pdf so I can reproduce every automated check."
@@ -826,3 +826,14 @@ watching for two hours and reporting on as if it were healthy.
     On the live company the cards read "# Final four beginner species profiles / Access date:
     2026-10-28 / These profiles support Washington and Oregon" and "# Prototype PDF preflight".
     75 stays open: one artifact per task still means one card per full-width row.
+
+    FIXED. Every company has one directory, `workspaces/<company>/_shared`, that every task can read and
+    write. It is a sibling of the task directories, never a parent, so one task still cannot read
+    another's scratch. A run with a shell is told where it is and that its own directory is scratch
+    nobody else can read, including itself on its next task.
+    Checked against codex-cli 0.145.0 with a real run: under a plain `workspace-write` the write to a
+    sibling directory is refused and no file appears; with
+    `sandbox_workspace_write.writable_roots` it is written and read back.
+    The first check was worthless and I nearly shipped on it. It used `/tmp`, which codex allows
+    anyway, so the control passed too and proved nothing. The second used a path under the instance
+    root, where the control fails as it should.

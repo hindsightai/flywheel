@@ -23,6 +23,13 @@ export interface AdapterExecutionContext {
    * inside the product's source tree. An adapter reads `config.cwd ?? ctx.defaultCwd` and never `process.cwd()`.
    */
   defaultCwd: string;
+  /**
+   * The one directory in this company that every task can read and write, where work product crosses.
+   *
+   * Each task works in its own directory, which is right for scratch and wrong for output: an agent built a PDF
+   * on one task and could not read it on the next. Null when the run has no company directory to share.
+   */
+  sharedDir: string | null;
   forceFreshSession: boolean;
   /** Where this run's commands go. The `local` backend is a process on this machine; the others are not. */
   exec: ExecutionBackend;

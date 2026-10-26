@@ -13,7 +13,7 @@ export interface RecordingContext extends AdapterExecutionContext {
 }
 
 /** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
-export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd" | "sharedDir">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
@@ -42,6 +42,7 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     // A directory under the OS temp root, never the suite's own: an adapter that ignored this and reached for
     // `process.cwd()` would run inside the repo, which is the bug this seam exists to make impossible.
     defaultCwd: overrides.defaultCwd ?? mkdtempSync(join(tmpdir(), "hos-workdir-")),
+    sharedDir: overrides.sharedDir ?? null,
     forceFreshSession: false,
     // The default is what every adapter did before the seam existed, so an existing adapter test needed no edit.
     exec: overrides.exec ?? createLocalBackend(),

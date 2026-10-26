@@ -18,7 +18,7 @@ import { listCommentsForTask } from "../repos/task-comments";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
-import { ensureAgentWorkDir } from "./workdir";
+import { ensureAgentWorkDir, ensureCompanySharedDir } from "./workdir";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
@@ -206,6 +206,8 @@ export function createExecutor(deps: ExecutorDeps) {
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
         defaultCwd: ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId }),
+        // Where work product crosses from one task to the next; a task's own directory is scratch.
+        sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
         forceFreshSession: run.forceFreshSession,
         exec: placement.backend,
         signal: controller.signal,
@@ -349,6 +351,7 @@ export function createExecutor(deps: ExecutorDeps) {
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.
       abilities: agentAbilities(agent.harness as AgentHarness | null),
+      sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
       orientation,
     });
