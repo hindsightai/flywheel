@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
+import type { Agent } from "@hindsight-os/shared";
 import { agent, api, blocked, cmo, company, harnessList, hired, ids, orgChart, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -186,5 +187,52 @@ describe("AgentsPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByText(hire.apiKey.token)).toBeNull();
     expect(screen.queryByDisplayValue(hire.apiKey.token)).toBeNull();
+  });
+});
+
+/**
+ * One state, one word.
+ *
+ * Every row read "Active", "Waiting" and "stopped 2h" at once: three words for one state, two of them saying
+ * the opposite of the third. Six of eight also read "Researcher · Researcher". And nothing said which agents
+ * could run a command, which is the fact that stopped two companies.
+ */
+describe("what an agent row says about itself", () => {
+  const rowFor = (over: Partial<Agent>) => agent({ name: "Reader", title: "Researcher", role: "researcher", ...over });
+
+  it("prints the role once when the title repeats it", async () => {
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [rowFor({})] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(row).toHaveTextContent("Researcher");
+    expect(row.textContent).not.toContain("Researcher · Researcher");
+  });
+
+  it("says nothing about being stopped when the stall is one the runtime clears itself", async () => {
+    const idle = rowFor({ runtime: { ...agent().runtime, blockedReason: blocked("deferred", {}) } });
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [idle] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(row).toHaveTextContent("Active");
+    expect(row.textContent).not.toContain("stopped");
+  });
+
+  it("still shows a stall only a person can clear", async () => {
+    const stuck = rowFor({ runtime: { ...agent().runtime, blockedReason: blocked("auth_required", {}) } });
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [stuck] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(row).toHaveTextContent("Setup");
+  });
+
+  it("marks an agent that cannot run a command", async () => {
+    const noShell = rowFor({ harness: { kind: "claude_local", config: {} }, abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false } });
+    const shell = rowFor({ name: "Builder", harness: { kind: "codex_local", config: {} }, abilities: { runsCommands: true, readsWeb: true, fetchesFiles: true } });
+    mockFetch([{ path: new RegExp("/agents"), body: { items: [noShell, shell] } }]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
+    expect(within(row).getByTestId("agent-no-shell")).toHaveTextContent("No shell");
+    const other = (await screen.findByText("Builder")).closest("a") as HTMLElement;
+    expect(within(other).queryByTestId("agent-no-shell")).toBeNull();
   });
 });

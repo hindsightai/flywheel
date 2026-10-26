@@ -730,11 +730,11 @@ watching for two hours and reporting on as if it were healthy.
     this company, like every company here, is almost entirely finished work. The Boss scrolls past
     thirty-seven done cards to find the one that is live.
 
-81. **Every agent row says Active, Waiting and stopped at the same time.** OPEN. Eight of eight read
+81. **Every agent row says Active, Waiting and stopped at the same time.** FIXED. Eight of eight read
     "Waiting", a green "Active" pill, and "stopped 2h" or "stopped 0m". Three words for one state,
     two of which say the opposite of the third.
 
-82. **The role and the title are printed twice on the same row.** OPEN. "Chief of Staff · Chief of
+82. **The role and the title are printed twice on the same row.** FIXED. "Chief of Staff · Chief of
     Staff", "Route Guide Lead · Route Guide Lead", "Researcher · Researcher". Six of eight rows
     repeat themselves.
 
@@ -742,7 +742,7 @@ watching for two hours and reporting on as if it were healthy.
     time, status. No task. The one page that lists the team cannot answer "who is on what", which is
     the question it exists to answer.
 
-84. **The agents page does not say which agents can run a command.** OPEN. It prints the harness
+84. **The agents page does not say which agents can run a command.** FIXED. It prints the harness
     name, "Codex" or "Claude Code", which is the fact that caused 61 and 62: those two names are the
     difference between an agent that can build and check a file and one that cannot. The API now
     carries `abilities`; this page still prints the name and leaves the Boss to know what it means.
@@ -795,3 +795,12 @@ watching for two hours and reporting on as if it were healthy.
     does the OKR skill.
     This reaches agents hired from now on, and existing ones on their next run through 64's fix that
     composes the rules live rather than from each hire's frozen copy.
+
+    81, 82 and 84 FIXED together, because they are one row. A stall the runtime clears itself is no
+    longer printed at all: the column beside it already says when the agent last ran, and an agent out
+    of work is not stopped. A stall only a person can clear is still shown, because that one is his.
+    The role is printed once when the title repeats it. An agent with no shell carries "No shell",
+    which is the fact that stopped two companies today, on the page where the Boss decides who does
+    what. On the live company the three Claude agents carry it and the five Codex ones do not.
+    83 stays open: the page still cannot say what anybody is working on. That needs the current task
+    on the agent read, which is an API change rather than a row change.

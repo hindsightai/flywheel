@@ -2126,7 +2126,9 @@
     },
     "rows": {
       "reportsTo": "reports to {name}",
-      "noHarness": "no harness"
+      "noHarness": "no harness",
+      "noShell": "No shell",
+      "noShellMeans": "This agent cannot run a command, so it cannot download, hash or build anything"
     },
     "hero": {
       "assignTask": "Assign task"

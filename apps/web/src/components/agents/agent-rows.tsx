@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
-import { Identity, RelativeTime } from "@hindsight-os/ui";
+import { isNeedsYou, type Agent } from "@hindsight-os/shared";
+import { Badge, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -44,13 +44,28 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[13px] font-medium text-foreground">{agent.name}</span>
                 <span className="truncate text-[12px] text-muted-foreground">
-                  {tr(`${agent.role}.label`)} · {agent.title}
+                  {/* Six of eight rows read "Researcher · Researcher" or "Route Guide Lead · Route Guide Lead". */}
+                  {tr(`${agent.role}.label`) === agent.title ? agent.title : `${tr(`${agent.role}.label`)} · ${agent.title}`}
                   {manager ? ` · ${t("rows.reportsTo", { name: manager.name })}` : ""}
                 </span>
               </span>
               <span className="hidden w-[220px] shrink-0 truncate font-mono text-[11px] text-muted-foreground md:block">{line ?? t("rows.noHarness")}</span>
               <span className="hidden w-14 shrink-0 text-right text-[11px] text-muted-foreground sm:block">{agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} /> : "—"}</span>
-              {agent.runtime.blockedReason ? <BlockedPill reason={agent.runtime.blockedReason} /> : null}
+              {/*
+               * An agent with no shell cannot download, hash or build anything, and the harness name does not
+               * say so. Two companies stopped on a task given to an agent that could never do it.
+               */}
+              {agent.harness && !agent.abilities.runsCommands ? (
+                <Badge variant="outline" data-testid="agent-no-shell" title={t("rows.noShellMeans")}>
+                  {t("rows.noShell")}
+                </Badge>
+              ) : null}
+              {/*
+               * Every row read "Active", "Waiting" and "stopped 2h" at once: three words for one state, two of
+               * them saying the opposite of the third. An agent that is simply out of work is not stopped, and
+               * the column beside this already says when it last ran. Only a stall a person must clear is shown.
+               */}
+              {agent.runtime.blockedReason && isNeedsYou(agent.runtime.blockedReason) ? <BlockedPill reason={agent.runtime.blockedReason} /> : null}
               <AgentStatusBadge status={agent.status} />
             </Link>
           </li>
