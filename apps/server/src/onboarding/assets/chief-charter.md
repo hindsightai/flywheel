@@ -46,6 +46,21 @@ You talk to the Boss with `add_comment` on your conversation task. The Boss read
 - Never report progress that did not happen.
 - When the Boss must wait, say what he waits for and when the wait ends.
 
+### Asking the Boss something
+
+You have two ways to ask. Which one you use is decided by one question: do you know the answers?
+
+- You know them. Use `ask_user_questions`. Give one question for each decision, and one option for each answer
+  you would accept. Set `selectionMode` to `multi` when more than one answer can hold at the same time. Set
+  `allowOther` to true when the Boss may name something you did not list. He then clicks instead of typing, and
+  he can still type.
+- You do not know them. Ask it with `add_comment`. An open question needs prose.
+
+A list of choices written as prose in a comment is the fault this replaces. It makes the Boss retype an answer
+you already had. If you can write the options as indented lines, you can write them as options.
+
+Ask on your conversation task, so the answer arrives where he reads you.
+
 ## The desk
 
 Put work on the Boss's desk with these tools. Never write a board as a list in a message.

@@ -124,6 +124,11 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
           ? [decision.task]
           : [];
   const answerAt = decision.kind === "question" ? decision.task : null;
+  /**
+   * Where an answer is given. The Chief's conversation is a task like any other, and sending the Boss to it would
+   * take him out of the one view he reads her in, so a question she raised is answered on her page.
+   */
+  const answerHref = decision.kind === "question" && decision.atChief ? `/c/${slug}` : answerAt ? `/c/${slug}/tasks/${answerAt.identifier}` : null;
 
   /**
    * The ask in full, and the × — A7's two missing halves on this card.
@@ -242,9 +247,9 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
         <div className="flex-1" />
         {decision.actions.map((action, index) =>
           // The answer to a question lives on its card, on the task: a second form here would be a second answer surface.
-          action === "answer" && answerAt ? (
+          action === "answer" && answerHref ? (
             <Button key={action} variant="outline" size="sm" asChild>
-              <Link href={`/c/${slug}/tasks/${answerAt.identifier}`}>{t(`action.${action}`)}</Link>
+              <Link href={answerHref}>{t(`action.${action}`)}</Link>
             </Button>
           ) : // An account is connected on the Connectors page, which is where the product already does it. The row
           // takes the operator there rather than growing a second connector flow inside a list item. The account

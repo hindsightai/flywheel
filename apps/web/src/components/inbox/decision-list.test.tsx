@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, approval, company, ids, inbox, interaction, task, taskSummary } from "@/test/fixtures";
+import { api, approval, company, ids, inbox, inboxDecision, interaction, task, taskSummary } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -18,12 +18,12 @@ function decisions(): Inbox["decisions"] {
       sentence: "generic_approval",
       params: { requester: "Writer", title: "Spend $200" },
       since: "2026-10-19T00:00:00.000Z",
-      actions: ["approve", "decline"],
+      actions: ["approve", "decline", "request_revision"],
       approval: approval({ title: "Spend $200", subject: post }),
       tasks: [],
     },
     // `taskSummary` takes a whole Task, not overrides: `taskSummary(t: Task = task()): TaskSummary`.
-    { kind: "question", sentence: "confirmation", params: { agent: "Writer", title: "Go?" }, since: "2026-10-19T01:00:00.000Z", actions: ["answer"], interaction: interaction(), task: taskSummary(task({ identifier: "OPS-12" })) },
+    { kind: "question", sentence: "confirmation", params: { agent: "Writer", title: "Go?" }, since: "2026-10-19T01:00:00.000Z", actions: ["answer"], interaction: interaction(), task: taskSummary(task({ identifier: "OPS-12" })), atChief: false },
     {
       kind: "promotion",
       sentence: "promotion",
@@ -79,11 +79,11 @@ describe("the decisions group", () => {
     const rows = await screen.findAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Writer is asking you to approve: Spend $200.");
     /**
-     * At most two *verbs*. The row also carries a `Details` fold and, where there is something to dismiss,
-     * a ×, and neither of those is an answer — counting every button in the row would make the assertion
-     * about the chrome rather than about the choice. Paperclip's card has all four.
+     * At most three *verbs*: Approve, Decline, and "Request changes", which sends it back to whoever asked. The row
+     * also carries a `Details` fold and, where there is something to dismiss, a ×, and neither of those is an
+     * answer — counting every button in the row would make the assertion about the chrome rather than the choice.
      */
-    expect(within(rows[0] as HTMLElement).getAllByRole("button", { name: /^(Approve|Decline|Answer|Keep paused|Raise the budget|Publish|Keep hidden)/ })).toHaveLength(2);
+    expect(within(rows[0] as HTMLElement).getAllByRole("button", { name: /^(Approve|Decline|Request changes|Answer|Keep paused|Raise the budget|Publish|Keep hidden)/ })).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
     // A question row sends the operator to the task, where the card is: one answer surface, not two.
@@ -123,5 +123,32 @@ describe("the decisions group", () => {
     mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [] }) }]);
     renderWithProviders(<InboxPage />, { company: co });
     expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
+  });
+
+  /**
+   * The Chief's conversation is a task like any other, so a question she raises would otherwise send the Boss to a
+   * raw task page and out of the one view he reads her in.
+   */
+  const asked = (atChief: boolean) =>
+    inboxDecision({
+      kind: "question",
+      sentence: "question",
+      params: { agent: "Chief", title: "Which name?", identifier: "OPS-12" },
+      actions: ["answer"],
+      interaction: interaction(),
+      task: taskSummary(task({ identifier: "OPS-12" })),
+      atChief,
+    });
+
+  it("answers a question on the Chief's conversation at her page", async () => {
+    mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [asked(true)] }) }]);
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByRole("link", { name: "Answer" })).toHaveAttribute("href", `/c/${co.slug}`);
+  });
+
+  it("answers every other question at its own task", async () => {
+    mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [asked(false)] }) }]);
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByRole("link", { name: "Answer" })).toHaveAttribute("href", `/c/${co.slug}/tasks/OPS-12`);
   });
 });

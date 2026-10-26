@@ -31,14 +31,16 @@ Hindsight loses people.
 
 ### 1.1 A question with options is a control (defect 117)
 
-The Chief writes "Tell me a name to add or drop" and four indented lines, and the Boss retypes his answer into
-a one line box. Twice in ten minutes.
+**Done.** The Chief wrote "Tell me a name to add or drop" and four indented lines, and the Boss retyped his
+answer into a one line box. Twice in ten minutes.
 
-- Teach the Chief in `chief-charter.md`: when you have enumerated the choices, ask with `ask_user_questions`.
-  Prose is for when you do not know the options.
-- Render interactions in the Chief's conversation, which means using `InteractionCard` there as the task page
-  already does.
-- Keep the free text box underneath. The point is not to remove typing, it is to stop requiring it.
+- `chief-charter.md` now decides between the two ways to ask on one question: do you know the answers? If you
+  do, `ask_user_questions`, one option per answer you would accept. If you do not, prose.
+- The Chief's conversation renders interactions with `InteractionCard`, as the task page does (commit
+  `c3e6cce`).
+- The free text box stays. The point was never to remove typing, only to stop requiring it.
+- Her conversation is a task like any other, so the inbox's Answer button would have sent the Boss to a raw
+  task page. The question decision now carries `atChief`, and that button goes to her page.
 
 Measure: the share of Chief questions that arrive with options and are answered by clicking.
 

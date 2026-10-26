@@ -1253,7 +1253,7 @@ export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Recor
   const shared = { params: {}, since: at, actions: [] };
   const perKind: Record<InboxDecision["kind"], Record<string, unknown>> = {
     approval: { sentence: "generic_approval", approval: approval(), tasks: [] },
-    question: { sentence: "question" },
+    question: { sentence: "question", atChief: false },
     budget_incident: { sentence: "budget_incident" },
     promotion: { sentence: "promotion", task: null },
     tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },

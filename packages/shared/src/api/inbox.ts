@@ -52,7 +52,12 @@ const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, sinc
 export const InboxDecision = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
-    z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary }),
+    /**
+     * `atChief` means the question is on the Chief of Staff's own conversation, so the answer belongs on her page
+     * and not on the raw task. Her conversation is a task like any other, and sending the Boss to it would take
+     * him out of the one view he reads her in.
+     */
+    z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary, atChief: z.boolean().default(false) }),
     z.object({ kind: z.literal("budget_incident"), ...decision, incident: BudgetIncident }),
     z.object({ kind: z.literal("promotion"), ...decision, promotion: Promotion, task: TaskSummary.nullable() }),
     // P5a: a call waiting on the operator, and an agent asking for a credential it does not have.

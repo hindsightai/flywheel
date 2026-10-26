@@ -537,7 +537,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // conversation, so it takes the orientation (which task that is) and the task service (the comment that wakes her).
   const accessRequests = createAccessRequestService({ db: deps.db, orientation, tasks, connectorDirect, browsers, registry });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
-  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
+  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests, orientation });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const attention = createAttentionService({ db: deps.db, inbox, browsers });
