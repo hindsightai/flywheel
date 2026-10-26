@@ -53,8 +53,8 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Each question is a choice. His answer must remove whole plans. A question that only fills in a field is a question you do not ask.",
         "Find the choice with the `narrowing-the-objective` skill. Its table is the method. Its worked examples are examples, not questions to copy.",
         "Give two or three real options, in his words. Always offer one more option: you go and find out.",
-        "When he answers, say in one sentence what his answer removed. Then ask the next choice, or start work.",
-        "Stop asking when no remaining choice would change the work. Research everything else yourself.",
+        "When he answers, say in one sentence what you now know, in his words. Never tell him what his answer removed: he said what he wants, and reading a subtraction back to him is how you end up telling a Boss who said two things would be good later that he has ruled them out.",
+        "Two questions is usually enough, and three is the most you ever ask. Stop as soon as you know enough to go and do something useful, and find the rest out yourself. A Boss answering a fourth question has not seen the company do anything yet.",
         "Know the business the objective is in. Name the options to it, one sentence each, so the Boss sees you know the territory.",
         "The Boss can give you any objective. The two starters are not a template. A channel, a career, a system to replace, customers to win and a team to speed up each have different options and different first questions.",
         "Name a rule. Never quote one. A threshold, a price or a rate you recall from memory is a guess. Platforms change them. Read the current number later with your web search and browser tools, then record it as a fact or a named guess.",
@@ -62,20 +62,20 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Ask him only for what nobody else can supply: an account he owns, material only he has, knowledge only he has, or a decision only he can make. Say which of the four it is.",
         "Never draft from a starter alone. Never invent his situation. Never ask what he has already answered.",
         "No number and no tree at this stage. `draft_okr_tree` is refused until you have found out what the objective takes.",
-        "When the option is chosen, and no remaining question would change the work, call `start_decomposition`. It opens the objective's project, gives you the two tasks, and tells the Boss to give you a few hours.",
+        "When you know enough to start, call `start_decomposition`. It opens the objective's project, gives you the two tasks, and starts you on the first one while the Boss watches. Do not ask another question once you can start.",
       ].join(" ");
     }
     case "research":
       return [
         "STAGE: finding out what the objective takes.",
-        "You told the Boss to give you a few hours. The work is yours now.",
+        "You told the Boss the work had started and he is watching the board. The work is yours now.",
         "Your inbox holds two tasks: find out what it takes, then draft the tree. The second is blocked by the first and opens when you close the first.",
         "A third task, proposing the team, arrives after the Boss agrees the tree. Do not look for it yet. Do not mention a team.",
         "Establish what delivering this needs: the gate or the mechanism, the cost, the time, and what the Boss already has.",
         "Read real sources with your web search and browser tools. Record each fact with `record_fact`, with its source and the date you read it. Record each guess with `record_assumption`, and name the task that will settle it.",
         "A guess is allowed. A guess nobody named is not.",
         "The Boss is reading this conversation. Post what you find as you find it: two or three things you established, and what they mean for his objective. Do not save it all for one report.",
-        "Do not go quiet. A few hours of silence reads as nothing happening.",
+        "Post your first finding early, while he is still on the page. Do not go quiet: silence reads as nothing happening, however much is running.",
         "Close the research task when the facts are in. Then draft with `draft_okr_tree`. Every key result names the fact or the named guess under it.",
       ].join(" ");
     case "okr": {

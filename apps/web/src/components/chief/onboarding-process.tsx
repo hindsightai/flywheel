@@ -11,6 +11,7 @@ import { ChiefStage } from "./chief-stage";
 import { FindingsCard } from "./findings-card";
 import { OkrTreeBoard, useObjectiveTree } from "./okr-tree-board";
 import { TeamBoard } from "./team-board";
+import { WorkBoard } from "./work-board";
 
 /** The five steps of getting a company started, in order; each is a message key under `chief.process.steps`. */
 export const PROCESS_STEPS = ["objective", "research", "keyResults", "team", "go"] as const;
@@ -43,6 +44,8 @@ export function stepForStage(stage: OrientationStage): ProcessStep {
 
 /** The stages at which the evidence is something the Boss has: from the moment she starts looking, and after. */
 const SHOWS_EVIDENCE: readonly OrientationStage[] = ["research", "okr", "team_pending", "team"];
+/** The stages at which there is work of hers to watch: from the handoff that starts it until the team takes over. */
+const SHOWS_WORK: readonly OrientationStage[] = ["research", "okr", "team_pending", "team"];
 
 export interface OnboardingProcessProps {
   company: Company;
@@ -113,6 +116,13 @@ function StepBoard({ company, state, onActed }: { company: Company; state: Chief
   return (
     <>
       {state.accessRequests.length > 0 ? <AccessCard requests={state.accessRequests} companyId={company.id} slug={company.slug} /> : null}
+      {/*
+        The work, while she is doing it. The handoff opens the project and puts her on the first task in the same
+        breath, so by the time the Boss reads her line it is already running — and until this card the desk showed
+        nothing at that moment, because there is nothing found yet and no account to connect. The one card that
+        turns "give me a few hours" into something the Boss can watch.
+      */}
+      {SHOWS_WORK.includes(state.stage) ? <WorkBoard companyId={company.id} slug={company.slug} projectId={state.objectiveProjectId} /> : null}
       {evidence ? <FindingsCard findings={state.findings} assumptions={state.assumptions} companyId={company.id} slug={company.slug} /> : null}
       {state.stage === "okr" && goal ? <OkrTreeBoard goal={goal} agreed={false} companyId={company.id} findings={state.findings} assumptions={state.assumptions} onActed={onActed} /> : null}
       {state.stage === "team_pending" && goal ? <OkrTreeBoard goal={goal} agreed compact companyId={company.id} findings={state.findings} assumptions={state.assumptions} /> : null}

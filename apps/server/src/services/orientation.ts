@@ -90,8 +90,12 @@ const RECENT_EDIT_WINDOW_MS = 60 * 60 * 1000;
  * The first two are opened at the handoff (`start_decomposition`), the research first and the draft blocked behind
  * it. The third is opened by `onAgreed`, because `propose_team` refuses until the Boss has agreed.
  */
+/**
+ * A colon, because the objective is the Boss's own sentence and his sentences are not infinitives. "Find out what
+ * it takes to" + "I want to create NFTs of different characters" is what the board showed him.
+ */
 export const RESEARCH_TASK = (objective: string): { title: string; description: string } => ({
-  title: `Find out what it takes to ${objective}`,
+  title: `Find out what this takes: ${objective}`,
   description: "Record each fact with `record_fact` and each guess with `record_assumption`.",
 });
 export const DRAFT_TREE_TASK = { title: "Draft the objective tree", description: "Draft the objective tree with `draft_okr_tree`; every key result needs a basis." } as const;

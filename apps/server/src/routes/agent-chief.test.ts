@@ -65,7 +65,7 @@ const BOSS_ANSWER = "Trail running videos for runners training for their first u
 
 /** The sentence she says at the handoff, pinned here: the Boss hears the same words every time. */
 const HANDOFF_LINE =
-  "That's your objective, Boss. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it. I'll post what I find as I find it.";
+  "That's your objective, Boss. Let's get started. I've opened the project and I'm on the first task now: finding out what this actually takes. Watch it below, and I'll post what I find as I find it.";
 
 /**
  * A chief company at `details`, in the order a real conversation runs: the Boss says what he wants, she asks what
@@ -106,7 +106,7 @@ describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
     // Two tasks of her own, both in that project, the research first and the drafting behind it, each with its
     // deliverable and the tool that hands it over in the description.
     expect(body.tasks).toHaveLength(2);
-    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what it takes to ${BOSS_OBJECTIVE}`, "Draft the objective tree"]);
+    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what this takes: ${BOSS_OBJECTIVE}`, "Draft the objective tree"]);
     for (const task of body.tasks) expect(task).toMatchObject({ projectId: body.project.id, assignee: { kind: "agent", id: chief.id }, status: "todo" });
     expect(body.tasks[0]?.description).toBe("Record each fact with `record_fact` and each guess with `record_assumption`.");
     expect(body.tasks[1]?.description).toBe("Draft the objective tree with `draft_okr_tree`; every key result needs a basis.");

@@ -56,7 +56,7 @@ const startDecompositionRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/start-decomposition",
   tags,
-  summary: "start_decomposition: open the objective's project, take the research and the drafting as her own tasks, and tell the Boss to give her a few hours; the orientation moves to research",
+  summary: "start_decomposition: open the objective's project, take the research and the drafting as her own tasks, and tell the Boss the work has started; the orientation moves to research",
   responses: {
     201: { description: "The project, her two tasks, and the sentence she said to the Boss", content: { "application/json": { schema: DecompositionStarted } } },
     401: errorResponse("No or invalid agent key"),
@@ -103,11 +103,15 @@ const DEFAULT_RATIONALE = "The team to deliver the agreed objective";
 
 /**
  * P10b Task 8: what she says to the Boss at the handoff, in these words every time. The sentence is here rather
- * than in a model's reply because it is a promise the product makes — a few hours, then the breakdown and the team
- * — and a promise that is reworded every run is not one the Boss can hold us to.
+ * than in a model's reply because it is the one promise the product makes, and a promise reworded every run is
+ * not one the Boss can hold us to.
+ *
+ * It used to open with "give me a few hours". The work starts in this same transaction — the project is opened
+ * and she is woken for the research task — so the old line asked the Boss to go away at the one moment the
+ * product has anything to show him. It names what is running instead, and the board under it moves.
  */
 export const DECOMPOSITION_LINE =
-  "That's your objective, Boss. Give me a few hours to find out what it actually takes, and I'll bring you the breakdown and the team to deliver it. I'll post what I find as I find it.";
+  "That's your objective, Boss. Let's get started. I've opened the project and I'm on the first task now: finding out what this actually takes. Watch it below, and I'll post what I find as I find it.";
 
 /** The longest the Boss's own words run in a project name or a task title before they are cut. */
 const OBJECTIVE_WORDS_MAX = 80;

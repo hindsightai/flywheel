@@ -3596,6 +3596,17 @@
         "go": "Go"
       },
       "agreedObjective": "Agreed objective"
+    },
+    "work": {
+      "heading": "What is happening now",
+      "running": "{count, plural, one {# task running} other {# tasks running}} right now.",
+      "quiet": "Nothing is running on this just now.",
+      "state": {
+        "running": "Running now",
+        "waiting": "Waiting its turn",
+        "stopped": "Stopped",
+        "done": "Done"
+      }
     }
   }
 }
