@@ -1,8 +1,17 @@
+import type { FailureCode } from "@hindsight-os/shared";
 import type { AdapterExecutionContext, AdapterFailureCode, AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
 
 export interface FakeBehaviour {
-  failWith?: AdapterFailureCode;
+  /**
+   * The code the run ends on, wider than `AdapterFailureCode` on purpose.
+   *
+   * `deadline`, `orphaned` and `watchdog_killed` are written by the runtime and never by a harness, so a real
+   * adapter cannot report them and `AdapterExecutionResult` is right to exclude them. The finalizer settles
+   * both kinds, and the orphan-retry tests have to drive it through one. This double stands in for both ends,
+   * so it takes the wider set and widens once, below, where it hands the result back.
+   */
+  failWith?: FailureCode;
   failMessage?: string;
   sleepMs?: number;
   /** Produce no output at all (watchdog tests). */
@@ -114,7 +123,8 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         ctx.signal.addEventListener("abort", sleeping.abort, { once: true });
         if (await sleeping.done) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
       }
-      if (b.failWith) return failed(b.failWith, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
+      // The one widening: see `failWith`. A runtime-written code reaches the finalizer the same way an adapter's does.
+      if (b.failWith) return failed(b.failWith as AdapterFailureCode, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
       if (b.script) {
         for (const step of b.script) {
