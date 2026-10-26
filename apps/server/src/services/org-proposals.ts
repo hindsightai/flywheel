@@ -1,5 +1,5 @@
 import type { Database, Executor } from "@hindsight-os/db";
-import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type Approval, type ApprovalSubject } from "@hindsight-os/shared";
+import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type Approval, type ApprovalSubject, type OrgProposalHire } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -97,6 +97,37 @@ export function firstTaskText(keyResult: OwnedKeyResultRow): { title: string; de
   };
 }
 
+/**
+ * Which hires the Boss actually approved, and which he left off.
+ *
+ * Paperclip's approval is seven checkboxes and a button reading "start on the checked scope", so unchecking something
+ * starts the rest. This product had the checkboxes on the Chief's board and no way to act on them: unticking a hire
+ * sent her a message asking for a new proposal, and the Boss waited another round for a team he had already chosen.
+ * `undefined` means the whole proposal, which is what every caller that does not offer the boxes sends.
+ *
+ * Matched by name because that is what the Boss read and ticked. A name that is not on the proposal is refused rather
+ * than ignored: the proposal has changed under him, and hiring whoever now stands in that place is worse than asking
+ * him again.
+ */
+export function chooseHires(hires: readonly OrgProposalHire[], approved: readonly string[] | undefined): { hired: OrgProposalHire[]; dropped: OrgProposalHire[] } {
+  if (!approved) return { hired: [...hires], dropped: [] };
+  const wanted = new Set(approved);
+  for (const name of wanted) {
+    if (!hires.some((hire) => hire.name === name)) throw new ConflictError(`This proposal has nobody called ${name}; read it again before you approve it`, { name });
+  }
+  const hired = hires.filter((hire) => wanted.has(hire.name));
+  if (hired.length === 0) throw new ConflictError("Approving nobody is a decline; decline it instead", {});
+  return { hired, dropped: hires.filter((hire) => !wanted.has(hire.name)) };
+}
+
+/** What a partly approved proposal says on the Chief's conversation, so she does not act as if she has a bigger team. */
+export function partialApprovalComment(hired: readonly OrgProposalHire[], dropped: readonly OrgProposalHire[]): string {
+  const names = (list: readonly OrgProposalHire[]) => list.map((hire) => hire.name).join(", ");
+  const unowned = dropped.filter((hire) => hire.ownsKeyResultId !== null);
+  const owner = unowned.length === 0 ? "" : ` ${names(unowned)} owned ${unowned.length === 1 ? "a number, so that number has" : "numbers, so those numbers have"} no owner now.`;
+  return `Approved the team proposal without ${names(dropped)}. Hired: ${names(hired)}.${owner}`;
+}
+
 /** What a declined (or sent-back) proposal says on the Chief's conversation, so she reads the reason where she talks to the Boss. */
 export function declineComment(decisionNote: string, next: "rejected" | "revision_requested" = "rejected"): string {
   const note = decisionNote.trim();
@@ -176,8 +207,9 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     );
   }
 
-  async function hireTeam(tx: Executor, approval: Approval, subject: OrgProposalSubject, by: Actor): Promise<string[]> {
+  async function hireTeam(tx: Executor, approval: Approval, subject: OrgProposalSubject, by: Actor, approvedHires: readonly string[] | undefined): Promise<string[]> {
     const companyId = approval.companyId;
+    const { hired: chosen, dropped } = chooseHires(subject.hires, approvedHires);
     if (approval.requestedBy?.kind !== "agent") throw new ConflictError("An org proposal is raised by the Chief of Staff; this one has no agent requester", { approvalId: approval.id });
     const chief = await findAgent(tx, companyId, approval.requestedBy.id);
     if (!chief) throw new NotFoundError("Agent not found", { companyId, agentId: approval.requestedBy.id });
@@ -188,7 +220,7 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     const takenProjectKeys = new Set((await listProjects(tx, companyId)).map((row) => row.key));
     const harness = AgentHarnessPatch.safeParse(chief.harness);
     const hired: string[] = [];
-    for (const hire of subject.hires) {
+    for (const hire of chosen) {
       const role = templateRole(hire.templateKey ?? subject.templateKey, hire.roleKey);
       const charter = composeHireCharter({
         roleTitle: hire.title,
@@ -209,6 +241,12 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
       if (!keyResult) throw new NotFoundError("Key result not found", { companyId, keyResultId: hire.ownsKeyResultId });
       await openFirstProject(tx, companyId, company.taskKey, takenProjectKeys, agent.id, keyResult, by);
     }
+    // She proposed four and the Boss took two: she is woken by this approval and would otherwise delegate to people
+    // who were never created. The comment goes on the conversation she talks to him on, in her own thread.
+    const conversation = conversationTaskId(approval);
+    if (dropped.length > 0 && conversation) {
+      await deps.tasks.addCommentInTx(tx, companyId, conversation, { body: partialApprovalComment(chosen, dropped) }, by);
+    }
     try {
       await deps.orientation.onTeamApproved(companyId, tx);
     } catch (err) {
@@ -225,9 +263,16 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
      * Inside `decide()`'s transaction, after the row is settled and before the requester is woken. `approved` hires the
      * team; `rejected` and `revision_requested` post the reason on the conversation. Returns the hired agent ids.
      */
-    async onDecided(tx: Executor, approval: Approval, next: "approved" | "rejected" | "revision_requested", by: Actor, decisionNote: string): Promise<string[]> {
+    async onDecided(
+      tx: Executor,
+      approval: Approval,
+      next: "approved" | "rejected" | "revision_requested",
+      by: Actor,
+      decisionNote: string,
+      approvedHires?: readonly string[] | undefined,
+    ): Promise<string[]> {
       if (approval.subject.kind !== "org_proposal") throw new ConflictError("Not an org proposal: its subject is not renderable as a team", { approvalId: approval.id, subject: approval.subject.kind });
-      if (next === "approved") return hireTeam(tx, approval, approval.subject, by);
+      if (next === "approved") return hireTeam(tx, approval, approval.subject, by, approvedHires);
       const taskId = conversationTaskId(approval);
       if (!taskId) {
         log.warn("org proposal declined with no conversation task to tell the Chief on", { companyId: approval.companyId, approvalId: approval.id });

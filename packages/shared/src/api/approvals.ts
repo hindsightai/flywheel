@@ -119,7 +119,16 @@ export const ApprovalCreate = z
 export type ApprovalCreate = z.infer<typeof ApprovalCreate>;
 export type ApprovalCreateInput = z.input<typeof ApprovalCreate>;
 
-export const ApprovalDecision = z.object({ decisionNote: Note.default("") }).meta({ id: "ApprovalDecision" });
+/**
+ * What the operator sends with a decision: the note, and on a team proposal the hires they actually want.
+ *
+ * `approvedHires` omitted means every hire on the proposal. Names, not positions: the Chief can replace a proposal
+ * while the Boss reads it, and a stale selection then names somebody who is not there and is refused, rather than
+ * hiring whoever moved into that slot.
+ */
+export const ApprovalDecision = z
+  .object({ decisionNote: Note.default(""), approvedHires: z.array(z.string().trim().min(1).max(120)).min(1).max(4).optional() })
+  .meta({ id: "ApprovalDecision" });
 export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
 
 /** A revision usually changes the thing, not the rationale, so the subject can be sent again. */

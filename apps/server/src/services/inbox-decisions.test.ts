@@ -29,7 +29,7 @@ describe("the decisions inbox", () => {
     // Oldest first, and every row carries a code and params, never a sentence the server wrote.
     const since = (inbox.decisions as { since: string }[]).map((d) => Date.parse(d.since));
     expect(since).toEqual([...since].sort((a, b) => a - b));
-    expect(inbox.decisions[0]).toMatchObject({ sentence: "generic_approval", params: { requester: "Writer", title: "Spend $200" }, actions: ["approve", "decline"] });
+    expect(inbox.decisions[0]).toMatchObject({ sentence: "generic_approval", params: { requester: "Writer", title: "Spend $200" }, actions: ["approve", "decline", "request_revision"] });
     expect(inbox.decisions[1]).toMatchObject({ sentence: "confirmation", params: { agent: "Writer", title: "Go?", identifier: task.identifier }, actions: ["answer"] });
     expect(inbox.decisions[2]).toMatchObject({ sentence: "promotion", params: { agent: "Writer", title: "Findings" }, actions: ["publish", "keep_hidden"] });
     expect(inbox.decisions[3]).toMatchObject({ sentence: "budget_incident", actions: ["keep_paused", "raise_budget"] });

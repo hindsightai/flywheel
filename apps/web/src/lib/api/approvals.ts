@@ -32,10 +32,17 @@ export function fetchApproval(companyId: string, approvalId: string, signal?: Ab
   return apiFetch(`/companies/${companyId}/approvals/${approvalId}`, { schema: ApprovalDetail, ...(signal ? { signal } : {}) });
 }
 
-export function decideApproval(companyId: string, approval: DecidableApproval, verb: "approve" | "reject" | "request-revision", decisionNote: string): Promise<unknown> {
+export function decideApproval(
+  companyId: string,
+  approval: DecidableApproval,
+  verb: "approve" | "reject" | "request-revision",
+  decisionNote: string,
+  /** On a team proposal: the hires the operator left ticked. Omitted sends the body this route has always taken. */
+  approvedHires?: readonly string[] | undefined,
+): Promise<unknown> {
   const hired = hireAgentId(approval);
   if (hired && verb !== "request-revision") return verb === "approve" ? approveHire(companyId, hired) : declineHire(companyId, hired);
-  return apiFetch(`/companies/${companyId}/approvals/${approval.id}/${verb}`, { method: "POST", body: { decisionNote }, schema: Approval });
+  return apiFetch(`/companies/${companyId}/approvals/${approval.id}/${verb}`, { method: "POST", body: { decisionNote, ...(approvedHires ? { approvedHires } : {}) }, schema: Approval });
 }
 
 export function commentOnApproval(companyId: string, approvalId: string, body: string): Promise<ApprovalComment> {
@@ -61,7 +68,18 @@ function useCompanyMutation<T>(companyId: string, mutationFn: (input: T) => Prom
   });
 }
 
-export const useApproveApproval = (companyId: string) => useCompanyMutation(companyId, (approval: DecidableApproval) => decideApproval(companyId, approval, "approve", ""));
+/**
+ * What Approve takes: the approval, or the approval and the hires still ticked on a team proposal.
+ *
+ * The bare approval stays valid because most approvals have nothing to tick, and a proposal with everybody ticked
+ * sends the same request it always did.
+ */
+export type ApproveInput = DecidableApproval | { approval: DecidableApproval; approvedHires: readonly string[] };
+
+export const useApproveApproval = (companyId: string) =>
+  useCompanyMutation(companyId, (input: ApproveInput) =>
+    "approval" in input ? decideApproval(companyId, input.approval, "approve", "", input.approvedHires) : decideApproval(companyId, input, "approve", ""),
+  );
 export const useRejectApproval = (companyId: string) => useCompanyMutation(companyId, (approval: DecidableApproval) => decideApproval(companyId, approval, "reject", ""));
 export const useRequestRevision = (companyId: string) =>
   useCompanyMutation(companyId, ({ approval, decisionNote }: { approval: DecidableApproval; decisionNote: string }) => decideApproval(companyId, approval, "request-revision", decisionNote));

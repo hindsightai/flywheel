@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { api, chiefState, comment, ids, orgProposalApproval } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { benchMessage, TeamBoard } from "./team-board";
+import { TeamBoard } from "./team-board";
 
 const base = api(`/companies/${ids.company}`);
 const proposal = orgProposalApproval();
@@ -83,18 +83,24 @@ describe("TeamBoard", () => {
     await waitFor(() => expect(onActed).toHaveBeenCalledTimes(1));
   });
 
-  it("bench then approve sends the bench message to the Chief instead of approving, and clears the bench", async () => {
+  /**
+   * The round-trip the side-by-side of 2026-10-26 found. Benching used to send the Chief a sentence asking her to
+   * re-plan, so a Boss who wanted two of four waited another proposal for a team he had already chosen.
+   */
+  it("bench then approve hires only the two left on the board, and the button says so", async () => {
     const calls = mockFetch(routes());
     renderBoard();
     const cards = hires();
     await userEvent.click(within(cards[1]!).getByRole("button", { name: "Bench" }));
     await userEvent.click(within(cards[2]!).getByRole("button", { name: "Bench" }));
-    await userEvent.click(screen.getByRole("button", { name: "Approve the team" }));
+    const button = screen.getByRole("button", { name: "Hire the 2 on the board" });
+    expect(screen.getByTestId("team-board")).toHaveTextContent("2 benched: approving starts without them.");
+    await userEvent.click(button);
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
-    expect(posts(calls)[0]).toMatchObject({ url: `${base}/chief/messages`, body: { body: "Bench Theo Park and Ines Rao, Chief, and re-plan." } });
-    expect(calls.some((call) => call.url.endsWith("/approve"))).toBe(false);
-    await waitFor(() => expect(hires()[1]).toHaveAttribute("data-benched", "false"));
-    expect(hires()[2]).toHaveAttribute("data-benched", "false");
+    expect(posts(calls)[0]).toMatchObject({ url: `${base}/approvals/${proposal.id}/approve`, body: { decisionNote: "", approvedHires: ["Mara Quinn", "Sam Okafor"] } });
+    expect(calls.some((call) => call.url.endsWith("/chief/messages"))).toBe(false);
+    // Theo Park owned a number and is off the board: the cost is named rather than left to be discovered.
+    expect(screen.getByTestId("team-orphaned")).toHaveTextContent("Theo Park owned a number. Leave them off and that number has no owner.");
   });
 
   it("Decline opens a one-line reason and passes it as the decision note; Keep looking closes it", async () => {
@@ -114,10 +120,3 @@ describe("TeamBoard", () => {
   });
 });
 
-describe("benchMessage", () => {
-  it("lists the benched by name in the Boss's sentence", () => {
-    const template = (names: string) => `Bench ${names}, Chief, and re-plan.`;
-    expect(benchMessage(["Theo Park"], template)).toBe("Bench Theo Park, Chief, and re-plan.");
-    expect(benchMessage(["Theo Park", "Ines Rao", "Sam Okafor"], template)).toBe("Bench Theo Park, Ines Rao, and Sam Okafor, Chief, and re-plan.");
-  });
-});

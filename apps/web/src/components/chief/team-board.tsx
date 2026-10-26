@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import type { Approval, KeyResult } from "@hindsight-os/shared";
 import { Badge, Button, Card, cn, Input, Label, SectionLabel } from "@hindsight-os/ui";
-import { useApproveProposal, useDeclineProposal, useSendToChief } from "@/lib/api/chief";
+import { useApproveProposal, useDeclineProposal } from "@/lib/api/chief";
 import { formatMoney } from "@/lib/format";
 import { Portrait } from "./game/person-portrait";
 import { hashSeed, mk } from "./game/portrait";
@@ -21,35 +21,36 @@ export interface TeamBoardProps {
 
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** "Bench Theo Park and Ines Rao, Chief, and re-plan." — the benched, named, in the Boss's words to her. */
-export function benchMessage(benched: string[], template: (names: string) => string): string {
-  return template(names.format(benched));
-}
-
 /**
  * The team proposal, the step under the stage once it is on the desk: one approval for the whole team. Each hire is
  * a card with the drawn face, name, title, the Lead mark, the mission and the key result owned, marked Hired until
- * the Boss benches them. Approving hires everyone left on the board. Benching is said to the Chief rather than done
- * here — she re-plans the team in words — and so is a decline, which carries the Boss's reason as the decision note
- * (D4, D10).
+ * the Boss benches them.
+ *
+ * Approving hires everyone left on the board, and only them. Benching used to send the Chief a sentence asking her
+ * to re-plan, so a Boss who wanted three of four waited another proposal round for a team he had already chosen; now
+ * the work starts on what is on the board. A decline still carries his reason as the decision note (D4, D10), and is
+ * the way to ask for a different team rather than a smaller one.
  */
 export function TeamBoard({ approval, companyId, keyResults = [], onActed }: TeamBoardProps) {
   const t = useTranslations("chief");
   const approve = useApproveProposal(companyId);
   const decline = useDeclineProposal(companyId);
-  const send = useSendToChief(companyId);
   const [benched, setBenched] = useState<ReadonlySet<string>>(new Set());
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
-  const busy = approve.isPending || decline.isPending || send.isPending;
+  const busy = approve.isPending || decline.isPending;
   const acted = () => onActed?.();
 
   const subject = approval.subject;
   if (subject.kind !== "org_proposal") return null;
   const hires = subject.hires;
   const hireKey = (index: number) => hires[index]?.roleKey ?? String(index);
-  const benchedNames = hires.filter((_, index) => benched.has(hireKey(index))).map((hire) => hire.name);
-  const onBoard = hires.length - benchedNames.length;
+  const isOut = (index: number) => benched.has(hireKey(index));
+  const benchedNames = hires.filter((_, index) => isOut(index)).map((hire) => hire.name);
+  const onBoardNames = hires.filter((_, index) => !isOut(index)).map((hire) => hire.name);
+  const onBoard = onBoardNames.length;
+  // What benching costs, named rather than implied: a number whose owner is off the board has no owner.
+  const orphaned = hires.filter((hire, index) => isOut(index) && hire.ownsKeyResultId !== null).map((hire) => hire.name);
 
   const toggleBench = (index: number) => {
     setBenched((current) => {
@@ -61,16 +62,8 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
     });
   };
   const approveTeam = () => {
-    if (benchedNames.length === 0) {
-      approve.mutate({ approvalId: approval.id }, { onSuccess: acted });
-      return;
-    }
-    send.mutate(benchMessage(benchedNames, (list) => t("team.benchMessage", { names: list })), {
-      onSuccess: () => {
-        setBenched(new Set());
-        acted();
-      },
-    });
+    // Everybody on the board sends no selection at all, which is the request this route has always taken.
+    approve.mutate({ approvalId: approval.id, ...(benchedNames.length > 0 ? { approvedHires: onBoardNames } : {}) }, { onSuccess: acted });
   };
   const submitDecline = (event: FormEvent) => {
     event.preventDefault();
@@ -128,6 +121,11 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
           {t("team.onBoard", { count: onBoard })}
           {benchedNames.length > 0 ? ` ${t("team.benchedCount", { count: benchedNames.length })}` : null}
         </p>
+        {orphaned.length > 0 ? (
+          <p className="text-[12px] leading-[17px] text-warning" data-testid="team-orphaned">
+            {t("team.orphanedNumbers", { names: names.format(orphaned) })}
+          </p>
+        ) : null}
         {declining ? (
           <form onSubmit={submitDecline} className="flex flex-col gap-2">
             <Label htmlFor="team-decline-reason">{t("team.reasonLabel")}</Label>
@@ -146,8 +144,9 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDeclining(true)}>
               {t("team.decline")}
             </Button>
-            <Button type="button" size="sm" disabled={busy} onClick={approveTeam}>
-              {t("team.approve")}
+            <Button type="button" size="sm" disabled={busy || onBoard === 0} onClick={approveTeam}>
+              {/* The button says what it starts, as Paperclip's does, once the board is not the whole proposal. */}
+              {benchedNames.length > 0 ? t("team.hireOnBoard", { count: onBoard }) : t("team.approve")}
             </Button>
           </div>
         )}

@@ -320,7 +320,9 @@
     "agedDays": "Waiting {days} days.",
     "action": {
       "approve": "Approve",
+      "approveChecked": "{count, plural, one {Hire the # checked} other {Hire the # checked}}",
       "decline": "Decline",
+      "request_revision": "Request changes",
       "answer": "Answer",
       "keep_paused": "Keep paused",
       "raise_budget": "Raise the budget",
@@ -383,7 +385,11 @@
       "priorAnswerNoReason": "Last time: {label}",
       "archive": "Archive",
       "revive": "Bring back",
-      "select": "Include in a bundle"
+      "select": "Include in a bundle",
+      "changesLabel": "What do you want changed?",
+      "changesPlaceholder": "Say what to change, and she sends a new one.",
+      "cancelChanges": "Cancel",
+      "sendBack": "Send it back"
     },
     "queues": {
       "title": "Queues",
@@ -1307,7 +1313,9 @@
       "budget": "{amount}/month",
       "noBudget": "No budget set",
       "lead": "Lead",
-      "ownsKeyResult": "Owns a key result"
+      "ownsKeyResult": "Owns a key result",
+      "rule": "{count, plural, =0 {Nobody is checked. Approving needs at least 1.} one {# checked. At least 1.} other {# checked. At least 1.}}",
+      "unticked": "Left off. The number this hire would own has no owner."
     },
     "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",
@@ -1319,6 +1327,7 @@
     "rationale": "Why they are asking",
     "linkedTasks": "Waiting on this",
     "approve": "Approve",
+    "approveChecked": "{count, plural, one {Hire the # checked} other {Hire the # checked}}",
     "decline": "Decline",
     "requestRevision": "Ask for a revision",
     "note": "What needs to change",
@@ -3654,15 +3663,16 @@
       "unbench": "Un-bench",
       "benched": "Benched",
       "onBoard": "{count, plural, =0 {Nobody is left on the board.} one {# person on the board.} other {# people on the board.}}",
-      "benchedCount": "{count, plural, one {# benched: approving sends them back to the Chief to re-plan.} other {# benched: approving sends them back to the Chief to re-plan.}}",
+      "benchedCount": "{count, plural, one {# benched: approving starts without them.} other {# benched: approving starts without them.}}",
       "approve": "Approve the team",
-      "benchMessage": "Bench {names}, Chief, and re-plan.",
+      "hireOnBoard": "{count, plural, one {Hire the # on the board} other {Hire the # on the board}}",
       "decline": "Decline, tell her why",
       "reasonLabel": "Why not?",
       "reasonPlaceholder": "What should change about this team",
       "sendDecline": "Decline",
       "keepLooking": "Keep looking",
-      "hired": "Hired"
+      "hired": "Hired",
+      "orphanedNumbers": "{names} owned a number. Leave them off and that number has no owner."
     },
     "teamNow": {
       "heading": "Your team, right now",

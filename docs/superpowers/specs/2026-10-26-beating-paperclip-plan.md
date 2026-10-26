@@ -44,19 +44,30 @@ Measure: the share of Chief questions that arrive with options and are answered 
 
 ### 1.2 Approve a scope, not a proposal (the single biggest gap)
 
-Hindsight's team proposal is Approve or Decline, in the Inbox, away from the conversation. Paperclip's is
-seven checkboxes with a sentence each, "7 selected · at least 1", a stated consequence for unchecking, and a
-button reading "Accept — start on the checked scope", with "Request changes" beside it.
+**Done.** Hindsight's team proposal was Approve or Decline, in the Inbox, away from the conversation.
+Paperclip's is seven checkboxes with a sentence each, "7 selected · at least 1", a stated consequence for
+unchecking, and a button reading "Accept — start on the checked scope", with "Request changes" beside it.
 
-- Make `org_proposal` itemised: a checkbox per hire, and per scope line where the proposal has them.
-- Add "Request changes" beside Approve, which returns the Boss's words to the Chief rather than killing it.
-- Put the live rule under the list: how many are selected and what the minimum is.
-- Name the consequence of unchecking, as Paperclip does: "unchecking both hires means I run it solo".
-- Rename the button to say what it does.
-- Show the proposal where it was raised as well as in the Inbox.
+The deeper fault was behind the controls. The Chief's own board already had a box per hire and a live count,
+and unticking one sent her a sentence asking for a new proposal: the Boss waited another proposal round for a
+team he had already chosen. Approving a subset was not possible at all.
 
-Hindsight's content is already better: each hire carries a mission in the Boss's own words and says "Owns a
-key result". It is only the controls that lose.
+What shipped:
+
+- `ApprovalDecision` takes `approvedHires`, by name. `chooseHires` in `org-proposals.ts` hires those and only
+  those. A name the proposal does not carry is refused, so a stale page cannot hire whoever replaced somebody.
+- A partly approved proposal writes `partialApprovalComment` on the Chief's conversation, naming who was left
+  off and which numbers now have no owner. Without it she delegates to people who were never created.
+- `ApprovalSubject` takes a `selection` and draws a box per hire, with the live rule under the list and the
+  cost of unticking stated on the hire's own row. The Inbox row and the Approvals card both pass one.
+- `request_revision` is an `InboxAction`, so "Request changes" sits beside Approve in the Inbox for every
+  approval but a hire. A hire still cannot be sent back: nobody could resubmit it.
+- The buttons say what they start: "Hire the 3 checked", "Hire the 2 on the board".
+- The proposal is shown where it was raised: `TeamBoard` on the Chief page, which now approves rather than
+  asking her to re-plan. Declining is still how the Boss asks for a different team.
+
+Hindsight's content was already better: each hire carries a mission in the Boss's own words and says "Owns a
+key result". It was only the controls that lost.
 
 ### 1.3 Name the irreversible act in full
 
@@ -100,6 +111,11 @@ line and a comment count. Hindsight navigates to a dialog.
 
 ### 2.3 Link every identifier, everywhere (the Boss's own report)
 
+**Done** for comments, documents and the Chief's lines: `linkify-identifiers.ts` is a remark plugin on
+`Markdown`, so one change covers all three (commit `337fa4f`). Teaching the Chief to name objects by their
+identifier is still open, and is a charter change.
+
+
 `TIDEWA-13`, `HINDSI-1` and the rest are plain text inside documents, comments and the Chief's sentences. She
 wrote "the tree is on your desk" and gave no way to open it.
 
@@ -111,6 +127,9 @@ wrote "the tree is on your desk" and gave no way to open it.
 These are small and they are what makes a product feel trustworthy.
 
 ### 3.1 A ceiling nobody measured is not met (113)
+
+**Done:** `keyResultMeasured` and `keyResultMet` in `packages/shared/src/api/key-results.ts` (commit `e7e68d4`).
+
 
 "1 of 9 numbers at target" on a four-minute-old company, and the one at target is "pages per battlecard, 0,
 under 1", green, with no battlecard in existence. `keyResultMet` answers `current <= target` and never asks

@@ -28,8 +28,8 @@ export function agreeOkr(companyId: string): Promise<OkrAgreed> {
 }
 
 /** The proposal is an ordinary approval and is decided at the approval's own door; the hires are created on approve. */
-export function decideProposal(companyId: string, approvalId: string, verb: "approve" | "reject", decisionNote: string): Promise<Approval> {
-  return apiFetch(`/companies/${companyId}/approvals/${approvalId}/${verb}`, { method: "POST", body: { decisionNote }, schema: Approval });
+export function decideProposal(companyId: string, approvalId: string, verb: "approve" | "reject", decisionNote: string, approvedHires?: readonly string[] | undefined): Promise<Approval> {
+  return apiFetch(`/companies/${companyId}/approvals/${approvalId}/${verb}`, { method: "POST", body: { decisionNote, ...(approvedHires ? { approvedHires } : {}) }, schema: Approval });
 }
 
 /** The home page's one read: the Chief, the stage, the OKR board, the proposal, and the run whose words are streaming. */
@@ -71,14 +71,15 @@ export function useAgreeOkr(companyId: string) {
   });
 }
 
-export type ProposalDecision = { approvalId: string; decisionNote?: string };
+/** `approvedHires` carries the names still on the board; omitted hires everybody on the proposal. */
+export type ProposalDecision = { approvalId: string; decisionNote?: string; approvedHires?: readonly string[] };
 
 /** One invalidation of the company covers the Chief, the approvals, the inbox and its badge, the agents, and the org chart the hires land on. */
 function useProposalDecision(companyId: string, verb: "approve" | "reject") {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: ({ approvalId, decisionNote = "" }: ProposalDecision) => decideProposal(companyId, approvalId, verb, decisionNote),
+    mutationFn: ({ approvalId, decisionNote = "", approvedHires }: ProposalDecision) => decideProposal(companyId, approvalId, verb, decisionNote, approvedHires),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

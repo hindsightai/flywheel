@@ -105,7 +105,7 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
         sentence: "org_proposal",
         params: { requester, count: String(approval.subject.hires.length), objective: approval.subject.objective },
         since: approval.createdAt,
-        actions: ["approve", "decline"],
+        actions: ["approve", "decline", "request_revision"],
         approval,
         tasks: detail.tasks,
       });
@@ -115,12 +115,14 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
     // No agent, no name: the row falls back to the generic sentence instead of saying "hire" and leaving a blank.
     const hired = approval.kind === "hire_agent" && typeof approval.payload.agentId === "string" ? await findAgent(db, companyId, approval.payload.agentId) : null;
     const params: BlockedReasonParams = hired ? { requester, name: hired.name } : { requester, title: approval.title };
+    // A hire is approve or decline and nothing else: sending one back would leave the `pending_approval` agent with
+    // nobody able to resubmit it. Everything else can go back to whoever asked, with the operator's words.
     decisions.push({
       kind: "approval",
       sentence: hired ? "hire_approval" : "generic_approval",
       params,
       since: approval.createdAt,
-      actions: ["approve", "decline"],
+      actions: hired ? ["approve", "decline"] : ["approve", "decline", "request_revision"],
       approval,
       tasks: detail.tasks,
     });

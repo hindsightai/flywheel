@@ -4,10 +4,10 @@ import { useId, useState } from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
-import { Button, Checkbox, IconButton, Input, Label } from "@hindsight-os/ui";
+import { Button, Checkbox, IconButton, Input, Label, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAllowWebForAccessRequest, useDeclineAccessRequest } from "@/lib/api/access-requests";
-import { useApproveApproval, useRejectApproval } from "@/lib/api/approvals";
+import { useApproveApproval, useRejectApproval, useRequestRevision } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { useDismissInboxTask } from "@/lib/api/inbox";
 import { useAnswerSecretProposal, useDeclineSecretProposal } from "@/lib/api/secrets-vault";
@@ -16,14 +16,15 @@ import { useDecidePromotion } from "@/lib/api/trust";
 import { renderDecisionSentence } from "@/lib/decisions";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
+import { useHireSelection } from "@/components/approvals/use-hire-selection";
 
 /** The action request behind a `tool_action` approval. It is in the payload because the approval is opened by the call. */
 const actionRequestId = (payload: Record<string, unknown>): string | null => (typeof payload.toolActionRequestId === "string" ? payload.toolActionRequestId : null);
 
 /**
- * One decision, one row: the sentence, the thing it is about, and at most two buttons. The buttons are `default` and
- * `outline` and never `gradient` — the inbox renders one row per decision, and a gradient on each would be N primary
- * actions on one view.
+ * One decision, one row: the sentence, the thing it is about, and at most three buttons. The first is `default`, the
+ * second `outline`, and "Request changes" is `ghost` — never `gradient`, because the inbox renders one row per
+ * decision and a gradient on each would be N primary actions on one view.
  */
 export function DecisionRow({ decision, companyId, slug }: { decision: InboxDecision; companyId: string; slug: string }) {
   const t = useTranslations("decisions");
@@ -32,6 +33,7 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const ts = useTranslations("secrets");
   const approve = useApproveApproval(companyId);
   const reject = useRejectApproval(companyId);
+  const revise = useRequestRevision(companyId);
   const resolveIncident = useResolveBudgetIncident(companyId);
   const decidePromotion = useDecidePromotion(companyId);
   const approveTool = useApproveToolAction(companyId);
@@ -43,6 +45,7 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const pending =
     approve.isPending ||
     reject.isPending ||
+    revise.isPending ||
     resolveIncident.isPending ||
     decidePromotion.isPending ||
     approveTool.isPending ||
@@ -57,14 +60,23 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const [remember, setRemember] = useState<boolean | null>(null);
   const [value, setValue] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // The Boss's words back to whoever asked. `null` is "not asking for changes"; "" is the open, empty box.
+  const [changes, setChanges] = useState<string | null>(null);
   const fieldId = useId();
+  /**
+   * A team proposal is decided line by line here, where the Boss already was. The approvals page carried the boxes
+   * and the inbox carried Approve or Decline, and the inbox is the page he reads.
+   */
+  const { selection, approvedHires, chosenCount } = useHireSelection(decision.kind === "approval" ? decision.approval : null);
   const dismissTask = useDismissInboxTask(companyId);
 
   // The decision's own kind chooses both what is rendered and where each button posts, so the two cannot disagree —
   // a hire is shown as a hire and answered at the agent door, which activates the agent as well as closing the row.
   const run = (action: InboxAction) => {
-    if (decision.kind === "approval" && action === "approve") return approve.mutate(decision.approval);
+    if (decision.kind === "approval" && action === "approve") return approve.mutate(approvedHires ? { approval: decision.approval, approvedHires } : decision.approval);
     if (decision.kind === "approval" && action === "decline") return reject.mutate(decision.approval);
+    // Opens the box; the request is sent by the Send back button under it, because the words are the whole point.
+    if (decision.kind === "approval" && action === "request_revision") return setChanges("");
     if (decision.kind === "budget_incident" && action === "keep_paused") return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "keep_paused" } });
     if (decision.kind === "budget_incident" && action === "raise_budget")
       return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "raise_budget_and_resume", amountCents: decision.incident.suggestedAmountCents } });
@@ -145,7 +157,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
         ) : null}
       </div>
 
-      {decision.kind === "approval" || decision.kind === "tool_approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
+      {decision.kind === "approval" ? <ApprovalSubject approval={decision.approval} compact {...(selection ? { selection } : {})} /> : null}
+      {decision.kind === "tool_approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "budget_incident" ? (
         <p className="text-[12px] text-muted-foreground">{tb("amounts", { limit: formatMoney(decision.incident.amountLimitCents), observed: formatMoney(decision.incident.amountObservedCents) })}</p>
       ) : null}
@@ -183,6 +196,21 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
           <Button variant="default" size="sm" disabled={pending || value.length === 0} onClick={confirmSecret}>
             {tt("send")}
           </Button>
+        </div>
+      ) : null}
+
+      {decision.kind === "approval" && changes !== null ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${fieldId}-changes`}>{t("card.changesLabel")}</Label>
+          <Textarea id={`${fieldId}-changes`} rows={2} value={changes} placeholder={t("card.changesPlaceholder")} onChange={(event) => setChanges(event.target.value)} />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="ghost" size="sm" disabled={pending} onClick={() => setChanges(null)}>
+              {t("card.cancelChanges")}
+            </Button>
+            <Button variant="outline" size="sm" disabled={pending || changes.trim() === ""} onClick={() => revise.mutate({ approval: decision.approval, decisionNote: changes.trim() })}>
+              {t("card.sendBack")}
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -231,9 +259,19 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
               <Link href={`/c/${slug}/connectors`}>{t(`action.${action}`)}</Link>
             </Button>
           ) : (
-            <Button key={action} variant={index === 0 ? "default" : "outline"} size="sm" disabled={pending} onClick={() => run(action)}>
+            <Button
+              key={action}
+              variant={action === "request_revision" ? "ghost" : index === 0 ? "default" : "outline"}
+              size="sm"
+              disabled={pending || (action === "request_revision" && changes !== null) || (action === "approve" && selection !== null && chosenCount === 0)}
+              onClick={() => run(action)}
+            >
               {/* The budget card names the amount on its raise button; the inbox says the same words for the same request. */}
-              {decision.kind === "budget_incident" && action === "raise_budget" ? tb("raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) }) : t(`action.${action}`)}
+              {decision.kind === "budget_incident" && action === "raise_budget"
+                ? tb("raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) })
+                : action === "approve" && approvedHires
+                  ? t("action.approveChecked", { count: chosenCount })
+                  : t(`action.${action}`)}
             </Button>
           ),
         )}

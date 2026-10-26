@@ -96,12 +96,17 @@ describe("P5a contracts on existing unions", () => {
     expect(isNeedsYou({ code: "secret_proposal_pending", params: {} })).toBe(true);
   });
 
-  it("the inbox gains a tool approval and a secret proposal, each with at most two buttons", () => {
+  /**
+   * Three is the cap, not two: an approval now offers "Request changes" beside Approve and Decline. The cap itself is
+   * the point — a decision the operator answers in one row cannot grow an unbounded rack of buttons.
+   */
+  it("the inbox gains a tool approval and a secret proposal, each with at most three buttons", () => {
     const base = { since: "2026-10-20T00:00:00.000Z", params: {} };
     const tool = InboxDecision.parse({ kind: "tool_approval", ...base, sentence: "tool_approval", actions: ["approve", "decline"], approval: { ...approvalFixture, kind: "tool_action", subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "write" } }, tasks: [] });
     expect(tool.kind).toBe("tool_approval");
     const proposal = InboxDecision.parse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline"], proposal: proposalFixture });
     expect(proposal.actions).toHaveLength(2);
-    expect(InboxDecision.safeParse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline", "approve"], proposal: proposalFixture }).success).toBe(false);
+    expect(InboxDecision.safeParse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline", "approve"], proposal: proposalFixture }).success).toBe(true);
+    expect(InboxDecision.safeParse({ kind: "secret_proposal", ...base, sentence: "secret_proposal", actions: ["answer", "decline", "approve", "connect"], proposal: proposalFixture }).success).toBe(false);
   });
 });

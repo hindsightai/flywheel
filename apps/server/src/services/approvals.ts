@@ -109,6 +109,8 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     next: Extract<ApprovalStatus, "approved" | "rejected" | "revision_requested">,
     decisionNote: string,
     decidedBy: Actor,
+    /** On a team proposal: the hires the operator ticked. Omitted means all of them; it is ignored by every other kind. */
+    approvedHires?: readonly string[] | undefined,
   ): Promise<Approval> {
     // P5a, the other door: the operator can decide a tool call from the Approvals page as well as from the inbox
     // row, and both have to do exactly the same thing — check the signature, make the call, release the sentence.
@@ -146,7 +148,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       let wakeTaskId = taskIds[0] ?? null;
       if (decided.kind === "org_proposal") {
         if (!deps.orgProposals?.current) throw new ConflictError("This server has no org-proposal service; the team proposal cannot be decided here", { approvalId: id });
-        await deps.orgProposals.current.onDecided(tx, decided, next, decidedBy, decisionNote);
+        await deps.orgProposals.current.onDecided(tx, decided, next, decidedBy, decisionNote, approvedHires);
         // The proposal links no task (D10: the Boss's thread shows no "approval pending" on her own conversation), so
         // the wake rides the conversation the Chief talks to the Boss on.
         wakeTaskId = deps.orgProposals.current.wakeTaskId(decided) ?? wakeTaskId;
@@ -208,7 +210,8 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       return { ...repo.toApproval(row), tasks, comments: (await repo.listApprovalComments(db, companyId, id)).map(repo.toApprovalComment) };
     },
 
-    approve: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "approved", decisionNote, by),
+    approve: (companyId: string, id: string, decisionNote: string, by: Actor, approvedHires?: readonly string[] | undefined) =>
+      decide(companyId, id, "approved", decisionNote, by, approvedHires),
     reject: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "rejected", decisionNote, by),
     requestRevision: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "revision_requested", decisionNote, by),
 

@@ -3,10 +3,11 @@
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
-import { Badge, Card } from "@hindsight-os/ui";
+import { Badge, Card, Checkbox, cn } from "@hindsight-os/ui";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
+import type { HireSelection } from "@/components/approvals/use-hire-selection";
 
 /** Lines the revision adds or removes, marked in place. A whole-document diff library would be a dependency for one view. */
 function diffLines(body: string, previous: string): { text: string; change: "added" | "removed" | "same" }[] {
@@ -23,7 +24,19 @@ function diffLines(body: string, previous: string): { text: string; change: "add
  * Roadmap allowed enhancement 2: the thing being approved, rendered as the thing. Used by the inbox decision row,
  * the approval card, and the approval detail page, so all three show the operator the same subject.
  */
-export function ApprovalSubject({ approval, compact = false }: { approval: Approval | ApprovalDetail; compact?: boolean | undefined }) {
+export function ApprovalSubject({
+  approval,
+  compact = false,
+  selection,
+}: {
+  approval: Approval | ApprovalDetail;
+  compact?: boolean | undefined;
+  /**
+   * Given on a team proposal the operator can still decide: each hire gets a tick box, and the list says how many
+   * are on and what the minimum is. Left out everywhere a decided proposal is being read back.
+   */
+  selection?: HireSelection | undefined;
+}) {
   const t = useTranslations("approvals");
   // The effect badge and the "no arguments" line are the tool vocabulary; they read the same here as on the Tools page.
   const ta = useTranslations("connectors");
@@ -159,18 +172,41 @@ export function ApprovalSubject({ approval, compact = false }: { approval: Appro
             <p className="text-[12px] text-muted-foreground">{subject.budgetCents > 0 ? t("orgProposal.budget", { amount: formatMoney(subject.budgetCents) }) : t("orgProposal.noBudget")}</p>
           </div>
           <ul className="flex flex-col divide-y divide-border/40">
-            {subject.hires.map((hire, index) => (
-              <li key={hire.roleKey ?? index} data-testid="org-proposal-hire" className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-semibold text-foreground">{hire.name}</span>
-                  <span className="text-[12px] text-muted-foreground">{hire.title}</span>
-                  {hire.lead ? <Badge variant="info">{t("orgProposal.lead")}</Badge> : null}
-                </div>
-                <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
-                {hire.ownsKeyResultId ? <p className="text-[12px] text-muted-foreground">{t("orgProposal.ownsKeyResult")}</p> : null}
-              </li>
-            ))}
+            {subject.hires.map((hire, index) => {
+              const on = selection ? selection.chosen.has(hire.name) : true;
+              const body = (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-foreground">{hire.name}</span>
+                    <span className="text-[12px] text-muted-foreground">{hire.title}</span>
+                    {hire.lead ? <Badge variant="info">{t("orgProposal.lead")}</Badge> : null}
+                  </div>
+                  <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
+                  {hire.ownsKeyResultId ? <p className="text-[12px] text-muted-foreground">{t("orgProposal.ownsKeyResult")}</p> : null}
+                  {/* Paperclip names the cost of unticking. Here the cost is true and specific: a number loses its owner. */}
+                  {selection && !on && hire.ownsKeyResultId ? <p className="text-[12px] text-warning">{t("orgProposal.unticked")}</p> : null}
+                </>
+              );
+              return (
+                <li key={hire.roleKey ?? index} data-testid="org-proposal-hire" className="py-2 first:pt-0 last:pb-0" {...(selection ? { "data-on": on } : {})}>
+                  {selection ? (
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <Checkbox className="mt-0.5" checked={on} aria-label={hire.name} onCheckedChange={() => selection.toggle(hire.name)} />
+                      <span className={cn("flex min-w-0 flex-1 flex-col gap-1 transition-opacity", !on && "opacity-60")}>{body}</span>
+                    </label>
+                  ) : (
+                    <div className="flex flex-col gap-1">{body}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
+          {/* The live rule, under the list, where Paperclip puts it: how many are on, and the one that cannot be broken. */}
+          {selection ? (
+            <p className="text-[12px] tabular-nums text-muted-foreground" data-testid="org-proposal-rule">
+              {t("orgProposal.rule", { count: selection.chosen.size })}
+            </p>
+          ) : null}
         </Card>
       ) : null}
 

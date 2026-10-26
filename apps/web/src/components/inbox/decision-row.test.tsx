@@ -174,12 +174,70 @@ describe("the account ask in the inbox", () => {
 
 /** P10a: the Chief's team proposal is an ordinary `approval` decision with its own sentence, and the card under it is the team. */
 describe("the team proposal in the inbox", () => {
+  const proposalDecision = () =>
+    inboxDecision({
+      kind: "approval",
+      sentence: "org_proposal",
+      params: { requester: "Chief", count: 4, objective: "Become the channel runners come back to" },
+      actions: ["approve", "decline", "request_revision"],
+      approval: orgProposalApproval(),
+      tasks: [],
+    });
+
+  /** Approve and request-revision; a team proposal is not declined at the generic route, so only these are mocked. */
+  const proposalRoutes = (decision: Inbox["decisions"][number]) => {
+    let answered = false;
+    return mockFetch([
+      { path: `${base}/inbox`, body: () => inbox({ items: [], decisions: answered ? [] : [decision] }) },
+      { method: "POST", path: `${base}/approvals/${ids.approval2}/approve`, status: 200, body: () => ((answered = true), orgProposalApproval({ status: "approved" })) },
+      { method: "POST", path: `${base}/approvals/${ids.approval2}/request-revision`, status: 200, body: () => ((answered = true), orgProposalApproval({ status: "revision_requested" })) },
+    ]);
+  };
+
   it("reads as one sentence naming the Chief, the count, and the objective, with the team under it", async () => {
-    withDecision(inboxDecision({ kind: "approval", sentence: "org_proposal", params: { requester: "Chief", count: 4, objective: "Become the channel runners come back to" }, actions: ["approve", "decline"], approval: orgProposalApproval(), tasks: [] }));
+    withDecision(proposalDecision());
     renderWithProviders(<InboxPage />, { company: co });
     expect(await screen.findByText('Chief proposes a team of 4 for "Become the channel runners come back to".')).toBeInTheDocument();
     // The hires are a list inside the row, so the row is found by its sentence rather than as the only list item.
     expect(screen.getAllByTestId("org-proposal-hire")).toHaveLength(4);
     expect(screen.getAllByRole("button", { name: /^(Approve|Decline)$/ })).toHaveLength(2);
+    // Every hire starts ticked, and the rule under the list says so.
+    expect(screen.getByTestId("org-proposal-rule")).toHaveTextContent("4 checked. At least 1.");
+  });
+
+  /**
+   * The gap the side-by-side of 2026-10-26 found: Paperclip approves a scope line by line, with a button reading
+   * "start on the checked scope". This row offered Approve or Decline, so a Boss who wanted three of four had to
+   * decline a team he mostly agreed with.
+   */
+  it("unticking a hire names what it costs, counts what is left, and approves only the checked", async () => {
+    const calls = proposalRoutes(proposalDecision());
+    renderWithProviders(<InboxPage />, { company: co });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Theo Park" }));
+    expect(screen.getByTestId("org-proposal-rule")).toHaveTextContent("3 checked. At least 1.");
+    // Theo Park owns a key result in the fixture: the cost of leaving him off is stated on his own row.
+    expect(screen.getAllByTestId("org-proposal-hire")[1]).toHaveTextContent("Left off. The number this hire would own has no owner.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Hire the 3 checked" }));
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(1));
+    expect(calls.find((call) => call.method === "POST")).toMatchObject({
+      url: `${base}/approvals/${ids.approval2}/approve`,
+      body: { approvedHires: ["Mara Quinn", "Ines Rao", "Sam Okafor"] },
+    });
+  });
+
+  it("Request changes takes the Boss's words and sends the proposal back, instead of killing it", async () => {
+    const calls = proposalRoutes(proposalDecision());
+    renderWithProviders(<InboxPage />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Request changes" }));
+    const box = screen.getByRole("textbox", { name: "What do you want changed?" });
+    expect(screen.getByRole("button", { name: "Send it back" })).toBeDisabled();
+    await userEvent.type(box, "Make the editor the lead.");
+    await userEvent.click(screen.getByRole("button", { name: "Send it back" }));
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(1));
+    expect(calls.find((call) => call.method === "POST")).toMatchObject({
+      url: `${base}/approvals/${ids.approval2}/request-revision`,
+      body: { decisionNote: "Make the editor the lead." },
+    });
   });
 });

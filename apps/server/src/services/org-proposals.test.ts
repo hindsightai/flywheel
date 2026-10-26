@@ -1,7 +1,7 @@
 import type { Agent, GoalTreeNode, Project, Task, TaskComment, ThreadItem } from "@hindsight-os/shared";
 import { aChiefCompanyWithAgreedOkr, defaultTeamHires, proposeDefaultTeam, treeKeyResults, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { hireProjectBounds as bounds } from "./org-proposals";
+import { chooseHires, hireProjectBounds as bounds, partialApprovalComment } from "./org-proposals";
 
 /** Whole days from one calendar date to another, for the "not more than 28 days" condition of R18. */
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
@@ -13,7 +13,8 @@ beforeAll(async () => {
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-const decide = (companyId: string, approvalId: string, verb: "approve" | "reject" | "request-revision", decisionNote: string) => ctx.request("POST", `/api/v1/companies/${companyId}/approvals/${approvalId}/${verb}`, { decisionNote });
+const decide = (companyId: string, approvalId: string, verb: "approve" | "reject" | "request-revision", decisionNote: string, approvedHires?: string[]) =>
+  ctx.request("POST", `/api/v1/companies/${companyId}/approvals/${approvalId}/${verb}`, { decisionNote, ...(approvedHires ? { approvedHires } : {}) });
 const agentsOf = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()) as { items: Agent[] }).items;
 /** P10b: every number on the agreed tree, which is where the proposal's owners come from — the root carries none. */
 const keyResultsOf = (companyId: string, tree: GoalTreeNode) => treeKeyResults(ctx, companyId, tree);
@@ -222,7 +223,84 @@ describe("the org proposal decision (P10a Task 10)", () => {
     await proposeDefaultTeam(ctx, token, keyResults);
     const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: Array<Record<string, unknown>> };
     expect(inbox.decisions).toHaveLength(1);
-    expect(inbox.decisions[0]).toMatchObject({ kind: "approval", sentence: "org_proposal", params: { requester: chief.name, count: "4", objective: draft.title }, actions: ["approve", "decline"] });
+    expect(inbox.decisions[0]).toMatchObject({
+      kind: "approval",
+      sentence: "org_proposal",
+      params: { requester: chief.name, count: "4", objective: draft.title },
+      // Three, not two: a team the Boss wants changed goes back to the Chief with his words instead of being killed.
+      actions: ["approve", "decline", "request_revision"],
+    });
+  });
+
+  /**
+   * The gap the side-by-side of 2026-10-26 found. Paperclip approves a scope line by line and starts on what is
+   * ticked; here, unticking a hire sent the Chief a message asking for a new proposal, and the Boss waited another
+   * round for a team he had already chosen.
+   */
+  it("approving two of four hires creates those two, opens a project for each number they own, and tells the Chief who was left off", async () => {
+    const { company, token, keyResults, conversationTaskId } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    const subject = proposal.subject as Extract<typeof proposal.subject, { kind: "org_proposal" }>;
+    const kept = subject.hires.slice(0, 2);
+    const dropped = subject.hires.slice(2);
+
+    const res = await decide(company.id, proposal.id, "approve", "", kept.map((h) => h.name));
+    expect(res.status).toBe(200);
+
+    const hires = (await agentsOf(company.id)).filter((a) => a.role === "general");
+    expect(hires.map((h) => h.name).sort()).toEqual(kept.map((h) => h.name).sort());
+
+    // A number whose hire was left off keeps no owner, and no project is opened for it.
+    const owned = new Set(kept.flatMap((h) => (h.ownsKeyResultId ? [h.ownsKeyResultId] : [])));
+    const projects = (await projectsOf(company.id)).filter((p) => p.keyResultId !== null);
+    expect(projects.map((p) => p.keyResultId).sort()).toEqual([...owned].sort());
+
+    // She is woken by this approval and must not delegate to people who were never created.
+    const said = (await comments(company.id, conversationTaskId)).map((c) => c.body);
+    expect(said).toContain(partialApprovalComment(kept, dropped));
+  });
+
+  it("a name that is not on the proposal is refused, and hires nobody", async () => {
+    const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    const res = await decide(company.id, proposal.id, "approve", "", ["Somebody Else"]);
+    expect(res.status).toBe(409);
+    expect((await agentsOf(company.id)).filter((a) => a.role === "general")).toHaveLength(0);
+    // Still open: the Boss reads it again rather than losing the proposal to his own stale page.
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${proposal.id}`)).json()) as { status: string };
+    expect(after.status).toBe("pending");
+  });
+});
+
+describe("chooseHires", () => {
+  const hire = (name: string, ownsKeyResultId: string | null = null) => ({ name, title: name, templateKey: null, roleKey: name, lead: false, mission: "m", ownsKeyResultId });
+  const team = [hire("Ada"), hire("Theo", "kr_1"), hire("Ines")];
+
+  it("no selection means the whole proposal", () => {
+    expect(chooseHires(team, undefined)).toEqual({ hired: team, dropped: [] });
+  });
+
+  it("keeps the ticked hires in the proposal's own order and reports the rest", () => {
+    const { hired, dropped } = chooseHires(team, ["Ines", "Ada"]);
+    expect(hired.map((h) => h.name)).toEqual(["Ada", "Ines"]);
+    expect(dropped.map((h) => h.name)).toEqual(["Theo"]);
+  });
+
+  it("refuses a name the proposal does not carry, because the proposal has changed under the operator", () => {
+    expect(() => chooseHires(team, ["Ada", "Nobody"])).toThrow(/nobody called Nobody/);
+  });
+
+  it("refuses an empty team: approving nobody is a decline", () => {
+    expect(() => chooseHires([], [])).toThrow();
+    expect(() => chooseHires(team, [])).toThrow();
+  });
+
+  it("names the number that loses its owner, so the Chief is not told only who is missing", () => {
+    expect(partialApprovalComment([hire("Ada")], [hire("Theo", "kr_1")])).toBe("Approved the team proposal without Theo. Hired: Ada. Theo owned a number, so that number has no owner now.");
+    expect(partialApprovalComment([hire("Ada")], [hire("Ines")])).toBe("Approved the team proposal without Ines. Hired: Ada.");
+    expect(partialApprovalComment([hire("Ada")], [hire("Theo", "kr_1"), hire("Ines", "kr_2")])).toBe(
+      "Approved the team proposal without Theo, Ines. Hired: Ada. Theo, Ines owned numbers, so those numbers have no owner now.",
+    );
   });
 });
 
