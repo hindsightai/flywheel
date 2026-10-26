@@ -662,7 +662,7 @@ watching for two hours and reporting on as if it were healthy.
     The Boss: "Site wide, references to issues aren't linked so the site navigation is completely
     broken." An identifier printed as text is a dead end on every page that prints one.
 
-68. **The product still says "goals" where it means objectives, and the objectives page is useless.** OPEN.
+68. **The product still says "goals" where it means objectives, and the objectives page is useless.** HALF FIXED: the words are, the page is not.
     The Boss: "We still call objectives goals in too many places and the objectives page is fucking
     useless." The route is `/goals`, the table is `goals`, the service is `goals.ts`, and the nav
     says Objectives.
@@ -707,7 +707,7 @@ watching for two hours and reporting on as if it were healthy.
 75. **One artifact per row, one row per task.** OPEN. Grouping by task puts a single card in a
     full-width section, so twelve artifacts need twelve sections and most of the screen is empty.
 
-76. **The nav says Objectives and the page says GOALS.** OPEN, and it is 68 on one screen. The
+76. **The nav says Objectives and the page says GOALS.** FIXED, and it is 68 on one screen. The
     sidebar item reads "Objectives", the page header reads "GOALS", the button reads "Create goal",
     the route is `/goals`. The Boss is told two different words for the same thing in one glance.
 

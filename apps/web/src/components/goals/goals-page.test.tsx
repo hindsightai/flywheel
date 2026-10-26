@@ -24,7 +24,7 @@ describe("GoalsPage", () => {
   it("says what to do first when there are no goals", async () => {
     mockFetch(routes({ roots: [] }));
     renderWithProviders(<GoalsPage />, { company: company() });
-    expect(await screen.findByText("No goals yet")).toBeInTheDocument();
+    expect(await screen.findByText("No objectives yet")).toBeInTheDocument();
   });
 
   it("renders the tree with statuses, targets, and nested children", async () => {
@@ -42,11 +42,11 @@ describe("GoalsPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([...routes({ roots: [] }), { method: "POST", path: `${base}/goals`, body: goal({ slug: "launch-video-2", title: "Launch video 2" }) }]);
     renderWithProviders(<GoalsPage />, { company: company() });
-    await user.click(await screen.findByRole("button", { name: "Create goal" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create goal" });
+    await user.click(await screen.findByRole("button", { name: "Create objective" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create objective" });
     await user.type(within(dialog).getByLabelText("Title"), "Launch video 2");
     expect(within(dialog).getByLabelText("Slug")).toHaveValue("launch-video-2");
-    await user.click(within(dialog).getByRole("button", { name: "Create goal" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create objective" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Launch video 2 created"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Launch video 2", slug: "launch-video-2", description: "", parentGoalId: null, owner: null, targetDate: null });
   });
@@ -55,10 +55,10 @@ describe("GoalsPage", () => {
     const user = userEvent.setup();
     mockFetch([...routes({ roots: [] }), { method: "POST", path: `${base}/goals`, status: 409, body: apiError("conflict", 'Goal slug "launch-video-2" is already in use in this company', { field: "slug" }) }]);
     renderWithProviders(<GoalsPage />, { company: company() });
-    await user.click(await screen.findByRole("button", { name: "Create goal" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create goal" });
+    await user.click(await screen.findByRole("button", { name: "Create objective" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create objective" });
     await user.type(within(dialog).getByLabelText("Title"), "Launch video 2");
-    await user.click(within(dialog).getByRole("button", { name: "Create goal" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create objective" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent('Goal slug "launch-video-2" is already in use in this company');
     expect(within(dialog).getByLabelText("Slug")).toHaveAttribute("aria-invalid", "true");
     await user.type(within(dialog).getByLabelText("Slug"), "b");

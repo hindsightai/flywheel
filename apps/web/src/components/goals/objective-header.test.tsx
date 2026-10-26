@@ -64,7 +64,7 @@ describe("the objective's own state", () => {
   it("offers Mark achieved and Abandon while the objective is active", () => {
     renderHeader();
     expect(screen.getByRole("button", { name: "Mark achieved" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Abandon goal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abandon objective" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reactivate" })).not.toBeInTheDocument();
   });
 

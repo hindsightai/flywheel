@@ -138,7 +138,7 @@ describe("TasksPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create task" });
     await user.type(within(dialog).getByLabelText("Title"), "Book the studio");
     await user.click(within(dialog).getByRole("button", { name: "More" }));
-    for (const name of ["Project", "Goal", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
+    for (const name of ["Project", "Objective", "Priority", "Assignee"]) expect(within(dialog).getByRole("combobox", { name })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("combobox", { name: "Project" }));
     await user.click(await screen.findByRole("option", { name: /^OPS/ }));
     await user.click(within(dialog).getByRole("button", { name: "Create task" }));
