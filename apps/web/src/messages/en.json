@@ -1217,6 +1217,7 @@
       "horizon": "Target {date}",
       "by": "By {date}",
       "targetOnly": "Target {target}. No reading yet.",
+      "ownerOf": "Who holds {metric}",
       "unownedMeans": "No agent owns this number, so nobody reports on it.",
       "meterLabel": "{metric} against its target",
       "ownWork": "Work on the objective itself",

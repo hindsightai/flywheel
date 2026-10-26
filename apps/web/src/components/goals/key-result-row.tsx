@@ -2,8 +2,11 @@
 
 import { useTranslations } from "next-intl";
 import { keyResultPercent, type BasisKind, type KeyResult } from "@hindsight-os/shared";
-import { Badge, type BadgeProps } from "@hindsight-os/ui";
-import { ActorChip } from "@/components/actor-chip";
+import { Badge, cn, type BadgeProps } from "@hindsight-os/ui";
+import { useAgents } from "@/lib/api/agents";
+import { usePatchKeyResult } from "@/lib/api/key-results";
+import { useMe } from "@/lib/api/me";
+import { ActorSelect } from "@/components/actor-select";
 import { DIRECTION_SUFFIX, formatDate, formatKeyResultValue } from "@/lib/format";
 
 /**
@@ -62,14 +65,8 @@ export function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: stri
           <span className="text-[13px] tabular-nums text-muted-foreground">{to("targetOnly", { target })}</span>
         )}
         <span className="text-[12px] tabular-nums text-muted-foreground">{t("due", { date: formatDate(kr.dueDate) })}</span>
-        <span className="flex min-w-0 basis-36 justify-end">
-          {kr.owner ? (
-            <ActorChip actor={kr.owner} companyId={companyId} />
-          ) : (
-            <Badge variant="warning" data-testid="key-result-unowned" title={to("unownedMeans")}>
-              {t("unowned")}
-            </Badge>
-          )}
+        <span className="flex min-w-0 basis-44 justify-end">
+          <KeyResultOwner kr={kr} companyId={companyId} />
         </span>
       </div>
       {kr.latestProgress ? (
@@ -86,5 +83,34 @@ export function KeyResultRow({ kr, companyId }: { kr: KeyResult; companyId: stri
         </div>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * Who holds this number, and the one place the Boss hands it to somebody.
+ *
+ * The row said "unowned" in a warning badge and gave him nothing to click. On a live company three of seven
+ * numbers had no owner, and the whole row carried no control at all: the page named the problem, then sent him
+ * away to find an agent and tell it by hand. The server has taken an owner on this record all along.
+ */
+function KeyResultOwner({ kr, companyId }: { kr: KeyResult; companyId: string }) {
+  const t = useTranslations("goals.keyResults");
+  const to = useTranslations("goals.objective");
+  const agents = useAgents(companyId);
+  const me = useMe();
+  const patch = usePatchKeyResult(companyId);
+  return (
+    <ActorSelect
+      value={kr.owner}
+      onChange={(owner) => patch.mutate({ keyResultId: kr.id, patch: { owner } })}
+      agents={agents.data ?? []}
+      person={me.data?.user ?? null}
+      noneLabel={t("unowned")}
+      ariaLabel={to("ownerOf", { metric: kr.metric })}
+      disabled={patch.isPending}
+      // Unowned keeps the warning tone the badge had, because an unowned number is still the thing to fix.
+      className={cn("h-7 w-full text-[12px]", kr.owner ? "" : "border-warning text-warning")}
+      {...(kr.owner ? {} : { "data-testid": "key-result-unowned" })}
+    />
   );
 }

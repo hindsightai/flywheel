@@ -936,3 +936,31 @@ watching for two hours and reporting on as if it were healthy.
     and to classify them, and then shows him a count instead of the numbers.
     The dashboard scoreboard, 78, is the only place in the product that reads a number against its
     target. A person who clicks into the objective to see more gets less.
+
+93. **Onboarding accepts a key result no agent company can ever move.** OPEN. This is the largest
+    finding of the three companies, and it is a design fault, not a screen.
+    Fernwood Field Guides finished 6 of 7. The seventh needed a physical printer.
+    Tidewater Foraging stands at 5 of 7. One of the two open numbers is "Qualified specialist safety
+    reviews, 1", which needs a marine biologist to read 49 safety claims. No agent can be one, and
+    the company has no way to hire one.
+    Ridgeway Trail Notes finished 6 of 6. It is the one company whose numbers a company of agents
+    could move on its own.
+    So two of three companies carried a number that was unreachable from the first minute, and the
+    product took it, drew a meter on it, assigned an owner to it, and let agents work around it for
+    hours. The Boss finds out when an agent finally says "no marine biologist is available here".
+    The Chief reads the Boss's words and writes the numbers. She is the place to catch this: a number
+    whose only path to target runs through a person outside the company is a number the Boss must be
+    told about before he agrees to it. Say who has to do it and that nobody here can.
+    Neither company was wrong to carry the work. A guide that needs a specialist read does need one.
+    The fault is that nobody said so until the number had been sitting at zero for hours.
+
+94. **A number is a dead end: the Boss is told "unowned" and cannot act on it.** FIXED. With 92 fixed,
+    the objective page showed its two numbers, and an accessibility read of the page returned zero
+    interactive elements inside either row. "Assets with verified reuse rights" carried a warning
+    badge reading "unowned" and nothing to click. The server has taken an owner on this record all
+    along, and PATCH /key-results/:id has a test for setting and clearing one.
+    So the product named the problem and sent the Boss away to find an agent and tell it by hand.
+    The owner cell is now the picker, in both states: it names who holds the number, or shows the
+    unowned mark in the same warning tone, and every agent plus the Boss is one click away.
+    Verified as the Boss on the live company: "Assets with verified reuse rights" went from nobody to
+    the Rules and Rights Lead from the row, and the tree confirms the write.

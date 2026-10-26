@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { api, cmo, ids, keyResult, me, measuredKeyResult, unownedKeyResult, writer } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -76,6 +77,25 @@ describe("KeyResultRow", () => {
     const row = screen.getByTestId("objective-key-result");
     expect(row).toHaveTextContent("120 → 500");
     expect(within(row).getByTestId("key-result-meter")).toHaveAttribute("aria-valuenow", "120");
+  });
+
+  /**
+   * The row said "unowned" in a warning badge and gave the Boss nothing to click. Three of seven numbers on a
+   * live company had no owner, and the whole row carried no control at all.
+   */
+  it("lets the Boss give an unowned number to somebody, from the row", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...routes(),
+      { method: "PATCH", path: api(`/companies/${ids.company}/key-results/${ids.keyResult2}`), body: unownedKeyResult({ owner: { kind: "agent", id: ids.writer } }) },
+    ]);
+    renderRow(unownedKeyResult());
+    // The trigger carries the unowned mark the badge used to carry.
+    const picker = screen.getByTestId("key-result-unowned");
+    expect(picker).toHaveAccessibleName("Who holds Average watch-through");
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: /Wren Ito/ }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ owner: { kind: "agent", id: ids.writer } }));
   });
 
   it("names the day the number is due", async () => {
