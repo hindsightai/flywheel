@@ -757,3 +757,10 @@ watching for two hours and reporting on as if it were healthy.
     I found it because the watchdog test failed, three hours after I made the change. I had not run
     the full server suite when I made it. Three test files encoded behaviour I had changed and I did
     not know, and one of the three was a real hole rather than a stale expectation.
+
+86. **F10 again, on the third company: the Chief talks while hires wait.** OPEN, and now seen twice.
+    On Tidewater she proposed three researchers, then went on posting findings and asking me to agree
+    the objective tree, four messages over two minutes. She never said that three hires were waiting
+    on my approval. They sat for thirty minutes, blocking the research she was telling me about.
+    Her own conversation is where the Boss is looking. If something is waiting on him, that is the
+    one place it has to be said. This was recorded this morning as F10 and it has not changed.
