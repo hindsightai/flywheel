@@ -250,6 +250,11 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `report_key_result` whenever your work changes a number you own: the board is how the company knows it is getting anywhere.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
+      // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief
+      // told to stop a line of work answered "I cancelled TIDEWA-67 and TIDEWA-70" and marked both done; the
+      // company's record then said it had found five replacement images it had never looked for. `cancelled`
+      // was in `TASK_STATUSES` and the door took it the whole time. Only the teaching was missing.
+      "- `update_task` with status cancelled when the work stops and will not be finished: somebody called it off, it was overtaken, or it turned out to be unnecessary. Never close that with done. Done means the work was done, and the Boss counts it.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",

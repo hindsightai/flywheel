@@ -1142,7 +1142,7 @@ for this and I had been finding things one at a time instead.
      Same family as 65, 99 and 105: a human week written into a product whose companies live for hours. What
      the right interval is, is the Boss's call, so I have not changed it. It also needs a server restart.
 
-106. **Abandoned work is recorded as done, because "cancelled" is never taught.** OPEN, and it corrupts the
+106. **Abandoned work is recorded as done, because "cancelled" is never taught.** FIXED, and it corrupts the
      one word the whole product counts.
      I told the Chief to freeze the image set and cancel the hunt for replacements. She answered "Boss, the
      nine-image set is frozen. I cancelled TIDEWA-67 and TIDEWA-70." Both tasks are `done`. No task on this
@@ -1187,3 +1187,13 @@ work the company could not do.
 
 The release PDF sits in `_shared`, the directory this morning's commit 7a983dd made writable to a codex agent.
 Before that fix the call site never passed `sharedDir`, so no agent run had ever carried `writable_roots`.
+
+     106 FIXED. The tool list now teaches both closing words together: done when the work was done, cancelled
+     when it stops and will not be finished because somebody called it off, it was overtaken, or it turned out
+     to be unnecessary. It says plainly not to close that with done, and why: the Boss counts done.
+     Nothing in the schema or the door changed. `cancelled` was in `TASK_STATUSES` and the PATCH route took it
+     the whole time. The only missing piece was that no agent had ever been told it existed.
+     I asked the Chief to set TIDEWA-67 and TIDEWA-70 to cancelled and to say so if she could not. She did not
+     answer in the time I watched, and both are still done, so the two tasks on this company stay wrong in the
+     record. The fix is for the next company, not this one. The runtime suite passes 128.
+     Still open and the Boss's to decide: 93, 95's second half, 96's disagreement, 97, 99, 101 and 105.

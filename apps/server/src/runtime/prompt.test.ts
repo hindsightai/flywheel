@@ -104,6 +104,19 @@ describe("buildRunPrompt", () => {
     expect(prompt).toContain('They created these as subtasks of this task: "Write the changelog"');
     expect(prompt).not.toContain("Email the customer");
   });
+  /**
+   * `done` was the only closing word an agent was ever taught, so work that was called off went in under it.
+   * A Chief told to stop a line of work answered "I cancelled TIDEWA-67 and TIDEWA-70" and marked both done.
+   * The company's record then said it had found five replacement images it had never looked for.
+   */
+  it("teaches cancelled as the way to close work that stopped, apart from done", () => {
+    const { prompt } = buildRunPrompt(base);
+    expect(prompt).toContain("`update_task` with status cancelled when the work stops and will not be finished");
+    expect(prompt).toContain("Never close that with done");
+    // The two words are taught together, so neither is the only one an agent knows.
+    expect(prompt).toContain("`update_task` with status done when it is finished");
+  });
+
   it("tells a process/http agent to use the HTTP API instead of tools", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
   });
