@@ -624,3 +624,12 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     the Boss once in one comment, and carry on without it. A deliverable with one named gap is worth
     more than nothing, and the gap written down is what keeps it honest.
     This is the sentence I had been typing by hand on every company, three times today.
+
+    What the change produced, 38 seconds after I answered, on the same stall that had just stopped
+    Ridgeway: "I updated the test record with every unrun human check and omitted context layer. I
+    reported six stage maps. I handed stages 2 through 6 to Route Guide Lead. SMFLOR-7 is done. A
+    person must complete QGIS and physical print checks before printing."
+    The task document carries a table of three rows reading "Not run", each with its reason, the
+    Overpass gap that left stages 2 to 6 route-only, and a section headed "Human checks before
+    printing". It claims nothing about me. Two key results moved to target in the next ninety
+    seconds: six stage maps and six daily stage plans.
