@@ -218,6 +218,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
+      "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",
     );
   } else {
@@ -228,6 +229,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- POST /api/v1/companies/$HOS_COMPANY_ID/documents  {\"ownerKind\":\"task\",\"ownerId\":\"$HOS_TASK_ID\",\"title\":\"...\",\"body\":\"...\"}  to write a document.",
       "- POST /api/v1/agents/me/key-results/<id>/progress  {\"value\": 12, \"source\": \"agent_report\", \"note\": \"how you counted it\"}  whenever your work changes a number you own.",
       "- GET /api/v1/agents/me/inbox for your other tasks.",
+      "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
     );
   }
   lines.push("", "Use this task context as the current assignment.");

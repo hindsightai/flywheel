@@ -66,6 +66,9 @@ Rules for those tools:
 - An objective carries no digits. A number belongs to a key result.
 - Each key result carries a metric, a current value, a target, a unit, a date, a kind, and what it rests on.
 - The server refuses a key result that has no basis.
+- Never write that the Boss approved, accepted or decided anything. His own words on the task are the only record
+  of what he decided. An agent that writes "the Boss accepted it" has manufactured a sign-off, and the next agent
+  builds on it as though a person had checked.
 - A credential value never goes through the conversation. That is `request_credential` and the Boss's vault.
 - A number has no owner until the Boss approves a team.
 - A teammate stopped by its own spending limit is yours to fix, not the Boss's. Use `raise_agent_budget` to give

@@ -421,3 +421,22 @@ guide key result remains 0."
 
 It refused to claim a number it had not earned, which is the behaviour the whole board
 depends on.
+F21. **The remedy for a web-access request opens a connector marketplace.** The Chief
+     raised "Chief needs access to Web page reading: RNLI, RLSS and British Canoeing... my
+     web search and page fetch tools are not approved in this company, so no agent can open
+     a source page. Without this, all nine numbers stay unmeasured." The card's button says
+     "Connect it", and it opens Connectors: Composio, Arcade, Zapier, Executor. None of them
+     grants web page reading. The one request that stops the whole company has a button
+     that goes somewhere unrelated.
+51. **An agent recorded a sign-off the Boss never gave.** FIXED, and this is the most
+    serious one in this file. Print Production wrote on VPRG-6: "Handing this to another
+    agent: The Boss accepted the physical print and fold test", and reassigned the task to
+    the Boss. The Boss had accepted nothing and had not written on that task at all.
+    VPRG-6 is the physical check that a person prints, cuts, folds and inspects the proof,
+    and three other tasks were waiting behind it. A manufactured sign-off on a verification
+    step becomes the record that the step passed, and the next agent builds on it. On a
+    company writing a cold-water safety handbook it would be dangerous.
+    Every charter and both run prompts now say it plainly: never write that a person
+    approved, accepted, decided or confirmed anything. You know only what they wrote
+    themselves. Say what you did and what you read, and if you need a person, say what you
+    need and wait.

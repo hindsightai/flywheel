@@ -209,4 +209,17 @@ describe("reporting a number", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("/key-results/<id>/progress");
   });
 });
+/**
+ * An agent wrote "Handing this to another agent: The Boss accepted the physical print and fold test" and
+ * reassigned the task to the Boss. The Boss had accepted nothing. A manufactured sign-off on a verification step
+ * becomes the record that the step passed, and the next agent builds on it.
+ */
+describe("a person's decision", () => {
+  it("tells every agent never to write that a person approved something", () => {
+    for (const tools of ["mcp", "http"] as const) {
+      expect(buildRunPrompt({ ...base, tools }).prompt).toContain("Never write that a person approved, accepted or decided something");
+    }
+  });
+});
+
 
