@@ -116,5 +116,27 @@ describe("hiring a supervisor (P7)", () => {
     expect(promoted).toMatchObject({ preset: "supervisor", boundary: null });
     expect(promoted.effectiveClaims).toContain("supervision:act");
   });
+
+  /**
+   * The Boss answered the question the product asked him, so the work moves.
+   *
+   * Approving a hire woke whoever asked for it and left the hire where it was: its tasks kept "waiting for your
+   * approval before it can start" and nothing woke it. Three tasks on a live company sat that way for seven
+   * minutes after all three hires were approved.
+   */
+  it("starts the hire's own waiting work when the operator approves it", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const chief = (await hireAgent(ctx, c.id, { role: "ceo" })) as { apiKey: { token: string } };
+    const asked = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "researcher", name: "Scope Researcher", rationale: "Somebody has to find out." }, asAgent(chief.apiKey.token));
+    const hired = ((await asked.json()) as { agent: { id: string } }).agent;
+    const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Find out what is true", assignee: { kind: "agent", id: hired.id } })).json();
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: task.id, cause: "hire_pending_approval", params: { agent: "Scope Researcher" } });
+
+    const approved = await ctx.request("POST", `/api/v1/companies/${c.id}/agents/${hired.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    // Whatever the task says now, it no longer says the hire is waiting to be approved.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${task.id}`)).json()).blockedReason?.code).not.toBe("hire_pending_approval");
+    expect(await wakesFor(ctx, c.id, hired.id)).not.toHaveLength(0);
+  });
 });
 

@@ -397,6 +397,15 @@ export function createAgentService(deps: AgentServiceDeps) {
       // P3: the hire is an approval, so the two buttons P1 gave the operator decide that one row too. There is one
       // record of what was asked and what was answered, and approving wakes whoever asked.
       await deps.approvals.resolveHireApproval(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
+      /*
+       * An approved hire starts working, now.
+       *
+       * The approval woke whoever asked for the hire, and left the hire itself where it was: its tasks kept the
+       * sentence "Scope Researcher is waiting for your approval before it can start" and nothing woke it. On
+       * Fernwood three tasks sat that way for seven minutes after the Boss approved all three hires, and the only
+       * way out was its own timer. The Boss answered the question the product asked him; the work has to move.
+       */
+      if (to === "active") await askAdmissionAgain(tx, companyId, updated);
       log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
       return updated;
     });

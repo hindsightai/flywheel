@@ -205,15 +205,26 @@ export async function sumInWindowForScope(
   return { costCents: cents(row?.total), unpricedEventCount: row?.unpriced ?? 0 };
 }
 
-/** `Run.billedCents` for a page of runs in one query. A run with no event is absent from the map, and reads back null: an unpriced run is not a zero-cost run. */
+/**
+ * `Run.billedCents` for a page of runs in one query. A run with no event is absent from the map, and reads back
+ * null: an unpriced run is not a zero-cost run.
+ *
+ * Nor is a run whose only events are unpriced. A Codex run reports no cost, so its event is stored `unpriced` at
+ * zero, the sum came to zero, and the run read "$0.00" on the Boss's run table. He had a $2,500 budget and a run
+ * that claimed to be free. A run is left out of the map unless something about it was actually priced.
+ */
 export async function sumByRun(db: Executor, runIds: readonly string[]): Promise<Map<string, number>> {
   if (runIds.length === 0) return new Map();
   const rows = await db
-    .select({ runId: costEvents.runId, total: sql<string>`coalesce(sum(${costEvents.costCents}), 0)` })
+    .select({
+      runId: costEvents.runId,
+      total: sql<string>`coalesce(sum(${costEvents.costCents}), 0)`,
+      priced: sql<number>`(count(*) filter (where ${costEvents.status} <> 'unpriced'))::int`,
+    })
     .from(costEvents)
     .where(inArray(costEvents.runId, [...runIds]))
     .groupBy(costEvents.runId);
   const billed = new Map<string, number>();
-  for (const row of rows) if (row.runId) billed.set(row.runId, cents(row.total));
+  for (const row of rows) if (row.runId && row.priced > 0) billed.set(row.runId, cents(row.total));
   return billed;
 }

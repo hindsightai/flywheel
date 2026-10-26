@@ -405,3 +405,27 @@ describe("orientation: forPrompt", () => {
     expect(await orientation().forPrompt(companyId)).toBeNull();
   });
 });
+/**
+ * The conversation is a chat, not work.
+ *
+ * The Chief ends a run the way she ends any run, so her own conversation task went to `in_review` on her first
+ * reply and sat in the board's IN REVIEW lane for the life of the company, waiting for a review nobody will do.
+ */
+describe("the conversation task", () => {
+  it("refuses in_review, and takes every other status", async () => {
+    await begin();
+    const base = `/api/v1/companies/${companyId}/tasks/${conversationTaskId}`;
+    await ctx.request("PATCH", base, { status: "in_review" });
+    expect((await (await ctx.request("GET", base)).json()).status).not.toBe("in_review");
+    await ctx.request("PATCH", base, { status: "in_progress" });
+    expect((await (await ctx.request("GET", base)).json()).status).toBe("in_progress");
+  });
+
+  it("leaves any other task alone", async () => {
+    await begin();
+    const other = await createTask(ctx, companyId, { title: "Real work" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${other.id}`, { status: "in_review" });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${other.id}`)).json()).status).toBe("in_review");
+  });
+});
+

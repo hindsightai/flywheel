@@ -99,3 +99,81 @@ in a live run, not reasoned about.
 26. **The product called the Boss the supervisor.** FIXED on the task strip: "The supervisor
     wrote this sentence" sat under a line that read "Chief looked at this", on a company with
     no supervisor agent. The strip now names whoever actually looked.
+27. **The Chief's conversation task sits in `in_review`.** FERNWO-1, the conversation itself,
+    is in the IN REVIEW lane on the task board from the first reply onward. The conversation
+    is not work to be reviewed, and nobody will ever review it. It inflates the review lane
+    on every company from minute one.
+28. **An agent's run was free and nothing said so.** The Codex Chief's first run reads
+    `$0.00` on the run table and "Not priced" on the task. The company has spent an unknown
+    amount against a $2,500 budget. The run table should say unpriced where it means unpriced
+    rather than showing a number that means "we do not know".
+
+## UX friction, walking it as the Boss
+
+What I wanted to know, what I had to do to find it, and what should have been on the
+screen already.
+
+F1. **Deleting a company drops you into a different company with no word.** After
+    confirming the delete I landed on another company's Chief page, mid-conversation,
+    with no "Fernwood Field Guides was deleted" and no choice of where to go. For a
+    second it reads as if the delete hit the wrong company.
+F2. **The run table is the only place that shows a run happened.** When the Chief went
+    quiet, nothing on the Chief page said she was working or had finished. I had to go
+    Audit, then Runs, then click a row, to find out she had answered. The page the Boss
+    sits on should say she is working.
+F3. **A new company's budget is $25 and nothing says so.** The onboarding never mentions
+    a budget. I only found the number by going to Audit, then Budgets. At $25 a company
+    stops partway through its first day of work.
+F4. **There is no at-a-glance view of the work.** The Chief of Staff handles the work,
+    which is right. It does not follow that the Boss should have to go and assemble the
+    picture himself. He needs both routes to the same answer:
+    - ask her in the conversation ("where are we", "what is left") and get it;
+    - see it without asking: what is happening now, what has moved, what is left.
+    Today neither exists. "What is happening now" lists two task titles and says
+    "Waiting its turn", which is neither progress nor what remains.
+F5. **The same screen contradicts itself about whether anything is running.** The card
+    says "Nothing is running on this just now" while the sidebar says "1 running", at the
+    same moment, on the Chief page.
+F6. **"Waiting its turn" is every task's state and says nothing.** Both tasks on the card
+    read "Waiting its turn" from the moment the project opens. It does not say what they
+    are waiting for, which one is next, or how long the Boss should expect to wait.
+F7. **The Boss is queued behind his own Chief's background work.** Asked her "where are
+    we right now, what has actually been done, and what is still left?" and got
+    "Chief is busy with another task; this one is queued behind it." A person talking to
+    their chief of staff never waits behind her reading. A message from the Boss must
+    pre-empt her own timer work, not sit behind it.
+    (Good, for the record: "WHAT I FOUND" and "STILL TO PROVE" during orientation are
+    the right idea — real findings with sources and dates, each open question linked to
+    the task that settles it. That card is what the running company needs too.)
+29. **Hires are still given people's names.** Fernwood's Codex Chief proposed "Rowan,
+    Dendrology Lead" and "Hazel, Content and Rights Editor", with drawn faces. The rule
+    against it lived in one stage of the orientation brief (`team_pending`), and she called
+    `propose_team` from a run that began at an earlier stage, so she never read it. Moved
+    to the Chief's charter, which is loaded on every run. A rule that only one stage sees
+    is a rule for one stage.
+F8. **She said the tree is on my desk and I cannot see it.** "The objective tree is on your
+    desk" is followed in the conversation by the objective sentence and then the team
+    proposal. The six key results she just wrote are not on the screen anywhere near the
+    words that announce them.
+30. **A cap is written as a target and the product cannot tell the difference.**
+    "Maximum interior page count 0 → 128" on Fernwood's tree. The book must stay *under*
+    128 pages. As written, the company's own board says it is 0% of the way to 128 pages
+    and will read "done" when the book is at its limit. A key result needs a direction:
+    reach it, or stay under it.
+F9. **The objective board shows no owner, no date and no progress.** Six key results,
+    each "0 → 40" with a grey pill reading "leading" or "outcome". Nothing says who moves
+    it, by when, or whether anything has moved. The two words that are on screen are the
+    two the Boss does not need.
+F10. **Three hires waited on me and nobody said so.** After I approved the team, three
+     tasks sat "Needs decision" for five minutes. The approvals were hire requests for
+     researchers in the Inbox. The Chief, who was mid-conversation with me, never
+     mentioned that she needed me to approve anyone. I found them by noticing a red pill
+     on the task board and going looking.
+F11. **An Inbox row carries two pills and no sentence.** "Needs you" next to "Needs
+     decision" next to "stopped 5m". Three labels, no statement of what is wanted. The
+     sentence exists on the task; the list the Boss triages from does not show it.
+31. **Approving a hire did not start its work.** FIXED. On Fernwood the Boss approved
+    three researchers and their three tasks kept the sentence "Scope Researcher is waiting
+    for your approval before it can start" for seven minutes. The approval woke whoever
+    asked for the hire and left the hire itself blocked. It now clears the hire's blockers
+    and wakes its open tasks, so admission decides again at once.

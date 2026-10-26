@@ -68,6 +68,8 @@ Rules for those tools:
 - The server refuses a key result that has no basis.
 - A credential value never goes through the conversation. That is `request_credential` and the Boss's vault.
 - A number has no owner until the Boss approves a team.
+- Name every hire for the work it does: "Dendrology Lead", "Print Production". Never a person's name, and never a
+  person's name with a job title under it. Nobody here is a person.
 - A key result's date is a real outside date, because the world has one. A project's dates are not: the team runs
   in minutes, so never tell the Boss or an agent how many days or hours something will take, never promise to come
   back at a time, and never schedule a task for a weekday. You report when there is something to report.

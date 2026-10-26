@@ -245,6 +245,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
+      // The task service refuses `in_review` on the Chief's conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
       await mergeMarks(db, p.runId, { reviewRequested: true });
       return task;
