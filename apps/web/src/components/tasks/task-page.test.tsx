@@ -298,6 +298,28 @@ describe("TaskPage", () => {
       expect(await screen.findByPlaceholderText("Message Wren Ito — say what you want done")).toBeInTheDocument();
     });
 
+    /**
+     * A live task reached 93 thread items and the page opened at the top, nineteen minutes behind the
+     * newest comment. End did nothing: the scrolling element is `main`, not the window.
+     */
+    it("opens on the newest entry, and stops following once the reader scrolls", async () => {
+      const spy = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      try {
+        const agentComment = comment({ author: { kind: "agent", id: ids.writer } });
+        mockFetch([
+          ...shared().filter((r) => !String(r.path).endsWith("/thread")),
+          ...liveTask(),
+          { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "comment", comment: agentComment }] } },
+        ]);
+        open();
+        const end = await screen.findByTestId("thread-end");
+        await waitFor(() => expect(spy).toHaveBeenCalled());
+        expect(spy.mock.instances).toContain(end);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("lets the operator judge an agent's turn with one click, and remembers it", async () => {
       const user = userEvent.setup();
       const agentComment = comment({ author: { kind: "agent", id: ids.writer } });

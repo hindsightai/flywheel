@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -61,6 +61,43 @@ export function mergeRuns(items: ThreadItem[], runs: Run[]): Entry[] {
 const DESCRIPTION_FOLD = 600;
 
 /**
+ * A conversation opens on the last thing said.
+ *
+ * One live task reached 93 thread items. The page opened at the top. The End key did nothing, because the
+ * scrolling element is `main` and the key goes to the window. Sixty wheel ticks still left the newest comment
+ * off screen. The agent's latest report is the one the Boss needs, and it was the hardest thing on the page to
+ * reach.
+ *
+ * The thread keeps following new entries while he watches, and stops the moment he scrolls, so reading back
+ * through the history is never yanked away.
+ */
+function useOpenOnLatest(count: number) {
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const held = useRef(false);
+
+  useEffect(() => {
+    const hold = () => {
+      held.current = true;
+    };
+    window.addEventListener("wheel", hold, { passive: true });
+    window.addEventListener("touchmove", hold, { passive: true });
+    window.addEventListener("keydown", hold);
+    return () => {
+      window.removeEventListener("wheel", hold);
+      window.removeEventListener("touchmove", hold);
+      window.removeEventListener("keydown", hold);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (count === 0 || held.current) return;
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [count]);
+
+  return endRef;
+}
+
+/**
  * P9 W4: the task as a conversation. The description opens it, as the first thing said; each comment is a turn with
  * the author's mark; a run is one line that opens into the full block; the thing waiting for an answer and the
  * composer are pinned to the bottom together, so however long the thread gets the next move is on screen.
@@ -72,6 +109,8 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
   const me = useMe();
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
+  // Before the early returns: a hook runs on every render or on none.
+  const endRef = useOpenOnLatest((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0));
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
@@ -110,6 +149,8 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
           )}
         </ol>
       )}
+      {/* The foot of the thread, which the page opens on. */}
+      <div ref={endRef} data-testid="thread-end" aria-hidden />
       {/*
         Pinned to the bottom of the column: what stops the task and what is waiting for an answer, then the composer.
         Sticky rather than fixed so it never covers the rail and leaves with the column on a narrow screen.

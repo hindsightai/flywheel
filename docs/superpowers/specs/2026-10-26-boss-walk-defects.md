@@ -914,3 +914,25 @@ watching for two hours and reporting on as if it were healthy.
     in the middle column of every row. All seven numbers serve the one objective, so the column is the
     same 73 characters seven times. It is the widest thing on the row and it carries no information.
     The objective belongs above the table, once.
+
+91. **A long task thread has no way to reach its newest message.** OPEN. TIDEWA-11 holds 93 thread
+    items. The page opens at the top. The End key does nothing, because the scroll container is an
+    inner element and the key goes to the window. I made six scroll calls, more than sixty wheel
+    ticks, and was still nineteen minutes behind the newest comment.
+    The composer is pinned to the foot of the viewport, so the page looks like a conversation and
+    behaves like a document. A conversation opens on the last thing said.
+    This is how the Boss reads his company. The agent's latest report is the one he needs, and it is
+    the one the page makes hardest to reach.
+    I also recorded this as "the queued comment is invisible" and that was wrong. The comment was
+    queued at 17:27:16, delivered at 17:29:15, and both the `comment_queued` activity and the comment
+    itself are in the thread. I had not reached the bottom. Checking the API corrected me.
+
+92. **An objective's page counts its numbers and never shows them.** OPEN. "Make the guide legal and
+    reusable" reads "NUMBERS 2, 1 on facts, 1 on guesses or your own words" in the header, then the
+    page shows sub-objectives, work on the objective itself, and an empty state. The two key results
+    do not appear anywhere on it.
+    They are the objective. Everything else on the page is scaffolding around them. The Boss said the
+    objectives page is useless and this is why: the page knows the numbers well enough to count them
+    and to classify them, and then shows him a count instead of the numbers.
+    The dashboard scoreboard, 78, is the only place in the product that reads a number against its
+    target. A person who clicks into the objective to see more gets less.
