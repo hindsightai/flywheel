@@ -341,3 +341,12 @@ F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the
     Production is busy". That is a dependency ladder doing its job, and none of it was
     waiting on him. The inbox now keeps only the causes a person has to clear; a task
     waiting on another task belongs on the board, where the ladder is the point.
+47. **The reviewer could not see her own review queue.** FIXED, and this was what actually
+    stopped the company. The Chief of Staff was woken every five minutes, because her
+    team's finished work is actionable for her (38). She then looked at `inbox`, which
+    lists only tasks assigned to her, found it empty, and ended the run in eleven seconds
+    with nothing said. Twelve deliverables sat in review behind her and eight more tasks
+    waited on those: one agent running, every number at zero, and a Chief checking in
+    every five minutes to do nothing.
+    The agent inbox now carries what is in review by somebody who reports to that agent,
+    and the run prompt says reading theirs is their work.

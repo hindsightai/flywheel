@@ -65,7 +65,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!agent) throw new NotFoundError("Agent not found", { agentId: p.agentId });
       return { id: agent.id, companyId: agent.companyId, slug: agent.slug, name: agent.name, title: agent.title, charter: agent.charter, status: agent.status, runId: p.runId, taskId: p.taskId, claims: p.claims };
     },
-    /** Paperclip inbox-lite: assigned, status in (todo, in_progress), newest first; `blocked` has no status here, the reason carries it. */
+    /**
+     * Paperclip inbox-lite: assigned, status in (todo, in_progress), newest first; `blocked` has no status here,
+     * the reason carries it. Plus what is in review by somebody who reports to this agent, because reading that
+     * is its work: a reviewer that cannot see its own queue wakes, finds an empty inbox and ends the run.
+     */
     async inbox(p: AgentPrincipal): Promise<AgentInbox> {
       const rows = await listAssignedTasksForAgent(db, p.companyId, p.agentId, ["in_progress", "todo"]);
       const items: AgentInbox["items"] = [];

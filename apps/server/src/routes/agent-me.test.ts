@@ -1,6 +1,6 @@
 import { agentApiKeys } from "@hindsight-os/db";
 import { generateAgentKey } from "../auth/agent-keys";
-import { boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -109,4 +109,22 @@ describe("requesting review", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${task.id}`)).json()).status).toBe("in_review");
   });
 });
+/**
+ * A reviewer could not see its own queue. The Chief of Staff was woken every five minutes because her team's
+ * finished work is actionable for her, looked at an inbox listing only tasks assigned to her, found it empty, and
+ * ended the run in eleven seconds with nothing said. Twelve deliverables sat in review behind her.
+ */
+describe("the agent inbox", () => {
+  it("carries what is in review by somebody who reports to the agent", async () => {
+    const c = (await createCompany(ctx, { name: "Reviewer Inbox", slug: "reviewer-inbox" })) as { id: string };
+    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string; apiKey: { token: string } };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+    const theirs = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Candidate taxa matrix", assignee: { kind: "agent", id: hire.id } })).json();
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${theirs.id}`, { status: "in_review" });
+
+    const items = (await (await ctx.request("GET", "/api/v1/agents/me/inbox", undefined, asAgent(chief.apiKey.token))).json()).items as { task: { id: string } }[];
+    expect(items.map((row) => row.task.id)).toContain(theirs.id);
+  });
+});
+
 

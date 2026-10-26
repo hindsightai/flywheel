@@ -247,11 +247,31 @@ export async function clearTaskBlockedByCode(db: Executor, companyId: string, ag
 
 /** The agent's assigned tasks in the given statuses, `in_progress` first and newest first within a status (the agent's inbox). */
 export async function listAssignedTasksForAgent(db: Executor, companyId: string, agentId: string, statuses: readonly TaskStatus[]): Promise<TaskRow[]> {
+  /*
+   * What is assigned to you, and what is waiting on you to read it.
+   *
+   * A reviewer could not see its own queue. The Chief of Staff was woken every five minutes because her team's
+   * finished work is actionable for her, looked at an inbox listing only tasks assigned to her, found it empty,
+   * and ended the run in eleven seconds with nothing said. Twelve deliverables sat in review behind her while
+   * eight more tasks waited on those, and the company stopped with one agent running.
+   */
+  const author = alias(agents, "author");
   return db
-    .select()
+    .select({ task: tasks })
     .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), inArray(tasks.status, [...statuses])))
-    .orderBy(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`, desc(tasks.id));
+    .leftJoin(author, and(eq(tasks.assigneeKind, "agent"), eq(author.id, tasks.assigneeId)))
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(tasks.assigneeKind, "agent"),
+        or(
+          and(eq(tasks.assigneeId, agentId), inArray(tasks.status, [...statuses])),
+          and(eq(tasks.status, "in_review"), eq(author.reportsToAgentId, agentId), isNull(tasks.conversationAgentId)),
+        ),
+      ),
+    )
+    .orderBy(sql`case when ${tasks.status} = 'in_progress' then 0 else 1 end`, desc(tasks.id))
+    .then((rows) => rows.map((row) => row.task));
 }
 
 /** Paperclip's hasActionableTimerWork: assigned todo/in_progress tasks; none means an idle timer is skipped. */

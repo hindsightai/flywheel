@@ -215,6 +215,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
       "- `report_key_result` whenever your work changes a number you own: the board is how the company knows it is getting anywhere.",
+      "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
       "End with one comment that says what you did and what is next.",
