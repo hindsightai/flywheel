@@ -222,3 +222,9 @@ F16. **The Objectives page tells the Boss to do the Chief's job, in video langua
     a quiet agent never would. The guard that means something is `throttled` in admission,
     which backs an agent off when it runs without making progress. The caps are gone from
     both defaults and `0059_a_run_count_is_not_a_loop_guard.sql` clears the stored ones.
+34. **Every key result got a date a year away, invented from nothing.** Fernwood's eight
+    numbers all read "by May 1, 2027" on work its team finishes in minutes. The Boss named
+    no deadline and the world imposes none on a self-published guide. The charter rule says
+    a key result's date is a real outside date; with no outside date she made one up rather
+    than leaving it open. A key result needs to be allowed to have no date, and the product
+    should ask the Boss for one only when something outside actually fixes it.
