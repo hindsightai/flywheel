@@ -964,3 +964,21 @@ watching for two hours and reporting on as if it were healthy.
     unowned mark in the same warning tone, and every agent plus the Boss is one click away.
     Verified as the Boss on the live company: "Assets with verified reuse rights" went from nobody to
     the Rules and Rights Lead from the row, and the tree confirms the write.
+
+95. **Work does not attach to the objective it serves, so every objective page says nobody is working
+    on it.** OPEN. This is the root of "no at-a-glance view of the work and organization", and it is
+    the largest open item after 93.
+    On Tidewater Foraging, with four agents running and the dashboard reading "Work in hand 7":
+    - "Build reliable beginner species content" says "Nobody is working on this objective right now".
+    - "Validate and deliver the printable guide" says the same.
+    - 46 of 76 tasks carry no project. Every one of the seven unfinished tasks carries no project.
+    - TIDEWA-11, urgent and on the critical path, reads "Project: No project, Objective: No objective".
+    The objective page builds "in flight" from objective to project to task. Agents create tasks
+    directly and never attach one, so the chain breaks at the last link and the page tells the Boss
+    his company is idle while it is at its busiest.
+    This is not a rendering fault. The page is reporting what the data says. The data is wrong because
+    nothing makes an agent say which objective a new task serves, and the thirty tasks that do carry a
+    project got it from the project planner, not from an agent.
+    The fix is a design decision and belongs in the next spec, not in a patch: either a new task
+    inherits the project of the task that spawned it, or an agent that owns a key result attaches work
+    to that key result, or both. Until then every objective page lies about its own work.
