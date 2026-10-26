@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { cases, newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, cases, newId, pipelines, routines, type Database, type documents, type Executor } from "@hindsight-os/db";
 import {
   Slug,
   slugify,
@@ -103,6 +103,31 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     return { ...repo.toDocument(doc), currentRevision: repo.toRevision(revision) };
   }
 
+  /**
+   * A document an agent writes is something the company made, so it goes in the gallery.
+   *
+   * The Artifacts page said "Nothing produced yet. What your agents make will appear here." on a company with
+   * fifteen documents on its tasks. Nothing wrote an artifact row: the only writer is `POST /artifacts`, which is
+   * not on the agent surface, so a company whose agents work by writing documents has an empty gallery for good.
+   * Registered here rather than asked for as a second tool call, because bookkeeping an agent has to remember is
+   * bookkeeping that does not happen.
+   *
+   * Only an agent's work, and only once per document: a revision is the same artifact, newer.
+   */
+  async function registerAsArtifact(tx: Executor, doc: typeof documents.$inferSelect, actor: RequestActor): Promise<void> {
+    if (actor.kind !== "agent") return;
+    await tx.insert(artifacts).values({
+      id: newId(),
+      companyId: doc.companyId,
+      kind: "document",
+      title: doc.title,
+      documentId: doc.id,
+      taskId: doc.ownerKind === "task" ? doc.ownerId : null,
+      producedByAgentId: actor.id,
+      producedByRunId: actor.runId ?? null,
+    });
+  }
+
   const keyTaken = (key: string) => new ConflictError(`Document key "${key}" is already used by this owner`, { field: "key" });
 
   return {
@@ -147,6 +172,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         });
         const current = await repo.setCurrentRevision(tx, id, revision.id);
         if (!current) throw new Error("document vanished inside its own transaction");
+        await registerAsArtifact(tx, current, actor);
         return current;
       });
       log.info("document created", { companyId, documentId: row.id, ownerKind: row.ownerKind, ownerId: row.ownerId, key });

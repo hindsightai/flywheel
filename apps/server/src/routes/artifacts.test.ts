@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { artifacts } from "@hindsight-os/db";
 import { ArtifactCreate } from "@hindsight-os/shared";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -32,6 +32,35 @@ describe("the artifact gallery", () => {
     const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
     expect(gallery.total).toBe(2);
     expect(gallery.items.map((item: { kind: string }) => item.kind).sort()).toEqual(["image", "text"]);
+  });
+
+  /**
+   * What an agent writes is what the company made.
+   *
+   * The gallery said "Nothing produced yet. What your agents make will appear here." on a company with fifteen
+   * documents on its tasks: the only writer of an artifact row was `POST /artifacts`, which is not on the agent
+   * surface. A company whose agents work by writing documents had an empty gallery for good.
+   */
+  it("shows a document an agent wrote, on the task it wrote it on", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
+    const task = await createTask(ctx, companyId, { title: "Find out what is true" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const written = await ctx.request(
+      "POST",
+      `/api/v1/agents/me/documents`,
+      { ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
+      boundAgent(agent.apiKey.token, run.id),
+    );
+    expect(written.status).toBe(200);
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
+    expect(gallery.total).toBe(1);
+    expect(gallery.items[0]).toMatchObject({ kind: "document", title: "What I found", taskIdentifier: task.identifier, producedByAgentId: agent.id, producedByRunId: run.id });
+  });
+
+  it("does not put a person's own document in the gallery", async () => {
+    const task = await createTask(ctx, companyId, { title: "My notes" });
+    await ctx.request("POST", `${base()}/documents`, { ownerKind: "task", ownerId: task.id, key: "notes-to-self", title: "Notes to self", body: "Mine." });
+    expect((await (await ctx.request("GET", `${base()}/artifacts`)).json()).total).toBe(0);
   });
 
   /**
