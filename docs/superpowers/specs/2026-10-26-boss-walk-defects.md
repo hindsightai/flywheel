@@ -1200,7 +1200,7 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
 
 ## The Boss's review of the finished company, 2026-10-26 evening
 
-107. **The Chief closes her own conversation task, and the Boss's channel to her dies silently.** OPEN, and it
+107. **The Chief closes her own conversation task, and the Boss's channel to her dies silently.** FIXED, and it
      is the most serious of this batch, because it loses the Boss's words with no mark anywhere.
      The record, to the second:
      - 18:52:12.920 the Chief comments "Print-ready field guides delivered is now 1 of 1".
@@ -1270,3 +1270,12 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      `document` means a Hindsight document record and `validateSource` refuses one without a `documentId`.
      Verified by test against real bytes on disk, not on the live company, which had already stopped.
      Tidewater's 93 rows stay. They are history and clearing them is the Boss's call.
+
+     107 FIXED. A comment on the Chief's conversation task wakes her whether or not it is closed. The rule it is
+     an exception to is untouched and has its own test beside this one: an ordinary finished task still wakes
+     nobody, because a finished task is finished.
+     This is the narrow fix, not the whole answer. She can still close the channel, and the Boss still has no
+     sign on screen that he is writing into a closed conversation. Whether an agent should be able to close her
+     own conversation at all is a question for the next design pass.
+     The test fails against the old condition and the ordinary-task test passes either way, which is what says
+     the exception is an exception.

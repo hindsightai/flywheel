@@ -85,6 +85,42 @@ describe("orientation: create", () => {
   });
 });
 
+/**
+ * The Boss's channel to his Chief stays open even after she closes it.
+ *
+ * On a live company she reported a delivery and moved her own conversation to `done` in the same run, thirty
+ * milliseconds apart. Every message he sent after that was accepted, stored and shown in the thread looking
+ * delivered, and woke nobody. She ran five more times without answering; one of those runs summarised itself
+ * as "Check-in complete. No Boss update was required."
+ */
+describe("the Chief's conversation is reachable after she closes it", () => {
+  const boss = { kind: "user" as const, id: "00000000-0000-4000-8000-000000000001" };
+
+  async function aClosedConversation(): Promise<void> {
+    await begin();
+    await ctx.services.tasks.patch(companyId, conversationTaskId, { assignee: { kind: "agent", id: chiefId }, status: "done" }, boss);
+  }
+
+  it("wakes her for the Boss's words on a conversation she has marked done", async () => {
+    await aClosedConversation();
+    const before = (await wakesFor(ctx, companyId, chiefId)).length;
+    await ctx.services.tasks.addComment(companyId, conversationTaskId, { body: "Set those two to cancelled." }, boss);
+    const after = await wakesFor(ctx, companyId, chiefId);
+    expect(after.length).toBe(before + 1);
+    expect(after.at(-1)).toMatchObject({ reason: "commented", taskId: conversationTaskId });
+  });
+
+  /** The rule it is an exception to. An ordinary finished task is finished, and that does not change. */
+  it("still wakes nobody for a comment on an ordinary closed task", async () => {
+    await begin();
+    const other = (await createTask(ctx, companyId, { title: "Something else" })).id;
+    await ctx.services.tasks.patch(companyId, other, { assignee: { kind: "agent", id: chiefId }, status: "done" }, boss);
+    const before = (await wakesFor(ctx, companyId, chiefId)).length;
+    await ctx.services.tasks.addComment(companyId, other, { body: "Anything." }, boss);
+    expect((await wakesFor(ctx, companyId, chiefId)).length).toBe(before);
+  });
+});
+
 describe("orientation: onBossMessage", () => {
   it("the Boss's words never move the stage on their own: the Chief must ask first", async () => {
     await begin();

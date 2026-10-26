@@ -348,9 +348,11 @@ export function createTaskService(deps: TaskServiceDeps) {
      * on the conversation as she finds them, and the Boss answer her there, without the stage drifting under the
      * work: only `start_decomposition` and `draft_okr_tree` move it from here.
      */
+    let onConversation = false;
     if (deps.orientation && actor) {
       const orientation = await deps.orientation.find(companyId, tx);
       if (orientation?.conversationTaskId === taskId) {
+        onConversation = true;
         if (actor.kind === "user") await deps.orientation.onBossMessage(companyId, input.body, tx);
         // The Chief's own words at `objective` are her question; the Boss's next message is the answer she drafts from.
         else if (actor.id === orientation.chiefAgentId) await deps.orientation.onChiefAsked(companyId, tx);
@@ -359,7 +361,19 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
-    if (!silent && !selfComment && !isClosed(task.status)) {
+    /**
+     * A closed task wakes nobody, except the one task that is the Boss's channel to his Chief.
+     *
+     * She reported a delivery and moved her own conversation to `done` in the same run, thirty milliseconds apart.
+     * Every message the Boss sent after that was accepted, stored, and shown in the thread looking delivered, and
+     * reached nobody. She ran five more times without answering, one of those runs summarising itself as "Check-in
+     * complete. No Boss update was required."
+     *
+     * The closed-task rule is right everywhere else: a finished task is finished. This is not an ordinary task, it
+     * is the only way in, and the agent on the other end of it can close it herself.
+     */
+    const reachable = !isClosed(task.status) || onConversation;
+    if (!silent && !selfComment && reachable) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       } else if (actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
