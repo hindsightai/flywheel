@@ -86,14 +86,20 @@ describe("ArtifactsPage", () => {
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("kind=image&kind=video"), expect.anything()));
   });
 
-  it("switches between grouped and flat without asking the server again", async () => {
+  /**
+   * Flat first, because almost every task here makes one artifact.
+   *
+   * Grouping by task gave each of those a full-width row with a single card on it, so twelve deliverables
+   * became twelve sections against a wide empty strip. The card already names its task.
+   */
+  it("opens flat and groups by task on request, without asking the server again", async () => {
     mockFetch(gallery([artifact()]));
     renderWithProviders(<ArtifactsPage />, { company: company() });
     await screen.findByText("The summary");
     const before = (global.fetch as jest.Mock).mock.calls.length;
-    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(2); // the group's heading and the card
-    await userEvent.click(screen.getByRole("button", { name: "Show as one list" }));
     expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(1); // the card alone
+    await userEvent.click(screen.getByRole("button", { name: "Group by task" }));
+    expect(screen.getAllByRole("link", { name: "ACME-1" })).toHaveLength(2); // the group's heading and the card
     expect((global.fetch as jest.Mock).mock.calls.length).toBe(before);
   });
 

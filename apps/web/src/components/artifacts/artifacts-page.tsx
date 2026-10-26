@@ -25,7 +25,14 @@ export function ArtifactsPage() {
   const t = useTranslations("artifacts");
   const [kinds, setKinds] = useState<ArtifactKind[]>([]);
   const [search, setSearch] = useState("");
-  const [grouped, setGrouped] = useState(true);
+  /*
+   * Flat by default: grouping by task gives one card a full-width row.
+   *
+   * Almost every task here produces one artifact, so grouping turned twelve deliverables into twelve
+   * sections, each a single card against a wide empty strip. The card already names its task, so flat loses
+   * nothing and packs three to a row. The grouping is still a click away.
+   */
+  const [grouped, setGrouped] = useState(false);
   const gallery = useArtifacts(company.id, { kinds, search });
 
   const toggleKind = (kind: ArtifactKind) => setKinds((current) => (current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind]));

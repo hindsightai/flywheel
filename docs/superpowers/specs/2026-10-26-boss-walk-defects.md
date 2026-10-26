@@ -704,7 +704,7 @@ watching for two hours and reporting on as if it were healthy.
     conveys nothing, over a title. Every card is identical at a glance. Nothing shows the first line
     of a text artifact, which is the one thing that would tell them apart.
 
-75. **One artifact per row, one row per task.** OPEN. Grouping by task puts a single card in a
+75. **One artifact per row, one row per task.** FIXED. Grouping by task puts a single card in a
     full-width section, so twelve artifacts need twelve sections and most of the screen is empty.
 
 76. **The nav says Objectives and the page says GOALS.** FIXED, and it is 68 on one screen. The
@@ -860,3 +860,18 @@ watching for two hours and reporting on as if it were healthy.
     `warm` that keeps only the lanes waiting on a person, so I made it the default. On screen that
     would have hidden the five tasks in flight, which is the thing the Boss is looking for. The cut is
     not "what needs a person", it is finished against unfinished. `warm` stays as its own choice.
+
+    75 FIXED. The gallery opens flat, three cards to a row, and groups by task on request. Almost every
+    task here makes one artifact, so grouping gave each a full-width row holding one card. Nine
+    deliverables now fit on one screen, each showing its opening lines, and the card already names its
+    task so the grouping lost nothing.
+
+89. **An agent marked its own number down when it looked harder.** Not a defect. Worth keeping.
+    Assets with verified reuse rights was reported at 100 percent: "I counted 31 of 31 itemized
+    accepted candidates with a licence, credit, source URL, read date, file size, and SHA-256." Three
+    minutes later the same number was reported at 29: "Five of 17 downloaded laver files have
+    page-level licence confirmation. Twelve iNaturalist files have API confirmation only."
+    The board went from 5 of 7 to 4 of 7 and that was the company getting more honest, not worse. For
+    a guide that will be printed, rights nobody can prove are worth less than fewer pictures.
+    It is here because a number falling is the thing that looks like a regression and is not, and the
+    board gives no way to tell those apart at a glance (78 is still open).
