@@ -1122,3 +1122,22 @@ for this and I had been finding things one at a time instead.
     company three cards read "0 stars"; now they read nothing and the control is unchanged.
     "Most starred" stays in the sort. It is inert while every skill is at zero, and correct the moment one is
     not, so there is nothing to fix in it.
+
+     104, second half. The full server suite cannot run on this machine while a company is live. 182 vitest
+     workers beside eight agents, two dev servers and Postgres took the machine low enough on memory that the
+     run was killed.
+     So the verification for a server change while a company works is the files the change touches, run with
+     `--maxWorkers=2` and read from a file rather than through a pipe. For this session that was adapters,
+     environments and services/structure: 14 files, 88 tests, exit 0. The full suite's one failure, the ssh
+     browser race, is fixed and verified alone. The whole suite has not run since.
+
+     97, root cause. `apps/server/src/services/onboarding.ts` seeds every company with
+     `REFRESH_EVERY_MINUTES = 10_080`, which is seven days, and the comment above it reads "once a week the
+     Chief goes back to the sources".
+     The routine is inert twice over. It first fires seven days after a company that finishes its objective in
+     hours was created, and its own instructions then say to "re-check every fact older than seven days", so
+     even if it fired on one of these companies there would be no fact old enough to check.
+     Ridgeway, Fernwood and Tidewater all finished or nearly finished inside a day. The routine has never run
+     on any of them and never would.
+     Same family as 65, 99 and 105: a human week written into a product whose companies live for hours. What
+     the right interval is, is the Boss's call, so I have not changed it. It also needs a server restart.
