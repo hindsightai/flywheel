@@ -95,6 +95,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const requestedTab = search?.get("tab") ?? null;
   // Which browser to show, when whoever sent the person here knew: a sign-in opens one among many on that task.
   const requestedBrowser = search?.get("browser") ?? undefined;
+  // Which document, when whoever sent the person here knew: the Artifacts gallery links straight to the deliverable.
+  const requestedDocument = search?.get("document") ?? undefined;
   const t = useTranslations("task");
   const tn = useTranslations("nav");
   const router = useRouter();
@@ -226,7 +228,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
                 <SheetTitle>{panelLabel[panel]}</SheetTitle>
               </SheetHeader>
               <div className="mt-4">
-                {panel === "documents" ? <DocumentsPanel ownerKind="task" ownerId={task.id} /> : null}
+                {panel === "documents" ? <DocumentsPanel ownerKind="task" ownerId={task.id} openDocumentId={requestedDocument} /> : null}
                 {panel === "files" ? <TaskAttachments companyId={companyId} taskId={task.id} /> : null}
                 {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} browserId={requestedBrowser} /> : null}
               </div>

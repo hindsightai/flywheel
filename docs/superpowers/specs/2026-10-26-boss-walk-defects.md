@@ -47,7 +47,7 @@ in a live run, not reasoned about.
     0/251. Nothing writes `current`.
 12. **The Chief does not manage her team.** Twelve documents produced; she has said
     nothing to the Boss about any of them, raised no blocker, and reported no number.
-13. **Deliverables are hidden.** A task's documents sit behind an unlabelled icon that
+13. **Deliverables are hidden.** PART FIXED: a document artifact now opens from the gallery. A task's documents sit behind an unlabelled icon that
     opens a drawer, closed by default. The task page shows a sentence *about* the work
     instead of the work.
 14. **Numbers can be left unowned.** `hires` is capped at `max(4)` and a tree can carry
@@ -228,3 +228,8 @@ F16. **The Objectives page tells the Boss to do the Chief's job, in video langua
     a key result's date is a real outside date; with no outside date she made one up rather
     than leaving it open. A key result needs to be allowed to have no date, and the product
     should ask the Boss for one only when something outside actually fixes it.
+F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents on Fernwood,
+     each a real deliverable. Clicking the card does nothing. Clicking the title does
+     nothing. The only link on a card is "View run", which opens the transcript of the
+     run that produced it. The page named for what the company makes is the one page
+     that will not show it.

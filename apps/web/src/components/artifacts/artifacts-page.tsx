@@ -113,7 +113,18 @@ function Grid({ items }: { items: Artifact[] }) {
             </div>
             <div className="flex flex-col gap-1.5 border-t border-border p-3">
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{artifact.title}</span>
+                {/*
+                  A document opens. The gallery showed twelve real deliverables on a live company and the only link
+                  on a card was "View run", which opens the transcript of the run that wrote it. The page named for
+                  what the company makes was the one page that would not show it.
+                */}
+                {artifact.kind === "document" && artifact.documentId && artifact.taskIdentifier ? (
+                  <Link href={`/c/${company.slug}/tasks/${artifact.taskIdentifier}?tab=documents&document=${artifact.documentId}`} className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground hover:underline">
+                    {artifact.title}
+                  </Link>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{artifact.title}</span>
+                )}
                 <Badge variant="neutral">{t(`kind.${artifact.kind}`)}</Badge>
               </div>
               {artifact.asset ? (

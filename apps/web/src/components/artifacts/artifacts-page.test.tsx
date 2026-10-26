@@ -109,4 +109,15 @@ describe("ArtifactsPage", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Remove The summary" }));
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE")).toBe(true));
   });
+
+  /**
+   * The page named for what the company makes was the one page that would not show it: twelve real deliverables on
+   * a live company, and the only link on a card opened the transcript of the run that wrote it.
+   */
+  it("opens a document on its task, with that document selected", async () => {
+    mockFetch(gallery([artifact({ kind: "document", title: "Interior Page Budget", documentId: ids.document, taskIdentifier: "ACME-7", body: null })]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    const link = await screen.findByRole("link", { name: "Interior Page Budget" });
+    expect(link).toHaveAttribute("href", `/c/acme/tasks/ACME-7?tab=documents&document=${ids.document}`);
+  });
 });

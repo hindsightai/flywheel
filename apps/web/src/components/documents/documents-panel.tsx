@@ -18,11 +18,12 @@ import { NewDocumentDialog } from "@/components/documents/new-document-dialog";
  * the owner's documents on the left, the selected one on the right; stacked below `lg`.
  * Its buttons are `outline`: every page that mounts it already carries the view's gradient action.
  */
-export function DocumentsPanel({ ownerKind, ownerId, heading }: { ownerKind: DocumentOwnerKind; ownerId: string; heading?: string | undefined }) {
+export function DocumentsPanel({ ownerKind, ownerId, heading, openDocumentId }: { ownerKind: DocumentOwnerKind; ownerId: string; heading?: string | undefined; openDocumentId?: string | undefined }) {
   const company = useCompany();
   const t = useTranslations("documents");
   const documents = useDocuments(company.id, { ownerKind, ownerId });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Whoever sent the person here may already know which document they came to read: the Artifacts gallery does.
+  const [selectedId, setSelectedId] = useState<string | null>(openDocumentId ?? null);
   const [removedId, setRemovedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
