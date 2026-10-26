@@ -15,6 +15,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { ObjectiveScoreboard } from "./objective-scoreboard";
 import { AgentStrip } from "@/components/overview/agent-strip";
 import { OverviewCharts } from "@/components/overview/overview-charts";
 import { RecentTasks } from "@/components/overview/recent-tasks";
@@ -64,6 +65,8 @@ export function OverviewPage() {
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
+      {/* First on the page the Boss opens first: whether the company is winning. */}
+      <ObjectiveScoreboard companyId={company.id} slug={company.slug} />
       <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatTile label={t("agentsEnabled")} value={enabled} sub={t("agentsSub", { running: data.running, paused: data.agentsByStatus.paused, errors: data.errored })} icon={<Bot />} />

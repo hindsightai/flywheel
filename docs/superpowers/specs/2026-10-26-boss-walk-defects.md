@@ -678,7 +678,7 @@ watching for two hours and reporting on as if it were healthy.
 
 ## The walk, done properly (2026-10-26, Ridgeway, every screen in order)
 
-70. **The Dashboard does not say whether the company is winning.** OPEN. This is the at-a-glance
+70. **The Dashboard does not say whether the company is winning.** FIXED. This is the at-a-glance
     view the Boss asked for, many times. It carries: four agent cards, agents enabled, tasks in
     progress, month spend, pending approvals, run activity, tasks by status, success rate, recent
     activity, recent tasks. Not one of them is the objective. At that moment five of six numbers
@@ -764,3 +764,9 @@ watching for two hours and reporting on as if it were healthy.
     on my approval. They sat for thirty minutes, blocking the research she was telling me about.
     Her own conversation is where the Boss is looking. If something is waiting on him, that is the
     one place it has to be said. This was recorded this morning as F10 and it has not changed.
+
+    FIXED. "Where the company stands" is now the first thing on the page, above the agents: how many
+    numbers are at target in one sentence, then every number with its objective, its figure, a bar,
+    and a mark on any nobody has ever read. A ceiling reads "40, under 40" and counts as met while it
+    is under. On the company that had just finished it reads "6 of 6 numbers at target", which is the
+    sentence the page could not say an hour ago.

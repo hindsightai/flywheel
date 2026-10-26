@@ -228,7 +228,16 @@
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",
     "hireAgent": "Hire agent",
-    "createTask": "Create task"
+    "createTask": "Create task",
+    "scoreboard": {
+      "heading": "Where the company stands",
+      "all": "All objectives",
+      "met": "{met} of {total} numbers at target",
+      "unmeasured": "{count} never measured",
+      "ofTarget": "{current} of {target}",
+      "ofCeiling": "{current}, under {target}",
+      "never": "Not measured"
+    }
   },
   "inbox": {
     "title": "Inbox",
