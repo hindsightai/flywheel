@@ -99,3 +99,28 @@ describe("GET .../inbox", () => {
     expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/nope/read`)).status).toBe(400);
   });
 });
+/**
+ * The Boss's inbox is what is waiting on him.
+ *
+ * It took every in_review task whoever it belonged to. A company fifteen minutes old showed him eight finished
+ * deliverables to check, every one of them already with the Chief of Staff who reviews her team's work.
+ */
+describe("work in review", () => {
+  it("leaves out work the agent's own chain reviews, and keeps work nobody above it reviews", async () => {
+    const c = (await createCompany(ctx, { name: "Review Inbox", slug: "review-inbox" })) as { id: string };
+    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+
+    const theirs = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Forty species accounts", assignee: { kind: "agent", id: hire.id } })).json();
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${theirs.id}`, { status: "in_review" });
+    // Nobody is above this one, so its work is the Boss's to read.
+    const lone = (await hireAgent(ctx, c.id, { role: "researcher", name: "Lone Researcher", reportsToAgentId: null })) as { id: string };
+    const mine = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "A call only the Boss makes", assignee: { kind: "agent", id: lone.id } })).json();
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${mine.id}`, { status: "in_review" });
+
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/inbox`)).json()).items as { task: { id: string } }[];
+    expect(items.map((row) => row.task.id)).not.toContain(theirs.id);
+    expect(items.map((row) => row.task.id)).toContain(mine.id);
+  });
+});
+

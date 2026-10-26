@@ -233,3 +233,9 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
      nothing. The only link on a card is "View run", which opens the transcript of the
      run that produced it. The page named for what the company makes is the one page
      that will not show it.
+35. **The Boss's inbox showed him every review in the company.** FIXED, the other half of
+    32. Routing a review to whoever the agent reports to is not enough while the inbox
+    still lists every `in_review` task whoever it belongs to. Fifteen minutes into Fernwood
+    it showed the Boss eight finished deliverables to check, every one already with the
+    Chief of Staff. The inbox now keeps work in review only when nobody above the agent
+    reviews it. What is left is what is actually his.

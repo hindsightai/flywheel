@@ -1,5 +1,5 @@
-import { and, desc, eq, isNotNull, isNull, lt, max, notInArray, or, sql } from "drizzle-orm";
-import { taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { agents, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRow } from "./tasks";
 
 export interface InboxRow {
@@ -37,8 +37,20 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
         eq(tasks.companyId, companyId),
         or(
           and(eq(tasks.assigneeKind, "user"), eq(tasks.assigneeId, userId), notInArray(tasks.status, ["done", "cancelled"])),
-          // P10a: a conversation with an agent sits at `in_review` by design and is not a review waiting on anyone.
-          and(eq(tasks.status, "in_review"), isNull(tasks.conversationAgentId)),
+          /*
+           * Work in review, when it is the Boss who reviews it.
+           *
+           * A conversation with an agent sits at `in_review` by design and is not a review waiting on anyone. Nor
+           * is work by an agent that reports to somebody: that goes to whoever it reports to, who reviews it and
+           * either accepts it or sends it back. Before this the Boss's inbox took every `in_review` task whoever
+           * it belonged to, so a company fifteen minutes old showed him eight finished deliverables to check that
+           * the Chief of Staff was already reviewing.
+           */
+          and(
+            eq(tasks.status, "in_review"),
+            isNull(tasks.conversationAgentId),
+            or(ne(tasks.assigneeKind, "agent"), isNull(tasks.assigneeId), notExists(db.select({ one: sql`1` }).from(agents).where(and(eq(agents.id, tasks.assigneeId), isNotNull(agents.reportsToAgentId))))),
+          ),
           // P2: every open task that carries a blocked reason (needs_you or waiting).
           and(isNotNull(tasks.blockedReasonCode), notInArray(tasks.status, ["done", "cancelled"])),
         ),
