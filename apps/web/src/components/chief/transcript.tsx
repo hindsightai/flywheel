@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { TaskComment, ThreadItem } from "@hindsight-os/shared";
 import { Markdown } from "@/components/markdown";
-import { cn } from "@hindsight-os/ui";
+import { cn, RelativeTime } from "@hindsight-os/ui";
 import styles from "./chief-home.module.css";
 
 /** Only what was said. Activity rows and interactions belong to the task page; a conversation shows the words. */
@@ -163,7 +163,15 @@ function Line({ comment, chiefName, speaking, onSpoken }: { comment: TaskComment
   }, [speaking, done, shown.length, onSpoken]);
   return (
     <article aria-label={speaker} data-side={mine ? "right" : "left"} data-speaking={typing || undefined} className={cn(styles.line, mine && styles.boss, typing && styles.speaking)} onClick={typing ? finish : undefined}>
-      <div className={styles.who}>{speaker}</div>
+      {/*
+        When it was said, beside who said it.
+        A conversation with no clock on it gives the Boss no way to tell a Chief who answered a second ago from one
+        that has been waiting on him for twenty minutes, and no way to see how long his own reply took.
+      */}
+      <div className={styles.who}>
+        {speaker}
+        <RelativeTime at={comment.createdAt} ago className={styles.said} />
+      </div>
       {/* Assistive tech hears the whole line once when it lands; the typed fragments are for eyes only. */}
       {typing ? <span className="sr-only">{comment.body}</span> : null}
       {/*

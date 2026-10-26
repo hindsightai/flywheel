@@ -280,3 +280,7 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     number the Boss set and the only one he should have to think about. Her charter says
     the stopped teammate is hers to fix and the Boss is asked only when the company itself
     is out of money.
+41. **The Chief's conversation had no clock on it.** FIXED. Every other thread in the
+    product timestamps its lines; the one page a new company lands the Boss on did not.
+    He could not tell a Chief who answered a second ago from one that had been waiting on
+    him for twenty minutes, or see how long his own reply took.

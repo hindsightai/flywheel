@@ -25,6 +25,10 @@ describe("Transcript", () => {
     expect(lines[0]).not.toHaveClass("boss");
     expect(lines[1]).toHaveClass("line", "boss");
     expect(lines[0]?.querySelector(".who")).toHaveTextContent("Chief");
+    // When it was said, beside who said it: a conversation with no clock gives no way to tell an answer a second
+    // old from one that has been waiting on the Boss for twenty minutes.
+    expect(lines[0]?.querySelector("time")).toBeInTheDocument();
+    expect(lines[1]?.querySelector("time")).toBeInTheDocument();
     expect(lines[0]?.querySelector(".say")).toHaveTextContent("Hello, Boss.");
     expect(lines[1]?.querySelector(".who")).toHaveTextContent("You");
   });
