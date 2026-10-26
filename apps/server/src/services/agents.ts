@@ -5,6 +5,7 @@ import {
   AGENT_ROLE_CHARTERS,
   type AgentRole,
   AGENT_ROLE_HEARTBEATS,
+  DEFAULT_HIRE_HEARTBEAT,
   DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
@@ -268,7 +269,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether or
         // not it has a task, and holds the preset that lets it see the company and act on it. P10a: so does the Chief
         // of Staff, on her own preset.
-        ...(AGENT_ROLE_HEARTBEATS[input.role] ? { heartbeat: { ...parseHeartbeatPolicy(null), ...AGENT_ROLE_HEARTBEATS[input.role]! } } : {}),
+        heartbeat: { ...parseHeartbeatPolicy(null), ...(AGENT_ROLE_HEARTBEATS[input.role] ?? DEFAULT_HIRE_HEARTBEAT) },
         ...(input.role === "supervisor" || input.role === "chief_of_staff" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: input.role } } : {}),
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
@@ -340,6 +341,26 @@ export function createAgentService(deps: AgentServiceDeps) {
   }
 
   /** The resume half. `onlyPauseReason` leaves an agent paused for any other reason exactly as it was. */
+  /**
+   * The agent's limits changed, so whatever they stopped gets another chance now.
+   *
+   * A daily cap refuses the wake and parks it until the end of the UTC day, and blocks the agent. Raising the cap
+   * used to change a number and leave both in place, so the agent stayed stopped until midnight under a limit it
+   * was no longer over, and the sentence on its tasks still named the old one. The Boss is told "work resumes
+   * when you raise the limit", so raising it has to be what resumes the work.
+   *
+   * It does not decide whether the agent may run: admission does, on the next tick, and refuses again at no cost
+   * if the new limits still stop it. This only clears the stale sentence and gives admission something to decide.
+   */
+  async function askAdmissionAgain(tx: Executor, companyId: string, agent: repo.AgentRow): Promise<void> {
+    await deps.blockers.clearAgent(tx, { companyId, agentId: agent.id, resolvedBy: "operator" });
+    for (const task of await listOpenTasksForAgent(tx, companyId, agent.id)) {
+      if (task.status === "todo" || task.status === "in_progress") {
+        await deps.wakes.enqueue(tx, { companyId, agentId: agent.id, taskId: task.id, reason: "manual", detail: `limits-changed:${agent.updatedAt.toISOString()}`, requestedBy: null });
+      }
+    }
+  }
+
   async function resumeWithin(tx: Executor, companyId: string, id: string, options: { onlyPauseReason?: "manual" | "budget" | "supervisor" | undefined }): Promise<repo.AgentRow> {
     const current = await repo.findAgent(tx, companyId, id);
     if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
@@ -442,6 +463,15 @@ export function createAgentService(deps: AgentServiceDeps) {
         }
         const updated = await repo.updateAgent(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+        /*
+         * Raising a cap is what the sentence told the Boss to do, so it has to be what starts the work.
+         *
+         * A daily cap refuses the wake and parks it until tomorrow (`notBefore` is the end of the UTC day), and
+         * blocks the agent. Raising the cap used to change a number and leave both in place: the agent stayed
+         * stopped until midnight under a limit it was no longer over, and the blocked sentence still named the
+         * old one. The stop is re-decided here instead, against the new policy.
+         */
+        if (changes.heartbeat) await askAdmissionAgain(tx, companyId, updated);
         return updated;
       });
       return present(db, row);

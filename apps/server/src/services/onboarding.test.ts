@@ -40,7 +40,9 @@ describe("POST /companies/{id}/onboarding", () => {
     // Her standing key was handed over once, when the company was made. Finish does not mint a second one.
     expect(body.chief.apiKey).toBeUndefined();
     // D11: no timer during the orientation; the role's heartbeat is turned on when the team is approved.
-    expect(body.chief.heartbeat).toMatchObject({ intervalSec: 0, enabled: true });
+    // Two minutes, not zero: a Chief with no clock posted the tree and then scheduled no wake, and the company
+    // froze with nothing pending. Her own timer is what carries the orientation forward.
+    expect(body.chief.heartbeat).toMatchObject({ intervalSec: 120, enabled: true });
     // Her own preset, the way a supervisor hire gets its own.
     expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${body.chief.id}/trust`)).json()).toMatchObject({ preset: "chief_of_staff" });
 
@@ -163,7 +165,7 @@ describe("POST /companies/{id}/onboarding", () => {
     const after = await policies();
     expect(after).toHaveLength(1);
     expect(MANAGER_MONTHLY_BUDGET_CENTS).toBe(2500);
-    expect(after[0]).toMatchObject({ scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: 2500, warnPercent: 80, hardStopEnabled: true, unpricedUsagePolicy: "block", isActive: true });
+    expect(after[0]).toMatchObject({ scopeKind: "company", scopeId: companyId, windowKind: "month", amountCents: 2500, warnPercent: 80, hardStopEnabled: true, unpricedUsagePolicy: "allow", isActive: true });
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).budgetMonthCents).toBe(2500);
     // A repeat Finish writes no second one.
     expect((await onboard()).status).toBe(200);

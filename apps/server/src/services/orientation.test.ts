@@ -250,7 +250,7 @@ describe("orientation: onTeamApproved", () => {
     expect(chief.heartbeat).toMatchObject(AGENT_ROLE_HEARTBEATS.chief_of_staff!);
     // All four fields land: hourly, only when actionable, fourteen runs and $7 a day (R49). The first real Chief ran
     // 75 times in seven hours on the supervisor's quarter-hour heartbeat, so this test keeps the caps in place.
-    expect(chief.heartbeat).toMatchObject({ intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14, maxDailyCostCents: 700 });
+    expect(chief.heartbeat).toMatchObject({ intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14, maxDailyCostCents: null });
     expect(chief.heartbeat.enabled).toBe(true);
   });
 

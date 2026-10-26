@@ -99,9 +99,11 @@ describe("hiring a supervisor (P7)", () => {
     expect(skills.map((s) => s.slug)).toContain("supervising-the-company");
     // P10b: writing objectives is the Chief of Staff's job, so a supervisor is not given that doctrine.
     expect(skills.map((s) => s.slug)).not.toContain("writing-okrs");
-    // An engineer is untouched by the new role: the column's default heartbeat and the standard preset.
+    // An engineer is untouched by the new role: it keeps the standard preset and the hire's own clock.
+    // The clock is not zero. A team hired with `intervalSec: 0` ran once each, finished into review, and never
+    // woke again: four agents, four deliverables, five key results at zero, and nothing pending.
     const eng = (await hireAgent(ctx, c.id, { role: "engineer" })) as { id: string; heartbeat: { intervalSec: number } };
-    expect(eng.heartbeat.intervalSec).toBe(0);
+    expect(eng.heartbeat.intervalSec).toBe(3600);
     expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${eng.id}/trust`)).json()).preset).toBe("standard");
   });
 

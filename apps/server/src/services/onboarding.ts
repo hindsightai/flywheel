@@ -169,9 +169,16 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
           ...(harness ? { harness } : {}),
         };
         const hired = await deps.agents.hireWithin(tx, companyId, hire, actor);
-        // D11: the role's heartbeat would have her check in every fifteen minutes; during the orientation that would
-        // interrupt the Boss mid-sentence. `onTeamApproved` turns it on.
-        const heartbeat: HeartbeatPolicy = { ...hired.heartbeat, intervalSec: 0 };
+        /*
+         * A short clock through the orientation, not none at all.
+         *
+         * It was zero so the role's quarter-hour check-in could not interrupt the Boss mid-sentence. The cost was
+         * that she could not carry her own work either: observed on a live company, she posted the objective tree,
+         * ended the run, scheduled no wake, and the whole company stopped for good with no pending wake anywhere.
+         * `skipTimerWhenNoActionableWork` still holds her back while there is genuinely nothing to do, and
+         * `onTeamApproved` moves her to the role's hourly rhythm once the team is running.
+         */
+        const heartbeat: HeartbeatPolicy = { ...hired.heartbeat, intervalSec: 120 };
         const updated = await updateAgent(tx, companyId, hired.id, { heartbeat });
         if (!updated) throw new Error("the Chief vanished inside her own hire transaction");
         // Re-read through `toAgent` rather than merging by hand: `runtime.nextCheckInAt` is derived from the heartbeat,

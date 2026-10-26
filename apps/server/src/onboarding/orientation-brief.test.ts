@@ -69,11 +69,16 @@ describe("orientationBrief", () => {
     expect(b).toMatch(/call `start_decomposition`/);
   });
 
-  it("at research: her two tasks, the team task that is not hers yet, and the standing instruction not to go quiet", () => {
+  it("at research: hire first, her two tasks, the team that is not hers yet, and the instruction not to go quiet", () => {
     const b = orientationBrief(at("research"));
     expect(b).toMatch(/two tasks/);
     expect(b).toMatch(/blocked by the first/);
-    expect(b).toMatch(/proposing the team, arrives after the Boss agrees/);
+    // The first thing the Boss sees his company do: she brings people in and hands the question out.
+    expect(b).toMatch(/`hire_agent`/);
+    expect(b).toMatch(/`create_task`/);
+    expect(b).toMatch(/first thing the Boss sees his company do/);
+    expect(b).toMatch(/A hire here is for the finding out/);
+    expect(b).toMatch(/Do not propose that team yet/);
     expect(b).toMatch(/record_fact/);
     expect(b).toMatch(/record_assumption/);
     expect(b).toMatch(/Post what you find as you find it/);
@@ -136,11 +141,13 @@ describe("orientationBrief", () => {
 
   it("says the approved line in its words at running, naming the template's first deliverable, and proposes nothing new", () => {
     const video = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
-    expect(video).toContain("Approved. I'm briefing the team now. The first thing you'll see is the Channel Analyst's niche map, in about an hour. I'll check in here when there's something worth your time.");
+    expect(video).toContain("They're hired and starting now. the Channel Analyst's niche map is the first thing they'll hand you. Watch them work below, and I'll say something here the moment there's news.");
+    // The team is running by the time he reads this, so the line never sends him away from the page.
+    expect(video).not.toMatch(/in about an hour/);
     expect(video).toMatch(/Do not propose anything new/);
     expect(video).not.toMatch(/adapt the deliverable clause/);
     const social = orientationBrief(at("running", { proposal: { hires: [], templateKey: "social_media" } }));
-    expect(social).toContain("The first thing you'll see is the Platform Analyst's audience read, in about an hour.");
+    expect(social).toContain("the Platform Analyst's audience read is the first thing they'll hand you.");
     expect(TEAM_TEMPLATES.video_production.roles.find((r) => r.key === "channel_analyst")?.firstDeliverable).toBe("the Channel Analyst's niche map");
   });
 
@@ -156,7 +163,7 @@ describe("orientationBrief", () => {
     for (const templateKey of ["newsletter", null]) {
       const other = orientationBrief(at("running", { proposal: { hires: [], templateKey } }));
       expect(other).not.toContain("Channel Analyst");
-      expect(other).toMatch(/Approved\. I'm briefing the team now\./);
+      expect(other).toMatch(/They're hired and starting now\./);
       expect(other).toMatch(/adapt the deliverable clause to this team's lead/);
     }
     expect(orientationBrief(at("running"))).toMatch(/adapt the deliverable clause/);
@@ -167,9 +174,10 @@ describe("orientationBrief", () => {
   });
 });
 
-it("tells the Chief which template fits and to name people like people, once agreed", () => {
+it("tells the Chief which template fits, and to name a hire for its work rather than as a person", () => {
   const b = orientationBrief(at("team_pending"));
   expect(b).toMatch(/video_production/);
   expect(b).toMatch(/social_media/);
-  expect(b).toMatch(/first and last/);
+  expect(b).toMatch(/Never a person's name/);
+  expect(b).not.toMatch(/first and last/);
 });

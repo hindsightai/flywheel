@@ -117,7 +117,8 @@ describe("ChiefHome", () => {
     renderHome();
     const line = await screen.findByRole("status");
     expect(line).toHaveAttribute("data-blocked-code", "daily_cost_cap");
-    expect(line).toHaveTextContent("Chief has reached its daily spending limit");
+    // The stored row carries no cap, so the sentence is told the plainer way rather than as "limit of $.".
+    expect(line).toHaveTextContent("Chief has spent its daily limit.");
     expect(screen.getByLabelText(/Chief/)).toBeInTheDocument();
   });
 

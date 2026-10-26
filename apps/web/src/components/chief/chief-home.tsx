@@ -16,6 +16,7 @@ import { ChiefStage } from "./chief-stage";
 import { Portrait } from "./game/person-portrait";
 import { hashSeed, mk } from "./game/portrait";
 import { OnboardingProcess } from "./onboarding-process";
+import { TeamAtWork } from "./team-at-work";
 
 export { moodFor } from "./chief-stage";
 
@@ -117,7 +118,12 @@ function ChiefView({ company, state, grinUntil, onActed }: { company: Company; s
             ))}
           </section>
         ) : null}
-        <ChiefStage companyId={company.id} state={state} grinUntil={grinUntil} onActed={onActed} />
+        {/*
+          The company, on the page the Boss lives on. The team is hired and running by the time he reads the line
+          that says so, and the only place that showed it was the Agents page: he sat on this conversation watching
+          nothing while five agents worked.
+        */}
+        <ChiefStage companyId={company.id} state={state} grinUntil={grinUntil} onActed={onActed} desk={<TeamAtWork companyId={company.id} slug={company.slug} chiefAgentId={state.chief.id} />} />
       </div>
     </PageContainer>
   );

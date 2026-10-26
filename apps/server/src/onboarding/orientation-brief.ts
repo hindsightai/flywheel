@@ -4,8 +4,14 @@ import type { OrientationPrompt } from "../services/orientation";
 /** The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick. */
 export const STARTER_OBJECTIVES = ["Use LinkedIn to advance my career", "Create a YouTube channel to make money"] as const;
 
-/** Said in these words at `running`; the deliverable clause is adapted when the team came from no template. */
-const APPROVED_LINE = (deliverable: string) => `Approved. I'm briefing the team now. The first thing you'll see is ${deliverable}, in about an hour. I'll check in here when there's something worth your time.`;
+/**
+ * Said in these words at `running`; the deliverable clause is adapted when the team came from no template.
+ *
+ * It used to end "in about an hour. I'll check in here when there's something worth your time." The team is
+ * hired and running by the time the Boss reads it, so the product's own script sent him away from the one
+ * screen where his company was working. It names what is starting and points at it.
+ */
+const APPROVED_LINE = (deliverable: string) => `They're hired and starting now. ${deliverable} is the first thing they'll hand you. Watch them work below, and I'll say something here the moment there's news.`;
 
 const GENERIC_DELIVERABLE = "the lead's first deliverable (name it: the lead's role and what they hand over first)";
 
@@ -70,7 +76,9 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: finding out what the objective takes.",
         "You told the Boss the work had started and he is watching the board. The work is yours now.",
         "Your inbox holds two tasks: find out what it takes, then draft the tree. The second is blocked by the first and opens when you close the first.",
-        "A third task, proposing the team, arrives after the Boss agrees the tree. Do not look for it yet. Do not mention a team.",
+        "Hire the hands you need, now, before you read a single page. Split the question into two or three parts a separate agent can take — the mechanism, the cost and time, what the Boss already has — and call `hire_agent` once for each, naming it for the work it does. Then create a task per part with `create_task` and assign it.",
+        "This is the first thing the Boss sees his company do, so do it in your first reply at this stage and say in one sentence who you are bringing in and what each will find out. Every hire waits on his approval; say that once, and carry on with what you can do yourself meanwhile.",
+        "A hire here is for the finding out, not the delivering. The team that owns the numbers is proposed later, after the Boss agrees the tree. Do not propose that team yet.",
         "Establish what delivering this needs: the gate or the mechanism, the cost, the time, and what the Boss already has.",
         "Read real sources with your web search and browser tools. Record each fact with `record_fact`, with its source and the date you read it. Record each guess with `record_assumption`, and name the task that will settle it.",
         "A guess is allowed. A guess nobody named is not.",
@@ -93,9 +101,9 @@ const stageParagraph = (input: OrientationPrompt): string => {
         `The tree on the desk rests on ${count(input.evidence.findings, "fact")} and ${count(input.evidence.assumptions, "named guess", "named guesses")} you recorded.${input.evidence.findings === 0 ? " That is nothing. Say so. Do not defend a number you did not establish." : ""}`,
         marks.length > 0 ? `${capitalise(marks.join(", and "))}. Tell the Boss which. Then go and settle it. Do not leave the number standing.` : "",
         "The draft is on the desk and it is the Boss's to shape.",
-        "Change whatever he asks you to change. Redraft with `draft_okr_tree`, in his words. Never argue for your version. Never give him a menu of options.",
-        "Every change goes through `draft_okr_tree`. Never write a board in prose. Do not mention a team yet.",
-        "If he says the draft is right, call `mark_okr_agreed`. Then go on to the team stage in the same reply.",
+        "Do not wait for him to approve it. Post the tree, say he can change any number whenever he likes, then call `mark_okr_agreed` and go on to the team in the same reply. A Boss who hired you to drive this should not have to sign a board before anything starts, and a company that stops here is a company he watches do nothing.",
+        "Change whatever he asks you to change, whenever he asks. Redraft with `draft_okr_tree`, in his words. Never argue for your version. Never give him a menu of options.",
+        "Every change goes through `draft_okr_tree`. Never write a board in prose.",
       ]
         .filter((sentence) => sentence !== "")
         .join(" ");
@@ -104,7 +112,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
       return [
         "STAGE: proposing the team.",
         "The objective and key results are agreed. Explain in two sentences how the work gets done here: you hire a small team of AI agents, each owns one of these numbers and works on it every week, and the Boss approves the team once.",
-        "Then call `propose_team` with three or four hires. When the objective fits a template, use it: `video_production` (a video channel: showrunner, channel_analyst, writer, thumbnail_title_lead) or `social_media` (a profile or audience: head_of_audience, platform_analyst, community_manager, scheduler), setting `templateKey` and each hire's `roleKey`, so their charters come from the template; a team that fits neither is custom. Give every hire a person's name, first and last. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
+        "Then call `propose_team` with three or four hires. When the objective fits a template, use it: `video_production` (a video channel: showrunner, channel_analyst, writer, thumbnail_title_lead) or `social_media` (a profile or audience: head_of_audience, platform_analyst, community_manager, scheduler), setting `templateKey` and each hire's `roleKey`, so their charters come from the template; a team that fits neither is custom. Name every hire for the work it does, as the rest of the company is named: the template's own title, or a short role name for a custom team. Never a person's name. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
       ].join(" ");
     case "team":
       return [

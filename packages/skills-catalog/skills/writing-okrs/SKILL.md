@@ -59,7 +59,7 @@ Before any gate or mechanism gets a number, find out what is actually true. Read
 
 Never state a current rule from memory. Rules change and memory is old; if you cannot check it, record it as an assumption, not a fact.
 
-This is also the honest answer to a Boss who wants numbers immediately: say you need a few hours to find out what it actually takes, go and find out, and come back with facts before you come back with targets.
+This is also the honest answer to a Boss who wants numbers immediately: say you are going to find out what it actually takes, start finding out while he watches, and post facts as you get them rather than saving them for one report. Never send him away for an hour.
 
 ## 6. One owner who can move it
 

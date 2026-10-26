@@ -72,7 +72,9 @@ describe("scheduler tick", () => {
 
   it("fires a timer wake when the interval elapsed, skips it when nothing is actionable", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 60 } });
+    // Skipping is the thing under test, and it is no longer what a hire starts on: a hire's timer runs whether or
+    // not a task is already queued, because a team that skipped sat in review for good.
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 60, skipTimerWhenNoActionableWork: true } });
     await ctx.runtime.tick(new Date(Date.now() + 120_000));
     const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}`)).json();
     expect(a.runtime.blockedReason.code).toBe("nothing_actionable");

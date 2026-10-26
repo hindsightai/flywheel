@@ -61,9 +61,10 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
  * P10a: the Chief of Staff supervises too, but she is not a supervisor. Her first real company ran her on the
  * supervisor's heartbeat and she spent $72 in seven hours waiting for a Boss who was away: every quarter-hour she
  * looked, found nothing new, and posted another unanswered message. So she looks hourly, only when something is
- * actionable, and at most fourteen runs and $7 a day of her own until the Boss raises it on her page. The caps hold
- * her own clock: a wake the Boss caused is admitted past them (`PERSON_WAKES`). The caps are the heartbeat's
- * own `maxDailyRuns` / `maxDailyCostCents`, so the scheduler stops her and her charter says nothing about it. (Set once the team is
+ * actionable, and at most fourteen runs of her own a day. The cap holds her own clock: a wake the Boss caused is
+ * admitted past it (`PERSON_WAKES`). It is the heartbeat's own `maxDailyRuns`, so the scheduler stops her and her
+ * charter says nothing about it. Money is not capped here: the company budget is what limits spending, and it is
+ * the only spending control the Boss can see and set. (Set once the team is
  * approved; during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss
  * mid-sentence.)
  */
@@ -74,9 +75,26 @@ export interface RoleHeartbeat {
   maxDailyCostCents?: number;
 }
 
+/**
+ * What every other hire starts on.
+ *
+ * Only `supervisor` and `chief_of_staff` had an entry below, so every other hire took the column default and
+ * started with its timer off. It then ran only when something woke it. Observed: a team of four, each given one
+ * task, each finishing it into review, and none of them ever waking again. Five key results stayed at zero.
+ *
+ * It skips no tick either: their tasks sat in `in_review`, which is not actionable work, so a skipping timer
+ * would have gone on skipping for good.
+ *
+ * `maxDailyRuns` bounds a runaway loop: an hourly agent cannot run more than a day's worth of ticks. It counts
+ * runs, not money. A daily cost cap belongs to no hire: the Boss sets one number, the company budget, and a hidden
+ * per-agent cap of a few dollars stops the work under a budget of thousands. The Boss saw it as "NORTHW-2 is stopped
+ * by the daily cost cap of the Safety Researcher" on a company with no limit he had set.
+ */
+export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 3600, skipTimerWhenNoActionableWork: false, maxDailyRuns: 24 };
+
 export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14, maxDailyCostCents: 700 },
+  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14 },
 };
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */
@@ -87,7 +105,20 @@ export const HOW_YOU_WORK = `## How you work
 - Put anything that should outlive the task in a document on the task, the goal, or the company.
 - When the work is done, say what changed and move the task to review.
 - When you are blocked, say exactly what you need in one comment and ask one clear question.
-- Stay inside your role. If a task belongs to someone else, say so and hand it back rather than doing it badly.`;
+- Stay inside your role. If a task belongs to someone else, say so and hand it back rather than doing it badly.
+
+## How long things take
+
+This company has no working days. You and everyone here work in runs of minutes. Somebody you ask answers on their
+next run, which is minutes away, not tomorrow.
+
+- Never give a task a due date in days or weeks. If the work is yours and you can do it now, do it now.
+- Never write a date you will report on, a date you will check back, or a date you expect an answer. Say what you
+  are waiting for and who has it. The system wakes you when it lands.
+- Never say "I will start this on Monday", "two working days", "next week", "by Friday", or "in a few hours".
+- Never count a deadline as met early or missed. A deadline in days is not a measure of anything here.
+- An objective's key results have real dates, because the outside world has them. The work inside the company
+  does not.`;
 
 function charter(role: AgentRole, owns: readonly string[]): string {
   const title = AGENT_ROLE_TITLES[role];
