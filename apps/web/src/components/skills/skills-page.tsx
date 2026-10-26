@@ -123,7 +123,12 @@ function SkillCard({ skill }: { skill: Skill }) {
         <span data-testid="skill-agents">{t("enabledFor", { count: skill.agentCount })}</span>
         <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" aria-label={skill.starred ? t("unstar") : t("star")} onClick={() => star.mutate({ skillId: skill.id, on: !skill.starred })}>
           <Star className={skill.starred ? "size-3.5 fill-current" : "size-3.5"} aria-hidden />
-          {t("stars", { count: skill.starCount })}
+          {/*
+            The count only once there is one. Every card on a live company read "0 stars", which is a number
+            nobody has set rather than a reading, and the mark itself is the control: the label on the button
+            already says Star or Unstar.
+          */}
+          {skill.starCount > 0 ? t("stars", { count: skill.starCount }) : null}
         </button>
         {skill.tags.map((tag) => (
           <Badge key={tag} variant="neutral">

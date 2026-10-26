@@ -31,6 +31,16 @@ describe("SkillsPage", () => {
     expect(within(card).getByText("3 stars")).toBeInTheDocument();
   });
 
+  /** Every card on a live company read "0 stars". A number nobody has set is not a reading (78). */
+  it("shows no star count until somebody has starred it, and keeps the control", async () => {
+    mockFetch(routes([skill({ starCount: 0, starred: false })]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const card = await screen.findByTestId(`skill-${skillId}`);
+    expect(within(card).queryByText("0 stars")).toBeNull();
+    // The mark is still the button that stars it.
+    expect(within(card).getByRole("button", { name: "Star" })).toBeInTheDocument();
+  });
+
   it("says a skill nobody has is given to nobody", async () => {
     mockFetch(routes([skill({ agentCount: 0 })]));
     renderWithProviders(<SkillsPage />, { company: company() });

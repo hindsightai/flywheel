@@ -1033,7 +1033,7 @@ for this and I had been finding things one at a time instead.
     so its only routine will first run long after the work is over. Same root as 65 and 71.
     The row also never says what the routine does.
 
-98. **Every skill card shows "0 stars", and the board can sort by them.** OPEN. Three skills, each "0 stars",
+98. **Every skill card shows "0 stars", and the board can sort by them.** FIXED. Three skills, each "0 stars",
     and the sort offers "Most starred" over a column that is zero on every row and always will be inside one
     company. A zero nobody has read is not a number, which is the same rule 78 is built on.
     Each card says "Given to 1 agent" and never which agent.
@@ -1116,3 +1116,9 @@ for this and I had been finding things one at a time instead.
      R15, which required the three fields on the agent door deliberately, so it is the Boss's call rather than
      mine. I did not make it.
      It also needs a server restart, and Tidewater Foraging is mid-flight on its last number.
+
+    98 FIXED, the half that was wrong. The count shows only once somebody has starred the skill. The mark itself
+    stays, because it is the button that stars it and its label already reads Star or Unstar. On the live
+    company three cards read "0 stars"; now they read nothing and the control is unchanged.
+    "Most starred" stays in the sort. It is inert while every skill is at zero, and correct the moment one is
+    not, so there is nothing to fix in it.
