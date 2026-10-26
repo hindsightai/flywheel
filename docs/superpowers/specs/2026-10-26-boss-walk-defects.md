@@ -1001,3 +1001,17 @@ watching for two hours and reporting on as if it were healthy.
     Waiting" where it read "Nobody is working on this objective right now".
     The second half stands: 46 of 76 tasks carry neither a project nor an objective, so they reach no objective
     page at all. That is the design decision.
+
+96. **The two composers send on opposite keys, and neither says which.** OPEN.
+    The Chief's composer sends on Enter and takes a new line on Shift+Enter. The task composer takes a
+    new line on Enter and sends on Command+Enter. Both are single textareas with no hint of either rule.
+    What it cost me: I wrote the Chief six paragraphs overriding a block. The first line sent on the
+    first Enter, and the rest never appeared, in the thread or in the box. She answered the first line
+    only, which happened to carry the instruction, so the rest of what I meant to say was lost without
+    a mark anywhere.
+    A person who pastes is fine, because a paste fires no Enter. A person who types a paragraph and
+    presses Enter to start the next one sends half a message and types the rest into a box that is
+    disabled while the first half is in flight.
+    The Chief's box is also `rows={1}`. The one place in the product where the Boss gives direction in
+    prose is the one that looks like a search field.
+    I am not sure which rule is right. I am sure they should not disagree, and that the box should say.
