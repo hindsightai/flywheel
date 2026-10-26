@@ -1,6 +1,6 @@
 import { and, asc, count, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
-import type { Agent, AgentHarness, AgentPermissions, AgentStatus, BlockedReasonParams, HeartbeatPolicy } from "@hindsight-os/shared";
+import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 import { nextCheckIn, parseHeartbeatPolicy } from "../runtime/policy";
 
@@ -49,6 +49,7 @@ export function toAgent(row: AgentRow): Agent {
     hiredByAgentId: row.hiredByAgentId,
     hiredForProjectId: row.hiredForProjectId,
     harness: row.harness ?? null,
+    abilities: agentAbilities(row.harness ?? null),
     environmentId: row.environmentId,
     heartbeat,
     runtime: {

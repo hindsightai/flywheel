@@ -52,6 +52,7 @@ export * from "./domain/writing";
 export * from "./domain/teams";
 export * from "./domain/capabilities";
 export * from "./domain/claims";
+export * from "./domain/agent-abilities";
 export * from "./domain/tool-policy";
 export * from "./domain/environments";
 export * from "./domain/browsers";

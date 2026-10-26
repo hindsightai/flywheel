@@ -1,4 +1,4 @@
-import { WRITING_STYLE_INSTRUCTION, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { orientationBrief } from "../onboarding/orientation-brief";
 import type { OrientationPrompt } from "../services/orientation";
 
@@ -24,6 +24,14 @@ export interface PromptInput {
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
   tools: "mcp" | "http";
+  /**
+   * What this agent's harness can actually do, so it does not spend a run finding out.
+   *
+   * An agent on Claude is handed its tool server and, when the switch is on, the two web tools. There is no
+   * shell in that list. One spent a whole run working out it could not download a file: "The runner refuses
+   * curl, python3, node, shasum, and openssl", and then stopped. Two companies hit it the same way.
+   */
+  abilities?: AgentAbilities | undefined;
   /**
    * P7: the wake's payload, read defensively. A `supervision` wake carries `stalls` (what paged the supervisor);
    * any wake the supervisor made carries `supervisorInstructions`, which the woken agent reads at the top.
@@ -221,6 +229,15 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",
     );
+    // What this run can actually do, before it tries. Saying it here costs one line; finding it out costs a run.
+    if (input.abilities && !input.abilities.runsCommands) {
+      lines.push(
+        "",
+        "You have no shell on this run. You cannot run a command, download a file, compute a checksum, or build and check anything.",
+        "Work that needs a command belongs to somebody whose harness has one: hand it over with `reassign_task`, or write the exact commands into a document and `create_task` for whoever will run them.",
+        "Do not block a task to ask for a shell. Say what you established without one, and name who should run the rest.",
+      );
+    }
   } else {
     lines.push(
       "Act through the Hindsight OS HTTP API. Every request carries `Authorization: Bearer $HOS_API_KEY` and `x-hos-run-id: $HOS_RUN_ID`; the base URL is $HOS_API_URL.",

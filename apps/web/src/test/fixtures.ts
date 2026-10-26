@@ -201,6 +201,7 @@ export function agent(overrides: Partial<Agent> = {}): Agent {
     /** P10c R20: null is permanent staff. A temp names the one project it was hired for. */
     hiredForProjectId: null,
     harness: null,
+    abilities: { runsCommands: false, readsWeb: false },
     environmentId: null,
     heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },

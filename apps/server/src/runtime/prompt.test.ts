@@ -222,4 +222,23 @@ describe("a person's decision", () => {
   });
 });
 
+/**
+ * Telling a run what it cannot do, before it spends itself finding out.
+ *
+ * An agent on Claude is handed its tool server and, with the switch on, the two web tools. There is no shell in
+ * that list. One spent a whole run working it out: "The runner refuses curl, python3, node, shasum, and
+ * openssl", and then stopped and waited for the Boss. Two companies hit it the same way.
+ */
+describe("what the run can do", () => {
+  it("says there is no shell, and what to do instead, when the harness has none", () => {
+    const prompt = buildRunPrompt({ ...base, tools: "mcp" as const, abilities: { runsCommands: false, readsWeb: true } }).prompt;
+    expect(prompt).toContain("You have no shell on this run");
+    expect(prompt).toContain("reassign_task");
+    expect(prompt).toContain("Do not block a task to ask for a shell");
+  });
 
+  it("says nothing about a shell to an agent that has one, or when nobody asked", () => {
+    expect(buildRunPrompt({ ...base, tools: "mcp" as const, abilities: { runsCommands: true, readsWeb: true } }).prompt).not.toContain("no shell");
+    expect(buildRunPrompt({ ...base, tools: "mcp" as const }).prompt).not.toContain("no shell");
+  });
+});

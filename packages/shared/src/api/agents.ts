@@ -50,6 +50,14 @@ export const Agent = z
      */
     hiredForProjectId: Id.nullable(),
     harness: AgentHarness.nullable(),
+    /**
+     * Derived from the harness, never stored: what this agent can actually do.
+     *
+     * `claude_local` and `codex_local` are names, and neither says that one of them has no shell. The Chief gave
+     * a download-and-checksum task to an agent on Claude, which can read the web and call its tools and nothing
+     * else. It spent a run finding out, then stopped. Two companies hit the same wall the same way.
+     */
+    abilities: z.object({ runsCommands: z.boolean(), readsWeb: z.boolean() }),
     /** P4a: where this agent's runs happen. Null means the company's default environment, which is `Local`. */
     environmentId: z.uuid().nullable(),
     heartbeat: HeartbeatPolicy,

@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import type { BlockedReasonCode, FailureCode, RunEffects, RunOutcome, TaskComment, WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -347,6 +347,8 @@ export function createExecutor(deps: ExecutorDeps) {
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
+      // Read from the harness, so the run is told what it can do instead of spending itself finding out.
+      abilities: agentAbilities(agent.harness as AgentHarness | null),
       wakePayload: payload as Record<string, unknown>,
       orientation,
     });

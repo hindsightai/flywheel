@@ -568,3 +568,18 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     blocker closes and which never reaches the inbox. A block that names nothing stays `agent_blocked`,
     because then a person really must act. A blocker that is already done does not count.
     The tool now says to name the colleague's task, and says what happens if you do not.
+
+61. **Half the agents have no shell and nothing said so.** FIXED, and this one stopped two companies.
+    A Claude run is handed `mcp__hindsight_os` and, when the switch is on, `WebSearch` and `WebFetch`.
+    There is no Bash in that list, so the agent cannot run a command, download a file, compute a
+    checksum, or build and check anything. A Codex run gets a `workspace-write` sandbox and can.
+    Nothing anywhere said this. The agent carried `harness: {"kind":"claude_local"}`, which is a name,
+    not a fact about what it can do. So the Chief gave a download-and-checksum task to an agent with
+    no shell, and the agent spent a whole run finding out: "The runner refuses curl, python3, node,
+    shasum, and openssl, so I cannot download the licensed Ridgeway GeoJSON or compute its SHA-256."
+    Then it stopped and waited for me. Fernwood hit the same wall from the other side, and its Chief
+    worked around it by moving the checksum work to another task.
+    An agent now carries `abilities`: `runsCommands` and `readsWeb`, read from the harness on every
+    read so it cannot drift from what the run really gets. A run with no shell is told so at the top,
+    with what to do instead: hand the task to somebody whose harness has one, or write the exact
+    commands down for whoever will run them, and do not block the task to ask the Boss for a shell.

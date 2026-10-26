@@ -62,6 +62,7 @@ describe("a temporary agent", () => {
       reportsToAgentId: null,
       hiredByAgentId: null,
       harness: null,
+      abilities: { runsCommands: false, readsWeb: false },
       environmentId: null,
       heartbeat: { ...DEFAULT_HEARTBEAT_POLICY },
       runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },
