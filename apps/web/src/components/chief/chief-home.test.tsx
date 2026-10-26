@@ -322,14 +322,14 @@ describe("ChiefHome", () => {
     expect(await screen.findByText("Chief is speaking…")).toBeInTheDocument();
   });
 
-  it("Enter sends what was typed, Shift+Enter breaks the line, and the box clears once the message is a comment", async () => {
+  it("Command and Enter sends what was typed, a bare Enter breaks the line, and the box clears once the message is a comment", async () => {
     const calls = mockFetch(routes(chiefState({ stage: "okr" })));
     renderHome();
     const box = await screen.findByRole("textbox", { name: "Message Chief" });
-    await userEvent.type(box, "Two videos{Shift>}{Enter}{/Shift}a week");
+    await userEvent.type(box, "Two videos{Enter}a week");
     expect(box).toHaveValue("Two videos\na week");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
-    await userEvent.type(box, "{Enter}");
+    await userEvent.type(box, "{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: "Two videos\na week" }));
     await waitFor(() => expect(box).toHaveValue(""));
   });
@@ -339,7 +339,7 @@ describe("ChiefHome", () => {
     const { client } = renderHome();
     const box = await screen.findByRole("textbox", { name: "Message Chief" });
     expect(pollEvery(client)).toBe(20000);
-    await userEvent.type(box, "Two videos a week{Enter}");
+    await userEvent.type(box, "Two videos a week{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(box).toHaveValue(""));
     await waitFor(() => expect(pollEvery(client)).toBe(2000));
   });

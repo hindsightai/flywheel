@@ -3714,6 +3714,6 @@
       "tasks": "{count, plural, one {One task is waiting on you} other {# tasks are waiting on you}}",
       "open": "Open the inbox"
     },
-    "sendKey": "Enter sends. Shift and Enter start a new line."
+    "sendKey": "Command and Enter send. Enter starts a new line."
   }
 }

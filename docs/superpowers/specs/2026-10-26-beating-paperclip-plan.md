@@ -81,9 +81,10 @@ CT?" with the agent's checksum evidence in the comment above and "Changes" besid
 
 ### 1.4 One composer rule, and say it
 
-Enter sends to the Chief; Command and Enter send on a task. Both are now labelled (commit 680b736) but they
-still disagree. Pick the task composer's rule, because the Chief's box is where the Boss writes the most
-prose, and make the Chief's box `rows={2}`.
+**Done.** Enter sent to the Chief; Command and Enter sent on a task. Both were labelled (commit `680b736`) and
+they still disagreed. The task composer's rule now holds in both: Command and Enter sends, Enter is a new line.
+The Chief's box is `rows={2}` and still grows with the words. Both buttons carry the same sentence and the same
+`aria-keyshortcuts`.
 
 ## Wave 2: seeing what came out
 

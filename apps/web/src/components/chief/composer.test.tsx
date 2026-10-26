@@ -10,11 +10,11 @@ describe("Composer", () => {
     expect(screen.getByRole("button", { name: "Say it" })).toBeInTheDocument();
   });
 
-  it("sends the trimmed text on Enter and clears once the send resolves", async () => {
+  it("sends the trimmed text on Command and Enter and clears once the send resolves", async () => {
     const send = jest.fn(() => Promise.resolve());
     render(<Composer chiefName="Chief" send={send} />);
     const box = screen.getByRole("textbox", { name: "Message Chief" });
-    await userEvent.type(box, "  Make it a video channel  {Enter}");
+    await userEvent.type(box, "  Make it a video channel  {Meta>}{Enter}{/Meta}");
     expect(send).toHaveBeenCalledWith("Make it a video channel");
     await waitFor(() => expect(box).toHaveValue(""));
   });
@@ -23,19 +23,23 @@ describe("Composer", () => {
     const send = jest.fn(() => Promise.reject(new Error("offline")));
     render(<Composer chiefName="Chief" send={send} />);
     const box = screen.getByRole("textbox", { name: "Message Chief" });
-    await userEvent.type(box, "Still here{Enter}");
+    await userEvent.type(box, "Still here{Control>}{Enter}{/Control}");
     expect(send).toHaveBeenCalledWith("Still here");
     await waitFor(() => expect(screen.getByRole("button", { name: "Say it" })).toBeEnabled());
     expect(box).toHaveValue("Still here");
   });
 
-  it("Shift+Enter is a new line, not a send; Say it is off while the box is blank", async () => {
+  /**
+   * The rule this box used to have. A bare Enter sent, so the Boss's second paragraph sent his first one and the
+   * rest of what he was writing went nowhere. Here it is a new line, as it is on a task.
+   */
+  it("a bare Enter is a new line, not a send; Say it is off while the box is blank", async () => {
     const send = jest.fn(() => Promise.resolve());
     render(<Composer chiefName="Chief" send={send} />);
     const box = screen.getByRole("textbox", { name: "Message Chief" });
     expect(screen.getByRole("button", { name: "Say it" })).toBeDisabled();
-    await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two");
-    expect(box).toHaveValue("one\ntwo");
+    await userEvent.type(box, "one{Enter}two{Shift>}{Enter}{/Shift}three");
+    expect(box).toHaveValue("one\ntwo\nthree");
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Say it" })).toBeEnabled();
   });
@@ -56,12 +60,12 @@ describe("Composer", () => {
 });
 
 /**
- * The two composers disagree on which key sends, and neither said so. The Boss wrote the Chief six paragraphs;
- * the first Enter sent line one and the rest never appeared. A screen reader is told the shortcut too.
+ * One rule in both composers, and both say it. The two used to disagree and neither said so: the Boss wrote the
+ * Chief six paragraphs, the first Enter sent line one, and the rest never appeared. A screen reader is told too.
  */
-it("says which key sends", () => {
+it("says which key sends, in the same words the task composer uses", () => {
   render(<Composer chiefName="Chief" send={jest.fn(() => Promise.resolve())} />);
   const send = screen.getByRole("button", { name: "Say it" });
-  expect(send).toHaveAttribute("title", "Enter sends. Shift and Enter start a new line.");
-  expect(send).toHaveAttribute("aria-keyshortcuts", "Enter");
+  expect(send).toHaveAttribute("title", "Command and Enter send. Enter starts a new line.");
+  expect(send).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 });

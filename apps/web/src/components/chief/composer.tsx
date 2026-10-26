@@ -21,7 +21,11 @@ function fitHeight(box: HTMLTextAreaElement): void {
 
 /**
  * The box the Boss answers the Chief in: the product's textarea and its primary button, in one row under the log.
- * Enter says it, Shift+Enter is a new line, as in every chat box.
+ *
+ * Command and Enter says it; Enter is a new line. The two composers in this product used to disagree: Enter sent
+ * here and Command and Enter sent on a task. The Boss wrote the Chief six paragraphs, the first Enter sent line one,
+ * and the rest never appeared anywhere. The task composer's rule wins because this box is where he writes the most
+ * prose, and because one rule in two places is the only kind a person can learn.
  */
 export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ chiefName, disabled = false, send }, ref) {
   const t = useTranslations("chief");
@@ -52,7 +56,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
     fitHeight(event.target);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit(event.currentTarget);
     }
@@ -63,13 +67,9 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
       <Label htmlFor="chief-message" className="sr-only">
         {t("composerLabel", { name: chiefName })}
       </Label>
-      <Textarea ref={ref} id="chief-message" value={body} onChange={onChange} onKeyDown={onKeyDown} placeholder={t("composerPlaceholder", { name: chiefName })} rows={1} disabled={disabled} />
-      {/*
-        Which key sends. The two composers in this product disagree: Enter sends here, Command and Enter send on
-        a task. The Boss wrote the Chief six paragraphs, the first Enter sent line one, and the rest never
-        appeared anywhere. Neither box said a word about it.
-      */}
-      <Button type="submit" disabled={!canSend} title={t("sendKey")} aria-keyshortcuts="Enter">
+      {/* Two rows, because the Boss writes paragraphs here. The box still grows with the words. */}
+      <Textarea ref={ref} id="chief-message" value={body} onChange={onChange} onKeyDown={onKeyDown} placeholder={t("composerPlaceholder", { name: chiefName })} rows={2} disabled={disabled} />
+      <Button type="submit" disabled={!canSend} title={t("sendKey")} aria-keyshortcuts="Meta+Enter Control+Enter">
         {sending ? t("sending") : t("send")}
       </Button>
     </form>
