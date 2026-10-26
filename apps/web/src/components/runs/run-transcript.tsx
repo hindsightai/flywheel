@@ -11,6 +11,28 @@ import { BlockedReasonLine } from "@/components/blocked-reason";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
 
+/**
+ * Why a failed run failed, in a sentence.
+ *
+ * The page showed a red "Failed" pill and nothing else. Five runs failed in four minutes on a live company and
+ * every one of them was a dead end: the Boss could read the status, open the system group, see that the process
+ * started, and learn nothing. `failureCode` and `failureMessage` were on the run the whole time.
+ */
+const EXPLAINED: readonly string[] = ["adapter_failed", "auth_required", "provider_quota", "transient_upstream", "environment_unavailable", "configuration", "setup_invalid", "deadline", "orphaned", "watchdog_killed", "max_turns", "cancelled"];
+
+function WhyItFailed({ run }: { run: Run }) {
+  const t = useTranslations("runs");
+  if (run.status !== "failed") return null;
+  const known = run.failureCode !== null && EXPLAINED.includes(run.failureCode);
+  return (
+    <p role="status" className="rounded-[10px] border border-destructive/30 bg-destructive/5 p-3 text-[13px] leading-[19px] text-foreground">
+      {known ? t(`whyFailed.${run.failureCode}`) : t("whyFailedUnknown")}
+      {/* The harness's own words, when it left any. They are not written for the Boss, so they come second. */}
+      {run.failureMessage ? <span className="mt-1 block font-mono text-[12px] text-muted-foreground">{run.failureMessage}</span> : null}
+    </p>
+  );
+}
+
 /** The event kinds that reach the system group and have their own words; anything else is labelled as a system line. */
 const SYSTEM_KINDS: readonly string[] = ["system", "stderr", "adapter", "comment_delivered"];
 
@@ -73,6 +95,7 @@ export function RunTranscript({ run, companyId, blockedReason }: { run: Run; com
           </Button>
         </span>
       </header>
+      <WhyItFailed run={run} />
       <BlockedReasonLine reason={blockedReason} />
       {mode === "raw" ? (
         <RunOutput run={run} companyId={companyId} live={live} defaultOpen />

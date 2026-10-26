@@ -253,6 +253,10 @@
         "setup": "Setup",
         "waiting": "Waiting"
       },
+      "waitingOn": "Waiting on {blocker}",
+      "waitingOnTitle": "This cannot start until {blocker} is done",
+      "agentBusy": "{agent} is busy",
+      "agentBusyTitle": "{agent} is working on another task; this one is queued behind it",
       "stopped": {
         "m": "stopped {value}m",
         "h": "stopped {value}h",
@@ -449,8 +453,8 @@
     "coalesced": "Your update was folded into the next run {agent} does on this task.",
     "deferred": "{agent} is in the middle of a run on this task; your update is queued for right after it.",
     "throttled": "{agent} finished its last runs here without making progress, so the next try waits until {retryAt}.",
-    "daily_run_cap": "{agent} has reached its daily run limit; work resumes tomorrow or when you raise the limit.",
-    "daily_cost_cap": "{agent} has reached its daily spending limit; work resumes tomorrow or when you raise the limit.",
+    "daily_run_cap": "{agent} has run {cap} times today, its daily limit. Work starts again tomorrow, or when you raise the limit on the agent's page.",
+    "daily_cost_cap": "{agent} has spent its daily limit of ${cap}. Work starts again tomorrow, or when you raise the limit on the agent's page.",
     "agent_paused": "{agent} is paused. Resume the agent to continue.",
     "agent_error": "{agent} stopped after an error: {detail}. Clear the error to continue.",
     "task_locked": "{other} has this task checked out, so {agent} cannot start it. Reassign the task to {other} to let that work continue.",
@@ -506,6 +510,10 @@
     "days": "a while",
     "tool": "a tool",
     "key": "one it does not have"
+  },
+  "blockedWithout": {
+    "daily_cost_cap": "{agent} has spent its daily limit. Work starts again tomorrow, or when you raise the limit on the agent's page.",
+    "daily_run_cap": "{agent} has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page."
   },
   "runs": {
     "working": "{agent} is working",
@@ -618,7 +626,23 @@
         "plain": "A run was cancelled"
       },
       "open": "Open"
-    }
+    },
+    "whyFailed": {
+      "adapter_failed": "The agent's harness stopped before it finished.",
+      "auth_required": "The agent's harness is not signed in.",
+      "provider_quota": "The model provider refused the request: the quota is used up.",
+      "transient_upstream": "The model provider did not answer. This one retries.",
+      "environment_unavailable": "The machine the run was given did not answer.",
+      "configuration": "The agent is set up wrongly, so the run never started.",
+      "setup_invalid": "The agent's setup is not valid, so the run never started.",
+      "deadline": "The run passed its time limit and was stopped.",
+      "orphaned": "The run lost its process, so nothing finished it.",
+      "watchdog_killed": "The run went quiet, so the watchdog stopped it.",
+      "max_turns": "The run used all its turns without finishing.",
+      "cancelled": "Somebody stopped this run."
+    },
+    "whyFailedUnknown": "The run failed and said nothing about why.",
+    "whyFailedTitle": "Why it failed"
   },
   "activity": {
     "title": "Activity",
@@ -826,18 +850,19 @@
       "action": {
         "resume_agent": "Resume agent",
         "clear_error": "Clear the error",
-        "check_now": "Ask the supervisor to look again"
+        "check_now": "Ask again"
       },
       "consequence": {
         "resume_agent": "No new runs will start on this task until the agent is resumed.",
         "clear_error": "No new runs will start until the error is cleared.",
-        "check_now": "The supervisor wrote this sentence after looking at the task. Asking again pages it once more, within the hourly limit."
+        "check_now": "{agent} wrote this after looking at the task. Asking again sends {agent} back to it, within the hourly limit."
       },
       "done": {
         "resume_agent": "Agent resumed",
         "clear_error": "Error cleared",
-        "check_now": "The supervisor has been asked"
-      }
+        "check_now": "Asked"
+      },
+      "whoeverLooked": "Whoever looked"
     },
     "board": {
       "rail": "{status}: {count}",
@@ -846,6 +871,10 @@
       "showing": "Showing {shown} of {total}",
       "collapseLanes": "Fold the quiet lanes",
       "expandLanes": "Open every lane"
+    },
+    "deliverables": {
+      "heading": "What this task produced",
+      "updated": "Updated {when}"
     }
   },
   "task": {
@@ -2282,6 +2311,18 @@
       "copy": "Copy key",
       "copied": "Copied",
       "done": "Done"
+    },
+    "limits": {
+      "heading": "Daily limits",
+      "intro": "What {name} may do on its own clock in one day. A wake you cause is always let through.",
+      "runs": "Runs per day",
+      "runsHint": "Stops a loop. Leave empty for no limit.",
+      "cost": "Spending per day, in dollars",
+      "costHint": "Leave empty: the company budget is the spending limit.",
+      "none": "No limit",
+      "save": "Save limits",
+      "saving": "Saving",
+      "saved": "Daily limits saved"
     }
   },
   "org": {
@@ -3579,6 +3620,13 @@
       "sendDecline": "Decline",
       "keepLooking": "Keep looking",
       "hired": "Hired"
+    },
+    "teamNow": {
+      "heading": "Your team, right now",
+      "working": "{count, plural, one {# of them is working} other {# of them are working}} this minute.",
+      "idle": "Nobody is mid-task this minute.",
+      "starting": "Starting up",
+      "waiting": "Nothing in hand yet"
     },
     "game": {
       "yourTeam": "Your team",

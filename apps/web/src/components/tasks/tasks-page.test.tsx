@@ -151,10 +151,10 @@ describe("TasksPage", () => {
     mockFetch(routes([task({ blockedReason: blocked("dependency", { blocker: "ACME-9" }) }), secondTask()]));
     renderWithProviders(<TasksPage />, { company: company() });
     const row = await screen.findByRole("link", { name: /ACME-1/ });
-    expect(within(row).getByText("Waiting")).toBeInTheDocument();
+    expect(within(row).getByText("Waiting on ACME-9")).toBeInTheDocument();
     expect(row).toHaveAttribute("title", "Blocked by ACME-9 until it is done.");
     expect(within(row).queryByRole("status")).toBeNull();
-    expect(within(rowOf("ACME-2")).queryByText("Waiting")).toBeNull();
+    expect(within(rowOf("ACME-2")).queryByText(/Waiting/)).toBeNull();
   });
 
   /** P9b: the card is the row turned sideways — the pill, not the sentence; the sentence is the card's title and on the task. */
@@ -164,7 +164,7 @@ describe("TasksPage", () => {
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
     const card = within(todo).getByRole("link", { name: /ACME-1/ });
-    expect(within(card).getByText("Waiting")).toBeInTheDocument();
+    expect(within(card).getByText("Wren Ito is busy")).toBeInTheDocument();
     expect(card).toHaveAttribute("title", "Wren Ito is busy with another task; this one is queued behind it.");
     expect(within(todo).queryByText(/is busy with another task/)).toBeNull();
     expect(screen.queryByRole("region", { name: "Blocked" })).toBeNull();

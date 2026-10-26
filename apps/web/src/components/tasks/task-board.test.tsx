@@ -36,7 +36,9 @@ describe("TaskBoard", () => {
     const card = within(todo).getByRole("link", { name: /ACME-1/ });
     expect(card).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
     expect(card).toHaveAttribute("title", "Wren Ito is busy with another task; this one is queued behind it.");
-    expect(within(card).getByText("Waiting")).toBeInTheDocument();
+    // The chip says which wait it is. "Waiting" alone read the same on a card queued behind an agent and a card
+    // queued behind three other tasks, which is how nine blocked cards looked identical on a live board.
+    expect(within(card).getByText("Wren Ito is busy")).toBeInTheDocument();
     expect(within(card).queryByText(/is busy with another task/)).toBeNull();
     expect(within(card).queryByText("High", { selector: "span" })).toBeNull();
     expect(await within(card).findByRole("img", { name: "Wren Ito" })).toBeInTheDocument();

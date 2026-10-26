@@ -45,4 +45,29 @@ describe("RunTranscript", () => {
     await user.click(screen.getByRole("button", { name: "Readable" }));
     expect(await screen.findByText("Reading the brief.")).toBeInTheDocument();
   });
+
+  /**
+   * A failed run has to say why. Five runs failed in four minutes on a live company and the page showed a red pill
+   * and nothing else, so the Boss had no way to tell a quota refusal from a crash.
+   */
+  describe("a failed run", () => {
+    it("says why it failed, and shows the harness's own words under the sentence", () => {
+      mockFetch(routes());
+      renderWithProviders(<RunTranscript run={run({ status: "failed", failureCode: "provider_quota", failureMessage: "429 rate_limit_error" })} companyId={ids.company} blockedReason={null} />);
+      expect(screen.getByRole("status")).toHaveTextContent("The model provider refused the request: the quota is used up.");
+      expect(screen.getByRole("status")).toHaveTextContent("429 rate_limit_error");
+    });
+
+    it("says it said nothing, rather than nothing, when the run left no code", () => {
+      mockFetch(routes());
+      renderWithProviders(<RunTranscript run={run({ status: "failed", failureCode: null, failureMessage: null })} companyId={ids.company} blockedReason={null} />);
+      expect(screen.getByRole("status")).toHaveTextContent("The run failed and said nothing about why.");
+    });
+
+    it("says nothing about failing when the run did not fail", () => {
+      mockFetch(routes());
+      renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
 });

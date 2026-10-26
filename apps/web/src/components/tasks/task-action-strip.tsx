@@ -80,7 +80,12 @@ function RemedyBanner({ reason, remedy, companyId, agentId, taskId }: { reason: 
     <section data-remedy={remedy} className="flex flex-wrap items-center gap-3 rounded-[10px] border border-warning/40 bg-warning/5 px-3 py-2">
       <div className="min-w-0 flex-1">
         <BlockedReasonLine reason={reason} className="text-[13px] leading-[18px]" />
-        <p className="mt-0.5 pl-5 text-[12px] leading-[17px] text-muted-foreground">{t(`consequence.${remedy}`)}</p>
+        {/*
+          Whoever actually looked, by name. The copy used to say "the supervisor" on a company that has no
+          supervisor: the Chief wrote the finding, the line above said "Chief looked at this", and the line below
+          named a stranger. The Boss read "supervisor" as himself.
+        */}
+        <p className="mt-0.5 pl-5 text-[12px] leading-[17px] text-muted-foreground">{t(`consequence.${remedy}`, { agent: typeof reason.params.agent === "string" ? reason.params.agent : t("whoeverLooked") })}</p>
       </div>
       <Button
         size="sm"
