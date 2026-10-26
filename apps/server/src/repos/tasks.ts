@@ -160,6 +160,15 @@ function likePattern(q: string): string {
  */
 export async function listTasks(db: Executor, companyId: string, filter: TaskFilter, limit: number, beforeId?: string): Promise<TaskRow[]> {
   const conditions: SQL[] = [eq(tasks.companyId, companyId)];
+  /*
+   * A conversation is not on the task board.
+   *
+   * A chat is held as a task because everything here is, and it is created `in_review` because the work is with a
+   * person. The board then showed the Chief's conversation with the Boss as a card titled "Chief of Staff" in the
+   * IN REVIEW lane, on every company, for the life of the company. The inbox already leaves them out; the board
+   * did not. A conversation is read on its own page.
+   */
+  conditions.push(isNull(tasks.conversationAgentId));
   if (filter.status && filter.status.length > 0) conditions.push(inArray(tasks.status, [...filter.status]));
   if (filter.assignee) conditions.push(eq(tasks.assigneeKind, filter.assignee.kind), eq(tasks.assigneeId, filter.assignee.id));
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));

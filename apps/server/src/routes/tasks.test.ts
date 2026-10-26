@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
-import { createCompany, createGoal, createProject, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aChiefCompany, createCompany, createGoal, createProject, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -294,5 +294,22 @@ describe("GET .../goals/{id} with tasks", () => {
     expect(detail.tasks.todo.map((t: { title: string }) => t.title)).toEqual(["Script", "Edit"]);
     expect(detail.tasks.done.map((t: { title: string }) => t.title)).toEqual(["Publish"]);
     expect(detail.tasks.triage).toEqual([]);
+  });
+});
+/**
+ * A chat is held as a task because everything here is, and it is created in_review because the work is with a
+ * person. The board then showed the Chief's conversation with the Boss as a card titled "Chief of Staff" in the
+ * IN REVIEW lane on every company, for the life of the company.
+ */
+describe("the task list", () => {
+  it("leaves the Chief's conversation off the board and keeps every other task", async () => {
+    const base = await aChiefCompany(ctx, { name: "Board Scope", slug: "board-scope" });
+    const work = await (await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks`, { title: "Real work" })).json();
+
+    const listed = (await (await ctx.request("GET", `/api/v1/companies/${base.company.id}/tasks`)).json()).items as { id: string }[];
+    expect(listed.map((t) => t.id)).toContain(work.id);
+    expect(listed.map((t) => t.id)).not.toContain(base.conversationTaskId);
+    // It is still a task, and still readable on its own page.
+    expect((await ctx.request("GET", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}`)).status).toBe(200);
   });
 });

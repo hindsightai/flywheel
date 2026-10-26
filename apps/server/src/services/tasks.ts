@@ -1,5 +1,4 @@
-import { eq } from "drizzle-orm";
-import { chiefOrientations, newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   SourceTrust,
@@ -122,12 +121,6 @@ export function mergeThread(commentRows: readonly comments.CommentRow[], activit
 }
 
 export function createTaskService(deps: TaskServiceDeps) {
-  /** The Chief's conversation with the Boss, which is a task only because everything in this company is. */
-  async function isConversationTask(tx: Executor, companyId: string, taskId: string): Promise<boolean> {
-    const [row] = await tx.select({ id: chiefOrientations.conversationTaskId }).from(chiefOrientations).where(eq(chiefOrientations.companyId, companyId)).limit(1);
-    return row?.id === taskId;
-  }
-
   const { db, log } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
@@ -469,16 +462,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.title !== undefined && patch.title !== current.title) changes.title = patch.title;
         if (patch.description !== undefined && patch.description !== current.description) changes.description = patch.description;
         if (patch.dueDate !== undefined && patch.dueDate !== current.dueDate) changes.dueDate = patch.dueDate;
-        /*
-         * The conversation with the Boss has no review state, because it is not work.
-         *
-         * The Chief ends a run the way she ends any run, so her own conversation task went to `in_review` on the
-         * first reply and sat in the board's IN REVIEW lane for the life of the company, waiting for a review
-         * nobody will ever do. She still says everything she was going to say; only the status is left alone.
-         * Guarded here rather than in one tool, because she reached it through two different ones.
-         */
-        const conversation = await isConversationTask(tx, companyId, id);
-        if (patch.status !== undefined && patch.status !== current.status && !(conversation && patch.status === "in_review")) {
+        if (patch.status !== undefined && patch.status !== current.status) {
           changes.status = patch.status;
           // Spec §5: completed_at is set when the status becomes done and cleared on any other status.
           changes.completedAt = patch.status === "done" ? new Date() : null;

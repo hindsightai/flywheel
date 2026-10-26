@@ -99,10 +99,11 @@ in a live run, not reasoned about.
 26. **The product called the Boss the supervisor.** FIXED on the task strip: "The supervisor
     wrote this sentence" sat under a line that read "Chief looked at this", on a company with
     no supervisor agent. The strip now names whoever actually looked.
-27. **The Chief's conversation task sits in `in_review`.** FERNWO-1, the conversation itself,
-    is in the IN REVIEW lane on the task board from the first reply onward. The conversation
-    is not work to be reviewed, and nobody will ever review it. It inflates the review lane
-    on every company from minute one.
+27. **The Chief's conversation sits on the task board in `in_review`.** FIXED. FERNWO-1,
+    the conversation itself, was a card titled "Chief of Staff" in the IN REVIEW lane from
+    the first minute of every company. The status is deliberate: a chat is created
+    `in_review` because the work is with a person. The inbox already left conversations
+    out; the board did not. A conversation is read on its own page and is no longer a card.
 28. **An agent's run was free and nothing said so.** The Codex Chief's first run reads
     `$0.00` on the run table and "Not priced" on the task. The company has spent an unknown
     amount against a $2,500 budget. The run table should say unpriced where it means unpriced
