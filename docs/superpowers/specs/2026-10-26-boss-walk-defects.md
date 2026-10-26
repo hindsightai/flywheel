@@ -1078,3 +1078,20 @@ for this and I had been finding things one at a time instead.
      to show eight "Active" against three.
      The time beside each agent also meant two opposite things, elapsed while a run goes and idle while none
      does. It now says which on hover. The test fails against the old row.
+
+103. **A test that sleeps 20ms is a race the full suite loses.** FIXED.
+     `src/environments/ssh-browser.test.ts` launched an ssh browser, slept a fixed 20 milliseconds, then read
+     `s.calls[0]!.args`. Alone it passes in 270ms. In the full server suite, with 182 workers competing, ssh had
+     not been spawned yet and the test died on `Cannot read properties of undefined`.
+     Both fixed sleeps in that file now wait for the condition instead, with a five second ceiling. The second
+     one waited on a temp key file being removed and had the same race.
+     Server suite before the fix: 1 failed, 1846 passed, 10 skipped, across 182 files.
+
+104. **My own method, not the product, and it cost me a true statement twice today.**
+     I ran the server suite as `pnpm vitest run ... | tail -25`. In zsh without `pipefail` a pipeline exits with
+     the status of its last command, so `tail` returned 0 and the harness reported "exit code 0" over a suite
+     that had just failed a test. I nearly recorded that as a product bug where the exit code was swallowed.
+     It is the same shape as the mistake earlier in this session, when I reported the server suite as passing
+     and the summary read "4 failed, 172 passed".
+     The rule for me: never read a test result through a pipe. Redirect to a file and read the summary, or run
+     it bare. An exit code that passed through `tail` says nothing about the tests.

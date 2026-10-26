@@ -39,6 +39,16 @@ class FakeChild extends EventEmitter implements SshChild {
 const remotePortOf = (args: string[]): number => Number(args[args.indexOf("-L") + 1]!.split(":").at(-1));
 const localPortOf = (args: string[]): number => Number(args[args.indexOf("-L") + 1]!.split(":")[1]);
 
+/** Wait for a condition instead of sleeping a guessed number of milliseconds. A fixed sleep is a race the full suite loses. */
+async function until(predicate: () => boolean | Promise<boolean>, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await predicate()) return;
+    if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs}ms`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 describe("a browser on an ssh host", () => {
   it("holds one ssh per session with a loopback forward to the remote DevTools port, and the DevTools line is the endpoint", async () => {
     const s = fakeSsh();
@@ -91,7 +101,9 @@ describe("a browser on an ssh host", () => {
     };
     const launcher = createSshBrowserLauncher({ config: { host: "h", user: "u", privateKey: { secretKey: "BUILD_BOX_KEY" } }, credentials: { BUILD_BOX_KEY: "-----BEGIN OPENSSH PRIVATE KEY-----" }, spawn });
     const launching = launcher.launch({ sessionId: "sess-2", width: 800, height: 600 });
-    await new Promise((r) => setTimeout(r, 20));
+    // Wait for the spawn and the key read, rather than guessing at 20ms: under a full-suite load this test
+    // reached the assertion before ssh had been spawned and read `calls[0]` of an empty array.
+    await until(() => s.calls.length > 0 && seen !== null);
     const args = s.calls[0]!.args;
     expect(args.join(" ")).not.toContain("BEGIN OPENSSH");
     expect(seen).toEqual({ mode: 0o600, content: "-----BEGIN OPENSSH PRIVATE KEY-----\n" });
@@ -99,8 +111,15 @@ describe("a browser on an ssh host", () => {
     s.children[0]!.ready(remotePortOf(args));
     const launched = await launching;
     await launched.kill();
-    await new Promise((r) => setTimeout(r, 20));
-    await expect(stat(keyPath)).rejects.toThrow(); // gone with the process, not left in the temp directory
+    // Gone with the process, not left in the temp directory. Waited for, for the same reason as above.
+    await until(async () => {
+      try {
+        await stat(keyPath);
+        return false;
+      } catch {
+        return true;
+      }
+    });
   });
 
   it("kill ends the ssh process with SIGTERM, which is what ends the remote Chromium", async () => {
