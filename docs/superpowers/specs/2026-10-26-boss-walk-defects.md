@@ -1158,3 +1158,32 @@ for this and I had been finding things one at a time instead.
      him inherits it: the done total, the board, "Tasks by status", and the company's history.
      The fix is one line of teaching beside the `done` line, not a schema change. It needs a server restart, so
      I have not made it while the company runs its final rebuild.
+
+## The third company finished
+
+Tidewater Foraging reached 6 of 7 numbers at 18:52, with 106 tasks done and one left open.
+
+The deliverable is real. `_shared/production/tidewater-seaweed-guide-release.pdf`, 31 MB, PDF 1.6, 29 pages,
+9 images, four embedded faces: Source Serif 4 regular and italic for the body, Source Sans 3 regular and bold
+for the headings. SHA-256 begins 2e769c7d. Release gates: 24 pass, 0 fail, 1 not applicable, 2 not run.
+Against the prototype the Research Mechanism Analyst condemned this morning, which was PDF 1.3, one monospace
+font, zero images and 174 bytes of text per page, this is a different object.
+
+The seventh number, "Qualified specialist safety reviews", stays at 0. No marine biologist is available to this
+company and I said so at 17:27 rather than let it sit. That is defect 93, not a failure of the company.
+
+What the Boss had to do, and it is the answer to "does this work without me":
+- Settle four questions the Research Mechanism Analyst had asked the Chief three times and never had answered.
+- Reverse my own ruling once, after the analyst showed it had made delivery depend on veraPDF, which nobody
+  can install.
+- Override the Chief's block on TIDEWA-13. She had it blocked behind a gate check that could not close,
+  because a gate check cannot run against a file nobody has built.
+- Freeze the image set. Three rebuilds had taken the defect count from 1 to 2, because every substitution moved
+  a crop and broke a citation. The Chief named the loop when asked for four figures and nothing else.
+- Say what "delivered" means and at what count we ship.
+
+Five decisions. Every one of them was a scope or a definition call, which is the Boss's job. None of them was
+work the company could not do.
+
+The release PDF sits in `_shared`, the directory this morning's commit 7a983dd made writable to a codex agent.
+Before that fix the call site never passed `sharedDir`, so no agent run had ever carried `writable_roots`.
