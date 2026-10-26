@@ -36,7 +36,7 @@ export interface LatestProgress {
 }
 
 /** A key result with the newest reading of it beside the row, which is what `listKeyResults` and `findKeyResult` hand back. */
-export type KeyResultWithProgress = KeyResultRow & { latest: LatestProgress | null };
+export type KeyResultWithProgress = KeyResultRow & { latest: LatestProgress | null; previousValue?: string | null };
 
 /**
  * `numeric` columns come back as strings; the API speaks numbers. `unit` and `measurement_cadence` are `text` in
@@ -89,7 +89,10 @@ export function toKeyResultSummary(row: KeyResultRow | KeyResultWithProgress, st
     dueDate: row.dueDate,
     unmeasured: row.measurementKind === "platform" && row.connectionId === null,
     stale,
+    owner: toActor(row.ownerKind, row.ownerId),
     lastMeasuredAt: latest ? latest.recordedAt.toISOString() : null,
+    // Null until a number has been read twice: there is no "moved" before a second reading.
+    previous: "previousValue" in row && row.previousValue !== null && row.previousValue !== undefined ? Number(row.previousValue) : null,
   };
 }
 
@@ -113,6 +116,27 @@ function latestProgressPerKeyResult(db: Executor, companyId: string) {
     .where(eq(keyResultProgress.companyId, companyId))
     .orderBy(asc(keyResultProgress.keyResultId), desc(keyResultProgress.recordedAt), desc(keyResultProgress.id))
     .as("latest_progress");
+}
+
+/**
+ * The reading before the newest one, so a number can say which way it just moved.
+ *
+ * A number falling looks exactly like a regression and often is not. One company reported assets with
+ * verified reuse rights at 100 percent, looked harder, and reported 29: twelve of seventeen files had only
+ * API-level licence confirmation. The board went from five of seven to four and that was the company getting
+ * more honest. Nothing on screen could tell that apart from work being undone.
+ */
+function previousProgressPerKeyResult(db: Executor, companyId: string) {
+  const ranked = db
+    .select({
+      keyResultId: keyResultProgress.keyResultId,
+      value: keyResultProgress.value,
+      seq: sql<number>`row_number() over (partition by ${keyResultProgress.keyResultId} order by ${keyResultProgress.recordedAt} desc, ${keyResultProgress.id} desc)`.as("seq"),
+    })
+    .from(keyResultProgress)
+    .where(eq(keyResultProgress.companyId, companyId))
+    .as("ranked");
+  return db.select({ keyResultId: ranked.keyResultId, value: ranked.value }).from(ranked).where(eq(ranked.seq, 2)).as("previous_progress");
 }
 
 /** The left join hands back a null group for a key result nobody has reported yet; flattened onto the row the rest of the file passes around. */
@@ -143,13 +167,15 @@ export async function listKeyResults(db: Executor, companyId: string, goalId: st
 export async function listKeyResultsForGoals(db: Executor, companyId: string, goalIds: readonly string[]): Promise<KeyResultWithProgress[]> {
   if (goalIds.length === 0) return [];
   const latest = latestProgressPerKeyResult(db, companyId);
+  const previous = previousProgressPerKeyResult(db, companyId);
   const rows = await db
-    .select({ keyResult: keyResults, latest: { value: latest.value, source: latest.source, recordedAt: latest.recordedAt } })
+    .select({ keyResult: keyResults, latest: { value: latest.value, source: latest.source, recordedAt: latest.recordedAt }, previousValue: previous.value })
     .from(keyResults)
     .leftJoin(latest, eq(latest.keyResultId, keyResults.id))
+    .leftJoin(previous, eq(previous.keyResultId, keyResults.id))
     .where(and(eq(keyResults.companyId, companyId), inArray(keyResults.goalId, [...goalIds])))
     .orderBy(asc(keyResults.goalId), asc(keyResults.position), asc(keyResults.createdAt));
-  return rows.map(withProgress);
+  return rows.map((row) => ({ ...withProgress(row), previousValue: row.previousValue }));
 }
 
 /**

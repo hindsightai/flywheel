@@ -36,6 +36,7 @@ describe("OnboardingResult", () => {
     hiredForProjectId: null,
     harness: null,
     abilities: { runsCommands: false, readsWeb: false, fetchesFiles: false },
+  working: null,
     environmentId: null,
     heartbeat: { enabled: true, intervalSec: 0, wakeOnDemand: true, maxConcurrentRuns: 1, skipTimerWhenNoActionableWork: true, maxDailyRuns: null, maxDailyCostCents: null },
     runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 },

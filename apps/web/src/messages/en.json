@@ -237,7 +237,9 @@
       "ofTarget": "{current} of {target}",
       "ofCeiling": "{current}, under {target}",
       "never": "Not measured",
-      "ofExactly": "{current}, need exactly {target}"
+      "ofExactly": "{current}, need exactly {target}",
+      "rose": "up from {previous}",
+      "fell": "down from {previous}"
     }
   },
   "inbox": {

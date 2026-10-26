@@ -56,4 +56,25 @@ describe("ObjectiveScoreboard", () => {
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/goals/tree"), expect.anything()));
     expect(screen.queryByTestId("objective-scoreboard")).toBeNull();
   });
+
+  /**
+   * Which way a number last moved.
+   *
+   * A number falling looks exactly like a regression and often is not. One company reported assets with
+   * verified reuse rights at 100 percent, looked harder, and reported 29, because twelve of seventeen files
+   * had only API-level licence confirmation. The board went from five of seven to four of seven, and that was
+   * the company getting more honest rather than losing ground.
+   */
+  it("says a number fell and what it fell from, and says nothing when it has not moved", async () => {
+    render([
+      { ...keyResultSummary(measuredKeyResult({ id: ids.keyResult1, metric: "Reuse rights", current: 29, target: 100, unit: "%" })), previous: 100 },
+      { ...keyResultSummary(measuredKeyResult({ id: ids.keyResult2, metric: "Species profiles", current: 8, target: 8 })), previous: 4 },
+      { ...keyResultSummary(measuredKeyResult({ id: ids.keyResult3, metric: "Panels", current: 2, target: 2 })), previous: 2 },
+    ]);
+    const rows = await screen.findAllByTestId("scoreboard-row");
+    expect(within(rows[0]!).getByTestId("scoreboard-moved")).toHaveTextContent("down from 100%");
+    expect(within(rows[1]!).getByTestId("scoreboard-moved")).toHaveTextContent("up from 4");
+    // Unchanged is not news, and a board of "no change" marks says nothing.
+    expect(within(rows[2]!).queryByTestId("scoreboard-moved")).toBeNull();
+  });
 });

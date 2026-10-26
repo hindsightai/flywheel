@@ -176,6 +176,15 @@ export const KeyResultSummary = z
      * earned and nobody had typed them in. The Boss had to ask his Chief to find that out.
      */
     lastMeasuredAt: z.iso.datetime().nullable(),
+    /**
+     * The reading before the current one, or null until a number has been read twice.
+     *
+     * A number falling looks exactly like a regression and often is not. One company reported assets with
+     * verified reuse rights at 100 percent, looked harder, and reported 29, because twelve of seventeen files
+     * had only API-level licence confirmation. The board went from five of seven to four, and that was the
+     * company getting more honest. Nothing on screen could tell that apart from work being undone.
+     */
+    previous: z.number().nullable(),
   })
   .meta({ id: "KeyResultSummary" });
 export type KeyResultSummary = z.infer<typeof KeyResultSummary>;

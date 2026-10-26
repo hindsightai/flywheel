@@ -722,7 +722,7 @@ export function assumption(overrides: Partial<Assumption> = {}): Assumption {
 
 /** A key result as a tree node carries it: enough for a row, without the basis prose the goal page opens for. */
 export function keyResultSummary(kr: KeyResult): KeyResultSummary {
-  return { id: kr.id, metric: kr.metric, unit: kr.unit, kind: kr.kind, direction: kr.direction, current: kr.current, target: kr.target, dueDate: kr.dueDate, unmeasured: kr.unmeasured, stale: kr.stale, owner: kr.owner, lastMeasuredAt: kr.latestProgress?.at ?? null };
+  return { id: kr.id, metric: kr.metric, unit: kr.unit, kind: kr.kind, direction: kr.direction, current: kr.current, target: kr.target, dueDate: kr.dueDate, unmeasured: kr.unmeasured, stale: kr.stale, owner: kr.owner, lastMeasuredAt: kr.latestProgress?.at ?? null, previous: null };
 }
 
 /** The decision the Chief made about the Boss's words, as the root objective's description carries it. */

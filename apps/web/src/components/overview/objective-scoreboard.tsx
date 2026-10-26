@@ -60,6 +60,16 @@ export function ObjectiveScoreboard({ companyId, slug }: { companyId: string; sl
                   <span className={cn("block h-full rounded-full", done ? "bg-success" : "bg-primary")} style={{ width: `${keyResultPercent(kr)}%` }} />
                 </span>
                 {kr.lastMeasuredAt === null ? <Badge variant="outline">{t("never")}</Badge> : null}
+                {/*
+                 * Which way it last moved. A number falling looks exactly like a regression and often is not:
+                 * one company reported 100 percent, looked harder, and reported 29, which was the company
+                 * getting more honest. The board could not tell that apart from work being undone.
+                 */}
+                {kr.previous !== null && kr.previous !== kr.current ? (
+                  <span className="shrink-0 text-[11px] text-muted-foreground" data-testid="scoreboard-moved">
+                    {t(kr.current > kr.previous ? "rose" : "fell", { previous: formatKeyResultValue(kr.previous, kr.unit) })}
+                  </span>
+                ) : null}
               </li>
             );
           })}

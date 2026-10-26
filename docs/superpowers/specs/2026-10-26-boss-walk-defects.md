@@ -717,7 +717,7 @@ watching for two hours and reporting on as if it were healthy.
     could tell him. The only badges are "leading" and "outcome", which are the two words he does not
     need (16), and they take more visual weight than the numbers.
 
-78. **A number that moved does not say it moved, or which way.** OPEN. Citations read 29.59% and
+78. **A number that moved does not say it moved, or which way.** FIXED. Citations read 29.59% and
     then 13.68% twenty minutes later, an honest re-measurement against a larger register. Nothing on
     the board says it changed, by how much, or that the direction was down.
 
@@ -875,3 +875,12 @@ watching for two hours and reporting on as if it were healthy.
     a guide that will be printed, rights nobody can prove are worth less than fewer pictures.
     It is here because a number falling is the thing that looks like a regression and is not, and the
     board gives no way to tell those apart at a glance (78 is still open).
+
+    78 FIXED, which is the gap 89 exposed. A number carries the reading before its current one, and the
+    board says "up from 4" or "down from 3" beside it. Unchanged says nothing, because a board of "no
+    change" marks says nothing.
+    On the live company three stories that used to look identical now read apart at a glance:
+    "Jurisdiction rule panels 2 of 2, down from 3" is the Chief doing what I asked and dropping British
+    Columbia; "Assets with verified reuse rights 75% of 100%, up from 29%" is an agent rebuilding the
+    licence evidence after marking its own false 100 down to 29; "Complete safety fields 100%, up from
+    50%" is ordinary progress. A falling number and a regression were the same pixel before this.

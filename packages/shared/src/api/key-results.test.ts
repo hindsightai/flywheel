@@ -96,7 +96,7 @@ describe("KeyResultProgressCreate", () => {
 
 describe("KeyResultSummary", () => {
   it("carries the two derived marks the tree shows, and insists on both", () => {
-    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", direction: "at_least", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false, owner: null, lastMeasuredAt: null };
+    const summary = { id: ID, metric: "Watch hours", unit: "count", kind: "gate", direction: "at_least", current: 1200, target: 4000, dueDate: "2027-04-01", unmeasured: true, stale: false, owner: null, lastMeasuredAt: null, previous: null };
     expect(KeyResultSummary.parse(summary).unmeasured).toBe(true);
     const { stale: _stale, ...noStale } = summary;
     expect(KeyResultSummary.safeParse(noStale).success).toBe(false);

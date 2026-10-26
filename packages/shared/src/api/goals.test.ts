@@ -41,7 +41,7 @@ describe("GoalTree", () => {
   });
 
   it("carries the leaf's key results and the owner's name, and leaves the name out when nobody owns the node", () => {
-    const summary = { id: ID, metric: "Subscribers", unit: "count", kind: "lagging", direction: "at_least", current: 0, target: 1000, dueDate: "2027-04-01", unmeasured: false, stale: false, lastMeasuredAt: null };
+    const summary = { id: ID, metric: "Subscribers", unit: "count", kind: "lagging", direction: "at_least", current: 0, target: 1000, dueDate: "2027-04-01", unmeasured: false, stale: false, owner: null, lastMeasuredAt: null, previous: null };
     const tree = GoalTree.parse({ roots: [{ ...node, ownerName: "Mara Quinn", children: [{ ...node, slug: "script", keyResults: [summary], children: [] }] }] });
     expect(tree.roots[0]?.ownerName).toBe("Mara Quinn");
     expect(tree.roots[0]?.children[0]?.keyResults[0]?.metric).toBe("Subscribers");
