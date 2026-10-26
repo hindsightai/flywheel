@@ -56,13 +56,15 @@ describe("GoalTree", () => {
  * nobody had typed them in. Nothing on the row told the Boss which zeros were work and which were silence.
  */
 it("marks a number nobody has ever read, and leaves a measured one alone", () => {
-  // The same tree, with the first number never read and the second read this morning.
+  // The same tree, with the first number never read and the second read this morning. Both are owned, because
+  // "nobody has read this" only means anything once somebody's job it is.
+  const owner = { kind: "agent" as const, id: ids.writer };
   const marked = roots().map((root) => ({
     ...root,
     children: root.children.map((child) => ({
       ...child,
-      keyResults: child.keyResults.map((kr, i) => ({ ...kr, lastMeasuredAt: i === 0 ? null : "2026-10-26T12:00:00.000Z" })),
-      children: child.children.map((leaf) => ({ ...leaf, keyResults: leaf.keyResults.map((kr) => ({ ...kr, lastMeasuredAt: null })) })),
+      keyResults: child.keyResults.map((kr, i) => ({ ...kr, owner, lastMeasuredAt: i === 0 ? null : "2026-10-26T12:00:00.000Z" })),
+      children: child.children.map((leaf) => ({ ...leaf, keyResults: leaf.keyResults.map((kr) => ({ ...kr, owner, lastMeasuredAt: null })) })),
     })),
   }));
   render(<GoalTree roots={marked} slug="acme" />);
@@ -96,4 +98,44 @@ it("marks a number nobody owns, separately from one nobody has counted", () => {
   // Both rows have been counted, so neither carries the measurement mark: the two say different things.
   expect(within(rows[0]!).queryByTestId("tree-never-measured")).toBeNull();
   expect(within(rows[1]!).queryByTestId("tree-no-owner")).toBeNull();
+});
+
+/**
+ * Eighteen warnings on a two-minute-old board: nine "Not measured" and nine "No owner", on a tree where both
+ * were the expected state. Nobody owns a number until the Boss approves a team, and nothing is measured until
+ * somebody owns it. A warning that is true of every row says nothing about any row.
+ */
+describe("a board that is still waiting for its team", () => {
+  const unowned = () =>
+    roots().map((root) => ({
+      ...root,
+      children: root.children.map((child) => ({
+        ...child,
+        keyResults: child.keyResults.map((kr) => ({ ...kr, owner: null, lastMeasuredAt: null })),
+        children: child.children.map((leaf) => ({ ...leaf, keyResults: leaf.keyResults.map((kr) => ({ ...kr, owner: null, lastMeasuredAt: null })) })),
+      })),
+    }));
+
+  it("says it once at the top and marks no row, while nobody owns anything", () => {
+    render(<GoalTree roots={unowned()} slug="acme" />);
+    expect(screen.getByTestId("tree-waiting-for-team")).toHaveTextContent("Nobody owns these numbers yet. Approve a team and each owner starts on theirs.");
+    expect(screen.queryAllByTestId("tree-no-owner")).toHaveLength(0);
+    expect(screen.queryAllByTestId("tree-never-measured")).toHaveLength(0);
+  });
+
+  it("marks the rows again as soon as one number has an owner, and drops the sentence", () => {
+    const [first, ...rest] = unowned();
+    const hired = [
+      {
+        ...first!,
+        children: first!.children.map((child, index) => (index > 0 ? child : { ...child, keyResults: child.keyResults.map((kr, i) => (i > 0 ? kr : { ...kr, owner: { kind: "agent" as const, id: ids.writer } })) })),
+      },
+      ...rest,
+    ];
+    render(<GoalTree roots={hired} slug="acme" />);
+    expect(screen.queryByTestId("tree-waiting-for-team")).toBeNull();
+    // The one owned row is marked as unread; every row still without an owner is marked as such.
+    expect(screen.getAllByTestId("tree-never-measured")).toHaveLength(1);
+    expect(screen.getAllByTestId("tree-no-owner").length).toBeGreaterThan(0);
+  });
 });

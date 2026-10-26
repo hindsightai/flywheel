@@ -1192,7 +1192,8 @@
       "staleMeans": "The fact this target rested on has been replaced, so the target may no longer follow.",
       "projectsLabel": "Work on it",
       "noProjects": "No project is pointed at this number yet.",
-      "none": "No key results on this objective."
+      "none": "No key results on this objective.",
+      "waitingForTeam": "Nobody owns these numbers yet. Approve a team and each owner starts on theirs."
     },
     "objective": {
       "eyebrow": "Objective",

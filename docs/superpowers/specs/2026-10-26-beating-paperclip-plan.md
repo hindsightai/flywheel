@@ -160,11 +160,14 @@ never trip its cap.
 
 ### 3.3 Eighteen warnings on a two-minute-old board
 
-Nine "Not measured" and nine "No owner" chips on a tree that is two minutes old. At that age "never measured"
-is the expected state, not a warning.
+**Done.** Nine "Not measured" and nine "No owner" chips on a tree two minutes old, where both were the expected
+state.
 
-- Suppress the marks until a number is old enough for silence to mean something.
-- Say it once in the header rather than nine times in the rows.
+No clock is involved, because age was never the question. The question is whether a team exists, and the owners
+answer it. `nobodyOwnsAnything` in `apps/web/src/lib/goal-tree-marks.ts`: while every number is unowned, the
+tree says so once at the top and marks no row. "Not measured" is shown only on a row that has an owner, where it
+means that the person whose job this is has not taken a reading; on an unowned row it only repeated "No owner",
+and the Boss read it as "somebody should go and count this" when nobody was ever going to.
 
 ### 3.4 Dates and identifiers a person would choose (97, 99, 105, 114)
 
