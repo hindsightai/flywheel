@@ -248,6 +248,21 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // The task service refuses `in_review` on the Chief's conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
       await mergeMarks(db, p.runId, { reviewRequested: true });
+      /*
+       * Work goes to whoever the agent reports to, not to the Boss.
+       *
+       * Nothing routed a review anywhere: a task went to `in_review` and sat there, and the Boss's inbox took
+       * every one of them whoever they belonged to. On a company ten minutes old the Boss had seven finished
+       * deliverables "Awaiting review" and four agents idle behind them. On a company the Chief of Staff builds, every
+       * hire she proposes reports to her, so this is her: she reviews her team's work and the Boss sees what she
+       * accepted.
+       *
+       * An agent that reports to nobody keeps the old behaviour: its work waits for a person.
+       */
+      const author = await findAgent(db, p.companyId, p.agentId);
+      if (author?.reportsToAgentId) {
+        await deps.wakes.enqueue(null, { companyId: p.companyId, agentId: author.reportsToAgentId, taskId, reason: "commented", detail: `review-requested:${p.runId}`, requestedBy: null });
+      }
       return task;
     },
     /** Paperclip's block_task: status blocked, the reason as a comment and as the task's sentence, the checkout released. */

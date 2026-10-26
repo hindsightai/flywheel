@@ -1,6 +1,6 @@
 import { agentApiKeys } from "@hindsight-os/db";
 import { generateAgentKey } from "../auth/agent-keys";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -79,3 +79,34 @@ describe("the agent's own view", () => {
     expect((await bound.json()).runId).toBe(run.id);
   });
 });
+/**
+ * Finished work goes to whoever runs the agent that did it.
+ *
+ * Nothing routed a review anywhere. A task went to in_review and sat there, and the Boss's inbox took every one of
+ * them. Ten minutes into a live company he had seven finished deliverables "Awaiting review" and four agents idle
+ * behind them.
+ */
+describe("requesting review", () => {
+  it("wakes the author's manager on the task", async () => {
+    const c = (await createCompany(ctx, { name: "Review Routing", slug: "review-routing" })) as { id: string };
+    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string };
+    const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string; apiKey: { token: string } };
+    const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Thirty cited profiles", assignee: { kind: "agent", id: worker.id } })).json();
+    const run = await startRun(ctx, c.id, worker.id, task.id);
+
+    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, boundAgent(worker.apiKey.token, run.id));
+    expect(asked.status).toBe(200);
+    expect((await asked.json()).status).toBe("in_review");
+    expect(await wakesFor(ctx, c.id, chief.id)).not.toHaveLength(0);
+  });
+
+  it("leaves it for a person when the author reports to nobody", async () => {
+    const c = (await createCompany(ctx, { name: "No Manager", slug: "no-manager" })) as { id: string };
+    const lone = (await hireAgent(ctx, c.id, { role: "researcher", name: "Lone Researcher" })) as { id: string; apiKey: { token: string } };
+    const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Find out", assignee: { kind: "agent", id: lone.id } })).json();
+    const run = await startRun(ctx, c.id, lone.id, task.id);
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Done." }, boundAgent(lone.apiKey.token, run.id));
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${task.id}`)).json()).status).toBe("in_review");
+  });
+});
+

@@ -37,7 +37,7 @@ in a live run, not reasoned about.
    recorded. "stopped 8m" is runtime vocabulary, not a reason.
 9. **No chain is visible anywhere.** HCECG-2 → HCECG-4/5/6 → HCECG-7 is a real
    dependency ladder. No screen draws it. The Boss cannot see the critical path.
-10. **`in_review` is a dead end.** Work lands there and nothing reviews it. On NFT
+10. **`in_review` is a dead end.** FIXED. Work lands there and nothing reviews it. On NFT
     Creative four agents each said "human approval is next" on four finished
     deliverables, and nobody was ever asked. Paperclip keeps the work moving when no
     *user* is assigned (`policy.ts` `reviewParticipantApplies`, `!issue.assigneeUserId`);
@@ -177,3 +177,20 @@ F11. **An Inbox row carries two pills and no sentence.** "Needs you" next to "Ne
     for your approval before it can start" for seven minutes. The approval woke whoever
     asked for the hire and left the hire itself blocked. It now clears the hire's blockers
     and wakes its open tasks, so admission decides again at once.
+F12. **Task titles are a template wrapped around a metric name.** "Plan how you will
+     move KDP print-file gates passed", "Plan how you will move Correct novice field
+     identifications". Four of the five tasks on the board open with the same six words.
+     A board of them is unreadable at a glance, which is the only way a board is read.
+     Seen on two separate companies, so it is the pattern and not one agent.
+F13. **Agents are "people" and wear drawn human faces.** "4 people on the board" under
+     four cards titled Dendrology Lead, Field Testing, Book Design and Print Production,
+     each with a portrait. The names were fixed; the faces and the word were not.
+32. **Finished work went to the Boss instead of to the Chief of Staff.** FIXED, and this
+    is defect 10. Nothing routed a review anywhere: a task went to `in_review` and sat,
+    and the Boss's inbox took every one whoever it belonged to. Ten minutes into Fernwood
+    the Boss had seven finished deliverables "Awaiting review" and four agents idle behind
+    them. Requesting review now wakes whoever the agent reports to (`reportsToAgentId`),
+    which on every company the Chief builds is the Chief of Staff. Her charter and every
+    other charter say what to do with it: send it back with what to change, or accept it
+    and say what it delivered, never leave it sitting. An agent that reports to nobody
+    still leaves its work for a person, which is right.
