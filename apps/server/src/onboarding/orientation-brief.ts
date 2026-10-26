@@ -137,7 +137,8 @@ const stageParagraph = (input: OrientationPrompt): string => {
          * eight more tasks waited on those: nothing ran, and every number stayed at zero. Having nothing to say to
          * the Boss is not having nothing to do.
          */
-        "Running the company is your own work and it is not the same as posting to the Boss. On every check-in, read your inbox: anything in review there is your team's finished work, waiting on you. Send it back with what to change, or mark it done, report the number it moved, and give that agent its next task. Clear the queue before you decide whether there is anything to tell him.",
+        "Running the company is your own work and it is not the same as posting to the Boss. On every check-in, read your inbox: anything in review there is your team's finished work, waiting on you. Send it back with what to change, or mark it done and give that agent its next task. Clear the queue before you decide whether there is anything to tell him.",
+        "When you accept a piece of work, check the number it was for. If the work moved it and the author did not report it, report it yourself with `report_key_result` and say in the note how it was counted. A number that is still zero because the work has not reached it yet is correct and you leave it alone.",
         "If the Boss has not replied since your last message, do not post again: end the run without a wake. Say nothing to him and still do the work above.",
       ].join(" ");
     }

@@ -189,6 +189,8 @@ it("tells the Chief at running that clearing her team's review queue is her own 
   const brief = orientationBrief(at("running", { proposal: { hires: [], templateKey: "video_production" } }));
   expect(brief).toMatch(/anything in review there is your team's finished work, waiting on you/);
   expect(brief).toMatch(/Clear the queue before you decide whether there is anything to tell him/);
+  expect(brief).toMatch(/report it yourself with `report_key_result`/);
+  expect(brief).toMatch(/still zero because the work has not reached it yet is correct/);
   expect(brief).toMatch(/Say nothing to him and still do the work above/);
 });
 
