@@ -15,6 +15,7 @@ import type {
   TaskListQuery,
   TaskPatch,
   TaskRelation,
+  ActorKind,
   TaskRelationCreate,
   TaskRelationKind,
   TaskStatus,
@@ -300,11 +301,25 @@ export function createTaskService(deps: TaskServiceDeps) {
         const children = await repo.listChildren(tx, companyId, row.id);
         const relationRows = await relations.listRelationsForTask(tx, companyId, row.id);
         const checkout = await findCheckout(tx, row.id);
+        // Only a task that is actually waiting has a chain worth drawing; everything else would walk for nothing.
+        // The reason is the gate, not the status: a stall is recorded before the status moves, and a task can
+        // carry a dependency while its status still reads todo.
+        const waitingOnSomething = row.status === "blocked" || row.blockedReasonCode !== null;
+        const chain = waitingOnSomething ? await relations.listBlockingChain(tx, companyId, row.id) : [];
         return {
           ...repo.toTask(row),
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map(repo.toTaskSummary),
           relations: relationRows.map(relations.toTaskRelation),
+          blockingChain: chain.map((step) => ({
+            id: step.id,
+            identifier: step.identifier,
+            title: step.title,
+            status: step.status as TaskStatus,
+            depth: step.depth,
+            assignee: toActor(step.assigneeKind as ActorKind | null, step.assigneeId),
+            blocked: step.blocked,
+          })),
           checkout: checkout ? toTaskCheckout(checkout) : null,
         };
       },

@@ -128,13 +128,45 @@ describe("TaskPage", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
+  /**
+   * The whole chain, not only the first hop.
+   *
+   * A blocked task said "Blocked by SMFLOR-5" and stopped there. SMFLOR-5 was itself blocked, and so was the one
+   * behind it, so finding the task anybody was actually working on meant opening three pages.
+   */
+  it("draws the chain it is waiting on, deepest last, and marks the one being worked on", async () => {
+    const withChain = taskDetail({
+      blockingChain: [
+        { id: ids.task2, identifier: "ACME-2", title: "Test the pilot map", status: "blocked", depth: 1, assignee: null, blocked: true },
+        { id: ids.task3, identifier: "ACME-3", title: "Build the map template", status: "in_progress", depth: 2, assignee: null, blocked: false },
+      ],
+    });
+    mockFetch([...shared(), ...liveTask(withChain)]);
+    open();
+    const chain = await screen.findByTestId("blocking-chain");
+    const steps = within(chain).getAllByRole("listitem");
+    expect(steps[0]).toHaveTextContent("ACME-2");
+    expect(steps[0]).toHaveTextContent("also stopped");
+    // The last one is the only task anybody can do anything about.
+    expect(steps[1]).toHaveTextContent("ACME-3");
+    expect(steps[1]).toHaveTextContent("being worked on");
+    expect(within(chain).getByRole("link", { name: "ACME-3" })).toHaveAttribute("href", "/c/acme/tasks/ACME-3");
+  });
+
+  it("draws no chain when nothing is in the way", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail())]);
+    open();
+    await screen.findByText("No relations");
+    expect(screen.queryByTestId("blocking-chain")).toBeNull();
+  });
+
   it("lists relations with the other task's identifier, adds one by identifier, and removes one", async () => {
     const user = userEvent.setup();
     const withRelation = taskDetail({ relations: [{ id: ids.relation, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task2, kind: "blocks", createdAt: at }] });
     const calls = mockFetch([
       ...shared(),
       ...liveTask(withRelation),
-      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], checkout: null } },
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null } },
       { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
       { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
       { method: "DELETE", path: `${base}/relations/${ids.relation}` },

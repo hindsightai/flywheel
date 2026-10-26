@@ -587,6 +587,7 @@ describe("OpenAPI document", () => {
       "AutomationExecution",
       "AutomationExecutionList",
       "BlockedReason",
+      "BlockingStep",
       "BoardApiKey",
       "BoardApiKeyList",
       "BrowserControl",

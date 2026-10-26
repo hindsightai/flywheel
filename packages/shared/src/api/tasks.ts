@@ -170,8 +170,33 @@ export const TaskCheckout = z
 export type TaskCheckout = z.infer<typeof TaskCheckout>;
 
 /** Spec §6 task `get`: the task with its relations, parent, children summary, and (P2) its checkout. */
+/**
+ * One open task standing between this task and the work starting, with how far down the chain it sits.
+ *
+ * `depth` 1 is a task this one is blocked by directly; 2 is what that one is waiting on, and so on. The last
+ * entry is the one actually being worked on, and it is the only one anybody can do anything about.
+ */
+export const BlockingStep = z
+  .object({ id: Id, identifier: z.string(), title: z.string(), status: TaskStatus, depth: z.number().int().min(1), assignee: Actor.nullable(), blocked: z.boolean() })
+  .meta({ id: "BlockingStep" });
+export type BlockingStep = z.infer<typeof BlockingStep>;
+
 export const TaskDetail = z
-  .object({ ...taskShape, parent: TaskSummary.nullable(), children: z.array(TaskSummary), relations: z.array(TaskRelation), checkout: z.lazy(() => TaskCheckout).nullable() })
+  .object({
+    ...taskShape,
+    parent: TaskSummary.nullable(),
+    children: z.array(TaskSummary),
+    relations: z.array(TaskRelation),
+    /**
+     * The whole chain this task waits on, nearest first, not only the first hop.
+     *
+     * A blocked task said "Blocked by SMFLOR-5" and stopped there. SMFLOR-5 was itself blocked, and so was the
+     * one behind it, so the Boss had to open three pages to find the one task anybody was actually working on.
+     * Empty when nothing open is in the way.
+     */
+    blockingChain: z.array(BlockingStep),
+    checkout: z.lazy(() => TaskCheckout).nullable(),
+  })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;
 

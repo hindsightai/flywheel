@@ -28,8 +28,36 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
     return tr(relation.kind);
   };
 
+  /*
+   * The whole chain, not only the first hop.
+   *
+   * A blocked task said "Blocked by SMFLOR-5" and stopped there. SMFLOR-5 was itself blocked, and so was the one
+   * behind it, so finding the task anybody was actually working on meant opening three pages. The last step is
+   * the only one anybody can do anything about, so it is the one worth reading.
+   */
+  const chain =
+    task.blockingChain.length === 0 ? null : (
+      <div className="flex flex-col gap-1.5" data-testid="blocking-chain">
+        <span className="text-[12px] text-muted-foreground" title={t("waitingOnChainHint")}>
+          {t("waitingOnChain")}
+        </span>
+        <ol className="flex flex-col gap-1">
+          {task.blockingChain.map((step) => (
+            <li key={step.id} className="flex items-center gap-2 text-[13px]" style={{ paddingLeft: `${(step.depth - 1) * 10}px` }}>
+              <Link href={`/c/${slug}/tasks/${step.identifier}`} className="shrink-0 font-mono text-[12px] text-primary hover:underline">
+                {step.identifier}
+              </Link>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">{step.title}</span>
+              <Badge variant={step.blocked ? "outline" : "success"}>{step.blocked ? t("chainStopped") : t("chainWorking")}</Badge>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+
   const body = (
       <div className="flex flex-col gap-3">
+        {chain}
         {task.relations.length === 0 ? (
           <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span>
         ) : (

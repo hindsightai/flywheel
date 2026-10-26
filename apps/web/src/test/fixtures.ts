@@ -307,7 +307,7 @@ export function taskSummary(t: Task = task()): TaskSummary {
 }
 
 export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
-  return { ...task(), parent: null, children: [], relations: [], checkout: null, ...overrides };
+  return { ...task(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, ...overrides };
 }
 
 export function project(overrides: Partial<Project> = {}): Project {

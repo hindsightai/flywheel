@@ -599,3 +599,14 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     switch, because a shell that can reach the network is a way out for anything the agent has read.
     `abilities` gained `fetchesFiles`, so the Chief can see who can actually fetch before she assigns,
     and a run with a shell but no network is told to name the URL and ask rather than find a way round.
+
+63. **A blocked task showed one hop of the chain and stopped (9).** FIXED.
+    The task page said "Blocked by SMFLOR-5", full stop. SMFLOR-5 was itself blocked, and so was the one
+    behind it, so finding the task anybody was actually working on meant opening three pages. I worked
+    it out with recursive SQL four times in one morning, which the Boss cannot do.
+    A blocked task now carries its whole chain, nearest first, walking both edges a dependency really
+    travels: the `blocks` relation somebody drew, and the identifiers an agent writes into its stall when
+    it stops its own work. Every step says whether it is stopped too, so the last one, the only task
+    anybody can act on, is the one that reads "being worked on".
+    On the live board CDSP-5 now reads "Waiting on SMFLOR-7, being worked on", which is the whole answer
+    in one line.

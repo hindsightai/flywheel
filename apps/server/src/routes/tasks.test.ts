@@ -318,6 +318,51 @@ describe("the task list", () => {
  * runs admission on it again and the sentence never changes. On a live company a task read "Waiting on STRK-3"
  * for thirty-eight minutes while STRK-3 had been done for half an hour and it was really waiting on SWTT-5.
  */
+/**
+ * The whole chain a task is waiting on, not only the first hop.
+ *
+ * A blocked task said "Blocked by SMFLOR-5" and stopped there. SMFLOR-5 was itself blocked, and so was the one
+ * behind it, so finding the task anybody was actually working on meant opening three pages. On a live company I
+ * worked it out with recursive SQL four times in one morning, which the Boss cannot do.
+ */
+describe("the chain a blocked task is waiting on", () => {
+  it("walks both edges a dependency travels, deepest last, and marks which steps are themselves stopped", async () => {
+    const c = (await createCompany(ctx, { name: "Ladder Deep", slug: "ladder-deep" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Cartographer" })) as { id: string };
+    const working = await createTask(ctx, c.id, { title: "The one being worked on", assignee: { kind: "agent", id: agent.id } });
+    const middle = await createTask(ctx, c.id, { title: "The middle rung", assignee: { kind: "agent", id: agent.id } });
+    const waiting = await createTask(ctx, c.id, { title: "The one that waits", assignee: { kind: "agent", id: agent.id } });
+    const finished = await createTask(ctx, c.id, { title: "Already done" });
+
+    // The near edge is a relation somebody drew; the far one is the identifier an agent wrote when it stopped.
+    await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${middle.id}/relations`, { relatedTaskId: waiting.id, kind: "blocks" });
+    await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${finished.id}/relations`, { relatedTaskId: waiting.id, kind: "blocks" });
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${finished.id}`, { status: "done" });
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: middle.id, cause: "dependency", params: { agent: "Cartographer", blocker: working.identifier } });
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: waiting.id, cause: "dependency", params: { agent: "Cartographer", blocker: middle.identifier } });
+
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${waiting.id}`)).json();
+    expect(detail.blockingChain.map((s: { identifier: string; depth: number; blocked: boolean }) => [s.identifier, s.depth, s.blocked])).toEqual([
+      [middle.identifier, 1, true],
+      // The last one is not blocked itself, so it is the only task anybody can do anything about.
+      [working.identifier, 2, false],
+    ]);
+    // A blocker that already closed is not in anybody's way.
+    expect(detail.blockingChain.map((s: { identifier: string }) => s.identifier)).not.toContain(finished.identifier);
+  });
+
+  it("is empty for a task that is not blocked, and for one blocked by nothing open", async () => {
+    const c = (await createCompany(ctx, { name: "No Ladder", slug: "no-ladder" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Reader" })) as { id: string };
+    const open = await createTask(ctx, c.id, { title: "Nothing in the way", assignee: { kind: "agent", id: agent.id } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${open.id}`)).json()).blockingChain).toEqual([]);
+
+    // Stopped on a person, not on work: there is no chain to draw, and the sentence already says who.
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: open.id, cause: "question_pending", params: { agent: "Reader" } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${open.id}`)).json()).blockingChain).toEqual([]);
+  });
+});
+
 describe("a task blocked by more than one task", () => {
   it("names the blockers that are still open when one of them closes", async () => {
     const c = (await createCompany(ctx, { name: "Two Blockers", slug: "two-blockers" })) as { id: string };

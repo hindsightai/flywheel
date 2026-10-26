@@ -1,4 +1,4 @@
-import { and, asc, eq, notInArray, or } from "drizzle-orm";
+import { and, asc, eq, notInArray, or, sql } from "drizzle-orm";
 import { taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRelation } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
@@ -53,4 +53,76 @@ export async function listOpenBlockersForTask(db: Executor, companyId: string, t
     .innerJoin(tasks, eq(tasks.id, taskRelations.taskId))
     .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), eq(taskRelations.relatedTaskId, taskId), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(tasks.id));
+}
+
+export interface BlockingStepRow {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  depth: number;
+  assigneeKind: string | null;
+  assigneeId: string | null;
+  blocked: boolean;
+}
+
+/**
+ * Every open task between this one and the work starting, nearest first.
+ *
+ * The task page showed the first hop only: "Blocked by SMFLOR-5", full stop. SMFLOR-5 was itself blocked, and so
+ * was the one behind it, so finding the task anybody was actually working on meant opening three pages. I did it
+ * with SQL four times in one morning, which the Boss cannot.
+ *
+ * It walks the same two edges a dependency really travels: the `blocks` relation an agent draws, and the
+ * identifiers it writes into `blocked_reason_params.blocker` when it stops its own work. The identifier match is
+ * anchored both sides so VPRG-6 does not match VPRG-26. Six steps is the cap, which is far past any real ladder.
+ */
+export async function listBlockingChain(db: Executor, companyId: string, taskId: string): Promise<BlockingStepRow[]> {
+  const rows = await db.execute(sql`
+    with recursive chain as (
+      select t.id, t.identifier, t.title, t.status, 1 as depth,
+             t.assignee_kind, t.assignee_id, t.blocked_reason_code, t.blocked_reason_params
+      from ${tasks} t
+      where t.company_id = ${companyId}
+        and t.status not in ('done', 'cancelled')
+        and exists (
+          select 1 from ${taskRelations} r
+          where r.kind = 'blocks' and r.task_id = t.id and r.related_task_id = ${taskId}
+        )
+      union
+      select t.id, t.identifier, t.title, t.status, c.depth + 1,
+             t.assignee_kind, t.assignee_id, t.blocked_reason_code, t.blocked_reason_params
+      from chain c
+      join ${tasks} t
+        on t.company_id = ${companyId}
+       and t.status not in ('done', 'cancelled')
+       and c.depth < 6
+       and t.id <> ${taskId}
+       and (
+         exists (
+           select 1 from ${taskRelations} r
+           where r.kind = 'blocks' and r.task_id = t.id and r.related_task_id = c.id
+         )
+         or (
+           c.blocked_reason_code = 'dependency'
+           and (c.blocked_reason_params ->> 'blocker') ~ ('(^|[^A-Za-z0-9-])' || t.identifier || '([^0-9]|$)')
+         )
+       )
+    )
+    select id, identifier, title, status, min(depth)::int as depth, assignee_kind, assignee_id,
+           (blocked_reason_code is not null) as blocked
+    from chain
+    group by id, identifier, title, status, assignee_kind, assignee_id, blocked_reason_code
+    order by min(depth), identifier
+  `);
+  return (rows as unknown as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    identifier: String(row.identifier),
+    title: String(row.title),
+    status: String(row.status),
+    depth: Number(row.depth),
+    assigneeKind: row.assignee_kind === null ? null : String(row.assignee_kind),
+    assigneeId: row.assignee_id === null ? null : String(row.assignee_id),
+    blocked: row.blocked === true,
+  }));
 }
