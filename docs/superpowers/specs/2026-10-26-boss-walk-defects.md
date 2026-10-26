@@ -1022,3 +1022,52 @@ watching for two hours and reporting on as if it were healthy.
     it, Shift+Enter is a new line, as in every chat box", and the task composer says it "sends on Command or
     Control and Enter". Reversing either is the Boss's call, not mine, and the thing that cost me the paragraphs
     was that neither said which. That part is closed.
+
+## The second walk, 2026-10-26 afternoon, on Tidewater Foraging
+
+Every page in the nav, in order, on a live company eight hours old with eight agents working. The Boss asked
+for this and I had been finding things one at a time instead.
+
+97. **Routines keep a calendar the company does not live by.** OPEN. The one routine, "Refresh the findings",
+    reads "Never run" and "Next, 6 days". The company is eight hours old and finishes most tasks in minutes,
+    so its only routine will first run long after the work is over. Same root as 65 and 71.
+    The row also never says what the routine does.
+
+98. **Every skill card shows "0 stars", and the board can sort by them.** OPEN. Three skills, each "0 stars",
+    and the sort offers "Most starred" over a column that is zero on every row and always will be inside one
+    company. A zero nobody has read is not a number, which is the same rule 78 is built on.
+    Each card says "Given to 1 agent" and never which agent.
+
+99. **Every project is due Nov 23, 2026.** OPEN, and this is the Boss's own report from the first walk, now
+    on its third company. Four of the five projects carry the identical target, one month out, for work that
+    finishes in minutes.
+    Two more faults on the same table. Four of the five projects are named exactly like the key result they
+    serve, so "Beginner species profiles" is both a project and a number and the row does not say which. And
+    the fifth project is named with the whole objective sentence, keyed `IWPFGE`.
+
+100. **"Active" means two things one page apart.** OPEN. The agents page lists eight agents, all marked
+     "Active", above a sidebar reading "3 running". Here "Active" means enabled, not working. The tab filter
+     above the list is also called "Active". The time column beside each agent has no header and no unit.
+
+101. **The budget the Boss sets cannot bind a company of Codex agents.** OPEN, and the largest finding of this
+     walk.
+     The dashboard reads "Month spend $70.16 of $2,500.00 budget". Every cent of it came from 26 Claude runs.
+     153 completed Codex runs are priced at zero, because `codex-local/index.ts` sets `costCents: null` and the
+     rate card has no OpenAI rows. So the guard is reading 15 percent of the work and the Boss is reading a
+     number that is not his spend.
+     The gap is known and marked: `rate-card.ts` says "openai and google rows arrive with their adapters (P4);
+     until then their models are unpriced". What is not written down anywhere is the consequence, which is that
+     a budget cap cannot stop a Codex company and the dashboard will say so in dollars while it happens.
+     A rate card alone will not close it. `codex-local/parse.ts` hardcodes `model: null` on every usage record,
+     and `priceUsage` returns unpriced the moment the model is missing. The tokens are captured correctly; the
+     model name is thrown away.
+
+102. **Not a defect, and worth keeping.** 55 of this company's 238 runs failed, and all 55 are `orphaned`. I
+     caused every one: the dev server runs under `tsx watch`, and each time I edited a file under `apps/server`
+     the server restarted and killed whatever was in flight.
+     The orphan-retry work absorbed all 55. Not one task ended at `retry_exhausted`, and the Boss was never
+     told an agent had failed. That is the fix from this morning holding under 55 real restarts rather than a
+     test double.
+     The lesson for me is the other half: do not edit server code while a live company is working.
+     Separately, "Failed today 55" appears only on the Audit page. The dashboard draws the failures as an
+     unlabelled red band and never gives the Boss the count.
