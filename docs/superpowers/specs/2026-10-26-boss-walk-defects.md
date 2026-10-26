@@ -723,3 +723,26 @@ watching for two hours and reporting on as if it were healthy.
 
 79. **A project's lead is not a link.** OPEN. The projects table names the agent in its own column
     and the name is plain text, so the one page that maps work to people cannot get to a person.
+
+80. **The task board is six empty columns and one long list.** OPEN. Triage, Backlog, Todo, In
+    progress, Blocked and Cancelled all read 0, as narrow strips of rotated text down the left. In
+    review holds 1 and Done holds 37. The board is built for work spread across many states, and
+    this company, like every company here, is almost entirely finished work. The Boss scrolls past
+    thirty-seven done cards to find the one that is live.
+
+81. **Every agent row says Active, Waiting and stopped at the same time.** OPEN. Eight of eight read
+    "Waiting", a green "Active" pill, and "stopped 2h" or "stopped 0m". Three words for one state,
+    two of which say the opposite of the third.
+
+82. **The role and the title are printed twice on the same row.** OPEN. "Chief of Staff · Chief of
+    Staff", "Route Guide Lead · Route Guide Lead", "Researcher · Researcher". Six of eight rows
+    repeat themselves.
+
+83. **The people page does not say what anybody is working on.** OPEN. Name, role, harness, idle
+    time, status. No task. The one page that lists the team cannot answer "who is on what", which is
+    the question it exists to answer.
+
+84. **The agents page does not say which agents can run a command.** OPEN. It prints the harness
+    name, "Codex" or "Claude Code", which is the fact that caused 61 and 62: those two names are the
+    difference between an agent that can build and check a file and one that cannot. The API now
+    carries `abilities`; this page still prints the name and leaves the Boss to know what it means.
