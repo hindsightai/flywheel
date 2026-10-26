@@ -68,6 +68,9 @@ Rules for those tools:
 - The server refuses a key result that has no basis.
 - A credential value never goes through the conversation. That is `request_credential` and the Boss's vault.
 - A number has no owner until the Boss approves a team.
+- A teammate stopped by its own spending limit is yours to fix, not the Boss's. Use `raise_agent_budget` to give
+  it what it needs out of what the company budget still has room for, and say why. Ask the Boss only when the
+  company itself is out of money.
 - The board is yours to keep true. When you accept a hire's work, check whether it moved the number that hire owns
   and report it with `report_key_result` if they have not. A board of zeroes under a team producing documents is
   the Boss having no way to know whether any of it worked.

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentReasonBody, CompanySupervisionView, LearningEventList, PlanTree, RaiseBudgetBody, ReassignBody, RecordFinding, RunTranscript, SupervisionAct, SupervisionLog, SupervisorFinding, SupervisorFindingList, SupervisorLimits, TaskHistory, TaskMonitor, WakeAgentBody } from "@hindsight-os/shared";
+import { AgentReasonBody, CompanySupervisionView, LearningEventList, PlanTree, RaiseAgentBudgetBody, RaiseBudgetBody, ReassignBody, RecordFinding, RunTranscript, SupervisionAct, SupervisionLog, SupervisorFinding, SupervisorFindingList, SupervisorLimits, TaskHistory, TaskMonitor, WakeAgentBody } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import { CompanyIdParam } from "./params";
 import type { AppEnv } from "../env";
@@ -39,6 +39,7 @@ const r = {
   forceRelease: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/tasks/{id}/force-release", tags, summary: "Release a task an agent abandoned", request: { params: IdParam }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
   reassign: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/tasks/{id}/reassign", tags, summary: "Hand a task to the agent whose charter fits", request: { params: IdParam, ...body(ReassignBody) }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
   raiseBudget: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/budget-incidents/{id}/raise", tags, summary: "Raise the budget behind an open incident, within the operator's percent", request: { params: IdParam, ...body(RaiseBudgetBody) }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
+  raiseAgentBudget: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/agents/{id}/budget", tags, summary: "Set what one agent may spend, within what the company budget has room for", request: { params: IdParam, ...body(RaiseAgentBudgetBody) }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
   finding: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/findings", tags, summary: "One sentence about one thing: what is wrong and what was done", request: { ...body(RecordFinding) }, responses: { 201: json("Finding", SupervisorFinding), ...actRefused } }),
   // The operator's side.
   limits: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/supervisor-limits", tags, summary: "What the supervisor may do on its own", request: { params: CompanyIdParam }, responses: { 200: json("Limits", SupervisorLimits), 404: errorResponse("Not found") } }),
@@ -98,6 +99,10 @@ export function supervisionRoutes(deps: SupervisionRouteDeps) {
     return c.json({ action: await deps.supervision.reassign(p, c.req.valid("param").id, agentId, reason) }, 200);
   });
   app.openapi(r.raiseBudget, async (c) => c.json({ action: await deps.supervision.raiseBudget(await actor(c), c.req.valid("param").id, c.req.valid("json").percent) }, 200));
+  app.openapi(r.raiseAgentBudget, async (c) => {
+    const { amountCents, reason } = c.req.valid("json");
+    return c.json({ action: await deps.supervision.raiseAgentBudget(await actor(c), c.req.valid("param").id, amountCents, reason) }, 200);
+  });
   app.openapi(r.finding, async (c) => c.json(await deps.supervision.recordFinding(await actor(c), c.req.valid("json")), 201));
   app.openapi(r.limits, async (c) => c.json(await deps.supervision.limits(c.req.valid("param").companyId), 200));
   app.openapi(r.saveLimits, async (c) => c.json(await deps.supervision.saveLimits(c.req.valid("param").companyId, c.req.valid("json")), 200));

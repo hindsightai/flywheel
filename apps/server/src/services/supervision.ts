@@ -39,7 +39,7 @@ export interface SupervisionServiceDeps {
   agents?: Pick<AgentService, "pause" | "resume" | "clearError"> | undefined;
   runs?: Pick<RunService, "requestCancel" | "retryNow"> | undefined;
   agentApi?: Pick<AgentApiService, "forceRelease" | "reassign"> | undefined;
-  budgets?: Pick<BudgetService, "resolveIncident"> | undefined;
+  budgets?: Pick<BudgetService, "resolveIncident" | "raiseAgentWithinCompany"> | undefined;
   wakes?: Pick<WakeService, "enqueue"> | undefined;
   blockers?: Pick<BlockerService, "block" | "clear"> | undefined;
   memory?: Pick<MemoryService, "retainFinding"> | undefined;
@@ -416,6 +416,23 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
     },
 
     /** Raise the policy behind the open incident covering an agent, by at most the operator's percent, once per window. */
+    /**
+     * One agent's limit, set to what the company budget still has room for.
+     *
+     * `raiseBudget` could never do this: it is a percentage, bounded by a supervisor limit that defaults to zero,
+     * allowed once per budget window, and only against an incident that is already open. So on every company as
+     * shipped, an agent-level budget that stopped the work could be lifted by nobody but the Boss, however many
+     * thousands the company had left.
+     *
+     * The bound is the company's own money, which is the number the Boss set and the only one he should have to
+     * think about. It needs no supervisor percent and no incident: the budget service refuses anything the
+     * company has no room for.
+     */
+    async raiseAgentBudget(p: AgentPrincipal, agentId: string, amountCents: number, reason: string): Promise<SupervisorAction> {
+      const policy = await needs(deps.budgets, "budgets").raiseAgentWithinCompany(p.companyId, agentId, amountCents);
+      return record(p, { agentId, action: "raised_budget", params: { amountCents: policy.amountCents, scopeId: agentId, reason } });
+    },
+
     async raiseBudget(p: AgentPrincipal, incidentId: string, percent: number): Promise<SupervisorAction> {
       const limits = await this.limits(p.companyId);
       if (limits.maxBudgetRaisePercent === 0) throw limit("raise a budget");

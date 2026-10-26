@@ -202,6 +202,9 @@ export const WakeAgentBody = z.object({ agentId: Id, taskId: Id.optional(), inst
 export type WakeAgentBody = z.infer<typeof WakeAgentBody>;
 export const AgentReasonBody = z.object({ reason: z.string().trim().min(1).max(500) }).meta({ id: "AgentReasonBody" });
 export const RaiseBudgetBody = z.object({ percent: z.number().int().min(1).max(50) }).meta({ id: "RaiseBudgetBody" });
+/** What one agent may spend this window, bounded by what the company budget still has room for. */
+export const RaiseAgentBudgetBody = z.object({ amountCents: z.number().int().min(0), reason: z.string().trim().min(1).max(500) }).meta({ id: "RaiseAgentBudgetBody" });
+export type RaiseAgentBudgetBody = z.infer<typeof RaiseAgentBudgetBody>;
 export const ReassignBody = z.object({ agentId: Id, reason: z.string().trim().min(1).max(500) }).meta({ id: "SupervisionReassignBody" });
 /** What an act answers: the row that records it. */
 export const SupervisionAct = z.object({ action: SupervisorAction }).meta({ id: "SupervisionAct" });

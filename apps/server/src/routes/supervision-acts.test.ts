@@ -216,4 +216,28 @@ describe("memory", () => {
     expect(recalled.some((t) => t.includes("Writer kept re-rendering"))).toBe(true);
   });
 });
+/**
+ * A teammate stopped by its own spending limit is the Chief of Staff's to fix. The only way to lift one was a
+ * percentage against an open incident, bounded by a supervisor limit that defaults to zero and allowed once per
+ * window, so an agent-level budget that stopped the work could be lifted by nobody but the Boss however many
+ * thousands the company had left.
+ */
+describe("raising one agent's budget", () => {
+  it("gives the agent what the company budget has room for, and refuses more", async () => {
+    const c = (await createCompany(ctx, { name: "Headroom", slug: "headroom" })) as { id: string };
+    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief", trustPreset: "chief_of_staff" })) as { id: string; apiKey: { token: string } };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${c.id}/budgets`, { scopeKind: "company", scopeId: c.id, amountCents: 250_000 });
+    await ctx.request("PUT", `/api/v1/companies/${c.id}/budgets`, { scopeKind: "agent", scopeId: hire.id, amountCents: 500 });
+
+    const raised = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 100_000, reason: "It stopped mid-draft and the company has money." }, asAgent(chief.apiKey.token));
+    expect(raised.status).toBe(200);
+    const policies = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/budgets`)).json()).policies as { scopeKind: string; scopeId: string; amountCents: number }[];
+    expect(policies.find((p) => p.scopeKind === "agent" && p.scopeId === hire.id)?.amountCents).toBe(100_000);
+
+    const tooMuch = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 300_000, reason: "More than the company has." }, asAgent(chief.apiKey.token));
+    expect(tooMuch.status).toBe(400);
+  });
+});
+
 

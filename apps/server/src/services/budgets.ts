@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import { utcWindow, type BlockedReasonCode, type BlockedReasonParams, type BudgetIncident, type BudgetIncidentResolve, type BudgetOverview, type BudgetPolicy, type BudgetPolicyUpsert, type BudgetScopeKind } from "@hindsight-os/shared";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import * as incidents from "../repos/budget-incidents";
@@ -199,6 +199,49 @@ export function createBudgetService(deps: BudgetServiceDeps) {
      */
     async createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<policies.PolicyRow | null> {
       return policies.insertPolicyIfAbsent(tx, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
+    },
+
+    /**
+     * The Chief of Staff raises one agent's limit, within what the company itself has left.
+     *
+     * The only way an agent could raise a budget was `raiseBudget`: a percentage, capped by a supervisor limit
+     * that defaults to zero, allowed once per budget window, and only against an incident that is already open.
+     * So on every company as shipped, an agent-level budget that stopped the work could not be lifted by anyone
+     * but the Boss, however many thousands the company had left. The Chief could watch her team stop and do
+     * nothing.
+     *
+     * The bound here is the company's own money rather than a percentage: she may give an agent any limit the
+     * company budget still has room for, counting what every other agent is already allowed. That is the number
+     * the Boss set, and it is the only one he has to think about.
+     */
+    async raiseAgentWithinCompany(companyId: string, agentId: string, amountCents: number): Promise<BudgetPolicy> {
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      const now = new Date();
+      const all = await policies.listPolicies(db, companyId, {});
+      const company = all.find((row) => row.scopeKind === "company" && row.isActive && row.amountCents > 0);
+      const mine = all.find((row) => row.scopeKind === "agent" && row.scopeId === agentId);
+      if (company) {
+        const othersAllowed = all.filter((row) => row.scopeKind === "agent" && row.scopeId !== agentId && row.isActive).reduce((sum, row) => sum + row.amountCents, 0);
+        const room = company.amountCents - othersAllowed;
+        if (amountCents > room) {
+          throw new ValidationError(`The company budget has room for ${room} cents of this agent's limit`, { field: "amountCents", roomCents: room, companyAmountCents: company.amountCents });
+        }
+      }
+      const row = await policies.upsertPolicy(db, {
+        id: newId(),
+        companyId,
+        scopeKind: "agent",
+        scopeId: agentId,
+        windowKind: mine?.windowKind ?? "month",
+        amountCents,
+        warnPercent: mine?.warnPercent ?? 80,
+        reservationCents: mine?.reservationCents ?? 0,
+        hardStopEnabled: mine?.hardStopEnabled ?? true,
+        unpricedUsagePolicy: mine?.unpricedUsagePolicy ?? "allow",
+        isActive: amountCents > 0,
+      });
+      await reconsider(row, now);
+      return service.present(row, now);
     },
 
     async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {

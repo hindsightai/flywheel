@@ -267,3 +267,16 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     minutes from somebody looking. Hires could not skip before, because a hire's own
     finished work sits in review and is not actionable for the hire; that hole is closed
     from the other side by 38.
+40. **The Chief of Staff could not lift a teammate's spending limit.** FIXED. The only way
+    any agent could raise a budget was `raise_budget`: a percentage against an incident
+    that is already open, bounded by `maxBudgetRaisePercent`, which defaults to **0** on
+    every company, and allowed once per budget window. It never looked at whether the
+    company had money left. So an agent-level limit that stopped the work could be lifted
+    by nobody but the Boss, however many thousands the company budget still held, and the
+    Chief could watch her team stop and do nothing.
+    `raise_agent_budget` sets one agent's limit to anything the company budget still has
+    room for, counting what every other agent is already allowed. No percentage, no
+    incident, no once-per-window. The company budget is the bound, because it is the
+    number the Boss set and the only one he should have to think about. Her charter says
+    the stopped teammate is hers to fix and the Boss is asked only when the company itself
+    is out of money.
