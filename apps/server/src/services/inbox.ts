@@ -27,6 +27,12 @@ import type { BudgetService } from "./budgets";
 import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
 
+/** The driver hands a raw `sql` timestamp back as a string on one path and a Date on another. Both become one ISO string. */
+function isoOrNull(at: Date | string | null): string | null {
+  if (at === null) return null;
+  return at instanceof Date ? at.toISOString() : new Date(at).toISOString();
+}
+
 export interface InboxServiceDeps {
   db: Database;
   /** Read-only views the decisions are built from; each already orders its own rows oldest first. */
@@ -261,7 +267,7 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
       const reason = inboxReason(task, user.id);
       if (!reason) continue;
       if (task.blockedReason && decided.has(`${task.id}|${task.blockedReason.code}`)) continue;
-      items.push({ task, reason, unread: row.unread });
+      items.push({ task, reason, unread: row.unread, stoppedBehind: row.stoppedBehind, waitingSince: isoOrNull(row.waitingSince) });
     }
     items.sort(compareInboxItems);
     // A hire is one of the approvals `buildDecisions` builds, so P1's own hires query is gone and a hire is asked about once.
@@ -313,7 +319,7 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
       const rows = await listArchivedRows(db, companyId, user.id);
       const items: InboxItem[] = rows.map((row) => {
         const task = toTask(row);
-        return { task, reason: inboxReason(task, user.id) ?? "waiting", unread: false };
+        return { task, reason: inboxReason(task, user.id) ?? "waiting", unread: false, stoppedBehind: 0, waitingSince: null };
       });
       return { items, unreadCount: 0, decisions: [] };
     },

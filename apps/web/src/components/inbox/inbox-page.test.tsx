@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Inbox } from "@hindsight-os/shared";
-import { api, approval, blocked, cmo, company, ids, inbox, me, task, writer } from "@/test/fixtures";
+import { api, approval, blocked, cmo, company, ids, inbox, inboxItem, me, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { InboxPage } from "./inbox-page";
@@ -86,8 +86,8 @@ describe("InboxPage", () => {
    * way of: forty sentences is a list nobody scans, and the sentence still says everything on the task itself.
    */
   it("orders the four groups needs-you, review, yours, waiting, with a kind and an age on each row that is stopped", async () => {
-    const needsYou = { task: task({ id: ids.task3, identifier: "ACME-3", title: "Cut the trailer", status: "in_progress" as const, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }), reason: "needs_you" as const, unread: true };
-    const waiting = { task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f93", identifier: "ACME-4", title: "Grade the colour", blockedReason: blocked("slot_full", { agent: "Wren Ito" }) }), reason: "waiting" as const, unread: false };
+    const needsYou = inboxItem({ task: task({ id: ids.task3, identifier: "ACME-3", title: "Cut the trailer", status: "in_progress" as const, blockedReason: blocked("agent_paused", { agent: "Wren Ito" }) }), reason: "needs_you" as const, unread: true });
+    const waiting = inboxItem({ task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f93", identifier: "ACME-4", title: "Grade the colour", blockedReason: blocked("slot_full", { agent: "Wren Ito" }) }), reason: "waiting" as const, unread: false });
     mockFetch(routes([waiting, ...inbox().items, needsYou]));
     renderWithProviders(<InboxPage />, { company: company() });
     const headings = await screen.findAllByRole("heading", { level: 2 });
@@ -113,8 +113,8 @@ describe("InboxPage", () => {
    */
   it("puts the longest-stopped task at the top of its group", async () => {
     const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
-    const recent = { task: task({ id: ids.task3, identifier: "ACME-3", title: "Recent stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(1) } }), reason: "needs_you" as const, unread: false };
-    const ancient = { task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f94", identifier: "ACME-9", title: "Ancient stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(72) } }), reason: "needs_you" as const, unread: false };
+    const recent = inboxItem({ task: task({ id: ids.task3, identifier: "ACME-3", title: "Recent stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(1) } }), reason: "needs_you" as const, unread: false });
+    const ancient = inboxItem({ task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f94", identifier: "ACME-9", title: "Ancient stall", blockedReason: { ...blocked("agent_paused", { agent: "Wren Ito" }), since: hours(72) } }), reason: "needs_you" as const, unread: false });
     mockFetch(routes([recent, ancient]));
     renderWithProviders(<InboxPage />, { company: company() });
     const group = await screen.findByRole("region", { name: "Needs you" });
@@ -123,6 +123,35 @@ describe("InboxPage", () => {
     expect(rows[0]).toHaveTextContent("stopped 3d");
     expect(rows[1]).toHaveTextContent("Recent stall");
     expect(rows[1]).toHaveTextContent("stopped 1h");
+  });
+
+  /**
+   * What is stopped behind the row, and how late the reader is.
+   *
+   * On a live company one row read "Print, cut, fold, and inspect the numbered proof" and nothing else. Four
+   * tasks were stopped behind it and the company had nothing to run for six hours. The row said neither thing:
+   * its age was the time since the last comment, so the moment the Boss answered it read "1m" again.
+   */
+  it("says how many tasks are stopped behind a row, and ages it from when it became the reader's", async () => {
+    const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+    const halting = inboxItem({
+      task: task({ id: ids.task3, identifier: "ACME-3", title: "Print and inspect the proof", updatedAt: hours(0.05) }),
+      reason: "assigned_to_you" as const,
+      stoppedBehind: 4,
+      waitingSince: hours(6),
+    });
+    const quiet = inboxItem({ task: task({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f95", identifier: "ACME-8", title: "Read the draft", updatedAt: hours(2) }), reason: "assigned_to_you" as const });
+    mockFetch(routes([quiet, halting]));
+    renderWithProviders(<InboxPage />, { company: company() });
+    const group = await screen.findByRole("region", { name: "Assigned to you" });
+    const rows = within(group).getAllByRole("listitem");
+    // The one holding the company up sorts first, however recently it moved.
+    expect(rows[0]).toHaveTextContent("Print and inspect the proof");
+    expect(rows[0]).toHaveTextContent("stops 4");
+    // 6h waiting, not the 3 minutes since the last comment on it.
+    expect(rows[0]).toHaveTextContent("6h");
+    expect(rows[1]).toHaveTextContent("Read the draft");
+    expect(rows[1]).not.toHaveTextContent("stops");
   });
 });
 

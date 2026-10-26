@@ -144,3 +144,49 @@ describe("a blocked task", () => {
 });
 
 
+/**
+ * What is stopped behind a row, and how long it has been the person's.
+ *
+ * On a live company one inbox row read "Print, cut, fold, and inspect the numbered proof" and nothing else.
+ * Four tasks waited on it, the company had nothing to run for six hours, and the row's age was the time since
+ * the last comment, so answering made it read "1m" again.
+ */
+describe("what a row says about the work behind it", () => {
+  it("counts the open tasks stopped behind it, through both a relation and a written blocker, and stops at done", async () => {
+    const c = (await createCompany(ctx, { name: "Chain", slug: "chain" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Reader" })) as { id: string };
+    const mine = await createTask(ctx, c.id, { title: "Needs a person", assignee: me() });
+    const next = await createTask(ctx, c.id, { title: "Second rung", assignee: { kind: "agent", id: agent.id } });
+    const last = await createTask(ctx, c.id, { title: "Third rung", assignee: { kind: "agent", id: agent.id } });
+    const finished = await createTask(ctx, c.id, { title: "Already done", assignee: { kind: "agent", id: agent.id } });
+
+    // The first edge an agent draws: a relation on the task.
+    await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${mine.id}/relations`, { relatedTaskId: next.id, kind: "blocks" });
+    // The second: the identifier it writes when it stops its own work. CHAIN-2 is `next`.
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: last.id, cause: "dependency", params: { agent: "Reader", blocker: "CHAIN-2" } });
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: finished.id, cause: "dependency", params: { agent: "Reader", blocker: "CHAIN-2" } });
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${finished.id}`, { status: "done" });
+
+    const items = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/inbox`)).json()).items as { task: { id: string }; stoppedBehind: number }[];
+    const row = items.find((i) => i.task.id === mine.id);
+    // Two rungs, not three: the finished one is not stopped on anything.
+    expect(row?.stoppedBehind).toBe(2);
+  });
+
+  it("ages the row from when an agent handed it over, and drops that age once the person answers", async () => {
+    const c = (await createCompany(ctx, { name: "Handover", slug: "handover" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Reader" })) as { id: string };
+    const mine = (await createTask(ctx, c.id, { title: "Print the proof", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.services.tasks.patch(c.id, mine.id, { assignee: me() }, { kind: "agent", id: agent.id });
+
+    const read = async () => {
+      const items = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/inbox`)).json()).items as { task: { id: string }; waitingSince: string | null }[];
+      return items.find((i) => i.task.id === mine.id);
+    };
+    expect((await read())?.waitingSince).toEqual(expect.any(String));
+
+    await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${mine.id}/comments`, { body: "I have no printer. Publish without it." });
+    // The person answered last, so the wait is no longer theirs and the row goes back to the task's own age.
+    expect((await read())?.waitingSince).toBeNull();
+  });
+});

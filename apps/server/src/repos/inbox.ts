@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
-import { agents, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, tasks, type Executor } from "@hindsight-os/db";
+import { agents, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
 
@@ -7,7 +7,66 @@ export interface InboxRow {
   task: TaskRow;
   /** Decided in SQL (microseconds) so a read mark written a millisecond after the task's `created` row is still "after". */
   unread: boolean;
+  /** Open tasks stopped behind this one, however deep the chain. Zero when nothing waits on it. */
+  stoppedBehind: number;
+  /** When the task last became this person's to answer, as the driver returns it. Null when they answered last. */
+  waitingSince: Date | string | null;
 }
+
+/**
+ * How many open tasks are stopped behind this one.
+ *
+ * Two edges carry a dependency and both count. `task_relations` holds the ones an agent drew on the task,
+ * and `blocked_reason_params.blocker` holds the identifiers an agent wrote when it stopped its own work.
+ * The identifier match is anchored on both sides so VPRG-6 does not match VPRG-26.
+ *
+ * The walk is capped at six steps. A longer chain reports six levels of it, which is already far more than
+ * the number the row has to carry.
+ */
+const stoppedBehindCount = (companyId: string) => sql<number>`(
+  with recursive stopped as (
+    select ${tasks.id} as id, ${tasks.identifier} as identifier, 0 as depth
+    union
+    select b.id, b.identifier, s.depth + 1
+    from stopped s
+    join ${tasks} b
+      on b.company_id = ${companyId}
+     and b.status not in ('done', 'cancelled')
+     and s.depth < 6
+     and (
+       exists (
+         select 1 from ${taskRelations} r
+         where r.kind = 'blocks' and r.task_id = s.id and r.related_task_id = b.id
+       )
+       or (
+         b.blocked_reason_code = 'dependency'
+         and (b.blocked_reason_params ->> 'blocker') ~ ('(^|[^A-Za-z0-9-])' || s.identifier || '([^0-9]|$)')
+       )
+     )
+  )
+  select count(*)::int from stopped where depth > 0
+)`;
+
+/**
+ * When the task last became this person's to answer.
+ *
+ * It is the first thing an agent did that handed the task over, counted from the moment the task became
+ * theirs and only when nothing they did since answers it. A run starting is not a hand-over, so only
+ * `assigned`, `commented` and `blocked` count. Null means the person acted last and the wait is not theirs.
+ */
+const waitingSinceAt = (userId: string) => sql<Date | string | null>`(
+  select min(a.created_at) from ${taskActivity} a
+  where a.task_id = ${tasks.id}
+    and a.actor_kind = 'agent'
+    and a.kind in ('assigned', 'commented', 'blocked')
+    and a.created_at >= coalesce(
+      (select max(x.created_at) from ${taskActivity} x where x.task_id = ${tasks.id} and x.kind = 'assigned'),
+      ${tasks.createdAt})
+    and a.created_at > coalesce(
+      (select max(u.created_at) from ${taskActivity} u
+       where u.task_id = ${tasks.id} and u.actor_kind = 'user' and u.actor_id = ${userId}),
+      '-infinity'::timestamptz)
+)`;
 
 /**
  * Spec §6 inbox: open tasks assigned to the user plus every in_review task, plus (P2) every open task with a blocked reason, newest first. Roadmap P0 adds the user's
@@ -27,6 +86,8 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
     .select({
       task: tasks,
       unread: sql<boolean>`(${taskReadStates.lastReadAt} is null or ${taskReadStates.lastReadAt} < ${latestAt})`,
+      stoppedBehind: stoppedBehindCount(companyId),
+      waitingSince: waitingSinceAt(userId),
     })
     .from(tasks)
     .leftJoin(latest, eq(latest.taskId, tasks.id))

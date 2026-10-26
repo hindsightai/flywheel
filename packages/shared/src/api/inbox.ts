@@ -18,6 +18,21 @@ export const InboxItem = z
     reason: InboxReason,
     /** Roadmap P0: no read mark for the current user, or activity on the task since it. */
     unread: z.boolean(),
+    /**
+     * How many open tasks are stopped behind this one, however deep the chain.
+     *
+     * The Boss could not tell a question he could answer next week from the one that had halted the
+     * company. VPRG-6 sat in his inbox for six hours as a single line, and four tasks waited on it with
+     * nothing else to run.
+     */
+    stoppedBehind: z.number().int().nonnegative(),
+    /**
+     * When this task last became the person's to answer, or null when it is not waiting on them.
+     *
+     * The row's age is the time since the last thing happened on the task, so answering a question the
+     * person had held for six hours made the row read "1m". This is the age that says how late they are.
+     */
+    waitingSince: z.iso.datetime().nullable(),
   })
   .meta({ id: "InboxItem" });
 export type InboxItem = z.infer<typeof InboxItem>;

@@ -37,6 +37,7 @@ import type {
   KeyResultSummary,
   HealthResponse,
   Inbox,
+  InboxItem,
   LiveRun,
   MeResponse,
   ChiefOnboardingResult,
@@ -460,12 +461,17 @@ export function thread(): TaskThread {
   };
 }
 
+/** One inbox row. `stoppedBehind` and `waitingSince` default to the quiet case: nothing waits on it, nobody is late. */
+export function inboxItem(overrides: Partial<InboxItem> & Pick<InboxItem, "task" | "reason">): InboxItem {
+  return { unread: false, stoppedBehind: 0, waitingSince: null, ...overrides };
+}
+
 /** Review first (unread), then the operator's own task (read). */
 export function inbox(overrides: Partial<Inbox> = {}): Inbox {
   return {
     items: [
-      { task: secondTask(), reason: "awaiting_review", unread: true },
-      { task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you", unread: false },
+      inboxItem({ task: secondTask(), reason: "awaiting_review", unread: true }),
+      inboxItem({ task: task({ assignee: { kind: "user", id: ids.operator } }), reason: "assigned_to_you" }),
     ],
     unreadCount: 1,
     decisions: [],

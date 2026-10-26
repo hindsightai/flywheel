@@ -239,6 +239,9 @@
     "unread": "Unread",
     "dismiss": "Dismiss {identifier}",
     "dismissed": "{identifier} dismissed",
+    "stops": "stops {count}",
+    "stopsTitle": "{count, plural, one {1 task is stopped waiting on this} other {# tasks are stopped waiting on this}}",
+    "waitingOnYou": "Waiting on you since {since}",
     "reason": {
       "needs_you": "Needs you",
       "awaiting_review": "Awaiting review",

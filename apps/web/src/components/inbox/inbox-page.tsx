@@ -124,10 +124,19 @@ export function InboxPage() {
 /**
  * Longest-stopped first, which is the whole reason the age is on the row. A task that is not stopped at all sorts
  * after every stopped one rather than being mixed in by an age it does not have.
+ *
+ * `waitingSince` counts as a stop. A task nobody has answered is stopped on the person reading this list, and it
+ * sorted last before this, because it carries no blocked reason.
  */
 function stoppedLongestFirst(items: InboxItem[]): InboxItem[] {
   return [...items].sort((a, b) => {
-    const since = (item: InboxItem) => (item.task.blockedReason ? new Date(item.task.blockedReason.since).getTime() : Number.POSITIVE_INFINITY);
+    // What is holding other work up comes first, whatever its age. A row with four tasks behind it is the one
+    // to answer now, and an older row with nothing behind it is not.
+    if (a.stoppedBehind !== b.stoppedBehind) return b.stoppedBehind - a.stoppedBehind;
+    const since = (item: InboxItem) => {
+      const at = item.waitingSince ?? item.task.blockedReason?.since;
+      return at ? new Date(at).getTime() : Number.POSITIVE_INFINITY;
+    };
     return since(a) - since(b);
   });
 }
@@ -160,7 +169,7 @@ function InboxRow({ item, slug, companyId, reason }: { item: InboxItem; slug: st
   const ts = useTranslations("tasks.status");
   const dismiss = useDismissInboxTask(companyId);
   const label = useActorLabel(companyId);
-  const { task, unread } = item;
+  const { task, unread, stoppedBehind, waitingSince } = item;
   const assignee = label(task.assignee);
   return (
     <li data-unread={unread} className={cn("flex h-10 items-center gap-2 pr-2", unread && "bg-primary/5")}>
@@ -175,10 +184,26 @@ function InboxRow({ item, slug, companyId, reason }: { item: InboxItem; slug: st
         {/* After the title, so the row's accessible name starts with what it is about. */}
         {unread ? <span className="sr-only">{t("unread")}</span> : null}
         <Badge variant={TONE[reason]}>{t(`reason.${reason}`)}</Badge>
+        {/*
+         * What is stopped behind this row.
+         *
+         * Without it the Boss cannot tell a question he can answer next week from the one that has halted the
+         * company. One row read "Print, cut, fold, and inspect the numbered proof" for six hours, and four tasks
+         * waited on it with nothing else to run.
+         */}
+        {stoppedBehind > 0 ? (
+          <Badge variant="destructive" title={t("stopsTitle", { count: stoppedBehind })}>
+            {t("stops", { count: stoppedBehind })}
+          </Badge>
+        ) : null}
         <BlockedPill reason={task.blockedReason} />
         {task.assignee && assignee ? <ActorMark actor={task.assignee} name={assignee} size="xs" /> : null}
         <span className="w-[72px] shrink-0 text-right font-mono text-[11px] text-muted-foreground">{task.identifier}</span>
-        <RelativeTime at={task.updatedAt} className="w-9 shrink-0 text-right text-[11px] text-muted-foreground" />
+        {/*
+         * The age is how long this has waited on the reader, not when the task last moved. Answering used to reset
+         * it, so a question held for six hours read "1m" the moment the person replied.
+         */}
+        <RelativeTime at={waitingSince ?? task.updatedAt} className={cn("w-9 shrink-0 text-right text-[11px]", waitingSince ? "font-medium text-foreground" : "text-muted-foreground")} />
       </Link>
       <IconButton aria-label={t("dismiss", { identifier: task.identifier })} disabled={dismiss.isPending} onClick={() => dismiss.mutate(task.id, { onSuccess: () => toast.success(t("dismissed", { identifier: task.identifier })) })}>
         <X />

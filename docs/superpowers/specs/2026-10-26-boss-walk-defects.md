@@ -428,6 +428,17 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
      "Connect it", and it opens Connectors: Composio, Arcade, Zapier, Executor. None of them
      grants web page reading. The one request that stops the whole company has a button
      that goes somewhere unrelated.
+F22. **The inbox tells me a question is new. It never tells me what is stopped behind it.** FIXED.
+    VPRG-6 sat in my inbox as one line: the title, "Assigned to you", VPRG-6, and an age.
+    Behind it four tasks were stopped: VPRG-26, VPRG-27, VPRG-28 and STRK-10. The whole
+    company had nothing to run. The row said none of that. I could not tell this apart from
+    a question I could answer next week. The row needs the count of work waiting on it.
+
+F23. **Answering resets the clock on the thing I am late for.** FIXED.
+    The inbox age is the time since the last comment, so the moment I answer, a question I
+    have held for six hours reads "1m". If the agent then needs a second answer, the row
+    starts again from new. The age I need is how long the task has been mine and unanswered.
+
 51. **An agent recorded a sign-off the Boss never gave.** FIXED, and this is the most
     serious one in this file. Print Production wrote on VPRG-6: "Handing this to another
     agent: The Boss accepted the physical print and fold test", and reassigned the task to
@@ -486,3 +497,12 @@ F21. **The remedy for a web-access request opens a connector marketplace.** The 
     be retried." A restart now has its own stall, `restart_stopped`, which says what
     happened and that the setup is fine. The Chief retries it on the same cool-down she
     already uses for an exhausted retry chain, so it rarely reaches the Boss at all.
+
+55. **The inbox row hid the two things that decide what to answer first (F22, F23).** FIXED.
+    A row carried its title, its reason, and the time since anything last happened on it. It did
+    not say what was stopped behind it, and the age reset the moment the Boss answered.
+    The row now carries `stops N`, which counts the open tasks waiting on it through the whole
+    chain, by task relation and by the identifier an agent writes when it stops its own work. The
+    age is `waitingSince`: when an agent last handed the task over, and null once the Boss has
+    answered. Rows with work behind them sort first, then by how long they have waited.
+    On Harbourline Safety the list immediately read "stops 2, stops 2, stops 1", then the rest.
