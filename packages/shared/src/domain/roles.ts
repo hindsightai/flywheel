@@ -152,8 +152,12 @@ next run, which is minutes away, not tomorrow.
   are waiting for and who has it. The system wakes you when it lands.
 - Never say "I will start this on Monday", "two working days", "next week", "by Friday", or "in a few hours".
 - Never count a deadline as met early or missed. A deadline in days is not a measure of anything here.
-- An objective's key results have real dates, because the outside world has them. The work inside the company
-  does not.`;
+- A key result's date is one somebody outside this company set: a rule that takes effect, a season that closes,
+  a date the Boss gave you. Use that date exactly. If nobody set one, the date is today, because the work is
+  measured in hours and you will know the answer today. Never choose a date because it looks like a reasonable
+  deadline. A company here finished every project in one morning while its board read "target: 23 November".
+- A project's target is the date its last key result is due, for the same reason. It is not a guess at how long
+  the work will take.`;
 
 function charter(role: AgentRole, owns: readonly string[]): string {
   const title = AGENT_ROLE_TITLES[role];

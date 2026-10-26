@@ -126,3 +126,22 @@ describe("a check that needs something the agent does not have", () => {
     expect(HOW_YOU_WORK).not.toContain("say what you need and wait");
   });
 });
+
+/**
+ * A date nobody set.
+ *
+ * The rule ended "An objective's key results have real dates, because the outside world has them", which told
+ * an agent a key result ought to carry a real-looking date. So it chose one. A company finished every project
+ * in one morning while its projects table read "target: 23 November" on five rows.
+ */
+describe("the date on a number", () => {
+  it("is one somebody outside set, or today, and never a deadline the agent chose", () => {
+    expect(HOW_YOU_WORK).toContain("A key result's date is one somebody outside this company set");
+    expect(HOW_YOU_WORK).toContain("the date is today");
+    expect(HOW_YOU_WORK).toContain("Never choose a date because it looks like a reasonable");
+  });
+
+  it("no longer tells the agent that key results have real dates because the world has them", () => {
+    expect(HOW_YOU_WORK).not.toContain("because the outside world has them");
+  });
+});

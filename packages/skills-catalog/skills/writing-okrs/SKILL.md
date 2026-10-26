@@ -63,6 +63,11 @@ company shows no progress until it approaches the limit, and reads done at the m
 If the sentence you would write is "maximum", "ceiling", "no more than", or "under", the direction is
 `at_most`.
 
+The **date** is not a guess at how long the work takes. It is either a date somebody outside this company set,
+a rule that takes effect, a season that closes, a figure the Boss gave you, or it is today. The work here runs
+in minutes, so you will know the answer today. A company that wrote four weeks out on every project finished
+all of them in one morning, and its board spent the morning saying the opposite.
+
 ## 5. Research precedes numbers
 
 Before any gate or mechanism gets a number, find out what is actually true. Read the source that sets it: the published rule, the terms, the price, the measured rate. Record each one with `record_fact`: the statement, the source you read it from, and the date you read it. Record every guess you are relying on with `record_assumption`, with the task that will test it; when the test answers, `resolve_assumption`.

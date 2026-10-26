@@ -639,7 +639,7 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
 These are the Boss's own words and his own evidence. He found all of them on a company I had been
 watching for two hours and reporting on as if it were healthy.
 
-65. **Project target dates are a month out for work that takes minutes.** OPEN.
+65. **Project target dates are a month out for work that takes minutes.** FIXED at the source.
     The projects table on Ridgeway, on a day when every one of these projects ran to completion
     inside two hours:
 
@@ -784,3 +784,14 @@ watching for two hours and reporting on as if it were healthy.
     that catches an overshoot, and a count of things that must exist is usually that one.
     Found by the new rollup on its first live company: the board said two of seven were met and one of
     the two was wrong.
+
+    FIXED at the source. The charter already said the company has no working days and forbade due dates
+    in days or weeks. Its last line undid all of it: "An objective's key results have real dates,
+    because the outside world has them." That told the writer a key result ought to carry a real
+    looking date, so it chose one, and a project's target follows its last key result.
+    A key result's date is now one somebody outside the company set, a rule taking effect, a season
+    closing, a figure the Boss gave, used exactly. If nobody set one it is today, because the work runs
+    in hours and the answer arrives today. `draft_okr_tree` says the same on the field itself, and so
+    does the OKR skill.
+    This reaches agents hired from now on, and existing ones on their next run through 64's fix that
+    composes the rules live rather than from each hire's frozen copy.
