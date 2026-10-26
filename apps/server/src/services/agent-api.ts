@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, AgentInbox, AgentMe, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult } from "@hindsight-os/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -12,6 +12,12 @@ import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import type { Config } from "../config";
+import { resolveHandoverPath } from "../runtime/workdir";
+import type { ArtifactService } from "./artifacts";
+import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { TaskService } from "./tasks";
@@ -31,6 +37,33 @@ export interface AgentApiServiceDeps {
   documents: DocumentService;
   /** A reviewed agent's document is quarantined on the way in, like its comments. */
   trust: TrustService;
+  /** Handing over a file: the bytes become an asset, the asset becomes the artifact. */
+  attachments: Pick<AttachmentService, "upload">;
+  artifacts: Pick<ArtifactService, "create">;
+  /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
+  config: Pick<Config, "instanceDir">;
+}
+
+/** The `POST /agents/me/artifacts` body as the route validates it (routes/agent-me.ts HandOverBody). */
+/**
+ * What the gallery draws a handed-over file as.
+ *
+ * `document` is not an option here: it means a Hindsight document record, and `validateSource` refuses a
+ * document artifact that has no `documentId`. A PDF is a `file`, which is what the gallery already draws with a
+ * mark and a download link.
+ */
+function artifactKindFor(contentType: string): "image" | "video" | "file" {
+  if (contentType.startsWith("image/")) return "image";
+  if (contentType.startsWith("video/")) return "video";
+  return "file";
+}
+
+export interface HandOverInput {
+  title: string;
+  path?: string | undefined;
+  documentId?: string | undefined;
+  body?: string | undefined;
+  taskId?: string | undefined;
 }
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
@@ -231,6 +264,43 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
       return created;
     },
+    /**
+     * The company hands something over: this is the only way an artifact is born from an agent.
+     *
+     * Every document an agent wrote used to register itself, so one company's gallery held 93 rows, every one a
+     * working note like "Upload size caps on the three free preflight services", and the single thing it had
+     * actually produced, a 31 MB printable guide, was not in it at all. An agent had no route to hand over a
+     * file. Declaring is now the whole of it.
+     *
+     * A `path` is read off disk, so `resolveHandoverPath` is the boundary: the run's own directory and the
+     * company's shared one, and nothing else.
+     */
+    async handOver(p: BoundAgent, input: HandOverInput): Promise<Artifact> {
+      const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
+      if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
+      const taskId = input.taskId ?? p.taskId ?? null;
+      if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
+      const by = { runId: p.runId, agentId: p.agentId };
+
+      if (input.documentId !== undefined && input.documentId !== "") {
+        return deps.artifacts.create(p.companyId, { kind: "document", title: input.title, assetId: null, documentId: input.documentId, body: null, taskId }, by);
+      }
+      if (input.body !== undefined && input.body !== "") {
+        return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId }, by);
+      }
+
+      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
+      // Its own words, never a server path: the agent learns the rule and not the filesystem.
+      if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+      const bytes = await readFile(full).catch(() => null);
+      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path ?? "" });
+      const filename = basename(full);
+      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
+      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
+      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+      return deps.artifacts.create(p.companyId, { kind: artifactKindFor(contentType), title: input.title, assetId: asset.id, documentId: null, body: null, taskId }, by);
+    },
+
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput): Promise<DocumentDetail> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);

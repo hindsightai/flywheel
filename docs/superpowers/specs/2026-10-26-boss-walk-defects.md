@@ -1216,7 +1216,7 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      What the Boss sees: the composer works, the message posts, it sits in the thread looking delivered. There
      is no "this conversation is closed", no refusal, no mark. He finds out by noticing she never replied.
 
-108. **The finished product is not an artifact, and 93 working notes are.** OPEN. This is the Boss's own
+108. **The finished product is not an artifact, and 93 working notes are.** FIXED forward. This is the Boss's own
      report, that finding the deliverables is harder here than in Paperclip, and the numbers are worse than
      the complaint.
      Tidewater produced one deliverable: a 31 MB, 29-page printable field guide at
@@ -1254,3 +1254,19 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      `supervisor_finding`, and the thing still open on this company is the specialist safety review, which
      needs a marine biologist. Nothing on the task or near it says that in words a person can read.
      That the Boss could read the task and come away with the wrong blocker is the defect, not his reading.
+
+     108 FIXED forward, to the design the Boss chose: an artifact is what an agent hands over, and nothing else.
+     `POST /api/v1/agents/me/artifacts` is the verb that never existed. It takes a file path, a document, or a
+     piece of text, exactly one of them, which is the rule the artifacts table already enforced.
+     A path is read off disk, so `resolveHandoverPath` is the boundary: the run's own directory and the
+     company's shared one, and nothing else. It refuses `..`, an absolute path elsewhere, another company's
+     workspace, and `_sharedother` dressed as `_shared`.
+     A deliverable has its own ceiling and its own type list, 250 MB and video and audio, because the attachment
+     ceiling is 25 MB with no video and the one real thing this company made was a 31 MB PDF. The attachment
+     limits are untouched: raising them to fit a deliverable would let any upload fill a disk.
+     `registerAsArtifact` is gone. A document is a document until an agent says otherwise.
+     Two things the tests caught and I had wrong: `createTestContext` takes config first and options second, so
+     my temporary instance directory never reached the server; and a handed-over PDF is `kind: "file"`, because
+     `document` means a Hindsight document record and `validateSource` refuses one without a `documentId`.
+     Verified by test against real bytes on disk, not on the live company, which had already stopped.
+     Tidewater's 93 rows stay. They are history and clearing them is the Boss's call.

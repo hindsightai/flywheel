@@ -1,13 +1,23 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { artifacts } from "@hindsight-os/db";
 import { ArtifactCreate } from "@hindsight-os/shared";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { agentWorkDir, companySharedDir } from "../runtime/workdir";
 
 let ctx: TestContext;
 let companyId: string;
+/** A handover reads a file off disk, so this suite gives the server a real instance directory of its own. */
+let instanceDir: string;
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  instanceDir = await mkdtemp(join(tmpdir(), "hos-artifacts-"));
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
+});
+afterAll(async () => {
+  await rm(instanceDir, { recursive: true, force: true });
 });
 beforeEach(async () => {
   await ctx.reset();
@@ -35,13 +45,13 @@ describe("the artifact gallery", () => {
   });
 
   /**
-   * What an agent writes is what the company made.
+   * A working note is not a deliverable.
    *
-   * The gallery said "Nothing produced yet. What your agents make will appear here." on a company with fifteen
-   * documents on its tasks: the only writer of an artifact row was `POST /artifacts`, which is not on the agent
-   * surface. A company whose agents work by writing documents had an empty gallery for good.
+   * Every document an agent wrote used to register itself as an artifact. The cure for an empty gallery filled
+   * it with everything: one company's held 93 rows, each a note like "Upload size caps on the three free
+   * preflight services", and the single thing it had actually produced, a 31 MB printable guide, was not in it.
    */
-  it("shows a document an agent wrote, on the task it wrote it on", async () => {
+  it("keeps a document an agent wrote out of the gallery until the agent hands it over", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
     const task = await createTask(ctx, companyId, { title: "Find out what is true" });
     const run = await startRun(ctx, companyId, agent.id, task.id);
@@ -52,9 +62,62 @@ describe("the artifact gallery", () => {
       boundAgent(agent.apiKey.token, run.id),
     );
     expect(written.status).toBe(200);
+    expect((await (await ctx.request("GET", `${base()}/artifacts`)).json()).total).toBe(0);
+
+    // Declaring it is what puts it there, and it carries the task and the run that made it.
+    const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "What I found", documentId: (await written.json()).id }, boundAgent(agent.apiKey.token, run.id));
+    expect(handed.status).toBe(201);
     const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
     expect(gallery.total).toBe(1);
     expect(gallery.items[0]).toMatchObject({ kind: "document", title: "What I found", taskIdentifier: task.identifier, producedByAgentId: agent.id, producedByRunId: run.id });
+  });
+
+  /**
+   * The whole reason this exists. One company produced a 31 MB, 29-page printable guide and the gallery could
+   * not show it, because an agent had no route to hand a file over and `POST /artifacts` is not on its surface.
+   */
+  it("takes a file the agent built and puts it in the gallery with its bytes", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
+    const task = await createTask(ctx, companyId, { title: "Build the guide" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const shared = companySharedDir({ instanceDir, companyId });
+    const file = join(shared, "production", "guide.pdf");
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, Buffer.from("%PDF-1.6\nnot really a pdf\n%%EOF"));
+
+    const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "The field guide", path: file }, boundAgent(agent.apiKey.token, run.id));
+    expect(handed.status).toBe(201);
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
+    expect(gallery.total).toBe(1);
+    // `file`, not `document`: a document artifact means a Hindsight document record, and this is bytes on disk.
+    expect(gallery.items[0]).toMatchObject({ kind: "file", title: "The field guide", taskIdentifier: task.identifier });
+    // The bytes came with it, so the Boss can open the thing itself and not a record of it.
+    expect(gallery.items[0].asset).toMatchObject({ filename: "guide.pdf", contentType: "application/pdf" });
+  });
+
+  /** A relative path is read against the run's own directory, which is where a coding agent writes by default. */
+  it("takes a path relative to the run's own directory, and refuses one that climbs out of it", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
+    const task = await createTask(ctx, companyId, { title: "Build it" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
+    await mkdir(own, { recursive: true });
+    await writeFile(join(own, "out.pdf"), Buffer.from("%PDF-1.6"));
+
+    expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Mine", path: "out.pdf" }, boundAgent(agent.apiKey.token, run.id))).status).toBe(201);
+    const out = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Not mine", path: "../../../../etc/passwd" }, boundAgent(agent.apiKey.token, run.id));
+    expect(out.status).toBe(400);
+    expect(await out.json()).toMatchObject({ error: { message: "A file you hand over must be in your own working directory or the company's shared directory" } });
+  });
+
+  it("says so when there is no file at the path, and refuses two sources at once", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
+    const task = await createTask(ctx, companyId, { title: "Build it" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const as = boundAgent(agent.apiKey.token, run.id);
+    expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Ghost", path: "nothing-here.pdf" }, as)).status).toBe(404);
+    expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Both", path: "a.pdf", body: "also text" }, as)).status).toBe(400);
+    expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Neither" }, as)).status).toBe(400);
   });
 
   it("does not put a person's own document in the gallery", async () => {

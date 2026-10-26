@@ -2725,7 +2725,7 @@
     "noTask": "Not from a task",
     "count": "{count} artifacts",
     "empty": "Nothing produced yet",
-    "emptyHint": "What your agents make will appear here.",
+    "emptyHint": "The guide, the report, the deck: what an agent hands over lands here. Its working notes stay on the task that made them.",
     "download": "Download",
     "viewRun": "View run",
     "remove": "Remove {title}"

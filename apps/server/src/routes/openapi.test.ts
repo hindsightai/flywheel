@@ -22,6 +22,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/approvals/{id}/comments",
       "/api/v1/agents/me/approvals/{id}/resubmit",
+      "/api/v1/agents/me/artifacts",
       "/api/v1/agents/me/assumptions",
       "/api/v1/agents/me/assumptions/{id}/resolve",
       "/api/v1/agents/me/decisions",

@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 
 /**
  * Where an agent's run works when nothing has told it otherwise.
@@ -65,4 +65,25 @@ export function ensureAgentWorkDir(input: { instanceDir: string | undefined; com
   const dir = agentWorkDir(input);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
+}
+
+/**
+ * The file an agent names when it hands something over, resolved against the only two roots it may read from:
+ * the run's own working directory, and the company's shared directory.
+ *
+ * The agent supplies a path and the server reads bytes off disk, so this is the boundary. `resolve` collapses
+ * `..` before the check, and the check is a prefix test against the root plus a separator, so `/_sharedother`
+ * cannot pass as `/_shared`. A symlink inside the workspace is not followed here; the caller opens the resolved
+ * path and a link out of the roots is the one hole this cannot close on its own.
+ *
+ * Returns null rather than throwing, so the route answers with its own words and never leaks a server path.
+ */
+export function resolveHandoverPath(input: { instanceDir: string | undefined; companyId: string; taskId: string | null; path: string }): string | null {
+  if (input.path.length === 0 || input.path.includes("\0")) return null;
+  const roots = [agentWorkDir(input), companySharedDir(input)];
+  for (const root of roots) {
+    const full = isAbsolute(input.path) ? resolve(input.path) : resolve(root, input.path);
+    if (full === root || full.startsWith(root + sep)) return full;
+  }
+  return null;
 }

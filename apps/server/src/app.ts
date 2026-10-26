@@ -397,7 +397,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Budgets answer last, after approvals and interactions, so the recompute's oldest-cause order is the only thing
   // that decides which sentence a task shows.
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust });
+  // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
+  // a handover, so they are built here rather than further down.
+  const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
+  const artifacts = createArtifactService({ db: deps.db });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
   // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
@@ -521,7 +525,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // instance's public URL, and a way to ask who is at the browser. The surface it dispatches a tool call into is
   // attached in `createApp`, because the surface *is* the app. See the long comment at the top of
   // `services/public-mcp.ts` for why an inbound caller acts as the person who consented and nothing else.
-  const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   /** P5b close: the device grant, receipts, subscriptions and file tickets the door was missing. */
   const publicMcpExtras = createPublicMcpExtras({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, secrets, attachments, fetch: deps.publicMcpFetch });
   const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, extras: publicMcpExtras });
@@ -542,7 +545,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // directory the CLI made — never inside the repository, which is where a relative default would put them.
   // What agents did, the cross-entity timeline, and the operator's own notes.
   const audit = createAuditService({ db: deps.db });
-  const artifacts = createArtifactService({ db: deps.db });
   // A conversation is a task that happens to be one, so this is built on the task service rather than beside it.
   const conversations = createConversationService({ db: deps.db, tasks, instance });
   const statusCards = createStatusCardService({ db: deps.db });

@@ -248,6 +248,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
       "- `report_key_result` whenever your work changes a number you own: the board is how the company knows it is getting anywhere.",
+      // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
+      // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
+      // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
+      "- `hand_over` when you finish something the Boss asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief

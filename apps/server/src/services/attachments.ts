@@ -31,6 +31,27 @@ const ALLOWED_CONTENT_TYPES = new Set([
 /** 25 MB. Large enough for a screenshot or a report, small enough that one upload cannot fill a disk. */
 export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
 
+/**
+ * What a company hands over is not what a person drops on a task, so it has its own ceiling and its own list.
+ *
+ * One company's single deliverable was a 31 MB print-ready PDF, which the 25 MB attachment ceiling refuses, and
+ * the kind of thing these companies are asked for next is a video, which the attachment list does not carry.
+ * The two limits answer different questions and are kept apart on purpose: raising the attachment ceiling to fit
+ * a deliverable would let any upload fill a disk.
+ *
+ * The allowlist rule is unchanged and is the reason this is a list and not a flag: no `.html`, no `.svg`,
+ * nothing a browser will run with the session cookie attached.
+ */
+export const MAX_DELIVERABLE_BYTES = 250 * 1024 * 1024;
+export const DELIVERABLE_CONTENT_TYPES = new Set([...ALLOWED_CONTENT_TYPES, "video/mp4", "video/webm", "video/quicktime", "audio/mpeg", "audio/mp4", "audio/wav"]);
+
+/** The deliverable kinds a file maps onto, by extension. Anything else is a `file`, which the gallery draws as its mark. */
+export const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
+  txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json", zip: "application/zip",
+};
+
 export interface AttachmentServiceDeps {
   db: Database;
   /** Where the bytes go. Under the instance directory, never inside the repository. */
@@ -120,10 +141,14 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
      * content type is checked against an allowlist before anything is written, so a rejected upload costs
      * no disk at all.
      */
-    async upload(companyId: string, input: { filename: string | null; contentType: string; bytes: Uint8Array; by: Actor | null }): Promise<Asset> {
+    async upload(companyId: string, input: { filename: string | null; contentType: string; bytes: Uint8Array; by: Actor | null; as?: "attachment" | "deliverable" }): Promise<Asset> {
       await requireCompany(companyId);
-      if (!ALLOWED_CONTENT_TYPES.has(input.contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
-      if (input.bytes.byteLength > MAX_ASSET_BYTES) throw new ValidationError("That file is too large", { field: "file", maxBytes: MAX_ASSET_BYTES });
+      // An attachment by default, so every existing caller keeps the ceiling and the list it had.
+      const deliverable = input.as === "deliverable";
+      const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
+      const maxBytes = deliverable ? MAX_DELIVERABLE_BYTES : MAX_ASSET_BYTES;
+      if (!allowed.has(input.contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
+      if (input.bytes.byteLength > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
       const id = newId();
       const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
       const directory = join(deps.dataDir, "assets", companyId);

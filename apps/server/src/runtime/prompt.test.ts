@@ -117,6 +117,16 @@ describe("buildRunPrompt", () => {
     expect(prompt).toContain("`update_task` with status done when it is finished");
   });
 
+  /**
+   * The gallery used to fill itself from every document an agent wrote. One company's held 93 working notes and
+   * not the 31 MB guide it had made, because no agent had any way to hand a file over.
+   */
+  it("tells an agent to hand over what it finished, and that notes are not that", () => {
+    const { prompt } = buildRunPrompt(base);
+    expect(prompt).toContain("`hand_over` when you finish something the Boss asked for");
+    expect(prompt).toContain("Your working notes are not this");
+  });
+
   it("tells a process/http agent to use the HTTP API instead of tools", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
   });
