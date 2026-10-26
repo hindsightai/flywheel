@@ -5,12 +5,29 @@ import { approval, orgProposalApproval } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 
 describe("ApprovalSubject", () => {
-  it("renders a post as the post: its body, its image, where it goes, and when", () => {
+  /**
+   * The card used to show a body, an account chip and "Goes out Oct 22" and never the verb, so the operator worked
+   * out what Approve did from the shape of the card. The act, the thing and the time are now one sentence above it.
+   */
+  it("names the act above the post, and renders the post as the post", () => {
     renderWithProviders(<ApprovalSubject approval={approval({ title: "Publish the launch post", subject: { kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" } })} />);
+    expect(screen.getByTestId("approval-act")).toHaveTextContent('Publish "We shipped it." to linkedin:acme at Oct 22, 2026, 9:00 AM.');
     expect(screen.getByText("We shipped it.")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /image attached to the post/i })).toHaveAttribute("src", "https://example.test/a.png");
-    expect(screen.getByText("linkedin:acme")).toBeInTheDocument();
-    expect(screen.getByTestId("approval-subject-schedule")).toHaveTextContent(/Oct 22, 2026/);
+  });
+
+  it("says a destructive tool call cannot be undone", () => {
+    renderWithProviders(
+      <ApprovalSubject approval={approval({ subject: { kind: "tool_call", toolName: "notion__delete_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "destructive" } })} />,
+    );
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run notion__delete_page through Notion (team), against the real account. This cannot be undone.");
+  });
+
+  /** Her sentence already names the count and the objective, and the list names each hire. A second line repeats both. */
+  it("adds no act sentence to a team proposal", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
+    expect(screen.getAllByTestId("org-proposal-hire")).toHaveLength(4);
+    expect(screen.queryByTestId("approval-act")).toBeNull();
   });
 
   it("renders a document, and marks the lines a revision changes", () => {

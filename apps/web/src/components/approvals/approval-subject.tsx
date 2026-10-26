@@ -7,6 +7,7 @@ import { Badge, Card, Checkbox, cn } from "@hindsight-os/ui";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
+import { approvalAct } from "@/lib/approval-act";
 import type { HireSelection } from "@/components/approvals/use-hire-selection";
 
 /** Lines the revision adds or removes, marked in place. A whole-document diff library would be a dependency for one view. */
@@ -42,6 +43,17 @@ export function ApprovalSubject({
   const ta = useTranslations("connectors");
   const tt = useTranslations("tools");
   const subject = approval.subject;
+  /**
+   * What approving commits the company to, above the thing itself. The card used to show a post's body, its
+   * account and "Goes out Oct 22" and never the verb, so the operator worked out what the button did from the
+   * shape of the card.
+   */
+  const act = approvalAct(subject, formatDateTime);
+  const actLine = act ? (
+    <p className="text-[13px] font-medium leading-[19px] text-foreground" data-testid="approval-act">
+      {t(act.key, act.values)}
+    </p>
+  ) : null;
 
   // Compact is the inbox row and the list card: one sentence, the subject, and the buttons. The identifiers belong to
   // the one view that shows a single approval, where a fold is not a third control on every row.
@@ -73,14 +85,11 @@ export function ApprovalSubject({
 
   return (
     <div className="flex flex-col gap-3">
+      {actLine}
       {subject.kind === "post" ? (
         <Card className="flex flex-col gap-3 p-[17px]">
           <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-foreground">{subject.body}</p>
           {subject.imageUrl ? <Image src={subject.imageUrl} alt={t("postImageAlt")} width={640} height={360} className="rounded-[12px] object-cover" unoptimized /> : null}
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-            <Badge variant="info">{subject.account}</Badge>
-            <span data-testid="approval-subject-schedule">{subject.scheduledAt ? t("postAt", { at: formatDateTime(subject.scheduledAt) }) : t("postNow")}</span>
-          </div>
         </Card>
       ) : null}
 

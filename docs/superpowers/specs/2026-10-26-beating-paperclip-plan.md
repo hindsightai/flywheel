@@ -73,11 +73,19 @@ key result". It was only the controls that lost.
 
 ### 1.3 Name the irreversible act in full
 
-Paperclip asks "Publish "Carnegie Gave Away Libraries. His Workers Faced Rifles." at Wed, 2026-10-28, 08:00
-CT?" with the agent's checksum evidence in the comment above and "Changes" beside "Approve".
+**Done.** Paperclip asks "Publish "Carnegie Gave Away Libraries. His Workers Faced Rifles." at Wed, 2026-10-28,
+08:00 CT?" with the agent's checksum evidence in the comment above and "Changes" beside "Approve".
 
-- Every approval card states the act, its object and its time in one sentence.
-- "Request changes" everywhere a reject exists today.
+- `approvalAct` in `apps/web/src/lib/approval-act.ts` builds one sentence from the typed subject: the verb, the
+  thing and the time. It is built from the subject and never from the requester's `title`, because the title is
+  prose an agent wrote and the subject is what the server will act on.
+- `ApprovalSubject` renders it above the thing, so the inbox row, the approvals card and the detail page all get
+  it. The post card's "Goes out Oct 22" footer is gone: the sentence says it.
+- A destructive tool call says it cannot be undone, in the sentence rather than as a badge inside a card.
+- A team proposal gets no sentence: its own row already names the count and the objective, and its itemised list
+  names each hire.
+- "Request changes" now sits beside every reject: the approvals card and detail had it, and the inbox gained it
+  in 1.2.
 
 ### 1.4 One composer rule, and say it
 

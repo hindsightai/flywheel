@@ -1306,8 +1306,6 @@
     "evidenceId": "Approval",
     "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
     "postImageAlt": "Image attached to the post",
-    "postAt": "Goes out {at}",
-    "postNow": "Goes out as soon as you approve",
     "overrideAmounts": "Limit ${limit} · spent ${observed}",
     "orgProposal": {
       "budget": "{amount}/month",
@@ -1350,6 +1348,21 @@
       "approved": "Approved",
       "rejected": "Declined",
       "cancelled": "Cancelled"
+    },
+    "act": {
+      "postNow": "Publish \"{excerpt}\" to {account} as soon as you approve.",
+      "postAt": "Publish \"{excerpt}\" to {account} at {at}.",
+      "document": "Accept the document \"{title}\".",
+      "documentRevision": "Replace the document \"{title}\" with this revision.",
+      "taskAction": "{action}, on {identifier}.",
+      "hire": "Hire {name} as {title}, starting at once.",
+      "budget": {
+        "day": "Raise the daily spending limit for {scope}.",
+        "week": "Raise the weekly spending limit for {scope}.",
+        "month": "Raise the monthly spending limit for {scope}."
+      },
+      "toolCall": "Run {tool} through {connection}, against the real account.",
+      "toolCallDestructive": "Run {tool} through {connection}, against the real account. This cannot be undone."
     }
   },
   "interactions": {
