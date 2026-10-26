@@ -210,7 +210,20 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
-      if ((await relations.listOpenBlockersForTask(tx, companyId, blocked.id)).length > 0) continue;
+      const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
+      if (stillOpen.length > 0) {
+        /*
+         * It is still blocked, but not on what its sentence says.
+         *
+         * The sentence is written when admission refuses the task, and a task that is blocked is not actionable,
+         * so nothing runs admission on it again and the sentence never changes. On a live company a task read
+         * "Waiting on STRK-3" for thirty-eight minutes: STRK-3 had been done for half an hour and the task was
+         * really waiting on SWTT-5. A board that names the wrong blocker sends whoever reads it to the wrong task.
+         */
+        const owner = await findAgent(tx, companyId, blocked.assigneeId);
+        await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
+        continue;
+      }
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: closed.id, requestedBy: actor, payload: { blockerTaskId: closed.id } });
       // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
       // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.

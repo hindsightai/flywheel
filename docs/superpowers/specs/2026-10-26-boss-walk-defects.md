@@ -391,3 +391,11 @@ Fernwood, run 4, with no intervention beyond the Boss answering questions:
   the Boss with the steps, then carried on with the page masters.
 - The Boss's inbox: one item, that physical task. Twenty-three tasks done, nothing waiting
   on him, and the two blocked tasks name the task they wait on.
+50. **The blocked sentence named a blocker that had finished half an hour earlier.** FIXED.
+    The sentence is written when admission refuses a task, and a blocked task is not
+    actionable, so nothing runs admission on it again and the sentence never changes. On
+    Fernwood, STRK-4 read "Waiting on STRK-3" for thirty-eight minutes: STRK-3 had been
+    done for half of that and STRK-4 was really waiting on SWTT-5. A board that names the
+    wrong blocker sends whoever reads it to the wrong task, and it sent me to the wrong
+    task twice. Closing a blocker now rewrites the sentence of everything still waiting,
+    with the blockers that are actually still open.

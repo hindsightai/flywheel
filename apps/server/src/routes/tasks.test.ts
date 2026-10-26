@@ -313,3 +313,26 @@ describe("the task list", () => {
     expect((await ctx.request("GET", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}`)).status).toBe(200);
   });
 });
+/**
+ * The blocked sentence is written when admission refuses a task, and a blocked task is not actionable, so nothing
+ * runs admission on it again and the sentence never changes. On a live company a task read "Waiting on STRK-3"
+ * for thirty-eight minutes while STRK-3 had been done for half an hour and it was really waiting on SWTT-5.
+ */
+describe("a task blocked by more than one task", () => {
+  it("names the blockers that are still open when one of them closes", async () => {
+    const c = (await createCompany(ctx, { name: "Two Blockers", slug: "two-blockers" })) as { id: string };
+    const agent = (await hireAgent(ctx, c.id, { role: "researcher", name: "Key Designer" })) as { id: string };
+    const first = await createTask(ctx, c.id, { title: "The first blocker" });
+    const second = await createTask(ctx, c.id, { title: "The second blocker" });
+    const waiting = await createTask(ctx, c.id, { title: "The one that waits", assignee: { kind: "agent", id: agent.id } });
+    for (const blocker of [first, second]) {
+      await ctx.request("POST", `/api/v1/companies/${c.id}/tasks/${blocker.id}/relations`, { relatedTaskId: waiting.id, kind: "blocks" });
+    }
+    await ctx.services.blockers.block(null, { companyId: c.id, taskId: waiting.id, cause: "dependency", params: { agent: "Key Designer", blocker: `${first.identifier}, ${second.identifier}` } });
+
+    await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${first.id}`, { status: "done" });
+    const after = await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${waiting.id}`)).json();
+    expect(after.blockedReason).toMatchObject({ code: "dependency", params: { blocker: second.identifier } });
+  });
+});
+
