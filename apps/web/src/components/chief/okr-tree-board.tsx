@@ -128,7 +128,7 @@ export function OkrTreeBoard({ goal, agreed, compact = false, companyId, finding
                 ) : null}
               </span>
               <span className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">
-                {t("progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
+                {t(kr.direction === "at_most" ? "progressAtMost" : "progress", { current: formatKeyResultValue(kr.current, kr.unit), target: formatKeyResultValue(kr.target, kr.unit), date: formatDate(kr.dueDate) })}
               </span>
               {compact ? null : <BasisChip kind={kr.basis.kind} statement={basisStatement(kr)} />}
               {ownerLine(kr) ? <span className="text-[12px] leading-[17px] text-muted-foreground">{ownerLine(kr)}</span> : null}

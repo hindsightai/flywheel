@@ -30,6 +30,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/hires",
       "/api/v1/agents/me/inbox",
       "/api/v1/agents/me/interactions/{id}/withdraw",
+      "/api/v1/agents/me/key-results/{id}",
       "/api/v1/agents/me/key-results/{id}/progress",
       "/api/v1/agents/me/okr-drafts/agree",
       "/api/v1/agents/me/okr-tree",

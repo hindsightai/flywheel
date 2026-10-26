@@ -261,3 +261,43 @@ describe("a reading of the number", () => {
     expect((await agentProgress(chief.token, mine.body.id, { value: 1, source: "boss" })).status).toBe(404);
   });
 });
+
+/**
+ * Changing what one number says, without redrawing the tree.
+ *
+ * The Chief could put a tree on the desk and report readings against it, and nothing in between. So when the
+ * Boss said "that is a ceiling, not a target", her only move was to redraft the whole tree, which replaces every
+ * goal under the objective. One wrong word on one number meant rewriting the company's plan.
+ */
+describe("PATCH /api/v1/agents/me/key-results/{id}", () => {
+  it("lets the Chief turn a target into a ceiling, and refuses an agent without the claim", async () => {
+    const chief = await aChiefCompany(ctx);
+    const goal = (await createGoal(ctx, chief.company.id, { title: "Produce the booklet" })) as { id: string };
+    const ceiling = (await (await ctx.request("POST", `/api/v1/companies/${chief.company.id}/goals/${goal.id}/key-results`, { ...subscribers, metric: "A5 booklet page ceiling", target: 40 })).json()) as { id: string; direction: string };
+    // Every number written before the direction existed reads as reaching its target.
+    expect(ceiling.direction).toBe("at_least");
+
+    const amend = (token: string, body: Record<string, unknown>) => ctx.request("PATCH", `/api/v1/agents/me/key-results/${ceiling.id}`, body, asAgent(token));
+
+    const hire = (await hireAgent(ctx, chief.company.id, { role: "general", name: "Printer" })) as { apiKey: { token: string } };
+    // Deciding what a target says is writing the tree, so a hire on the standard preset cannot.
+    expect((await amend(hire.apiKey.token, { direction: "at_most" })).status).toBe(403);
+
+    const byChief = await amend(chief.token, { direction: "at_most" });
+    expect(byChief.status).toBe(200);
+    expect(await byChief.json()).toMatchObject({ direction: "at_most", target: 40, metric: "A5 booklet page ceiling" });
+  });
+
+  it("changes only the fields it is sent, and 404s a key result of another company", async () => {
+    const chief = await aChiefCompany(ctx);
+    const goal = (await createGoal(ctx, chief.company.id, { title: "Produce the booklet" })) as { id: string };
+    const kr = (await (await ctx.request("POST", `/api/v1/companies/${chief.company.id}/goals/${goal.id}/key-results`, subscribers)).json()) as { id: string };
+
+    const res = await ctx.request("PATCH", `/api/v1/agents/me/key-results/${kr.id}`, { target: 2000 }, asAgent(chief.token));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ target: 2000, metric: "Subscribers", kind: "lagging", direction: "at_least" });
+
+    const elsewhere = await aChiefCompany(ctx, { name: "Other", slug: "other" });
+    expect((await ctx.request("PATCH", `/api/v1/agents/me/key-results/${kr.id}`, { target: 5 }, asAgent(elsewhere.token))).status).toBe(404);
+  });
+});

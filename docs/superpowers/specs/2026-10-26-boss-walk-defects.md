@@ -540,3 +540,11 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     as the number climbs. Every number written before this reads `at_least`, which is what it meant.
     `draft_okr_tree` takes the direction and the OKR skill says when to use it, so the Chief stops writing
     limits as targets in the first place.
+
+59. **The Chief could draw the whole tree or report a reading, and nothing in between.** FIXED.
+    I told her "A5 booklet page ceiling reads 40 of 40, it is a ceiling, set it to at_most". Her only
+    tool for that was `draft_okr_tree`, which replaces every goal under the objective. One wrong word
+    on one number meant rewriting the company's plan, on a company with 24 tasks already done.
+    She now has `amend_key_result`: the metric, unit, target, due date, kind or direction of one number,
+    sending only what changes. It needs `objectives:write`, because deciding what a target says is
+    writing the tree, while reporting a reading stays open to everyone, as it is a measurement.

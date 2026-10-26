@@ -86,6 +86,31 @@ const agentProgressRoute = createRoute({
   },
 });
 
+/**
+ * `amend_key_result`: change what one number says, without redrawing the tree.
+ *
+ * The Chief could put a tree on the desk and report readings against it, and nothing in between. So when the
+ * Boss said "that is a ceiling, not a target", her only move was to redraft the whole tree, which replaces every
+ * goal under the objective. One wrong word on one number meant rewriting the company's plan.
+ *
+ * It takes the same patch the Boss's own route takes, and needs `objectives:write`, because deciding what a
+ * target says is writing the tree. Reporting a reading stays open to everyone, as it is a measurement.
+ */
+const agentAmendRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/agents/me/key-results/{id}",
+  tags: ["Agent (key results)"],
+  summary: "amend_key_result: change what one number says, without redrawing the tree",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: KeyResultPatch } } } },
+  responses: {
+    200: keyResultJson("Amended"),
+    400: errorResponse("Validation failed"),
+    401: errorResponse("No agent key"),
+    403: errorResponse("Missing objectives:write"),
+    404: errorResponse("Key result not found"),
+  },
+});
+
 const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/key-results/{id}",
@@ -137,6 +162,13 @@ export function keyResultRoutes(deps: KeyResultRouteDeps) {
     await deps.keyResults.get(p.companyId, id);
     const reporter = { actor: { kind: "agent", id: p.agentId } as const, runId: p.runId };
     return c.json(await deps.keyResults.recordProgress(p.companyId, id, c.req.valid("json"), reporter), 200);
+  });
+  app.openapi(agentAmendRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const { id } = c.req.valid("param");
+    await deps.trust.requireClaims(p, ["objectives:write"]);
+    await deps.keyResults.get(p.companyId, id);
+    return c.json(await deps.keyResults.patch(p.companyId, id, c.req.valid("json"), { kind: "agent", id: p.agentId }), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
