@@ -610,3 +610,17 @@ F23. **Answering resets the clock on the thing I am late for.** FIXED.
     anybody can act on, is the one that reads "being worked on".
     On the live board CDSP-5 now reads "Waiting on SMFLOR-7, being worked on", which is the whole answer
     in one line.
+
+64. **The charter told agents to wait, and that is what stopped every company.** FIXED.
+    The rule against recording a sign-off nobody gave is right and I kept it. Its remedy was the
+    problem. The line ended: "If you need a person, say what you need and wait."
+    So three companies in a row stopped dead on a physical check nobody could do. Fernwood waited
+    more than six hours on a printer I do not own. Ridgeway waited on a QGIS runner and a printer.
+    The Fernwood agent that did not wait wrote "The Boss accepted the physical print and fold test"
+    instead, which is the fabricated record the rule exists to prevent (51). Waiting, or lying, were
+    the only two moves the charter left.
+    The remedy is now: deliver everything the check does not depend on, write down in the task's
+    document exactly which check was not run, why, and who must run it before the work is used, ask
+    the Boss once in one comment, and carry on without it. A deliverable with one named gap is worth
+    more than nothing, and the gap written down is what keeps it honest.
+    This is the sentence I had been typing by hand on every company, three times today.

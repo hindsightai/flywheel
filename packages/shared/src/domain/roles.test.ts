@@ -1,4 +1,4 @@
-import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, harnessConfigForRole, pickDefaultManager } from "./roles";
+import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "./roles";
 
 describe("agent roles", () => {
   it("lists the fourteen presets, each with a name, a title, and a charter headed by the title", () => {
@@ -106,3 +106,23 @@ describe("pickDefaultManager", () => {
   });
 });
 
+/**
+ * What to do when a check needs something nobody has.
+ *
+ * The rule against recording a sign-off nobody gave was right, and its remedy was "say what you need and wait".
+ * So three companies in a row stopped dead: one agent waited six hours on a printer the Boss does not own,
+ * another on QGIS, and a third wrote "The Boss accepted the physical print and fold test" instead, which is the
+ * fabricated record the rule exists to prevent. Waiting was the only move the charter left.
+ */
+describe("a check that needs something the agent does not have", () => {
+  it("tells the agent to deliver the rest and write down the gap, not to stop the company", () => {
+    expect(HOW_YOU_WORK).toContain("do not stop the company to wait for it");
+    expect(HOW_YOU_WORK).toContain("which check was not run");
+    expect(HOW_YOU_WORK).toContain("who has to run it");
+  });
+
+  it("still forbids recording a decision nobody made, and no longer answers it with waiting", () => {
+    expect(HOW_YOU_WORK).toContain("Never write that a person approved, accepted, decided or confirmed anything");
+    expect(HOW_YOU_WORK).not.toContain("say what you need and wait");
+  });
+});
