@@ -1279,3 +1279,22 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      own conversation at all is a question for the next design pass.
      The test fails against the old condition and the ordinary-task test passes either way, which is what says
      the exception is an exception.
+
+113. **A ceiling nobody has measured counts as met, so the scoreboard opens by lying.** OPEN. Found on
+     Hindsight Competitive Intel, four minutes old, with no work finished.
+     The dashboard reads "1 of 9 numbers at target" and beside it "9 never measured". The one at target is
+     "pages per battlecard, 0, under 1", drawn green with a full bar.
+     No battlecard exists. The number is zero because nothing has been made, and zero is under one, so an
+     `at_most` key result is met the moment it is created and stays met until the work starts failing it.
+     `keyResultMet` answers `current <= target` for `at_most` and never asks whether anybody has taken a
+     reading. The product already knows the difference and says so on the same row, "Not measured", which is
+     the mark added for exactly this reason on 78.
+     A ceiling with no reading is not met, it is unmeasured, and the headline should not count it. The same
+     applies on the objective page and the tree.
+
+114. **A project key is built out of the objective's whole sentence.** OPEN. The first task on this company is
+     `IWCBCA-1`, from "I Want Competitive BattleCards And a competitive analysis". Tidewater's were `TIDEWA`,
+     from the company name, which reads. Paperclip takes the key from the organization, so every task there is
+     `HIN-4`, `HIN-5`, `HIN-6`, and a person can say one out loud.
+     An identifier is something the Boss types into search and reads out in a call. It should come from a name
+     somebody chose, not from the first letters of a sentence.

@@ -302,7 +302,75 @@ Blocked by | Monitor, **Cost** | Created by, Created, Updated.
 - Paperclip's "Originating: BO Board via Generated Genius AI Producer" says who ultimately asked for the work
   and through whom. Hindsight shows "Created by" alone.
 
-## Still to look at
+## Two dashboards, same company, same age
 
-Tasks list, projects, agents, inbox, search, the dashboard side by side on two companies of the same age, and
-how each product shows a finished deliverable.
+Side by side on companies minutes old, running the same job.
+
+Paperclip leads with **who is busy**: four agent cards across the top, each naming the competitor it is on,
+then Agents Enabled 3, Tasks In Progress 7, Month Spend $0.00, Pending Approvals 0, then three charts.
+
+Hindsight leads with **whether we are winning**: "WHERE THE COMPANY STANDS, 1 of 9 numbers at target", all
+nine numbers listed with their values in English, "0 of 7", "0, need exactly 7", "0, under 1", "0% of 100%",
+then the agent cards below it.
+
+Hindsight's order is right for a Boss. Paperclip's answers a question he can only ask once he already trusts
+the numbers.
+
+Two things Paperclip's dashboard does better anyway. Its agent cards name the task **and the competitor**, so
+four cards read as four parallel workstreams rather than four busy agents. And "3 more active/recent runs" is
+a link, so the strip is a window onto a longer list rather than a truncation.
+
+One thing Paperclip gets wrong that Hindsight has now fixed: its three charts read "Last 14 days" on a company
+ten minutes old, one bar hard against the right edge and thirteen days of white space. That is defect 71,
+fixed in Hindsight this morning, still live in Paperclip.
+
+Paperclip also reads "Month Spend $0.00 · Unlimited budget" while running seven agents. Hindsight showed
+`$3.99` on the same work, because its Claude runs report cost. Neither product prices a Codex run, which is
+Hindsight defect 101.
+
+## What each product should take from the other
+
+### Hindsight should take, in this order
+
+1. **The itemised approval.** Paperclip's "Accept — start on the checked scope" with a checkbox per scope item
+   and per hire, a live "7 selected · at least 1", a stated consequence for unchecking, and "Request changes"
+   as a first class alternative. Hindsight's team proposal has better content, a mission per hire tied to a
+   key result, and worse controls: Approve or Decline, nothing in between, in the Inbox rather than in the
+   conversation where the Boss was talking.
+2. **A question with options is a control, not a paragraph.** Twice in ten minutes the Chief enumerated
+   choices in prose and left the Boss to retype his answer into a one line box. `InteractionCard` already
+   renders a structured question with options on a task; the Chief's conversation does not use it.
+3. **Read the deliverable beside the work that made it.** Paperclip opens a document in a tabbed right panel
+   with the conversation still on the left, carrying a revision line and a comment count. Hindsight navigates
+   away to a dialog.
+4. **Link every identifier wherever it appears**, including inside a document's prose and inside the Chief's
+   own sentences. She wrote "the tree is on your desk" and gave no way to open it.
+5. **Group artifacts by the work that produced them**, with a count and the newest content as the card, and a
+   stack that opens. Hindsight's flat list is right only when a task makes one thing.
+6. **A "recent" list in the sidebar.** Paperclip's survives navigation and carries live badges; it is the way
+   back to what you were looking at a minute ago.
+7. **Say the model, not the harness.** Paperclip's agents page reads `claude-opus-5-5`, `gpt-6.1-sol`. It also
+   lets the Boss set the model per task.
+8. **Name the irreversible act in full before doing it.** "Publish X at Wed 2026-10-28 08:00 CT?" beats a
+   generic approval, and "Changes" beside "Approve" beats a reject.
+
+### Paperclip should take from Hindsight
+
+1. **Objectives and key results.** Paperclip has no goal, no number and no scoreboard. Hindsight turned one
+   paragraph into nine measurable numbers, three of them the Boss's own constraints made countable, and models
+   a ceiling properly. This is the thing Paperclip cannot answer.
+2. **Findings with provenance.** Every fact with its source link and the date it was read, on its own surface.
+   For competitive work this is the difference between a card you can defend in a call and one you cannot.
+3. **Why the work is stopped, on the card.** Hindsight's board cards read "Waiting on TIDEWA-87" and "stopped
+   57m". Paperclip's read identifier, title, assignee.
+4. **A confirmation step in onboarding** that lists what you chose and says what the last button will do.
+5. **Detection before choice**: "Signed in" and the installed version on the model cards, before you pick.
+6. **Cost per task**, and a budget that means something.
+
+### What neither has, and the product that would win
+
+The plan document and the objective tree are the same promise written twice. Paperclip's is readable and
+unmeasurable; Hindsight's is measurable and unreadable. The product that wins generates the one page plan
+**from** the tree, puts it in front of the Boss as an itemised approval before anything is hired, and then
+tracks the same lines as numbers. One object, two views: argue with it as prose, run the company against it
+as a scoreboard.
