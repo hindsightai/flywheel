@@ -198,3 +198,15 @@ it("puts the writing rule in the task prompt as well, because a resumed session 
   expect(prompt).toContain("Simplified Technical English");
   expect(prompt.trimEnd().endsWith("Do not apologise unless you caused the problem.")).toBe(true);
 });
+/**
+ * The board is how the company knows it is getting anywhere, and nothing told anyone to move it. `report_key_result`
+ * has been in the toolset and the route on the agent surface the whole time; no run prompt named either. A live
+ * company produced twelve real deliverables against eight key results with every number still reading zero.
+ */
+describe("reporting a number", () => {
+  it("names the tool in the tool list, and the route in the HTTP one", () => {
+    expect(buildRunPrompt({ ...base, tools: "mcp" }).prompt).toContain("`report_key_result` whenever your work changes a number you own");
+    expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("/key-results/<id>/progress");
+  });
+});
+

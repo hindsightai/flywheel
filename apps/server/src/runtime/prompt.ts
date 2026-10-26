@@ -214,6 +214,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `report_progress` to post a comment on this task as you go (short, concrete).",
       "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
+      "- `report_key_result` whenever your work changes a number you own: the board is how the company knows it is getting anywhere.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
       "End with one comment that says what you did and what is next.",
@@ -224,6 +225,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments  {\"body\": \"...\"}  to report progress.",
       "- PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {\"status\": \"in_review\" | \"done\"}  when ready or finished.",
       "- POST /api/v1/companies/$HOS_COMPANY_ID/documents  {\"ownerKind\":\"task\",\"ownerId\":\"$HOS_TASK_ID\",\"title\":\"...\",\"body\":\"...\"}  to write a document.",
+      "- POST /api/v1/agents/me/key-results/<id>/progress  {\"value\": 12, \"source\": \"agent_report\", \"note\": \"how you counted it\"}  whenever your work changes a number you own.",
       "- GET /api/v1/agents/me/inbox for your other tasks.",
     );
   }

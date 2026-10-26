@@ -42,7 +42,7 @@ in a live run, not reasoned about.
     deliverables, and nobody was ever asked. Paperclip keeps the work moving when no
     *user* is assigned (`policy.ts` `reviewParticipantApplies`, `!issue.assigneeUserId`);
     Hindsight always stops.
-11. **Key results never move.** Northwind produced 12 documents, including one whose
+11. **Key results never move.** FIXED. Northwind produced 12 documents, including one whose
     whole purpose is "the counting rule for the key result", and every number is still
     0/251. Nothing writes `current`.
 12. **The Chief does not manage her team.** Twelve documents produced; she has said
@@ -245,3 +245,11 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     Boss's "Needs you" read: "Propose the team. Chief is waiting on you: nothing else is
     scheduled for this task. Reply in the thread, or reassign it." She had proposed the
     team and he had approved it. The proposal closes the task that asked for it.
+37. **Nothing ever told an agent to move a number.** FIXED, and this is defect 11. The
+    server has always written a key result's current value, `report_key_result` has always
+    been in the agent toolset, and the route has always been on the agent surface. No run
+    prompt named either, and no charter said whose job it was. On Fernwood the team
+    produced twelve real deliverables against eight key results and every number on the
+    Boss's board read zero. The run prompt names the tool in both its tool lists, every
+    charter says the number you own is yours to report, and the Chief's charter says she
+    checks the number when she accepts a hire's work.
