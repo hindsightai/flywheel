@@ -76,11 +76,19 @@ prose, and make the Chief's box `rows={2}`.
 
 ### 2.1 Finish the handover (108, 115)
 
-The route, the tool and the teaching now exist. What is left:
+**Already done, outside this plan.** The declared-deliverables work of 2026-10-26 shipped the route, four
+tests and the prompt teaching, and shipped no `hand_over` tool, so no agent could call it: eleven finished
+tasks and a gallery reading zero. Commit `ae72641` added the tool to `packages/agent-mcp`. Nothing in this
+plan depends on that being done again; it is recorded here so the next person does not go looking for it.
+
+**Still in scope:**
 
 - Make the gallery's unit the work, not the artifact: group by task by default, with a count and the newest
-  content as the card, and a stack that opens, which is Paperclip's shape.
+  content as the card, and a stack that opens, which is Paperclip's shape. The toggle already exists and flat
+  is the default.
 - An empty gallery should say what makes something appear in it.
+- Verify a real handover end to end on a live company. The route is tested against bytes on disk; no agent has
+  yet called the tool, because the tool did not exist until after the running companies were hired.
 
 ### 2.2 Read a deliverable beside the work that made it
 
@@ -179,8 +187,10 @@ Hindsight.
 
 ## What I would not do
 
-- Do not copy Paperclip's dark theme or its mascot. The mascot is charming and it is not why anyone would
-  switch.
+- Do not chase Paperclip's look. Hindsight already has a full dark mode: a `ThemeProvider`, a toggle in the
+  shell and in the onboarding header, and tokens written per theme. The side-by-side screenshots show
+  Paperclip dark and Hindsight light only because light is the default a new browser lands on. Its mascot is
+  charming, and neither the theme nor the mascot is why anyone would switch.
 - Do not add a plan document as a second object alongside the tree. That is the duplication Wave 4 removes.
 - Do not drop the Chief for Paperclip's name-your-own-first-agent. Starting with a manager who proposes a team
   is Hindsight's better answer; it is the approval of that team that needs the work.
