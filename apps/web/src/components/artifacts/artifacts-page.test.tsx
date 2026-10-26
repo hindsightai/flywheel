@@ -15,6 +15,7 @@ const artifact = (overrides: Partial<Artifact> = {}): Artifact => ({
   asset: null,
   documentId: null,
   body: "Revenue was up.",
+  preview: null,
   taskId: ids.task1,
   taskIdentifier: "ACME-1",
   taskTitle: "Quarterly report",
@@ -119,5 +120,32 @@ describe("ArtifactsPage", () => {
     renderWithProviders(<ArtifactsPage />, { company: company() });
     const link = await screen.findByRole("link", { name: "Interior Page Budget" });
     expect(link).toHaveAttribute("href", `/c/acme/tasks/ACME-7?tab=documents&document=${ids.document}`);
+  });
+
+  /**
+   * What the Boss said about this page: "The artifacts view is a mess, I have no idea what I'm looking at and I
+   * have no way to get to the actual artifact."
+   *
+   * Both halves were true and neither was quite what it looked like. Every artifact these companies make is a
+   * document, and a document card drew a grey glyph and a title, so every card looked the same. The title did
+   * link to the document, and was styled as plain dark text while "View run" beneath it was blue, so the only
+   * thing that looked clickable opened a transcript.
+   */
+  it("shows a document's opening lines, so one card can be told from another", async () => {
+    mockFetch(gallery([artifact({ kind: "document", title: "Citation register", documentId: ids.document, body: null, preview: "Claim 1. Bull kelp is safe to eat raw.\nSource: WDFW, read 26 October 2026." })]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    expect(await screen.findByTestId("artifact-preview")).toHaveTextContent("Bull kelp is safe to eat raw");
+  });
+
+  it("makes the artifact the link that looks like one, and the run the quiet one", async () => {
+    mockFetch(gallery([artifact({ kind: "document", title: "Citation register", documentId: ids.document, taskIdentifier: "ACME-7", body: null, preview: "Claim 1." })]));
+    renderWithProviders(<ArtifactsPage />, { company: company() });
+    const toArtifact = await screen.findByRole("link", { name: "Citation register" });
+    const toRun = screen.getByRole("link", { name: "View run" });
+    expect(toArtifact.className).toContain("text-primary");
+    expect(toArtifact.className).toContain("underline");
+    // The transcript is still reachable; it just stops being the one thing on the card that looks clickable.
+    expect(toRun.className).toContain("text-muted-foreground");
+    expect(toRun.className).not.toContain("text-primary");
   });
 });

@@ -101,16 +101,27 @@ function Grid({ items }: { items: Artifact[] }) {
               server's own `Content-Disposition: attachment` and sandbox policy exist to close — so an image or a
               file shows its kind's mark on a tinted ground instead.
             */}
-            <div className={cn("relative flex min-h-[112px] flex-col p-3", artifact.kind === "text" && artifact.body ? "bg-card" : "items-center justify-center bg-muted/40")}>
-              {artifact.kind === "text" && artifact.body ? (
-                <p className="line-clamp-5 whitespace-pre-wrap text-[12px] leading-[17px] text-foreground/80">{artifact.body}</p>
-              ) : (
-                <Icon className="size-8 text-muted-foreground" aria-hidden />
-              )}
-              <IconButton aria-label={t("remove", { title: artifact.title })} disabled={remove.isPending} onClick={() => remove.mutate(artifact.id)} className="absolute right-2 top-2 bg-card/90 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100">
-                <X />
-              </IconButton>
-            </div>
+            {/*
+              A document shows its opening lines too. Every artifact these companies make is a document, so the
+              gallery drew the same grey glyph on every card and the Boss said "I have no idea what I'm looking at".
+            */}
+            {(() => {
+              const text = artifact.kind === "text" ? artifact.body : artifact.preview;
+              return (
+                <div className={cn("relative flex min-h-[112px] flex-col p-3", text ? "bg-card" : "items-center justify-center bg-muted/40")}>
+                  {text ? (
+                    <p className="line-clamp-5 whitespace-pre-wrap text-[12px] leading-[17px] text-foreground/80" data-testid="artifact-preview">
+                      {text}
+                    </p>
+                  ) : (
+                    <Icon className="size-8 text-muted-foreground" aria-hidden />
+                  )}
+                  <IconButton aria-label={t("remove", { title: artifact.title })} disabled={remove.isPending} onClick={() => remove.mutate(artifact.id)} className="absolute right-2 top-2 bg-card/90 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100">
+                    <X />
+                  </IconButton>
+                </div>
+              );
+            })()}
             <div className="flex flex-col gap-1.5 border-t border-border p-3">
               <div className="flex items-center gap-2">
                 {/*
@@ -119,7 +130,7 @@ function Grid({ items }: { items: Artifact[] }) {
                   what the company makes was the one page that would not show it.
                 */}
                 {artifact.kind === "document" && artifact.documentId && artifact.taskIdentifier ? (
-                  <Link href={`/c/${company.slug}/tasks/${artifact.taskIdentifier}?tab=documents&document=${artifact.documentId}`} className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground hover:underline">
+                  <Link href={`/c/${company.slug}/tasks/${artifact.taskIdentifier}?tab=documents&document=${artifact.documentId}`} className="min-w-0 flex-1 truncate text-[13px] font-medium text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">
                     {artifact.title}
                   </Link>
                 ) : (
@@ -146,7 +157,7 @@ function Grid({ items }: { items: Artifact[] }) {
               </div>
               {/* The reason the gallery exists: the output, one click from the run that made it. */}
               {artifact.producedByRunId && artifact.producedByAgentId ? (
-                <Link href={`/c/${company.slug}/agents/${artifact.producedByAgentId}/runs/${artifact.producedByRunId}`} className="self-start text-[12px] text-primary hover:underline">
+                <Link href={`/c/${company.slug}/agents/${artifact.producedByAgentId}/runs/${artifact.producedByRunId}`} className="self-start text-[12px] text-muted-foreground hover:text-foreground hover:underline">
                   {t("viewRun")}
                 </Link>
               ) : null}

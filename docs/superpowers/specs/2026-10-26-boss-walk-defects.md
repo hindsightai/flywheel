@@ -654,7 +654,7 @@ watching for two hours and reporting on as if it were healthy.
     measured in minutes. This is the same fault as 34, in the one place the Boss reads a schedule.
     Every date on that table is wrong by three orders of magnitude.
 
-66. **The artifacts view is unreadable and does not reach the artifact.** OPEN.
+66. **The artifacts view is unreadable and does not reach the artifact.** FIXED.
     The Boss: "The artifacts view is a mess, I have no idea what I'm looking at and I have no way to
     get to the actual artifact." The page named for what the company makes does not open what it made.
 
@@ -694,13 +694,13 @@ watching for two hours and reporting on as if it were healthy.
     counts the `in_progress` status only, so work sitting in review reads as nothing happening. The
     four cards directly above it said "Finished now", "Finished 2m ago", twice more.
 
-73. **The artifact link is invisible and the wrong link is prominent.** OPEN, and this is the exact
+73. **The artifact link is invisible and the wrong link is prominent.** FIXED. This is the exact
     shape of 66. The artifact title does link to its task with the document open. It is rendered as
     plain dark text. "View run" beneath it is rendered blue, and that one opens a transcript. So the
     only thing that looks clickable goes to the wrong place, and the Boss concluded there was no way
     to reach the artifact. There is; it does not look like one.
 
-74. **An artifact card is nine tenths grey icon.** OPEN. Each card is a large document glyph that
+74. **An artifact card is nine tenths grey icon.** FIXED. Each card is a large document glyph that
     conveys nothing, over a title. Every card is identical at a glance. Nothing shows the first line
     of a text artifact, which is the one thing that would tell them apart.
 
@@ -818,3 +818,11 @@ watching for two hours and reporting on as if it were healthy.
     which I read at the time as diligence. It was the symptom.
     I unblocked it by copying the file into the task's directory by hand, which is not a thing the
     Boss should ever have to do.
+
+    66, 73 and 74 FIXED. The gallery now carries the first 600 characters of the document an artifact
+    points at, so a card shows what it is instead of the same grey glyph every time. The artifact's
+    own link is the one that looks like a link, and "View run" is quiet: it opens a transcript, and it
+    was the only blue thing on the card.
+    On the live company the cards read "# Final four beginner species profiles / Access date:
+    2026-10-28 / These profiles support Washington and Oregon" and "# Prototype PDF preflight".
+    75 stays open: one artifact per task still means one card per full-width row.

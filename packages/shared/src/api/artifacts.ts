@@ -24,6 +24,14 @@ export const Artifact = z
     asset: Asset.nullable(),
     documentId: Id.nullable(),
     body: z.string().nullable(),
+    /**
+     * The opening of the document this artifact points at, for the card to show. Null for everything else.
+     *
+     * Every artifact a company makes here is a document, and a document artifact carries only a title and an
+     * id, so the gallery drew the same grey glyph on every card. A text artifact already shows its own first
+     * lines; a document had nothing to show and the Boss could not tell one card from another.
+     */
+    preview: z.string().nullable(),
     taskId: Id.nullable(),
     taskIdentifier: z.string().nullable(),
     taskTitle: z.string().nullable(),

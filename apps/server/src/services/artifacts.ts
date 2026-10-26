@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { agents, artifacts, assets, documents, newId, tasks, type Database } from "@hindsight-os/db";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { agents, artifacts, assets, documentRevisions, documents, newId, tasks, type Database } from "@hindsight-os/db";
 import type { Actor, Artifact, ArtifactCreate, ArtifactGallery, ArtifactGroup, ArtifactKind } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -36,6 +36,7 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
     taskIdentifier: string | null;
     taskTitle: string | null;
     agentName: string | null;
+    documentBody?: string | null;
   }): Artifact => ({
     id: row.artifact.id,
     kind: row.artifact.kind,
@@ -53,6 +54,8 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
       : null,
     documentId: row.artifact.documentId,
     body: row.artifact.body,
+    // A document's own text is not the artifact's `body`, which only a `text` artifact has. This is for reading, not editing.
+    preview: row.documentBody ?? null,
     taskId: row.artifact.taskId,
     taskIdentifier: row.taskIdentifier,
     taskTitle: row.taskTitle,
@@ -73,12 +76,28 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
       await requireCompany(companyId);
       const conditions = [eq(artifacts.companyId, companyId)];
       if (options.kinds && options.kinds.length > 0) conditions.push(inArray(artifacts.kind, [...options.kinds]));
+      /*
+       * The document's opening lines come along, so a card can say what it is.
+       *
+       * Every artifact a company makes here is a document, and a document artifact carries only a title and an
+       * id. So the gallery drew the same grey glyph on every card and the Boss said "I have no idea what I'm
+       * looking at". A text artifact already shows its first lines; a document had nothing to show.
+       */
       const rows = await db
-        .select({ artifact: artifacts, asset: assets, taskIdentifier: tasks.identifier, taskTitle: tasks.title, agentName: agents.name })
+        .select({
+          artifact: artifacts,
+          asset: assets,
+          taskIdentifier: tasks.identifier,
+          taskTitle: tasks.title,
+          agentName: agents.name,
+          documentBody: sql<string | null>`left(${documentRevisions.body}, 600)`,
+        })
         .from(artifacts)
         .leftJoin(assets, eq(assets.id, artifacts.assetId))
         .leftJoin(tasks, eq(tasks.id, artifacts.taskId))
         .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
+        .leftJoin(documents, eq(documents.id, artifacts.documentId))
+        .leftJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
         .where(and(...conditions))
         .orderBy(desc(artifacts.createdAt));
 
