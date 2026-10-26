@@ -82,7 +82,6 @@ const agentProgressRoute = createRoute({
     200: keyResultJson("Recorded"),
     400: errorResponse("Validation failed"),
     401: errorResponse("No agent key"),
-    403: errorResponse("Not the owner, and without objectives:write"),
     404: errorResponse("Key result not found"),
   },
 });
@@ -122,9 +121,20 @@ export function keyResultRoutes(deps: KeyResultRouteDeps) {
   app.openapi(agentProgressRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { id } = c.req.valid("param");
-    const keyResult = await deps.keyResults.get(p.companyId, id);
-    const owns = keyResult.owner?.kind === "agent" && keyResult.owner.id === p.agentId;
-    if (!owns) await deps.trust.requireClaims(p, ["objectives:write"]);
+    /*
+     * Any agent in the company may report a number. The row says who said it and when.
+     *
+     * This asked for `objectives:write` from anyone who did not own the key result. A hire on the team has the
+     * standard preset and does not have it, and the Chief writes ownership into a hire's mission prose far more
+     * often than into `ownsKeyResultId`, so on a live company every key result had no owner at all. The agent that
+     * counted twenty-four taxa reported them and was refused: "the key-result tool rejected my report because this
+     * role lacks objectives:write access". The board then read zero while the work was done.
+     *
+     * Reporting is a measurement with provenance, not an edit to the tree. It appends a row naming the reporter,
+     * the run and the source, which is what a review reads. Writing the tree itself, and deciding what the targets
+     * are, still needs `objectives:write`.
+     */
+    await deps.keyResults.get(p.companyId, id);
     const reporter = { actor: { kind: "agent", id: p.agentId } as const, runId: p.runId };
     return c.json(await deps.keyResults.recordProgress(p.companyId, id, c.req.valid("json"), reporter), 200);
   });

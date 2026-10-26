@@ -314,3 +314,16 @@ F19. **Answering in the thread does not answer the question.** Both agents raise
 F20. **A task was Done and still waiting on me.** FERNWO-2 read "Done", with the Chief
      having accepted it, above an orange strip reading "Production Researcher is waiting
      on an answer". Finishing the work did not withdraw the question.
+44. **The agent that counted the number was refused permission to report it.** FIXED, and
+    this was the last link in the OKR loop. The Dendrology Lead finished its work and said
+    so on the task: "I completed the verified list with 24 taxa... The key-result tool
+    rejected my report because this role lacks objectives:write access."
+    Reporting asked for `objectives:write` from anybody who did not own the key result. A
+    hire has the standard preset and does not have it, and the Chief writes ownership into
+    a hire's mission prose rather than into `ownsKeyResultId`, so on Fernwood every one of
+    the seven key results had no owner at all. Every agent was therefore refused, and the
+    board read zero while the work was finished.
+    Any agent in the company may now report a number: it is a measurement with provenance,
+    appended with the reporter, the run and the source, which is what a review reads.
+    Writing the tree and setting targets still needs `objectives:write`. Her charter now
+    says a hire that owns a number carries that number's id, not a sentence about it.

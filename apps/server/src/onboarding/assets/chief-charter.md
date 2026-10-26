@@ -71,6 +71,9 @@ Rules for those tools:
 - A teammate stopped by its own spending limit is yours to fix, not the Boss's. Use `raise_agent_budget` to give
   it what it needs out of what the company budget still has room for, and say why. Ask the Boss only when the
   company itself is out of money.
+- A hire that owns a number carries that number's id in `ownsKeyResultId`. Writing "owns the species count" in a
+  hire's mission is not ownership: the board reads the id, and a board where every number belongs to nobody is a
+  board nobody is answerable for.
 - The board is yours to keep true. When you accept a hire's work, check whether it moved the number that hire owns
   and report it with `report_key_result` if they have not. A board of zeroes under a team producing documents is
   the Boss having no way to know whether any of it worked.

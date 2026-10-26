@@ -212,10 +212,14 @@ describe("a reading of the number", () => {
   });
 
   /**
-   * The owner of a number reports it; so does the Chief, who holds `objectives:write` and whose desk the board is.
-   * Any other agent is refused, because a reading on a number nobody made that agent responsible for is noise.
+   * Anybody in the company may report a number, and the row says who said it.
+   *
+   * This used to ask for `objectives:write` from anyone who did not own the key result. A hire on the team has the
+   * standard preset and does not have it, and the Chief writes ownership into a hire's mission prose far more
+   * often than into `ownsKeyResultId`, so on a live company every key result had no owner. The agent that counted
+   * twenty-four taxa reported them and was refused, and the board read zero while the work was done.
    */
-  it("lets the owner and the Chief report a number, and refuses an agent who is neither", async () => {
+  it("lets any agent report a number, and records who reported it", async () => {
     const chief = await aChiefCompany(ctx);
     const goal = (await createGoal(ctx, chief.company.id, { title: "Become the channel runners come back to" })) as { id: string };
     const theirs = (await (await ctx.request("POST", `/api/v1/companies/${chief.company.id}/goals/${goal.id}/key-results`, subscribers)).json()) as { id: string };
@@ -224,11 +228,10 @@ describe("a reading of the number", () => {
     const stranger = (await hireAgent(ctx, chief.company.id, { role: "general", name: "Stranger" })) as { id: string; apiKey: { token: string } };
     const agentProgress = (token: string, id: string, body: Record<string, unknown>) => ctx.request("POST", `/api/v1/agents/me/key-results/${id}/progress`, body, asAgent(token));
 
-    // Neither the owner nor the claim: refused, and nothing is written.
-    const refused = await agentProgress(stranger.apiKey.token, theirs.id, { value: 10, source: "agent_report" });
-    expect(refused.status).toBe(403);
-    expect((await refused.json()).error.code).toBe("missing_claim");
-    expect((await ctx.services.keyResults.get(chief.company.id, theirs.id)).latestProgress).toBeNull();
+    // Neither the owner nor the claim, and the reading still lands: it is a measurement, with the reporter on it.
+    const byAnyone = await agentProgress(stranger.apiKey.token, theirs.id, { value: 7, source: "agent_report" });
+    expect(byAnyone.status).toBe(200);
+    expect(await byAnyone.json()).toMatchObject({ current: 7, latestProgress: { value: 7, source: "agent_report" } });
 
     await ctx.services.keyResults.setOwner(chief.company.id, theirs.id, { kind: "agent", id: producer.id });
     const owned = await agentProgress(producer.apiKey.token, theirs.id, { value: 10, source: "agent_report", note: "Ten this week" });
@@ -246,6 +249,7 @@ describe("a reading of the number", () => {
     expect(inRun.status).toBe(200);
     const rows = await ctx.db.select().from(keyResultProgress).where(eq(keyResultProgress.keyResultId, theirs.id)).orderBy(keyResultProgress.recordedAt);
     expect(rows.map((row) => [Number(row.value), row.recordedByKind, row.recordedById, row.runId])).toEqual([
+      [7, "agent", stranger.id, null],
       [10, "agent", producer.id, null],
       [12, "agent", chief.chief.id, null],
       [14, "agent", chief.chief.id, run.id],
