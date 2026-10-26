@@ -1141,3 +1141,20 @@ for this and I had been finding things one at a time instead.
      on any of them and never would.
      Same family as 65, 99 and 105: a human week written into a product whose companies live for hours. What
      the right interval is, is the Boss's call, so I have not changed it. It also needs a server restart.
+
+106. **Abandoned work is recorded as done, because "cancelled" is never taught.** OPEN, and it corrupts the
+     one word the whole product counts.
+     I told the Chief to freeze the image set and cancel the hunt for replacements. She answered "Boss, the
+     nine-image set is frozen. I cancelled TIDEWA-67 and TIDEWA-70." Both tasks are `done`. No task on this
+     company has ever been `cancelled`.
+     She reported honestly in words. The data disagrees with her because of what she was taught:
+     `apps/server/src/runtime/prompt.ts` line 252 tells every agent "`update_task` with status done when it is
+     finished", and nothing anywhere tells an agent that `cancelled` exists. The door accepts it: `TASK_STATUSES`
+     carries it and the PATCH route takes it. Only the teaching is missing. The supervisor role is separately
+     forbidden from cancelling (`roles.ts` line 255) but the Chief of Staff carries no such rule.
+     So the record now says this company found five attachment-visible replacement image views and supplied
+     replacement frames for IMG-121 and IMG-161. It did neither. The Boss stopped that work.
+     Tidewater reads 100 done. At least two of those are work the Boss killed. Every count the product shows
+     him inherits it: the done total, the board, "Tasks by status", and the company's history.
+     The fix is one line of teaching beside the `done` line, not a schema change. It needs a server restart, so
+     I have not made it while the company runs its final rebuild.
