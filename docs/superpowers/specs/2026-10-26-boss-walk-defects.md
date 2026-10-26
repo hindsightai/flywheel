@@ -1298,3 +1298,24 @@ Before that fix the call site never passed `sharedDir`, so no agent run had ever
      `HIN-4`, `HIN-5`, `HIN-6`, and a person can say one out loud.
      An identifier is something the Boss types into search and reads out in a call. It should come from a name
      somebody chose, not from the first letters of a sentence.
+
+115. **I taught agents a tool that did not exist.** FIXED. My own 108, shipped this morning, was missing its
+     last link, which is the same fault I found in commit e357925 and wrote up at the time.
+     `POST /api/v1/agents/me/artifacts` works and has four tests. `prompt.ts` teaches `hand_over`. There was no
+     `hand_over` in `packages/agent-mcp/src/catalog.ts`, which is the agent's real tool list, so no agent could
+     call it. The gallery on the new company read 0 artifacts after 11 finished tasks, which is what caught it.
+     The tool is now in the catalog, calling the route that already existed.
+     The lesson is the one I already wrote down and did not apply: a route is not a feature until the thing
+     that is supposed to call it can.
+
+116. **The catalog inventory test was already red on develop.** FIXED in passing. `amend_key_result` is in the
+     tool catalog and was missing from the list `catalog.test.ts` asserts, so `packages/agent-mcp` failed
+     before I touched it. Confirmed by stashing my change and running the test against a clean tree.
+
+117. **The Chief enumerates options in prose while holding the tool to ask them properly.** OPEN.
+     `ask_user_questions` is in the agent catalog: up to ten questions, options, single or multi select, and an
+     "allow other" flag, and the task page renders it as a form through `InteractionCard`. Twice in ten minutes
+     the Chief wrote her options as indented lines of prose in her conversation and left the Boss to retype his
+     answer into a one line box.
+     So this is not a build. The machinery exists on both sides; the Chief's conversation does not use it, and
+     her charter does not tell her to. This is the cheapest large improvement available.
