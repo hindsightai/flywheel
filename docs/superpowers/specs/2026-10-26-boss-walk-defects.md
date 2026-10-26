@@ -804,3 +804,17 @@ watching for two hours and reporting on as if it were healthy.
     what. On the live company the three Claude agents carry it and the five Codex ones do not.
     83 stays open: the page still cannot say what anybody is working on. That needs the current task
     on the agent read, which is an API change rather than a row change.
+
+88. **Work product cannot cross from one task to the next.** OPEN, and this is structural.
+    An agent built a PDF, then could not read it on the very next task. It asked me to place the file
+    for it, which was the only move it had: "the task workspace contains no PDF. Please place the PDF
+    at production/tidewater-seaweed-guide-prototype.pdf so I can reproduce every automated check."
+    `agentWorkDir` gives every task its own directory, `workspaces/<company>/<taskId>`, and a run with
+    no task gets `workspaces/<company>/_company`. The PDF was real and it was in `_company`, built
+    during a check-in. The verifying task ran in its own empty directory and could see nothing.
+    So a company can build a thing and then be unable to check the thing it built. The only ways
+    across are a task document or an artifact, both of which hold text, not a 46 KB PDF.
+    On Fernwood the agents worked around this by passing checksums and retrieval commands in prose,
+    which I read at the time as diligence. It was the symptom.
+    I unblocked it by copying the file into the task's directory by hand, which is not a thing the
+    Boss should ever have to do.
