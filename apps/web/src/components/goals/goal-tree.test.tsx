@@ -72,3 +72,28 @@ it("marks a number nobody has ever read, and leaves a measured one alone", () =>
   // The second has a reading, so it carries no mark: its number is a result, whatever it says.
   expect(within(rows[1]!).queryByTestId("tree-never-measured")).toBeNull();
 });
+
+/**
+ * Nobody's number is nobody's job.
+ *
+ * Five of six numbers on a live company reached target. The sixth read zero and had never been measured once,
+ * because it had no owner. The board said "Not measured", which reads as "nobody has counted it yet" and sends
+ * the Boss to ask for a count. The real answer was that nobody was ever going to.
+ */
+it("marks a number nobody owns, separately from one nobody has counted", () => {
+  const marked = roots().map((root) => ({
+    ...root,
+    children: root.children.map((child) => ({
+      ...child,
+      keyResults: child.keyResults.map((kr, i) => ({ ...kr, owner: i === 0 ? null : { kind: "agent" as const, id: ids.writer }, lastMeasuredAt: "2026-10-26T12:00:00.000Z" })),
+      children: child.children.map((leaf) => ({ ...leaf, keyResults: [] })),
+    })),
+  }));
+  render(<GoalTree roots={marked} slug="acme" />);
+  const leaf = screen.getByRole("link", { name: "Earn a place in the Partner Programme" }).closest("li") as HTMLLIElement;
+  const rows = within(leaf).getAllByTestId("tree-key-result");
+  expect(within(rows[0]!).getByTestId("tree-no-owner")).toHaveTextContent("No owner");
+  // Both rows have been counted, so neither carries the measurement mark: the two say different things.
+  expect(within(rows[0]!).queryByTestId("tree-never-measured")).toBeNull();
+  expect(within(rows[1]!).queryByTestId("tree-no-owner")).toBeNull();
+});

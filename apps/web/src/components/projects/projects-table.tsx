@@ -53,7 +53,7 @@ export function ProjectsTable({ projects, goals, goalsPending = false, slug, com
                   <span className="text-muted-foreground">{t("noGoal")}</span>
                 )}
               </TableCell>
-              <TableCell>{project.lead ? <ActorChip actor={project.lead} companyId={companyId} /> : <span className="text-[13px] text-muted-foreground">{t("noLead")}</span>}</TableCell>
+              <TableCell>{project.lead ? <ActorChip actor={project.lead} companyId={companyId} slug={slug} /> : <span className="text-[13px] text-muted-foreground">{t("noLead")}</span>}</TableCell>
               <TableCell className="text-right text-[13px] tabular-nums text-muted-foreground">{project.targetDate ? formatDate(project.targetDate) : "—"}</TableCell>
             </TableRow>
           );

@@ -72,4 +72,17 @@ describe("ProjectsPage", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
     expect(within(dialog).getByLabelText("Key")).not.toHaveAttribute("aria-invalid");
   });
+
+  /**
+   * The Boss: "Site wide, references to issues aren't linked so the site navigation is completely broken."
+   *
+   * On this table the key and the name were links and the Lead was plain text, so the one page that maps work
+   * to people could not reach a person.
+   */
+  it("makes the lead a link to that agent", async () => {
+    mockFetch(routes());
+    renderWithProviders(<ProjectsPage />, { company: company() });
+    const lead = await screen.findByRole("link", { name: /Casey Morgan/ });
+    expect(lead).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
+  });
 });
