@@ -60,11 +60,12 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
  *
  * P10a: the Chief of Staff supervises too, but she is not a supervisor. Her first real company ran her on the
  * supervisor's heartbeat and she spent $72 in seven hours waiting for a Boss who was away: every quarter-hour she
- * looked, found nothing new, and posted another unanswered message. So she looks hourly, only when something is
- * actionable, and at most fourteen runs of her own a day. The cap holds her own clock: a wake the Boss caused is
- * admitted past it (`PERSON_WAKES`). It is the heartbeat's own `maxDailyRuns`, so the scheduler stops her and her
- * charter says nothing about it. Money is not capped here: the company budget is what limits spending, and it is
- * the only spending control the Boss can see and set. (Set once the team is
+ * looked, found nothing new, and posted another unanswered message. So she looks hourly and only when something is
+ * actionable: an empty inbox costs nothing because she does not run. That is what stops the spending, and it is
+ * a test of whether there is work rather than a count of how much she has done. She had a fourteen-run daily cap
+ * as well, and on a working company she spent it in twelve minutes answering the Boss and reviewing her team,
+ * then stopped the company until the next day. Money is the company budget, which the Boss sets and can see.
+ * (Set once the team is
  * approved; during the orientation the hire carries `intervalSec: 0` so the timer does not interrupt the Boss
  * mid-sentence.)
  */
@@ -85,16 +86,17 @@ export interface RoleHeartbeat {
  * It skips no tick either: their tasks sat in `in_review`, which is not actionable work, so a skipping timer
  * would have gone on skipping for good.
  *
- * `maxDailyRuns` bounds a runaway loop: an hourly agent cannot run more than a day's worth of ticks. It counts
- * runs, not money. A daily cost cap belongs to no hire: the Boss sets one number, the company budget, and a hidden
- * per-agent cap of a few dollars stops the work under a budget of thousands. The Boss saw it as "NORTHW-2 is stopped
- * by the daily cost cap of the Safety Researcher" on a company with no limit he had set.
+ * It carries no daily caps of its own. Money is the company budget, which the Boss sets and can see. A count of
+ * runs looked like a loop guard and is not one: a working agent answers comments, reviews what it is sent and is
+ * woken by the people around it, so it reaches any number a quiet agent would never reach. The real guard is
+ * `throttled` in admission, which backs an agent off when it runs without making progress, and that is a measure
+ * of progress rather than of activity.
  */
-export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 3600, skipTimerWhenNoActionableWork: false, maxDailyRuns: 24 };
+export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 3600, skipTimerWhenNoActionableWork: false };
 
 export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true, maxDailyRuns: 14 },
+  chief_of_staff: { intervalSec: 3600, skipTimerWhenNoActionableWork: true },
 };
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */

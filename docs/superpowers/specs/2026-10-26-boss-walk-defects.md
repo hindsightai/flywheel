@@ -132,9 +132,12 @@ F4. **There is no at-a-glance view of the work.** The Chief of Staff handles the
     - see it without asking: what is happening now, what has moved, what is left.
     Today neither exists. "What is happening now" lists two task titles and says
     "Waiting its turn", which is neither progress nor what remains.
-F5. **The same screen contradicts itself about whether anything is running.** The card
-    says "Nothing is running on this just now" while the sidebar says "1 running", at the
-    same moment, on the Chief page.
+F5. **The "what is happening now" card is stale and contradicts the sidebar.** Seen
+    both ways on the Chief page, minutes apart: the card said "Nothing is running on this
+    just now" beside a sidebar reading "1 running"; later the card showed three tasks
+    "Running now" beside a sidebar reading "1 running", and the board showed two of those
+    three had already moved to review. The one card the Boss is meant to watch is the one
+    that is wrong.
 F6. **"Waiting its turn" is every task's state and says nothing.** Both tasks on the card
     read "Waiting its turn" from the moment the project opens. It does not say what they
     are waiting for, which one is next, or how long the Boss should expect to wait.
@@ -195,3 +198,27 @@ F13. **Agents are "people" and wear drawn human faces.** "4 people on the board"
     other charter say what to do with it: send it back with what to change, or accept it
     and say what it delivered, never leave it sitting. An agent that reports to nobody
     still leaves its work for a person, which is right.
+F14. **She asks again for something the Boss already said.** The objective message said
+     "We have no material, so build it from public sources and say where every fact came
+     from." Three messages later: "Your existing-material decision remains open because
+     only you know what private material exists." Nothing read the Boss's own words back
+     into what is already settled, so he answers the same question twice.
+F15. **Every hire needs a separate approval and the Boss is never told how many to
+     expect.** Three in the first round, three more a few minutes later as the
+     researchers hired researchers. Each is its own card with its own button, found by
+     noticing a red pill on the board. Nothing says "three hires are waiting for you".
+F16. **The Objectives page tells the Boss to do the Chief's job, in video language.**
+     Before the tree is drafted it reads "No goals yet. Create a goal for one
+     deliverable, such as one video, then add its stage tasks." The Boss gives an
+     objective in the conversation and the Chief writes the tree. He is never meant to
+     create a goal by hand, and this company has nothing to do with video.
+33. **The daily run cap stopped a company that was working.** FIXED. The Chief of Staff
+    had fourteen runs a day and every hire twenty-four. On Fernwood the Chief spent her
+    fourteen in twelve minutes: four answers to the Boss, three hire approvals, and the
+    reviews of her team's research. The company then stopped with "Chief has run 14 times
+    today, its daily limit", eleven minutes after it started.
+    A count of runs is not a guard against a loop. A working agent answers comments,
+    reviews what it is sent and is woken by the people around it, so it reaches any number
+    a quiet agent never would. The guard that means something is `throttled` in admission,
+    which backs an agent off when it runs without making progress. The caps are gone from
+    both defaults and `0059_a_run_count_is_not_a_loop_guard.sql` clears the stored ones.
