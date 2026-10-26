@@ -17,6 +17,7 @@ import { Portrait } from "./game/person-portrait";
 import { hashSeed, mk } from "./game/portrait";
 import { OnboardingProcess } from "./onboarding-process";
 import { TeamAtWork } from "./team-at-work";
+import { WaitingOnYou } from "./waiting-on-you";
 
 export { moodFor } from "./chief-stage";
 
@@ -123,6 +124,8 @@ function ChiefView({ company, state, grinUntil, onActed }: { company: Company; s
           that says so, and the only place that showed it was the Agents page: he sat on this conversation watching
           nothing while five agents worked.
         */}
+        {/* Said where he is, not only in the inbox he is not looking at. */}
+        <WaitingOnYou companyId={company.id} slug={company.slug} />
         <ChiefStage companyId={company.id} state={state} grinUntil={grinUntil} onActed={onActed} desk={<TeamAtWork companyId={company.id} slug={company.slug} chiefAgentId={state.chief.id} />} />
       </div>
     </PageContainer>

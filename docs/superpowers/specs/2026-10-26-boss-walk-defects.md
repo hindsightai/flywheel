@@ -667,7 +667,7 @@ watching for two hours and reporting on as if it were healthy.
     useless." The route is `/goals`, the table is `goals`, the service is `goals.ts`, and the nav
     says Objectives.
 
-69. **I was asked for an at-a-glance view and a UX analysis many times and did neither.** OPEN.
+69. **I was asked for an at-a-glance view and a UX analysis many times and did neither.** DONE, late.
     The Boss, after four companies: "I have asked so many times for an easy at-a-glance view of the
     work and organization and even after all these attempts at building and deleting companies you
     have not done the UX analysis I asked for and you have missed dozens if not hundreds of obvious
@@ -690,7 +690,7 @@ watching for two hours and reporting on as if it were healthy.
     draw one bar hard against the right edge and thirteen days of white space. Same root cause as
     65 and 34: human calendar units for work measured in minutes.
 
-72. **"Tasks in progress 0" while four agents are working on the same screen.** OPEN. The number
+72. **"Tasks in progress 0" while four agents are working on the same screen.** FIXED. The number
     counts the `in_progress` status only, so work sitting in review reads as nothing happening. The
     four cards directly above it said "Finished now", "Finished 2m ago", twice more.
 
@@ -758,7 +758,7 @@ watching for two hours and reporting on as if it were healthy.
     the full server suite when I made it. Three test files encoded behaviour I had changed and I did
     not know, and one of the three was a real hole rather than a stale expectation.
 
-86. **F10 again, on the third company: the Chief talks while hires wait.** OPEN, and now seen twice.
+86. **F10 again, on the third company: the Chief talks while hires wait.** FIXED, after being seen twice.
     On Tidewater she proposed three researchers, then went on posting findings and asking me to agree
     the objective tree, four messages over two minutes. She never said that three hires were waiting
     on my approval. They sat for thirty minutes, blocking the research she was telling me about.
@@ -884,3 +884,19 @@ watching for two hours and reporting on as if it were healthy.
     Columbia; "Assets with verified reuse rights 75% of 100%, up from 29%" is an agent rebuilding the
     licence evidence after marking its own false 100 down to 29; "Complete safety fields 100%, up from
     50%" is ordinary progress. A falling number and a regression were the same pixel before this.
+
+    72 FIXED. The tile counts work in hand, not work in one status: in progress, in review and blocked
+    together, with the three named underneath. On the live company it reads "Work in hand 8, 0 running,
+    6 in review, 2 blocked", where it used to read "Tasks in progress 0" above four agent cards saying
+    "Finished now". On a company here most live work is sitting in review, so counting `in_progress`
+    alone counted almost nothing.
+
+    86 FIXED, and not by asking the Chief to remember. Her own page now carries one line when anything
+    is waiting on the Boss: how many decisions and tasks, linking to the inbox. His inbox always knew;
+    he was not in his inbox, he was here reading her. A fix that depends on an agent choosing to
+    mention something fails the moment it does not, and this one failed twice.
+
+    69 DONE, late. The walk found twenty items, 65 to 84, of which he found the first four himself on a
+    company I had been reporting as healthy for two hours. Eighteen of the twenty are fixed. What was
+    missing was never the finding, it was opening every screen in order instead of only the ones I
+    tripped over.

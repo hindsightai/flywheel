@@ -41,10 +41,17 @@ describe("OverviewPage", () => {
     mockFetch(routes());
     renderWithProviders(<OverviewPage />, { company: company() });
     expect(await screen.findByText("Agents enabled")).toBeInTheDocument();
-    expect(screen.getByTitle("2")).toHaveTextContent("2"); // active 2 + paused 0
+    // Scoped to its own tile: "Work in hand" now also reads 2, and a bare title lookup matches both.
+    expect(within(screen.getByText("Agents enabled").closest("div")!.parentElement!).getByTitle("2")).toHaveTextContent("2"); // active 2 + paused 0
     expect(screen.getByText("1 running, 0 paused, 0 in error")).toBeInTheDocument();
-    expect(screen.getByText("Tasks in progress")).toBeInTheDocument();
-    expect(screen.getByText("5 open, 0 blocked")).toBeInTheDocument();
+    /*
+     * Work in hand counts every state where work is live, not `in_progress` alone.
+     *
+     * The tile read "Tasks in progress 0" while four agent cards directly above it said "Finished now".
+     * Work sitting in review is work, and on a company here most of it is.
+     */
+    expect(screen.getByText("Work in hand")).toBeInTheDocument();
+    expect(screen.getByText("1 running, 1 in review, 0 blocked")).toBeInTheDocument();
     expect(screen.getByText("Month spend")).toBeInTheDocument();
     expect(screen.getByText("$12.34")).toBeInTheDocument();
     expect(screen.getByText("No monthly budget set")).toBeInTheDocument();

@@ -200,8 +200,8 @@
     "noTasks": "No tasks yet.",
     "agentsEnabled": "Agents enabled",
     "agentsSub": "{running} running, {paused} paused, {errors} in error",
-    "tasksInProgress": "Tasks in progress",
-    "tasksSub": "{open} open, {blocked} blocked",
+    "tasksInProgress": "Work in hand",
+    "tasksSub": "{inProgress} running, {review} in review, {blocked} blocked",
     "monthSpend": "Month spend",
     "unlimited": "No monthly budget set",
     "ofBudget": "of {budget} budget",
@@ -3689,6 +3689,11 @@
         "stopped": "Stopped",
         "done": "Done"
       }
+    },
+    "waiting": {
+      "decisions": "{count, plural, one {One decision is waiting on you} other {# decisions are waiting on you}}{other, plural, =0 {} one {, and one task} other {, and # tasks}}",
+      "tasks": "{count, plural, one {One task is waiting on you} other {# tasks are waiting on you}}",
+      "open": "Open the inbox"
     }
   }
 }

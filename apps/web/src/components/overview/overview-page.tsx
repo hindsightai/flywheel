@@ -70,7 +70,20 @@ export function OverviewPage() {
       <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatTile label={t("agentsEnabled")} value={enabled} sub={t("agentsSub", { running: data.running, paused: data.agentsByStatus.paused, errors: data.errored })} icon={<Bot />} />
-        <StatTile label={t("tasksInProgress")} value={data.tasksByStatus.in_progress} sub={t("tasksSub", { open: openTaskCount(data.tasksByStatus), blocked: data.tasksByStatus.blocked })} icon={<ListChecks />} iconBadgeClassName="bg-info/10 text-info" />
+        {/*
+         * Work in hand, not work in one status.
+         *
+         * The tile counted `in_progress` alone and read "Tasks in progress 0" while four agent cards directly
+         * above it said "Finished now" and "Finished 2m ago". Work sitting in review is work, and on a company
+         * here most of it is: the board read In progress 0, In review 1 when the whole company was moving.
+         */}
+        <StatTile
+          label={t("tasksInProgress")}
+          value={data.tasksByStatus.in_progress + data.tasksByStatus.in_review + data.tasksByStatus.blocked}
+          sub={t("tasksSub", { inProgress: data.tasksByStatus.in_progress, review: data.tasksByStatus.in_review, blocked: data.tasksByStatus.blocked })}
+          icon={<ListChecks />}
+          iconBadgeClassName="bg-info/10 text-info"
+        />
         <StatTile label={t("monthSpend")} value={formatMoney(data.spendMonthCents)} sub={data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })} icon={<Coins />} iconBadgeClassName="bg-success/10 text-success" />
         <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning" />
       </div>
