@@ -284,3 +284,10 @@ F17. **The Artifacts gallery cannot open an artifact.** FIXED. Twelve documents 
     product timestamps its lines; the one page a new company lands the Boss on did not.
     He could not tell a Chief who answered a second ago from one that had been waiting on
     him for twenty minutes, or see how long his own reply took.
+42. **A hire the Chief made reported to nobody, so its work went to the Boss.** FIXED.
+    `pickDefaultManager` looked for the company's CEO. A company with a Chief of Staff has
+    no CEO, so every researcher she hired reported to nobody, and the review routing from
+    32 sent their finished work straight past her to the Boss. Ten minutes into Fernwood
+    he had the review queue of a team he had never met. A hire now reports to whoever asked
+    for it, then to a CEO, then to nobody: an agent that hires somebody is the one who will
+    read their work.

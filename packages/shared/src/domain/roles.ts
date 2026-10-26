@@ -312,12 +312,18 @@ export function harnessConfigForRole(role: AgentRole, config: Record<string, unk
 }
 
 /**
- * The manager a hire reports to when the request leaves it out: the company's CEO (the earliest hired; ids are
- * UUID v7, so the smallest id is the earliest), nobody for a CEO hire, nobody when there is no CEO.
+ * Who a hire reports to when the request leaves it out: whoever asked for the hire, else the company's CEO (the
+ * earliest hired; ids are UUID v7, so the smallest id is the earliest), else nobody. A CEO reports to nobody.
+ *
+ * `hiredBy` first, because an agent that hires somebody is the one who will read their work. A company with a
+ * Chief of Staff has no CEO, so every researcher she hired reported to nobody: their finished work went past her
+ * to the Boss's inbox, and the Boss got the review queue of a team he had never met.
+ *
  * `status` is a plain string to keep this module free of the API schemas, which import it.
  */
-export function pickDefaultManager(role: AgentRole, agents: readonly { id: string; role: AgentRole; status: string }[]): string | null {
+export function pickDefaultManager(role: AgentRole, agents: readonly { id: string; role: AgentRole; status: string }[], hiredBy?: string | null): string | null {
   if (role === "ceo") return null;
+  if (hiredBy && agents.some((agent) => agent.id === hiredBy && agent.status !== "retired")) return hiredBy;
   const ceos = agents.filter((agent) => agent.role === "ceo" && agent.status !== "retired").map((agent) => agent.id);
   ceos.sort();
   return ceos[0] ?? null;

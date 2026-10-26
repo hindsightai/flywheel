@@ -231,7 +231,8 @@ export function createAgentService(deps: AgentServiceDeps) {
       });
     }
     if (taken.has(identity.slug)) throw slugTaken(identity.slug);
-    const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing) : input.reportsToAgentId;
+    // An agent that hires somebody is the one who will read their work, so by default they report to it.
+    const managerId = input.reportsToAgentId === undefined ? pickDefaultManager(input.role, existing, actor.kind === "agent" ? actor.id : null) : input.reportsToAgentId;
     if (managerId) await validateManager(tx, companyId, null, managerId);
     // Resolved before the environment check, because what runs decides where it may run.
     // A hire's harness, with whatever its role needs filled in where the request said nothing. The role is the

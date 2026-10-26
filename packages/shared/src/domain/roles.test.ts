@@ -83,3 +83,26 @@ describe("what a role needs to do its job", () => {
     expect(harnessConfigForRole("researcher", {}, [])).toEqual({});
   });
 });
+/**
+ * A company with a Chief of Staff has no CEO, so every researcher she hired reported to nobody: their finished
+ * work went past her to the Boss's inbox, and the Boss got the review queue of a team he had never met.
+ */
+describe("pickDefaultManager", () => {
+  const chief = { id: "c", role: "chief_of_staff" as const, status: "active" };
+  const ceo = { id: "a", role: "ceo" as const, status: "active" };
+
+  it("reports to whoever asked for the hire, before any CEO", () => {
+    expect(pickDefaultManager("researcher", [chief, ceo], chief.id)).toBe(chief.id);
+  });
+
+  it("falls back to the CEO when a person hired, and to nobody when there is neither", () => {
+    expect(pickDefaultManager("researcher", [chief, ceo], null)).toBe(ceo.id);
+    expect(pickDefaultManager("researcher", [chief], null)).toBeNull();
+  });
+
+  it("ignores a hirer who is gone, and a CEO never reports to anyone", () => {
+    expect(pickDefaultManager("researcher", [{ ...chief, status: "retired" }, ceo], chief.id)).toBe(ceo.id);
+    expect(pickDefaultManager("ceo", [chief], chief.id)).toBeNull();
+  });
+});
+
