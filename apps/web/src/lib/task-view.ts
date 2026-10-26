@@ -80,6 +80,18 @@ export type BoardLanes = "all" | "warm";
 export const BOARD_LANES_KEY = "hos-tasks-board-lanes";
 export const WARM_STATUSES: readonly TaskStatus[] = ["in_review", "blocked"];
 
+/**
+ * Lanes that hold finished work, folded by default because they are history and they are most of the board.
+ *
+ * A company here finishes most of its work within the hour. The live board read Triage 0, Backlog 0, Todo 0,
+ * In review 0, Cancelled 0, In progress 5, Blocked 1, Done 44, so the one wide open lane was the forty-four
+ * cards nobody needed to read. Folding on "what needs a person" was the wrong cut: it hides work in flight,
+ * which is the thing the Boss most wants to see. The cut is finished against unfinished.
+ *
+ * They open on a click like any folded lane, and a person who wants them open every time says so once.
+ */
+export const FINISHED_STATUSES: readonly TaskStatus[] = ["done", "cancelled"];
+
 export function readBoardLanes(): BoardLanes {
   try {
     return localStorage.getItem(BOARD_LANES_KEY) === "warm" ? "warm" : "all";

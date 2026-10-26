@@ -724,7 +724,7 @@ watching for two hours and reporting on as if it were healthy.
 79. **A project's lead is not a link.** OPEN. The projects table names the agent in its own column
     and the name is plain text, so the one page that maps work to people cannot get to a person.
 
-80. **The task board is six empty columns and one long list.** OPEN. Triage, Backlog, Todo, In
+80. **The task board is six empty columns and one long list.** FIXED. Triage, Backlog, Todo, In
     progress, Blocked and Cancelled all read 0, as narrow strips of rotated text down the left. In
     review holds 1 and Done holds 37. The board is built for work spread across many states, and
     this company, like every company here, is almost entirely finished work. The Boss scrolls past
@@ -852,3 +852,11 @@ watching for two hours and reporting on as if it were healthy.
     who it is, which is the next most useful thing. Together with 70 and 77 the Boss can now open two
     pages and see where the company stands and who is on what, which is what he asked for and did not
     have at any point today.
+
+    80 FIXED. A finished lane folds with the empty ones, so the board opens on work that is moving:
+    Todo 1, In progress 2, In review 3, Blocked 1, and the forty-four done cards behind a rail that
+    opens on a click.
+    I nearly shipped the wrong fix and the live board caught it. There was already a fold called
+    `warm` that keeps only the lanes waiting on a person, so I made it the default. On screen that
+    would have hidden the five tasks in flight, which is the thing the Boss is looking for. The cut is
+    not "what needs a person", it is finished against unfinished. `warm` stays as its own choice.

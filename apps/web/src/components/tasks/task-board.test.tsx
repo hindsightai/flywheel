@@ -68,8 +68,9 @@ describe("TaskBoard", () => {
   it("pages a column at ten and shows ten more on request", async () => {
     const user = userEvent.setup();
     mockFetch(routes());
-    renderWithProviders(<TaskBoard tasks={many(23, "done")} slug="acme" companyId={ids.company} />, { company: company() });
-    const done = screen.getByRole("region", { name: "Done" });
+    // Paging is the same in any lane, and a finished lane starts folded, so this uses one that does not.
+    renderWithProviders(<TaskBoard tasks={many(23, "in_progress")} slug="acme" companyId={ids.company} />, { company: company() });
+    const done = screen.getByRole("region", { name: "In progress" });
     expect(within(done).getAllByRole("link")).toHaveLength(10);
     expect(within(done).getByText("Showing 10 of 23")).toBeInTheDocument();
     await user.click(within(done).getByRole("button", { name: "Show 10 more" }));
