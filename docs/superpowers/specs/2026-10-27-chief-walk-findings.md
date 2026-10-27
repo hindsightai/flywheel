@@ -71,3 +71,15 @@ researches trending agent-memory topics and publishes technically credible conte
   twice.
 - **The model is knowable and unsaid.** The run's own `system/init` event carries `claude-opus-5[1m]`. Her name
   tag says "runs on Claude Code" and the agents page says "the CLI's default model".
+- **One exhausted quota is discovered once per run.** The operator's Claude subscription hit its monthly limit at
+  about 15:36 UTC on 2026-10-27. The adapter did the right thing with each refusal: it read the reset time out of
+  the provider's answer and parked the run until `19:00:00 UTC`, which is exactly the hour the provider named.
+  It did that 888 times in four minutes, at a peak of 141 runs a minute, before the pending wakes ran out.
+  Each run is cheap, because it fails before it spends a token. The waste is the churn, and the ledger now holds
+  888 rows that say one thing.
+
+  The two Codex companies kept working through all of it and completed 15 runs, because a ChatGPT subscription is
+  a separate quota. So the product already degrades per provider, which is the hard part. What it does not do is
+  remember. A first `provider_quota` refusal names an hour, and every covering scope could park on that hour at
+  once, the way a budget refusal already parks a wake with `notBefore`. Admission is the natural home: it already
+  refuses a wake without starting a run.
