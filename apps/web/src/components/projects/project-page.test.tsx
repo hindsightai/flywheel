@@ -1,15 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, goal, ids, me, project, thirdTask, writer } from "@/test/fixtures";
+import type { Project } from "@hindsight-os/shared";
+import { api, artifact, cmo, company, goal, ids, me, project, thirdTask, writer } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ProjectPage } from "./project-page";
 
 const base = api(`/companies/${ids.company}`);
-const routes = (): MockRoute[] => [
-  { path: `${base}/projects/${ids.project}`, body: project() },
-  { path: `${base}/projects`, body: { items: [project()] } },
+const routes = (overrides: Partial<Project> = {}): MockRoute[] => [
+  { path: `${base}/projects/${ids.project}`, body: project(overrides) },
+  { path: `${base}/projects`, body: { items: [project(overrides)] } },
   { path: `${base}/tasks?projectId=${ids.project}`, body: { items: [thirdTask()], nextCursor: null } },
   { path: `${base}/goals`, body: { items: [goal()] } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
@@ -38,5 +39,47 @@ describe("ProjectPage", () => {
     await user.click(await screen.findByRole("option", { name: "Completed" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Project updated"));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "completed" });
+  });
+});
+
+/**
+ * P11d D4. This page was 183 lines and named neither half of the deliverable. The promise and the thing both
+ * existed in the model and no page put them together, so the one moment the company hands something over was the
+ * one moment the product did not show.
+ */
+describe("the deliverable", () => {
+  it("leads the page with the promise and the project's state", async () => {
+    mockFetch(routes({ deliverable: "A live channel and video one" }));
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const card = await screen.findByTestId("project-deliverable");
+    expect(card).toHaveTextContent("A live channel and video one");
+    expect(within(card).getByText("Active")).toBeInTheDocument();
+    // Above the summary, because the promise is why the project exists and the summary is the detail.
+    expect(card.compareDocumentPosition(screen.getByTestId("markdown"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  /** A project that predates P10c hands nothing over, and the card says that rather than drawing an empty box. */
+  it("says no deliverable is set, and says nothing is attached", async () => {
+    mockFetch(routes());
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const card = await screen.findByTestId("project-deliverable");
+    expect(card).toHaveTextContent("No deliverable set");
+    expect(card).toHaveTextContent("Nothing attached yet");
+    expect(screen.queryByTestId("project-deliverable-artifact")).toBeNull();
+  });
+
+  /** The thing itself, with its opening lines, and the document one click away. */
+  it("shows the thing the project handed over and opens it", async () => {
+    mockFetch([
+      ...routes({ deliverable: "A printable field guide", deliverableArtifactId: ids.artifact }),
+      {
+        path: `${base}/artifacts/${ids.artifact}`,
+        body: artifact({ kind: "document", title: "The field guide", documentId: ids.document, taskIdentifier: "ACME-7", body: null, preview: "Bull kelp is safe to eat raw." }),
+      },
+    ]);
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const thing = await screen.findByTestId("project-deliverable-artifact");
+    expect(within(thing).getByRole("link", { name: "The field guide" })).toHaveAttribute("href", `/c/acme/tasks/ACME-7?tab=documents&document=${ids.document}`);
+    expect(thing).toHaveTextContent("Bull kelp is safe to eat raw");
   });
 });

@@ -17,6 +17,7 @@ import { PageContainer } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { BudgetSection } from "@/components/budgets/budget-section";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
+import { DeliverableCard } from "@/components/projects/deliverable-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { MarkdownField } from "@/components/markdown-field";
@@ -89,6 +90,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
+          <DeliverableCard project={project} slug={slug} companyId={companyId} />
           <MarkdownField
             id="project-summary-field"
             label={t("summary")}

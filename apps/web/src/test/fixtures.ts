@@ -329,6 +329,7 @@ export function project(overrides: Partial<Project> = {}): Project {
     lead: { kind: "agent", id: ids.cmo },
     startDate: "2026-10-01",
     targetDate: null,
+    scheduleKind: "asap",
     /** P10c R9–R12: a project that predates the phase has no parent, hands nothing over, and names no artifact. */
     parentProjectId: null,
     deliverable: "",

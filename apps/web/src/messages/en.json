@@ -1084,7 +1084,12 @@
       "updated": "Project updated",
       "notFound": "Project not found",
       "notFoundHint": "There is no project with this id in the company.",
-      "backToProjects": "Back to projects"
+      "backToProjects": "Back to projects",
+      "deliverable": {
+        "heading": "Deliverable",
+        "promiseEmpty": "No deliverable set",
+        "nothingAttached": "Nothing attached yet"
+      }
     }
   },
   "goals": {
