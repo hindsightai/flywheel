@@ -1,6 +1,6 @@
 {
-  "id": "57ef3775-6ec4-4411-862f-61200c0f70fa",
-  "prevId": "6cfe656c-5514-46f3-a0b9-868a505d8bdf",
+  "id": "d99c29ff-f254-4eac-bd73-13823921371d",
+  "prevId": "57ef3775-6ec4-4411-862f-61200c0f70fa",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12185,6 +12185,14 @@
           "type": "numeric(20, 4)",
           "primaryKey": false,
           "notNull": true
+        },
+        "direction": {
+          "name": "direction",
+          "type": "key_result_direction",
+          "typeSchema": "hindsight_os",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'at_least'"
         },
         "due_date": {
           "name": "due_date",
@@ -26509,6 +26517,14 @@
         "snooze",
         "dismiss",
         "kill"
+      ]
+    },
+    "hindsight_os.key_result_direction": {
+      "name": "key_result_direction",
+      "schema": "hindsight_os",
+      "values": [
+        "at_least",
+        "at_most"
       ]
     }
   },
