@@ -801,3 +801,10 @@ Append the numbers to `docs/superpowers/specs/2026-10-27-chief-walk-findings.md`
 - **No OpenAI rate card.** Codex on a ChatGPT login is `included`, so the rows are not needed to stop this bug. An operator on an OpenAI API key still gets `unpriced` and the tile still says so. Those rows need real prices from the Boss and are their own small task.
 - **No per-harness override in settings.** Detection is the whole of it here. If a CLI ever reports its billing wrongly, add the override then, with the evidence.
 - **No change to the $25 default.** An included run books zero, so a subscription company never approaches the cap, and the rail stays intact for an operator on an API key. Changing the number would hide the mechanism rather than fix it.
+
+- **No fix for a watch-only cap that stops a task.** Found during Task 7 and left alone on purpose. `evaluate` opens
+  a **hard** incident for a policy whose `hardStopEnabled` is false, once that policy passes its limit. `provider`
+  then stamps `budget_blocked` on every covering task, while `checkAdmission` allows those same runs. So a cap the
+  operator set to watch only reports a stop it cannot enforce, and the task says the budget blocked it while the
+  work proceeds. Task 7's issue-5 test pins the current behaviour and asserts nothing about it. This needs its own
+  task, because the fix has to decide what a watch-only cap is allowed to say, and that is a product question.
