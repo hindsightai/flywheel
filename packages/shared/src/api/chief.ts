@@ -8,6 +8,7 @@ import { BlockedReason } from "./blockers";
 import { Finding } from "./findings";
 import { GoalDetail } from "./goals";
 import { Project } from "./projects";
+import { OrientationShape } from "./shapes";
 import { Task } from "./tasks";
 
 /**
@@ -17,12 +18,27 @@ import { Task } from "./tasks";
 export const OrientationStage = z.enum(["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
 export type OrientationStage = z.infer<typeof OrientationStage>;
 
+/**
+ * D1: the shape and the sentence under it, as `start_decomposition` and `set_shape` both take it. The reason is
+ * required: a choice with no reason is a choice the Boss cannot argue with.
+ */
+export const ShapeChoice = z.object({ shape: OrientationShape, because: z.string().trim().min(1).max(300) }).meta({ id: "ShapeChoice" });
+export type ShapeChoice = z.infer<typeof ShapeChoice>;
+
+/** What `set_shape` answers: the shape now recorded, the stage it was recorded at, and what she said to the Boss. */
+export const ShapeChosen = z.object({ shape: OrientationShape, stage: OrientationStage, line: z.string() }).meta({ id: "ShapeChosen" });
+export type ShapeChosen = z.infer<typeof ShapeChosen>;
+
 /** The home page's one read: the Chief, the stage, the two boards, and the run whose words are streaming. */
 export const ChiefState = z
   .object({
     chief: Agent,
     conversationTaskId: Id,
     stage: OrientationStage,
+    /** D1: the shape the Chief picked. Null until she has picked, which is every company before the handoff. */
+    shape: OrientationShape.nullable(),
+    /** Her one sentence saying why that shape. Null until she has picked. */
+    shapeBecause: z.string().nullable(),
     /** The OKR board: the draft goal with its key results, or null before the Chief has drafted one. */
     draftGoal: GoalDetail.nullable(),
     /** The open `org_proposal` approval; its subject is rendered by the web. Null until the Chief proposes, and after a decision. */
@@ -71,6 +87,8 @@ export const DecompositionStarted = z
     tasks: z.array(Task),
     /** Her own words on the conversation, posted by the same call. Fixed, so the Boss hears the same sentence every time. */
     line: z.string(),
+    /** D1: the sentence naming the shape and saying why, posted on the conversation just before `line`. */
+    shapeLine: z.string(),
   })
   .meta({ id: "DecompositionStarted" });
 export type DecompositionStarted = z.infer<typeof DecompositionStarted>;
@@ -98,6 +116,14 @@ export const OrgProposalRequest = z
      * server reads those off the agreed tree, so the plan cannot describe a number the board does not have.
      */
     notDoing: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
+    /**
+     * D2: the one thing this project hands over. Required for a project and refused for an initiative, where the
+     * key results on the agreed tree are the answer. Optional here and checked in the route, because the shape
+     * lives on the orientation and a Zod shape cannot read it.
+     */
+    deliverable: z.string().trim().min(1).max(200).nullable().optional(),
+    /** D2: how she gets there, two or three steps. Sent only for a project. */
+    approach: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
   })
   .meta({ id: "OrgProposalRequest" });
 export type OrgProposalRequest = z.infer<typeof OrgProposalRequest>;
