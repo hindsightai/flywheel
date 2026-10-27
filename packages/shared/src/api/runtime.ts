@@ -164,6 +164,10 @@ export type FailureCode = z.infer<typeof FailureCode>;
 export const RunOutcome = z.enum(["advanced", "blocked", "needs_followup", "completed", "failed", "no_progress"]);
 export type RunOutcome = z.infer<typeof RunOutcome>;
 
+/** How a run was paid for: the operator's own subscription, or the provider's API billed per token. */
+export const RunBilling = z.enum(["subscription", "api"]);
+export type RunBilling = z.infer<typeof RunBilling>;
+
 export const RunUsage = z
   .object({
     inputTokens: z.number().int().nonnegative(),
@@ -174,7 +178,7 @@ export const RunUsage = z
     model: z.string().nullable(),
     provider: z.string().nullable(),
     /** How the run was paid for, as its own CLI reported it. Absent when the adapter cannot tell. */
-    billing: z.enum(["subscription", "api"]).nullable().optional(),
+    billing: RunBilling.nullable().optional(),
   })
   .meta({ id: "RunUsage" });
 export type RunUsage = z.infer<typeof RunUsage>;

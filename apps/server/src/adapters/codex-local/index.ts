@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { EnvironmentCheck } from "@hindsight-os/shared";
+import type { EnvironmentCheck, RunBilling } from "@hindsight-os/shared";
 import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
@@ -10,6 +10,15 @@ import { createCodexStreamParser, type CodexParseResult } from "./parse";
 
 const run = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
+
+/**
+ * How long a run waits for `codex login status`. It is far shorter than DEFAULT_PROBE_TIMEOUT_MS because the two
+ * callers lose different things. The operator reads `detect()`'s answer, and a wrong one sends them to fix
+ * something that is not broken, so that call is worth fifteen seconds. A run loses only pricing precision: a
+ * check that does not answer in two seconds leaves the billing null, and the run books as it always did. On the
+ * longer budget a hanging CLI stalled a measured run for 15,095 ms before its first spawn.
+ */
+export const BILLING_PROBE_TIMEOUT_MS = 2_000;
 
 /** The allowlisted part of the user's shell environment (so ~/.codex and its login are used untouched; never the server's own HOS_*), plus the run's identity. */
 export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>): Record<string, string> {
@@ -29,10 +38,20 @@ export function buildCodexEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, 
  *
  * Asking whether a tool is installed and signed in should not spend the operator's quota. The Test setup button still
  * sends a real turn, because there the operator is asking whether a real run works, and that is worth a call.
+ *
+ * `env` is the environment to ask in. The run path passes the run's own, because the company's `OPENAI_API_KEY`
+ * lives there (executor.ts loads the harness secrets into `ctx.env`) and it decides the answer. Asking in the
+ * server's ambient environment instead reads the operator's own login, which calls a key-billed run a subscription
+ * and prices real spend at zero. `detect()` has no run, so it omits `env` and inherits the server's.
+ *
+ * The run passes `--ignore-user-config` (args.ts:44) and this does not, so a `~/.codex/config.toml` that changes
+ * the auth method is read here and ignored there. Nobody has confirmed that codex accepts the flag on
+ * `login status`, and a flag the CLI rejects would turn every answer into `unknown`. This stays as it is until
+ * somebody runs the real CLI and checks.
  */
-async function codexLoginStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
+async function codexLoginStatus(path: string, timeoutMs: number, options: { env?: Record<string, string> | undefined; signal?: AbortSignal | undefined } = {}): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
   try {
-    const res = await run(path, ["login", "status"], { timeout: timeoutMs });
+    const res = await run(path, ["login", "status"], { timeout: timeoutMs, ...(options.env ? { env: options.env } : {}), ...(options.signal ? { signal: options.signal } : {}) });
     // Both streams, joined by a newline rather than concatenated. codex 0.145 writes "Logged in using ChatGPT" to
     // **stderr**, so reading stdout alone reports a signed-in machine as signed out — which is what a tidier first
     // version of this did, and only a run against the real CLI showed it. The newline matters for the opposite
@@ -57,8 +76,12 @@ async function codexLoginStatus(path: string, timeoutMs: number): Promise<{ stat
  * operator already bought, and "an API key" is billed per token. `detail` is null on a signed-in machine, so
  * reading it would report nothing for every healthy run. A method this adapter does not know stays null, and
  * pricing then treats the run as it always did.
+ *
+ * The key is tested first because both tests match a substring and one line can hold both words, as in "an API
+ * key on a ChatGPT Team account". Reading that as a subscription prices a real bill at zero, which is the error
+ * that costs the operator money.
  */
-export const billingOf = (account: string | null): "subscription" | "api" | null => (account === null ? null : /chatgpt/i.test(account) ? "subscription" : /api key/i.test(account) ? "api" : null);
+export const billingOf = (account: string | null): RunBilling | null => (account === null ? null : /api key/i.test(account) ? "api" : /chatgpt/i.test(account) ? "subscription" : null);
 
 async function helloProbe(path: string, timeoutMs: number) {
   const controller = new AbortController();
@@ -83,7 +106,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
 
   /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. The charter leads the prompt only on a fresh thread (no flag for it in codex exec). */
-  async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean, billing: "subscription" | "api" | null): Promise<{ r: SpawnResult; s: CodexParseResult }> {
+  async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean, billing: RunBilling | null): Promise<{ r: SpawnResult; s: CodexParseResult }> {
     // The model the adapter asked for and the login that pays, so the usage it parses can be priced. Codex's
     // stream says neither.
     const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing);
@@ -161,10 +184,11 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : ctx.defaultCwd;
       const resumed = shouldResumeCodex(ctx.session, cwd, ctx.forceFreshSession);
       // One `codex login status` per run, before the first spawn, so the stale-session retry below does not ask
-      // twice. It costs one process and about a tenth of a second against a run that lasts minutes, and it spends
-      // no tokens. The adapter does not cache it: the operator can sign in a different way between two runs, and a
-      // stale answer here prices a free run or hides a paid one.
-      const billing = billingOf((await codexLoginStatus(path, probeTimeoutMs)).account);
+      // twice. It spends no tokens and costs one process: about a tenth of a second when the CLI answers, and
+      // BILLING_PROBE_TIMEOUT_MS at worst, against a run that lasts minutes. A cancel ends it sooner, because the
+      // run's signal reaches it. The adapter does not cache the answer: the operator can sign in a different way
+      // between two runs, and a stale answer here prices a free run or hides a paid one.
+      const billing = billingOf((await codexLoginStatus(path, BILLING_PROBE_TIMEOUT_MS, { env: buildCodexEnv(process.env, ctx.env), signal: ctx.signal })).account);
       let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession, billing);
       let resumeFallback = false;
       // A thread codex no longer has: `resume <id>` exits non-zero with stderr only and no record. Once more, fresh (with the charter).

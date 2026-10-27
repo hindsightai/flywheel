@@ -1,4 +1,4 @@
-import type { RunUsage } from "@hindsight-os/shared";
+import type { RunBilling, RunUsage } from "@hindsight-os/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
 
@@ -89,7 +89,7 @@ interface CodexItem {
  * `codex login status` and passes the answer to this parser. A subscription run then prices as `included` at zero.
  * Null means the login check did not answer, and pricing treats the run as it always did.
  */
-export function createCodexStreamParser(emit: Emit, model: string | null = null, billing: "subscription" | "api" | null = null) {
+export function createCodexStreamParser(emit: Emit, model: string | null = null, billing: RunBilling | null = null) {
   let buffer = "";
   const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 

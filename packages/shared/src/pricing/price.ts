@@ -1,4 +1,5 @@
 import type { CostStatus } from "../api/costs";
+import type { RunBilling } from "../api/runtime";
 import { findRate, RATE_CARD, type Rate } from "./rate-card";
 
 /** The wire enum in `api/costs` holds the one list of statuses. An alias of it cannot diverge from it. */
@@ -15,7 +16,7 @@ export interface UsageToPrice {
   /** P2's `FinishInput.costCents` / `Run.costCents`: the adapter's integer cents, or null when it does not price. */
   reportedCostCents: number | null;
   /** How the run was paid for. A subscription has already been paid, so the run adds nothing to a budget. */
-  billing?: "subscription" | "api" | null | undefined;
+  billing?: RunBilling | null | undefined;
 }
 
 export interface AppliedPricing extends Rate {

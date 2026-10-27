@@ -3,7 +3,7 @@
 // FAKE_CODEX_FIXTURE: the .jsonl to replay (default events.jsonl beside this file). FAKE_CODEX_RECORD: where to write {argv, stdin, env}.
 // FAKE_CODEX_EXIT: exit code (default 0). FAKE_CODEX_DELAY_MS: pause between lines (default 0), so an abort can land mid-replay.
 // FAKE_CODEX_STALE_RESUME=1: when argv carries `resume`, behave like a CLI that no longer has the thread (stderr only, exit 1, no stream).
-// FAKE_CODEX_LOGIN: the method `login status` reports (default ChatGPT; "none" answers signed out). FAKE_CODEX_LOGIN_COUNT: a file that counts the asks.
+// FAKE_CODEX_LOGIN: the method `login status` reports (default ChatGPT; "none" answers signed out; "hang" never answers). FAKE_CODEX_LOGIN_COUNT: a file that counts the asks.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,12 @@ if (process.argv[2] === "login") {
   if (method === "none") {
     process.stderr.write("Not logged in. Run codex login.\n");
     process.exit(1);
+  }
+  // "hang": a CLI that never answers. The timer holds the process open (a pending promise alone does not: Node
+  // drains the loop and exits 13), and the await stops anything below from running. The caller's timeout ends it.
+  if (method === "hang") {
+    setTimeout(() => process.exit(0), 60_000);
+    await new Promise(() => {});
   }
   process.stderr.write(`Logged in using ${method}\n`);
   process.exit(0);

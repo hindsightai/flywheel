@@ -51,60 +51,69 @@ describe("codex_local execute", () => {
     expect(seen.argv).not.toContain("resume");
     expect(seen.stdin).toBe("You are Wren.\n\nWrite the hook");
   });
-  /**
-   * The login method decides whether the run costs money, and the CLI is the only source. `codex login status`
-   * reads process.env, so these tests set the fake CLI's answer there and put it back after.
-   */
-  const withEnv = async <T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> => {
-    const before: Record<string, string | undefined> = {};
-    for (const [key, value] of Object.entries(vars)) {
-      before[key] = process.env[key];
-      process.env[key] = value;
-    }
-    try {
-      return await run();
-    } finally {
-      for (const [key, value] of Object.entries(before)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    }
-  };
-
   it("asks the CLI how it is signed in, so a ChatGPT login books the run as a subscription", async () => {
     const ctx = makeContext({ config: { command: fakeCodex } });
     const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.usage).toMatchObject({ billing: "subscription" });
   });
 
-  it("reports an API key login as a run the provider bills per token", async () => {
-    const ctx = makeContext({ config: { command: fakeCodex } });
-    const r = await withEnv({ FAKE_CODEX_LOGIN: "an API key" }, () => createCodexLocalAdapter().execute(ctx));
+  /**
+   * The run child gets the company's own credentials: `executor.ts` loads the harness secrets into `ctx.env`, and
+   * `OPENAI_API_KEY` is one of them. A probe that read the server's ambient environment instead would see the
+   * operator's own ChatGPT login, call a key-billed run a subscription, and price real spend at zero.
+   */
+  it("asks the login in the run's own environment, so a company key is not read as the operator's subscription", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_LOGIN: "an API key" } });
+    const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.usage).toMatchObject({ billing: "api" });
   });
 
   /** A method nobody recognises, and a check that failed, both mean the same thing: we do not know who pays. */
   it("leaves the billing null when the login names a method this adapter does not know", async () => {
-    const ctx = makeContext({ config: { command: fakeCodex } });
-    const r = await withEnv({ FAKE_CODEX_LOGIN: "a device code" }, () => createCodexLocalAdapter().execute(ctx));
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_LOGIN: "a device code" } });
+    const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.usage).toMatchObject({ billing: null });
   });
 
   it("leaves the billing null when the login check fails", async () => {
-    const ctx = makeContext({ config: { command: fakeCodex } });
-    const r = await withEnv({ FAKE_CODEX_LOGIN: "none" }, () => createCodexLocalAdapter().execute(ctx));
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_LOGIN: "none" } });
+    const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.usage).toMatchObject({ billing: null });
   });
 
   /** One extra process per run is the price of this answer. The stale-session retry must not double it. */
   it("asks the login once, even when a stale thread forces a second spawn", async () => {
     const count = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "logins");
-    const ctx = makeContext({ config: { command: fakeCodex }, session: { id: "thr_gone", cwd: null }, env: { FAKE_CODEX_STALE_RESUME: "1" } });
-    const r = await withEnv({ FAKE_CODEX_LOGIN_COUNT: count }, () => createCodexLocalAdapter().execute(ctx));
+    const ctx = makeContext({ config: { command: fakeCodex }, session: { id: "thr_gone", cwd: null }, env: { FAKE_CODEX_STALE_RESUME: "1", FAKE_CODEX_LOGIN_COUNT: count } });
+    const r = await createCodexLocalAdapter().execute(ctx);
     expect(r).toMatchObject({ failureCode: null, result: { resumeFallback: true } });
     expect(ctx.pids).toHaveLength(2);
     expect(readFileSync(count, "utf8")).toBe("1");
   });
+
+  /**
+   * A login check that never answers must not hold the run. `detect()` waits 15 seconds because the operator reads
+   * its answer and a wrong one sends them to fix the wrong thing. A run only loses pricing precision, so it waits
+   * BILLING_PROBE_TIMEOUT_MS and then books the billing as unknown.
+   */
+  it("gives up on a login check that never answers, and still runs", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_LOGIN: "hang" } });
+    const started = Date.now();
+    const r = await createCodexLocalAdapter().execute(ctx);
+    expect(r).toMatchObject({ failureCode: null, exitCode: 0, usage: { billing: null } });
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
+  /** The run's signal reaches the check, so a cancel stops the run at once instead of after the whole budget. */
+  it("a cancelled run does not wait for the login check", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_LOGIN: "hang" }, signal: controller.signal });
+    const started = Date.now();
+    const r = await createCodexLocalAdapter().execute(ctx);
+    expect(r.failureCode).toBe("cancelled");
+    expect(Date.now() - started).toBeLessThan(2_000); // BILLING_PROBE_TIMEOUT_MS
+  }, 30_000);
 
   it("an abort mid-replay is cancelled", async () => {
     const controller = new AbortController();
@@ -129,6 +138,14 @@ describe("codex_local billing", () => {
   it("answers null for no account and for a method it does not know", () => {
     expect(billingOf(null)).toBeNull();
     expect(billingOf("a device code")).toBeNull();
+  });
+  /**
+   * Both tests are substring matches, so one account line can hold both words. Reading it as a subscription
+   * prices a real bill at zero, and reading it as api prices a free run at the card rate. The second error is
+   * the cheap one, so the key wins.
+   */
+  it("calls an account that names both a key and ChatGPT api billing", () => {
+    expect(billingOf("an API key on a ChatGPT Team account")).toBe("api");
   });
 });
 
