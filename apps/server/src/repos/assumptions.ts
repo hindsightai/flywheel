@@ -57,3 +57,18 @@ export async function resolveOpenAssumption(
     .returning();
   return row ?? null;
 }
+
+/**
+ * P11c D3: give an open guess the work that settles it.
+ *
+ * Only an open one. A settled guess needs no test, and the route already refuses one on a plan; this predicate is
+ * the race guard for a guess settled between the proposal and the approval.
+ */
+export async function setAssumptionTestTask(db: Executor, companyId: string, id: string, taskId: string): Promise<AssumptionRow | null> {
+  const [row] = await db
+    .update(assumptions)
+    .set({ testTaskId: taskId })
+    .where(and(eq(assumptions.companyId, companyId), eq(assumptions.id, id), eq(assumptions.status, "open")))
+    .returning();
+  return row ?? null;
+}

@@ -466,6 +466,37 @@ describe("approving the operational layer", () => {
     expect(fromPlan).toHaveLength(0);
   });
 
+  /**
+   * D3: the Boss said this sometimes needs experimentation. A piece of work that names an open guess is that, and
+   * approving the plan points the guess at the task that will settle it.
+   */
+  it("points the guess at the first task of the work that tests it", async () => {
+    const { company, token, keyResults, chief } = await aChiefCompanyWithAgreedOkr(ctx);
+    const guess = await ctx.services.evidence.recordAssumption(company.id, { statement: "Weekly posting is what returns a viewer." }, { actor: { kind: "agent", id: chief.id } });
+    expect(guess.testTaskId).toBeNull();
+    const hires = defaultTeamHires(keyResults);
+    const streams = defaultTeamWorkstreams(keyResults, hires).map((stream, index) => (index === 0 ? { ...stream, testsAssumptionId: guess.id } : stream));
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults, { hires, workstreams: streams });
+    expect((await decide(company.id, proposal.id, "approve", "")).status).toBe(200);
+
+    const project = (await projectsOf(company.id)).find((p) => p.name === streams[0]!.name)!;
+    const tasks = await tasksIn(company.id, project.id);
+    expect(tasks).toHaveLength(1);
+    const after = (await ctx.services.evidence.listAssumptions(company.id)).find((row) => row.id === guess.id)!;
+    expect(after.testTaskId).toBe(tasks[0]!.id);
+    expect(after.status).toBe("open");
+    // The hire reads the guess in the task, because it has not read the plan.
+    expect(tasks[0]!.description).toContain("Weekly posting is what returns a viewer.");
+  });
+
+  it("leaves every other guess alone", async () => {
+    const { company, token, keyResults, chief } = await aChiefCompanyWithAgreedOkr(ctx);
+    const untouched = await ctx.services.evidence.recordAssumption(company.id, { statement: "Nobody tests this one." }, { actor: { kind: "agent", id: chief.id } });
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    expect((await decide(company.id, proposal.id, "approve", "")).status).toBe(200);
+    expect((await ctx.services.evidence.listAssumptions(company.id)).find((row) => row.id === untouched.id)!.testTaskId).toBeNull();
+  });
+
   /** D2 and D3: a project's plan opens the same way, with no number on any of it. */
   it("opens a project shape's work with no key result and no goal on any project", async () => {
     const { company, token } = await aChiefAtResearch(ctx, undefined, "project");

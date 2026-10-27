@@ -3,6 +3,7 @@ import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type A
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { setAssumptionTestTask } from "../repos/assumptions";
 import { lockCompany } from "../repos/companies";
 import type { KeyResultRow } from "../repos/key-results";
 import { listProjects } from "../repos/projects";
@@ -368,12 +369,20 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
       });
       const text = workstreamTaskText(stream, keyResult);
       // Not silent: the `assigned` wake is what starts the owner's first run.
-      await deps.tasks.createWithin(
+      const task = await deps.tasks.createWithin(
         tx,
         companyId,
         { title: text.title, description: text.description, status: "todo", priority: 0, assignee: owner, projectId: project.id, parentTaskId: null, goalId: keyResult?.goalId ?? null, dueDate: null },
         by,
       );
+      /*
+       * D3: the guess now has the work that settles it. The row has carried a `test_task_id` since P10b and nothing
+       * ever wrote it, so every guess on every board read "nobody has been given this question".
+       *
+       * A guess settled between the proposal and the approval writes nothing and is not an error: the plan is
+       * still the plan, and the work still runs.
+       */
+      if (stream.testsAssumptionId) await setAssumptionTestTask(tx, companyId, stream.testsAssumptionId, task.id);
       if (stream.kind !== "routine" || !stream.cadence) continue;
       /*
        * D5: the routine is what makes the work repeat, and it sits on this workstream's own project so the project
