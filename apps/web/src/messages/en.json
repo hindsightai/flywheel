@@ -1088,7 +1088,8 @@
       "deliverable": {
         "heading": "Deliverable",
         "promiseEmpty": "No deliverable set",
-        "nothingAttached": "Nothing attached yet"
+        "nothingAttached": "Nothing attached yet",
+        "saved": "Deliverable saved"
       }
     }
   },

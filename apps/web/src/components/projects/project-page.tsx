@@ -90,7 +90,23 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <DeliverableCard project={project} slug={slug} companyId={companyId} />
+          <DeliverableCard
+            project={project}
+            slug={slug}
+            companyId={companyId}
+            isPending={patch.isPending}
+            onSave={(next, done) =>
+              patch.mutate(
+                { deliverable: next },
+                {
+                  onSuccess: () => {
+                    toast.success(t("deliverable.saved"));
+                    done();
+                  },
+                },
+              )
+            }
+          />
           <MarkdownField
             id="project-summary-field"
             label={t("summary")}

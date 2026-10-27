@@ -1,9 +1,10 @@
 "use client";
 
-import { Paperclip } from "lucide-react";
+import { useState } from "react";
+import { Paperclip, Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Artifact, Project } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import { Badge, Button, Label, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
 import { ProjectStatusBadge } from "@/components/project-status-badge";
@@ -17,18 +18,81 @@ import { ProjectStatusBadge } from "@/components/project-status-badge";
  *
  * The header row carries the state. The schedule kind of D5 goes beside the status badge on this row when the web
  * has that field.
+ *
+ * P11d Task 6: the page owns the mutation, as it already does for the summary, so the card stays free of fetch
+ * wiring.
  */
-export function DeliverableCard({ project, slug, companyId }: { project: Project; slug: string; companyId: string }) {
+export function DeliverableCard({
+  project,
+  slug,
+  companyId,
+  isPending,
+  onSave,
+}: {
+  project: Project;
+  slug: string;
+  companyId: string;
+  isPending: boolean;
+  /** Call `done` when the save succeeded, to leave edit mode. */
+  onSave: (next: string, done: () => void) => void;
+}) {
   const t = useTranslations("projects.page.deliverable");
+  const tt = useTranslations("task");
   const thing = useArtifact(companyId, project.deliverableArtifactId);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(project.deliverable);
 
   return (
     <section data-testid="project-deliverable" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("heading")}</h2>
-        <ProjectStatusBadge status={project.status} />
+        <div className="flex items-center gap-2">
+          <ProjectStatusBadge status={project.status} />
+          {!editing ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDraft(project.deliverable);
+                setEditing(true);
+              }}
+            >
+              <Pencil />
+              {tt("edit")}
+            </Button>
+          ) : null}
+        </div>
       </div>
-      {project.deliverable ? (
+      {editing ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave(draft.trim(), () => setEditing(false));
+          }}
+          className="flex flex-col gap-3"
+        >
+          <Label htmlFor="project-deliverable-field" className="sr-only">
+            {t("heading")}
+          </Label>
+          <Textarea
+            id="project-deliverable-field"
+            aria-label={t("heading")}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={3}
+            maxLength={600}
+            autoFocus
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+              {tt("cancel")}
+            </Button>
+            <Button type="submit" variant="outline" disabled={isPending || draft === project.deliverable}>
+              {isPending ? tt("saving") : tt("save")}
+            </Button>
+          </div>
+        </form>
+      ) : project.deliverable ? (
         <p className="text-[15px] font-medium leading-[21px] text-foreground">{project.deliverable}</p>
       ) : (
         <p className="text-[13px] leading-[19px] text-muted-foreground">{t("promiseEmpty")}</p>

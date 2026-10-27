@@ -82,4 +82,30 @@ describe("the deliverable", () => {
     expect(within(thing).getByRole("link", { name: "The field guide" })).toHaveAttribute("href", `/c/acme/tasks/ACME-7?tab=documents&document=${ids.document}`);
     expect(thing).toHaveTextContent("Bull kelp is safe to eat raw");
   });
+
+  /** The field has been writable since P10c and no page sent it, so five projects on the walk had an empty promise. */
+  it("writes the promise from the card", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...routes(),
+      { method: "PATCH", path: `${base}/projects/${ids.project}`, body: project({ deliverable: "A live channel and video one" }) },
+    ]);
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const card = await screen.findByTestId("project-deliverable");
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Deliverable" }), "A live channel and video one");
+    await user.click(within(card).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Deliverable saved"));
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ deliverable: "A live channel and video one" });
+  });
+
+  /** Six hundred characters is a deliverable; the shared schema refuses 601, so the control refuses it too. */
+  it("stops the promise at the length the API accepts", async () => {
+    const user = userEvent.setup();
+    mockFetch(routes());
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const card = await screen.findByTestId("project-deliverable");
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("textbox", { name: "Deliverable" })).toHaveAttribute("maxLength", "600");
+  });
 });
