@@ -13,10 +13,12 @@ import {
   type KeyResult,
   type OkrTreeDraftInput,
   type OrgProposalHireInput,
+  type OrientationShape,
   type Project,
   type Run,
   type RunOutcome,
   type RunUsage,
+  type ShapeChoice,
   type Task,
   type WakeReason,
   type WakeupRequest,
@@ -667,20 +669,27 @@ export async function aChiefCompany(ctx: TestContext, companyBody: Record<string
  * objective's project and her two tasks.
  *
  * `project` is that project and `tasks` her two, the research first and the drafting blocked behind it.
+ *
+ * P11b D1: `shape` is the shape she picked at the handoff. It defaults to `initiative`, so the second task is still
+ * the drafting and every caller written before P11b reads the same walk.
  */
-export async function aChiefAtResearch(ctx: TestContext, companyBody?: Record<string, unknown>): Promise<AChiefCompany & { project: Project; tasks: Task[] }> {
+export async function aChiefAtResearch(ctx: TestContext, companyBody?: Record<string, unknown>, shape: OrientationShape = "initiative"): Promise<AChiefCompany & { project: Project; tasks: Task[] }> {
   const base = companyBody ? await aChiefCompany(ctx, companyBody) : await aChiefCompany(ctx);
   const ask = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: "What is the channel about, Boss, and who is it for?" }, asAgent(base.token));
   if (ask.status !== 201) throw new Error(`aChiefAtResearch: the Chief's question answered ${ask.status}: ${await ask.text()}`);
   const answered = await ctx.request("POST", `/api/v1/companies/${base.company.id}/tasks/${base.conversationTaskId}/comments`, { body: VIDEO_OBJECTIVE });
   if (answered.status !== 201) throw new Error(`aChiefAtResearch: the Boss's answer answered ${answered.status}: ${await answered.text()}`);
-  const started = await startDecomposition(ctx, base.token);
+  const started = await startDecomposition(ctx, base.token, shape === "project" ? { shape, because: "He asked for one thing, and he named it." } : { shape, because: "He wants this measured every week." });
   return { ...base, project: started.project, tasks: started.tasks };
 }
 
-/** `start_decomposition` as the Chief calls it: the project, her two tasks, and the sentence she said to the Boss. */
-export async function startDecomposition(ctx: TestContext, token: string): Promise<DecompositionStarted> {
-  const res = await ctx.request("POST", "/api/v1/agents/me/start-decomposition", undefined, asAgent(token));
+/**
+ * `start_decomposition` as the Chief calls it: the project, her two tasks, and the sentences she said to the Boss.
+ *
+ * The shape defaults to `initiative`, which is what every walk before P11b took.
+ */
+export async function startDecomposition(ctx: TestContext, token: string, choice: ShapeChoice = { shape: "initiative", because: "He wants this measured every week." }): Promise<DecompositionStarted> {
+  const res = await ctx.request("POST", "/api/v1/agents/me/start-decomposition", choice, asAgent(token));
   if (res.status !== 201) throw new Error(`startDecomposition: answered ${res.status}: ${await res.text()}`);
   return (await res.json()) as DecompositionStarted;
 }

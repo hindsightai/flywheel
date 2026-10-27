@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { newId, type Database } from "@hindsight-os/db";
-import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
+import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -14,7 +14,7 @@ import type { ApprovalService } from "../services/approvals";
 import type { GoalService } from "../services/goals";
 import type { KeyResultService } from "../services/key-results";
 import type { OkrTreeService } from "../services/okr-tree";
-import { chiefOwnTask, DRAFT_TREE_TASK, RESEARCH_TASK, type OrientationRow, type OrientationService } from "../services/orientation";
+import { chiefOwnTask, RESEARCH_TASK, secondTaskFor, type OrientationRow, type OrientationService } from "../services/orientation";
 import { deriveProjectKey, type ProjectService } from "../services/projects";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -56,9 +56,11 @@ const startDecompositionRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/start-decomposition",
   tags,
-  summary: "start_decomposition: open the objective's project, take the research and the drafting as her own tasks, and tell the Boss the work has started; the orientation moves to research",
+  summary: "start_decomposition: pick the shape, open the objective's project, take the research and the second task as her own, and tell the Boss the work has started; the orientation moves to research",
+  request: { body: { required: true, content: { "application/json": { schema: ShapeChoice } } } },
   responses: {
-    201: { description: "The project, her two tasks, and the sentence she said to the Boss", content: { "application/json": { schema: DecompositionStarted } } },
+    201: { description: "The project, her two tasks, and the two sentences she said to the Boss", content: { "application/json": { schema: DecompositionStarted } } },
+    400: errorResponse("No shape, or a shape with no reason"),
     401: errorResponse("No or invalid agent key"),
     403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
     404: errorResponse("The company has no orientation"),
@@ -112,6 +114,18 @@ const DEFAULT_RATIONALE = "The team to deliver the agreed objective";
  */
 export const DECOMPOSITION_LINE =
   "That's your objective, Boss. Let's get started. I've opened the project and I'm on the first task now: finding out what this actually takes. Watch it below, and I'll post what I find as I find it.";
+
+/**
+ * P11b D1: her choice of shape, in one sentence, with her reason after it.
+ *
+ * Fixed words for the claim and her own words for the reason. The Boss has to be able to argue with it, and he can
+ * only argue with a reason. He is never asked to pick the shape himself: at this point the product has done
+ * nothing for him, and a question that asks him to classify his own request is a form.
+ */
+export const SHAPE_LINE = (choice: ShapeChoice): string =>
+  choice.shape === "project"
+    ? `This is a project, Boss: one job, with one thing to hand you. ${choice.because} Tell me if you want it measured instead.`
+    : `This is an initiative, Boss: it runs on, and we measure it. ${choice.because} Tell me if you just want the one thing made.`;
 
 /** The longest the Boss's own words run in a project name or a task title before they are cut. */
 const OBJECTIVE_WORDS_MAX = 80;
@@ -183,11 +197,18 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
    * project somebody else is opening), the research task with its `assigned` wake, the drafting task behind it with
    * none (a `blocks` relation frees it with `dependency_cleared` when the research closes), the stage, and her
    * sentence to the Boss. A refused transition takes the whole lot with it.
+   *
+   * P11b D1: she also picks the shape here, which is the one moment she has heard the Boss out and done no work
+   * yet. The shape chooses her second task and the project's deliverable, and she says the choice on the
+   * conversation so the Boss can argue with it.
    */
   app.openapi(startDecompositionRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["objectives:write"]);
     const { chief, orientation } = await requireChief(p);
+    // Read the choice and build her sentence before the transaction, so the comment and the 201 say the same words.
+    const choice = c.req.valid("json");
+    const shapeLine = SHAPE_LINE(choice);
     // Said in her words before anything is written; the transition inside the transaction is the race guard.
     // The project is checked first because it is the sharper answer to the common mistake: calling it twice. By
     // then the stage has moved on, and "the breakdown starts from details" would tell her to go back rather than
@@ -222,7 +243,8 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
         lead: actor,
         // P10c R11: this project has an end like any other — it is finished when the Boss has agreed a board.
         parentProjectId: null,
-        deliverable: "An objective tree the Boss has agreed",
+        // P11b D2: a project's breakdown ends in an approved plan; an initiative's ends in an agreed board.
+        deliverable: choice.shape === "project" ? "A plan the Boss has approved" : "An objective tree the Boss has agreed",
         deliverableArtifactId: null,
         startDate: null,
         targetDate: null,
@@ -230,15 +252,17 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       const research = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, RESEARCH_TASK(objective)), actor);
       // Silent on purpose: without it the second task's `assigned` wake would put her on the drafting before she has
       // a single fact, and two wakes at the handoff is two runs where the product promised one.
-      const drafting = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, DRAFT_TREE_TASK), actor, { silentAssign: true });
-      await insertRelation(tx, { id: newId(), companyId: p.companyId, taskId: research.id, relatedTaskId: drafting.id, kind: "blocks" });
-      await deps.orientation.onResearchStarted(p.companyId, opened.id, tx);
-      // Her own comment on her own conversation, so the self-comment rule means the sentence wakes nobody — and the
-      // stage is already `research`, where neither comment hook moves anything.
+      const second = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, secondTaskFor(choice.shape)), actor, { silentAssign: true });
+      await insertRelation(tx, { id: newId(), companyId: p.companyId, taskId: research.id, relatedTaskId: second.id, kind: "blocks" });
+      await deps.orientation.onResearchStarted(p.companyId, opened.id, choice, tx);
+      // Her shape first, then the sentence the product always says. Two comments, because the second is a fixed
+      // promise and a sentence reworded every run is not one the Boss can hold us to. Both are her own on her own
+      // conversation, so the self-comment rule means neither wakes anybody.
+      await deps.tasks.addCommentInTx(tx, p.companyId, orientation.conversationTaskId, { body: shapeLine }, actor);
       await deps.tasks.addCommentInTx(tx, p.companyId, orientation.conversationTaskId, { body: DECOMPOSITION_LINE }, actor);
-      return { project: opened, tasks: [research, drafting] satisfies Task[] };
+      return { project: opened, tasks: [research, second] satisfies Task[] };
     });
-    return c.json({ project, tasks, line: DECOMPOSITION_LINE }, 201);
+    return c.json({ project, tasks, line: DECOMPOSITION_LINE, shapeLine }, 201);
   });
 
   app.openapi(proposeRoute, async (c) => {

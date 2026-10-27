@@ -32,7 +32,7 @@ beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
 const draft = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/okr-tree", body, asAgent(token));
-const start = (token: string) => ctx.request("POST", "/api/v1/agents/me/start-decomposition", undefined, asAgent(token));
+const start = (token: string, body: unknown = { shape: "initiative", because: "He wants this measured every week." }) => ctx.request("POST", "/api/v1/agents/me/start-decomposition", body, asAgent(token));
 const agree = (token: string) => ctx.request("POST", "/api/v1/agents/me/okr-drafts/agree", undefined, asAgent(token));
 const propose = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/org-proposals", body, asAgent(token));
 
@@ -184,11 +184,53 @@ describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
     const plain = (await hireAgent(ctx, company.id, { role: "engineer", name: "Builder", harness: { kind: "fake", config: {} } })) as { apiKey: { token: string } };
     expect(((await (await start(plain.apiKey.token)).json()) as { error: { code: string } }).error.code).toBe("missing_claim");
     // The operator's own session is not an agent at all, and nothing was written by any of them.
-    expect((await ctx.request("POST", "/api/v1/agents/me/start-decomposition")).status).toBe(401);
+    // The body is the one `start` sends. The validator runs before the handler, so a call with no body answers 400,
+    // and this case is about who may call the route.
+    expect((await ctx.request("POST", "/api/v1/agents/me/start-decomposition", { shape: "initiative", because: "He wants this measured every week." })).status).toBe(401);
     expect(await ctx.services.projects.list(company.id)).toEqual([]);
     expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "details", objectiveProjectId: null });
     // And it is still hers to call.
     expect((await start(token)).status).toBe(201);
+  });
+
+  /**
+   * D1: she names the shape and says why, in one sentence, before she does anything. The Boss reads it and can
+   * argue with it. He is never asked to classify his own request.
+   */
+  it("opens a project-shaped breakdown: the plan task instead of the tree task, and her sentence naming the shape", async () => {
+    const { company, token, conversationTaskId } = await aChiefAtDetails();
+    const res = await ctx.request("POST", "/api/v1/agents/me/start-decomposition", { shape: "project", because: "He asked for one set of battlecards and named them." }, asAgent(token));
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as DecompositionStarted;
+
+    expect(body.tasks.map((task) => task.title)).toEqual([`Find out what this takes: ${BOSS_OBJECTIVE}`, "Write the plan"]);
+    expect(body.tasks[1]?.description).toBe("Write the plan with `propose_team`: the deliverable, how you get there, who does it, and what you are not doing.");
+    expect(body.project.deliverable).toBe("A plan the Boss has approved");
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "research", shape: "project", shapeBecause: "He asked for one set of battlecards and named them." });
+
+    // Two sentences of hers, the shape first, then the one the product always says. Both on the conversation.
+    const said = (await comments(company.id, conversationTaskId)).map((comment) => comment.body);
+    expect(body.shapeLine).toContain("This is a project");
+    expect(body.shapeLine).toContain("He asked for one set of battlecards and named them.");
+    expect(said.filter((body) => body === HANDOFF_LINE)).toHaveLength(1);
+    expect(said.indexOf(body.shapeLine)).toBeLessThan(said.indexOf(HANDOFF_LINE));
+  });
+
+  it("opens an initiative-shaped breakdown unchanged, and says so", async () => {
+    const { company, token } = await aChiefAtDetails();
+    const body = await startDecomposition(ctx, token, { shape: "initiative", because: "He wants this measured every week." });
+    expect(body.tasks[1]?.title).toBe("Draft the objective tree");
+    expect(body.project.deliverable).toBe("An objective tree the Boss has agreed");
+    expect(body.shapeLine).toContain("This is an initiative");
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ shape: "initiative" });
+  });
+
+  it("refuses a handoff with no shape, and one with no reason, writing nothing", async () => {
+    const { company, token } = await aChiefAtDetails();
+    expect((await ctx.request("POST", "/api/v1/agents/me/start-decomposition", {}, asAgent(token))).status).toBe(400);
+    expect((await ctx.request("POST", "/api/v1/agents/me/start-decomposition", { shape: "project", because: " " }, asAgent(token))).status).toBe(400);
+    expect(await ctx.services.projects.list(company.id)).toEqual([]);
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "details", shape: null });
   });
 });
 
