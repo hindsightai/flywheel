@@ -106,6 +106,10 @@ export function createCostService(deps: CostServiceDeps) {
           cachedInputTokens: usage?.cachedInputTokens ?? 0,
           cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
           reportedCostCents: run.costCents,
+          // This object is built field by field. The adapter's billing reaches pricing only because this line
+          // copies it. The manual `book()` call below gives no billing, because `UsageToPrice.billing` is
+          // optional and a hand-written event has no CLI to report one.
+          billing: usage?.billing ?? null,
         },
       });
       await markComplete(tx, run.companyId, run.id);

@@ -35,6 +35,37 @@ describe("costs", () => {
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/cost-events`)).json()).items as unknown[]).length).toBe(2);
   });
 
+  /**
+   * The finisher copies the usage field by field, so it drops a field the adapters set unless it names that field.
+   * This is the only place the billing can disappear, and a lost billing books a price for a run nobody pays for.
+   */
+  it("books a finished subscription run as included at zero", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const run = await startRun(ctx, company.id, agent.id, null);
+    await finishRun(ctx, run.id, {
+      costCents: 243,
+      usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "subscription" },
+    });
+
+    const events = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/cost-events`)).json()).items as { costCents: number; status: string }[];
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ costCents: 0, status: "included" });
+    const summary = await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/summary`)).json();
+    expect(summary).toMatchObject({ costCents: 0, eventCount: 1 });
+  });
+
+  it("still books an API-key run at the price the adapter reported", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const run = await startRun(ctx, company.id, agent.id, null);
+    await finishRun(ctx, run.id, {
+      costCents: 243,
+      usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "api" },
+    });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/summary`)).json()).toMatchObject({ costCents: 243 });
+  });
+
   it("keeps a usage receipt per usage event, numbered from one", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
