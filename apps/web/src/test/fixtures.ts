@@ -5,6 +5,7 @@ import type {
   AgentHired,
   AgentTrust,
   Approval,
+  Artifact,
   BlockedReason,
   BlockedReasonCode,
   BlockedReasonParams,
@@ -159,6 +160,8 @@ export const ids = {
   project2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f30",
   project3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f31",
   temp: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f32",
+  /** P11d: the thing a project hands over, and the document behind it. */
+  artifact: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f40",
 } as const;
 
 const at = "2026-10-18T12:00:00.000Z";
@@ -333,6 +336,30 @@ export function project(overrides: Partial<Project> = {}): Project {
     nextTaskNumber: 2,
     createdAt: at,
     updatedAt: at,
+    ...overrides,
+  };
+}
+
+/**
+ * One thing an agent produced. Text by default, because a text artifact is the only kind that carries its own
+ * content and needs nothing else mocked.
+ */
+export function artifact(overrides: Partial<Artifact> = {}): Artifact {
+  return {
+    id: ids.artifact,
+    kind: "text",
+    title: "The summary",
+    asset: null,
+    documentId: null,
+    body: "Revenue was up.",
+    preview: null,
+    taskId: ids.task1,
+    taskIdentifier: "ACME-1",
+    taskTitle: "Quarterly report",
+    producedByRunId: ids.run1,
+    producedByAgentId: ids.writer,
+    producedByAgentName: "Wren Ito",
+    createdAt: "2026-10-22T00:00:00.000Z",
     ...overrides,
   };
 }

@@ -1,30 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Artifact } from "@hindsight-os/shared";
-import { api, company, ids } from "@/test/fixtures";
+import { api, artifact, company, ids } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ArtifactsPage } from "./artifacts-page";
 
 const base = api(`/companies/${ids.company}`);
-
-const artifact = (overrides: Partial<Artifact> = {}): Artifact => ({
-  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81",
-  kind: "text",
-  title: "The summary",
-  asset: null,
-  documentId: null,
-  body: "Revenue was up.",
-  preview: null,
-  taskId: ids.task1,
-  taskIdentifier: "ACME-1",
-  taskTitle: "Quarterly report",
-  producedByRunId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
-  producedByAgentId: ids.writer,
-  producedByAgentName: "Wren Ito",
-  createdAt: "2026-10-22T00:00:00.000Z",
-  ...overrides,
-});
 
 const gallery = (items: Artifact[]): MockRoute[] => [
   {

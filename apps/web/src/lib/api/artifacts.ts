@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArtifactGallery, type ArtifactKind } from "@hindsight-os/shared";
+import { Artifact, ArtifactGallery, type ArtifactKind } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -20,6 +20,20 @@ export function useArtifacts(companyId: string, filters: { kinds: ArtifactKind[]
   return useQuery({
     queryKey: queryKeys.artifacts(companyId, query),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/artifacts${query ? `?${query}` : ""}`, { schema: ArtifactGallery, signal }),
+  });
+}
+
+/**
+ * One deliverable, by id.
+ *
+ * The id is nullable because the caller is a project page and a project may have attached nothing. The query is
+ * disabled in that case, so the page asks for the thing without first knowing there is one.
+ */
+export function useArtifact(companyId: string, artifactId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.artifact(companyId, artifactId ?? ""),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/artifacts/${artifactId}`, { schema: Artifact, signal }),
+    enabled: artifactId !== null,
   });
 }
 
