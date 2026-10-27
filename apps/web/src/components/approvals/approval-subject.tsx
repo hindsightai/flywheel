@@ -215,6 +215,38 @@ export function ApprovalSubject({
             </section>
           ) : null}
 
+          {/*
+            D3: how we will deliver it. Empty on a plan written before this layer existed, which is how those still
+            read: the section stays away rather than rendering nothing under a heading.
+          */}
+          {(subject.workstreams ?? []).length > 0 ? (
+            <section className="flex flex-col gap-2" data-testid="org-proposal-workstreams">
+              <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.howWeDeliver")}</h4>
+              <ul className="flex flex-col gap-2">
+                {(subject.workstreams ?? []).map((stream, index) => {
+                  const metric = stream.movesKeyResultId ? owned(stream.movesKeyResultId)?.metric : undefined;
+                  return (
+                    <li key={`${stream.name}-${index}`} data-testid="org-proposal-stream" className="flex flex-col gap-1 rounded-lg border border-border/40 p-2">
+                      <span className="text-[13px] font-semibold text-foreground">{stream.name}</span>
+                      <span className="text-[12px] text-muted-foreground">{t("orgProposal.handsOver", { deliverable: stream.deliverable })}</span>
+                      <span className="text-[12px] text-muted-foreground">{metric ? t("orgProposal.moves", { metric }) : stream.movesKeyResultId ? t("orgProposal.movesOne") : null}</span>
+                      {stream.ownerName ? <span className="text-[12px] text-muted-foreground">{t("orgProposal.ledBy", { name: stream.ownerName })}</span> : null}
+                      <span className="text-[12px] text-muted-foreground">
+                        {stream.kind === "routine" ? (stream.cadenceDescribes ? t("orgProposal.repeats", { cadence: stream.cadenceDescribes }) : t("orgProposal.repeatsUnknown")) : stream.byDate ? t("orgProposal.by", { date: formatDate(stream.byDate) }) : t("orgProposal.asap")}
+                      </span>
+                      {stream.testsAssumption ? (
+                        <div className="flex items-center gap-2">
+                          <Badge variant="neutral">{t("orgProposal.aTest")}</Badge>
+                          <span className="text-[12px] text-muted-foreground">{stream.testsAssumption}</span>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+
           <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.whoWillDoIt")}</h4>
           <ul className="flex flex-col divide-y divide-border/40">
             {subject.hires.map((hire, index) => {

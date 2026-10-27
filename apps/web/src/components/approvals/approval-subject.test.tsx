@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import type { Approval } from "@hindsight-os/shared";
 import { ApprovalSubject } from "./approval-subject";
-import { approval, orgProposalApproval, projectPlanApproval } from "@/test/fixtures";
+import { approval, orgProposalApproval, planSubject, projectPlanApproval } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 
 describe("ApprovalSubject", () => {
@@ -139,6 +139,9 @@ describe("ApprovalSubject", () => {
     expect(within(hires[0]!).getByText("Lead")).toBeInTheDocument();
     expect(within(hires[2]!).queryByText(/^Owns /)).toBeNull();
 
+    // How we will deliver it: the pieces of work behind the numbers.
+    expect(screen.getByTestId("org-proposal-workstreams")).toBeInTheDocument();
+
     // What we are not doing. An objective is a choice, and a plan that names no alternative has not made one.
     expect(screen.getByTestId("org-proposal-not-doing")).toHaveTextContent("No shorts. One long video a week beats five of anything.");
 
@@ -154,6 +157,33 @@ describe("ApprovalSubject", () => {
     expect(screen.queryByTestId("org-proposal-not-doing")).toBeNull();
     // The hire still says it owns one, because it does; it just cannot say which.
     expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
+    // The workstream still says it moves one, because it does; it just cannot say which.
+    expect(screen.getAllByText("Moves one of the numbers")).toHaveLength(2);
+    expect(screen.queryByText(/Moves undefined/)).toBeNull();
+  });
+
+  /**
+   * D3: the same plan, wherever the Boss reads it. The Inbox row and the approval page render this branch, so the
+   * fifth question has to be here as well as on the desk.
+   */
+  it("reads how we will deliver it, between how we will know and who will do it", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
+    expect(screen.getByText("How we will deliver it")).toBeInTheDocument();
+    const plan = screen.getByTestId("org-proposal-plan");
+    const sections = Array.from(plan.querySelectorAll("[data-testid]")).map((node) => node.getAttribute("data-testid"));
+    expect(sections.indexOf("org-proposal-workstreams")).toBeGreaterThan(sections.indexOf("org-proposal-numbers"));
+    const rows = screen.getAllByTestId("org-proposal-stream");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Move returning viewers");
+    expect(rows[0]).toHaveTextContent("Moves Returning viewers per video");
+    expect(rows[1]).toHaveTextContent("Repeats: Every Monday at 09:00");
+    expect(screen.queryByText(/019a0f6e/)).toBeNull();
+  });
+
+  it("leaves the section out of a plan that carries none", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...planSubject(), workstreams: undefined } })} />);
+    expect(screen.queryByTestId("org-proposal-workstreams")).toBeNull();
+    expect(screen.getByTestId("org-proposal-numbers")).toBeInTheDocument();
   });
 
   /**
