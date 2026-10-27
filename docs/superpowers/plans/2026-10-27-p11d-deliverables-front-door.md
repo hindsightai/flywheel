@@ -457,7 +457,7 @@ at" when every card drew the same grey mark.
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.runs where status in ('running','queued');"
 ```
-Wait for `0`.
+Record the number and go on. Do not wait for `0`: this instance never reaches it. Write every source file this task needs in one pass, so the watcher restarts once. The runtime retries what it orphans.
 
 Append to the `describe("the artifact gallery", ...)` block in `apps/server/src/routes/artifacts.test.ts`:
 
@@ -1336,7 +1336,7 @@ power, and the ownership rule above is what limits it.
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.runs where status in ('running','queued');"
 ```
-Wait for `0`.
+Record the number and go on. Do not wait for `0`: this instance never reaches it. Write every source file this task needs in one pass, so the watcher restarts once. The runtime retries what it orphans.
 
 Read `apps/server/src/routes/agent-projects.test.ts` first. It has its own idioms and the block below uses them:
 `aChiefCompany`, `asAgent`, `opened(token, bounded({...}))`, `hireAgent` and `UNKNOWN_ID` are already imported or
@@ -1743,7 +1743,7 @@ this once: it filled itself from every document until handing over had to be tau
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.runs where status in ('running','queued');"
 ```
-Wait for `0`. Both files are inside the server's watch, so both restart it.
+Record the number and go on. Do not wait for `0`: this instance never reaches it. Write every source file this task needs in one pass, so the watcher restarts once. The runtime retries what it orphans. Both files are inside the server's watch, so both restart it.
 
 In `apps/server/src/runtime/prompt.test.ts`, beside the `hand_over` test:
 
