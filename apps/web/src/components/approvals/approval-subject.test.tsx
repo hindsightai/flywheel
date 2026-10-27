@@ -111,21 +111,49 @@ describe("ApprovalSubject", () => {
    * Boss decides on the team, not on a title and an identifier. The metric a hire owns is not on the subject, so the
    * row says only that it owns one; inventing a name here would be a second source for the OKR board.
    */
-  it("renders a team proposal as the team: the objective, the budget, four hires, the lead, and who owns a key result", () => {
+  /**
+   * The one page the Boss reads before anything is hired, and the thing he ticks. The plan document and the
+   * objective tree were the same promise written twice: one readable and unmeasurable, one measurable and
+   * unreadable. This answers four questions in order and carries the checkboxes on the same object.
+   */
+  it("renders a team proposal as the plan: what we are trying to do, how we will know, who will do it, what we are not doing", () => {
     renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
+    // What we are trying to do.
     expect(screen.getByRole("heading", { name: "Become the channel runners come back to" })).toBeInTheDocument();
     expect(screen.getByText("$500.00/month")).toBeInTheDocument();
+
+    // How we will know, in the tree's own words, with each number's start, target and date.
+    const numbers = screen.getByTestId("org-proposal-numbers");
+    expect(numbers).toHaveTextContent("Returning viewers per video: 0 to 400 by Apr 1, 2027");
+    expect(numbers).toHaveTextContent("Average watch-through: 0% to 45% by Apr 1, 2027");
+
+    // Who will do it, each with the number they own named rather than "Owns a key result".
     const hires = screen.getAllByTestId("org-proposal-hire");
     expect(hires).toHaveLength(4);
     expect(hires[0]).toHaveTextContent("Mara Quinn");
     expect(hires[0]).toHaveTextContent("Head of Content");
     expect(hires[0]).toHaveTextContent("Owns the publishing calendar and the voice of every video.");
+    expect(hires[0]).toHaveTextContent("Owns Returning viewers per video");
+    expect(hires[1]).toHaveTextContent("Owns Average watch-through");
     expect(screen.getAllByText("Lead")).toHaveLength(1);
     expect(within(hires[0]!).getByText("Lead")).toBeInTheDocument();
-    expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
-    expect(within(hires[2]!).queryByText("Owns a key result")).toBeNull();
-    // The subject carries ids, not metric names; none may leak onto the card.
+    expect(within(hires[2]!).queryByText(/^Owns /)).toBeNull();
+
+    // What we are not doing. An objective is a choice, and a plan that names no alternative has not made one.
+    expect(screen.getByTestId("org-proposal-not-doing")).toHaveTextContent("No shorts. One long video a week beats five of anything.");
+
+    // No id leaks onto the page: the Boss reads metrics, not uuids.
     expect(screen.queryByText(/019a0f6e/)).not.toBeInTheDocument();
+  });
+
+  /** A proposal raised before the plan fields existed, or by a Chief who named no alternative, still reads. */
+  it("leaves out the sections a proposal has nothing for, and falls back when a number is not on the subject", () => {
+    const base = orgProposalApproval().subject as Extract<Approval["subject"], { kind: "org_proposal" }>;
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...base, keyResults: [], notDoing: [] } })} />);
+    expect(screen.queryByTestId("org-proposal-numbers")).toBeNull();
+    expect(screen.queryByTestId("org-proposal-not-doing")).toBeNull();
+    // The hire still says it owns one, because it does; it just cannot say which.
+    expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
   });
 
   it("says plainly when a team proposal carries no budget", () => {

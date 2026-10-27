@@ -272,6 +272,41 @@ describe("the org proposal decision (P10a Task 10)", () => {
   });
 });
 
+/**
+ * The plan document and the objective tree were the same promise written twice: one readable and unmeasurable,
+ * one measurable and unreadable, under a nav item the Boss has called useless. The proposal is both now, and it
+ * is the thing he ticks.
+ */
+describe("the team proposal as the one page", () => {
+  it("carries the agreed tree's numbers, read by the server, and the Chief's own words for what we are not doing", async () => {
+    const { company, token, keyResults, tree } = await aChiefCompanyWithAgreedOkr(ctx);
+    const notDoing = ["No shorts. One long video a week beats five of anything."];
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults, { notDoing });
+    const subject = proposal.subject as Extract<typeof proposal.subject, { kind: "org_proposal" }>;
+
+    // Every number on the agreed tree, with what the board holds for it.
+    const onTree = await keyResultsOf(company.id, tree);
+    expect(subject.keyResults.map((kr) => kr.id).sort()).toEqual(onTree.map((kr) => kr.id).sort());
+    for (const stated of subject.keyResults) {
+      const real = onTree.find((kr) => kr.id === stated.id)!;
+      expect(stated).toEqual({ id: real.id, metric: real.metric, current: real.current, target: real.target, unit: real.unit, direction: real.direction, dueDate: real.dueDate });
+    }
+    expect(subject.notDoing).toEqual(notDoing);
+  });
+
+  /** She cannot describe a number nobody has: the numbers are the server's read, not a field she fills in. */
+  it("ignores numbers the Chief sends, and takes none when she names nothing she is not doing", async () => {
+    const { company, token, keyResults, tree } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults, {
+      keyResults: [{ id: keyResults[0]!.id, metric: "Something she made up", current: 99, target: 1, unit: "count", direction: "at_least", dueDate: "2030-01-01" }],
+    });
+    const subject = proposal.subject as Extract<typeof proposal.subject, { kind: "org_proposal" }>;
+    expect(subject.keyResults.some((kr) => kr.metric === "Something she made up")).toBe(false);
+    expect(subject.keyResults).toHaveLength((await keyResultsOf(company.id, tree)).length);
+    expect(subject.notDoing).toEqual([]);
+  });
+});
+
 describe("chooseHires", () => {
   const hire = (name: string, ownsKeyResultId: string | null = null) => ({ name, title: name, templateKey: null, roleKey: name, lead: false, mission: "m", ownsKeyResultId });
   const team = [hire("Ada"), hire("Theo", "kr_1"), hire("Ines")];

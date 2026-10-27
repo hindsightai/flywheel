@@ -824,6 +824,12 @@ export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval
         { name: "Ines Rao", title: "Community Manager", templateKey: "creator", roleKey: "community", lead: false, mission: "Answers every comment and brings the regulars back.", ownsKeyResultId: null },
         { name: "Sam Okafor", title: "Growth Analyst", templateKey: "creator", roleKey: "growth", lead: false, mission: "Reads the numbers and says which videos to make next.", ownsKeyResultId: null },
       ],
+      // Read off the agreed tree by the server, so the plan says what the board says.
+      keyResults: [
+        { id: ids.keyResult1, metric: "Returning viewers per video", current: 0, target: 400, unit: "count" as const, direction: "at_least" as const, dueDate: "2027-04-01" },
+        { id: ids.keyResult2, metric: "Average watch-through", current: 0, target: 45, unit: "%" as const, direction: "at_least" as const, dueDate: "2027-04-01" },
+      ],
+      notDoing: ["No shorts. One long video a week beats five of anything."],
     },
     ...overrides,
   });

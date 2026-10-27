@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
 import { Badge, Card, Checkbox, cn } from "@hindsight-os/ui";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatKeyResultValue, formatMoney } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { approvalAct } from "@/lib/approval-act";
@@ -49,6 +49,8 @@ export function ApprovalSubject({
    * shape of the card.
    */
   const act = approvalAct(subject, formatDateTime);
+  /** The number a hire owns, by its id, so the row names the metric rather than sending the Boss to the board. */
+  const owned = (id: string) => (subject.kind === "org_proposal" ? subject.keyResults.find((kr) => kr.id === id) : undefined);
   const actLine = act ? (
     <p className="text-[13px] font-medium leading-[19px] text-foreground" data-testid="approval-act">
       {t(act.key, act.values)}
@@ -169,17 +171,40 @@ export function ApprovalSubject({
       ) : null}
 
       {/*
-        P10a: the Chief's team proposal as the team. The objective is the headline, the budget is one line, and each
-        hire is a row: who, with what title, the lead marked, the mission, and whether it owns a key result. The
-        metric's name is not on the subject — the OKR board is the one place it is written — so the row says only that
-        it owns one rather than inventing a second copy.
+        The one page the Boss reads before anything is hired, and the thing he ticks.
+        
+        The plan document and the objective tree were the same promise written twice: one readable and
+        unmeasurable, one measurable and unreadable, under a nav item he has called useless. This is both. It
+        answers four questions in order — what we are trying to do, how we will know, who will do it, and what we
+        are not doing — and the checkboxes are on the same object, so there is no second place to agree with it.
       */}
       {subject.kind === "org_proposal" ? (
-        <Card className="flex flex-col gap-3 p-[17px]">
+        <Card className="flex flex-col gap-3 p-[17px]" data-testid="org-proposal-plan">
           <div className="flex flex-col gap-1">
             <h3 className="text-[13px] font-semibold text-foreground">{subject.objective}</h3>
             <p className="text-[12px] text-muted-foreground">{subject.budgetCents > 0 ? t("orgProposal.budget", { amount: formatMoney(subject.budgetCents) }) : t("orgProposal.noBudget")}</p>
           </div>
+
+          {/* How we will know. Read off the agreed tree by the server, so the page cannot promise a number the board does not have. */}
+          {subject.keyResults.length > 0 ? (
+            <section className="flex flex-col gap-1" data-testid="org-proposal-numbers">
+              <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.howWeKnow")}</h4>
+              <ul className="flex flex-col gap-0.5">
+                {subject.keyResults.map((kr) => (
+                  <li key={kr.id} className="text-[12px] leading-[17px] tabular-nums text-foreground">
+                    {t(`orgProposal.number.${kr.direction}`, {
+                      metric: kr.metric,
+                      current: formatKeyResultValue(kr.current, kr.unit),
+                      target: formatKeyResultValue(kr.target, kr.unit),
+                      date: formatDate(kr.dueDate),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.whoWillDoIt")}</h4>
           <ul className="flex flex-col divide-y divide-border/40">
             {subject.hires.map((hire, index) => {
               const on = selection ? selection.chosen.has(hire.name) : true;
@@ -191,7 +216,12 @@ export function ApprovalSubject({
                     {hire.lead ? <Badge variant="info">{t("orgProposal.lead")}</Badge> : null}
                   </div>
                   <p className="text-[13px] leading-[19px] text-foreground">{hire.mission}</p>
-                  {hire.ownsKeyResultId ? <p className="text-[12px] text-muted-foreground">{t("orgProposal.ownsKeyResult")}</p> : null}
+                  {/* The number this hire owns, by name. "Owns a key result" sent the Boss to the board to find out which. */}
+                  {hire.ownsKeyResultId ? (
+                    <p className="text-[12px] text-muted-foreground">
+                      {owned(hire.ownsKeyResultId) ? t("orgProposal.owns", { metric: owned(hire.ownsKeyResultId)!.metric }) : t("orgProposal.ownsKeyResult")}
+                    </p>
+                  ) : null}
                   {/* Paperclip names the cost of unticking. Here the cost is true and specific: a number loses its owner. */}
                   {selection && !on && hire.ownsKeyResultId ? <p className="text-[12px] text-warning">{t("orgProposal.unticked")}</p> : null}
                 </>
@@ -215,6 +245,20 @@ export function ApprovalSubject({
             <p className="text-[12px] tabular-nums text-muted-foreground" data-testid="org-proposal-rule">
               {t("orgProposal.rule", { count: selection.chosen.size })}
             </p>
+          ) : null}
+
+          {/* An objective is a choice, and a plan that names no alternative has not made one. */}
+          {subject.notDoing.length > 0 ? (
+            <section className="flex flex-col gap-1 border-t border-border/40 pt-3" data-testid="org-proposal-not-doing">
+              <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.notDoing")}</h4>
+              <ul className="flex flex-col gap-0.5">
+                {subject.notDoing.map((line) => (
+                  <li key={line} className="text-[12px] leading-[17px] text-muted-foreground">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ) : null}
         </Card>
       ) : null}

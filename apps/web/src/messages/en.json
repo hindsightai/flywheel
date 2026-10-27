@@ -1316,7 +1316,16 @@
       "lead": "Lead",
       "ownsKeyResult": "Owns a key result",
       "rule": "{count, plural, =0 {Nobody is checked. Approving needs at least 1.} one {# checked. At least 1.} other {# checked. At least 1.}}",
-      "unticked": "Left off. The number this hire would own has no owner."
+      "unticked": "Left off. The number this hire would own has no owner.",
+      "howWeKnow": "How we will know",
+      "whoWillDoIt": "Who will do it",
+      "notDoing": "What we are not doing",
+      "owns": "Owns {metric}",
+      "number": {
+        "at_least": "{metric}: {current} to {target} by {date}",
+        "at_most": "{metric}: {current}, under {target} by {date}",
+        "exactly": "{metric}: {current} to exactly {target} by {date}"
+      }
     },
     "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",

@@ -44,7 +44,7 @@ describe("approvalAct", () => {
    * names each hire. A second sentence here would repeat both.
    */
   it("says nothing about a team proposal or an unrenderable subject", () => {
-    expect(act({ kind: "org_proposal", objective: "Grow", budgetCents: 0, templateKey: null, hires: [] })).toBeNull();
+    expect(act({ kind: "org_proposal", objective: "Grow", budgetCents: 0, templateKey: null, hires: [], keyResults: [], notDoing: [] })).toBeNull();
     expect(act({ kind: "unrenderable" })).toBeNull();
   });
 });

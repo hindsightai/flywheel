@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { CalendarDate } from "../domain/dates";
 import { Id } from "../domain/slug";
+import { KeyResultDirection, KeyResultUnit } from "./key-results";
 import { Actor } from "./actors";
 import { TaskSummary } from "./tasks";
 
@@ -31,6 +33,18 @@ export const OrgProposalHire = z.object({
 export type OrgProposalHire = z.infer<typeof OrgProposalHire>;
 export type OrgProposalHireInput = z.input<typeof OrgProposalHire>;
 
+/** One number on the agreed tree, as the plan states it: what is measured, where it has to get to, and by when. */
+export const OrgProposalKeyResult = z.object({
+  id: Id,
+  metric: z.string().trim().min(1).max(200),
+  current: z.number(),
+  target: z.number(),
+  unit: KeyResultUnit,
+  direction: KeyResultDirection,
+  dueDate: CalendarDate,
+});
+export type OrgProposalKeyResult = z.infer<typeof OrgProposalKeyResult>;
+
 /**
  * What is actually being approved, in a form the web can render as the thing itself (roadmap allowed enhancement 2).
  * Paperclip stores a free-form payload and renders field lists, so an approval about a post showed no post; here the
@@ -58,7 +72,14 @@ export const ApprovalSubject = z
     z.object({ kind: z.literal("budget_override"), scopeName: z.string().trim().min(1).max(200), windowKind: z.enum(["day", "week", "month"]), limitCents: z.number().int().min(0), observedCents: z.number().min(0) }),
     /** A tool call: what would be called, through which connection, and the arguments the operator will read. */
     z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
-    /** P10a: the Chief of Staff's team proposal, as the Boss reads it: the objective it serves, the budget, and each hire's mission. */
+    /**
+     * P10a: the Chief of Staff's team proposal, and the one page the Boss reads before anything is hired.
+     *
+     * The plan document and the objective tree were the same promise written twice: one readable and
+     * unmeasurable, one measurable and unreadable. This is both, and it is the thing he ticks. It answers four
+     * questions in order: what we are trying to do (`objective`), how we will know (`keyResults`), who will do
+     * it (`hires`, each with the number it owns), and what we are not doing (`notDoing`).
+     */
     z.object({
       kind: z.literal("org_proposal"),
       objective: z.string().trim().min(1).max(160),
@@ -66,6 +87,16 @@ export const ApprovalSubject = z
       /** The template the team came from (`TEAM_TEMPLATE_KEYS`), or null for a custom team. Each hire repeats it so a single hire can be traced too. */
       templateKey: z.string().trim().max(40).nullable().default(null),
       hires: z.array(OrgProposalHire).min(2).max(4),
+      /**
+       * How we will know, in the tree's own words. Filled by the server from the agreed tree, never by the
+       * agent: the card then says what the board says, and a proposal cannot describe a number that is not there.
+       */
+      keyResults: z.array(OrgProposalKeyResult).max(20).default([]),
+      /**
+       * What this company is not doing, from the Chief. An objective is a choice, and a plan that names no
+       * alternative has not made one. Empty when she named none.
+       */
+      notDoing: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
     }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),

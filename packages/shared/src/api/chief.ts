@@ -92,6 +92,12 @@ export const OrgProposalRequest = z
     /** One line under the proposal's title; defaults to "The team to deliver the agreed objective". */
     rationale: z.string().trim().min(1).max(2000).optional(),
     hires: z.array(OrgProposalHire).min(2).max(4),
+    /**
+     * What this company is not doing. An objective is a choice, and a plan that names no alternative has not
+     * made one; the Boss reads it on the same page he approves the team on. The numbers are not sent: the
+     * server reads those off the agreed tree, so the plan cannot describe a number the board does not have.
+     */
+    notDoing: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
   })
   .meta({ id: "OrgProposalRequest" });
 export type OrgProposalRequest = z.infer<typeof OrgProposalRequest>;

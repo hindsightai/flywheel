@@ -253,7 +253,8 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     const goal = await deps.goals.get(p.companyId, orientation.draftGoalId);
     // P10b: a hire owns a number, and the numbers are on the tree's leaves rather than on the root objective, so the
     // key results of the whole agreed tree are what a proposal may name — not the root's own (it has none).
-    const keyResultIds = new Set((await treeKeyResults(p.companyId, orientation.draftGoalId)).map((kr) => kr.id));
+    const tree = await treeKeyResults(p.companyId, orientation.draftGoalId);
+    const keyResultIds = new Set(tree.map((kr) => kr.id));
     // One owner who can move it: a number owned twice has nobody answering for it, and approval would open two
     // projects against the one key result. The doctrine says one, so the proposal is where that is held.
     const claimed = new Set<string>();
@@ -268,7 +269,18 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 
     const requestedBy: Actor = { kind: "agent", id: chief.id };
-    const subject: ApprovalSubject = { kind: "org_proposal", objective: body.objective ?? goal.title, budgetCents: body.budgetCents, templateKey: body.templateKey, hires: body.hires };
+    // The numbers are read off the agreed tree here, not taken from the Chief: the plan then says what the board
+    // says, and she cannot describe a number nobody has. Her words are the objective, the missions and `notDoing`.
+    const keyResults = tree.map((kr) => ({ id: kr.id, metric: kr.metric, current: kr.current, target: kr.target, unit: kr.unit, direction: kr.direction, dueDate: kr.dueDate }));
+    const subject: ApprovalSubject = {
+      kind: "org_proposal",
+      objective: body.objective ?? goal.title,
+      budgetCents: body.budgetCents,
+      templateKey: body.templateKey,
+      hires: body.hires,
+      keyResults,
+      notDoing: body.notDoing,
+    };
     const approval = await deps.db.transaction(async (tx) => {
       // The lock makes "one proposal on the desk" true under two calls at once: the second waits, then sees the first.
       if (!(await lockCompany(tx, p.companyId))) throw new NotFoundError("Company not found", { companyId: p.companyId });

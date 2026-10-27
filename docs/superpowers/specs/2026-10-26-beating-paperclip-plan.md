@@ -209,13 +209,19 @@ The plan document and the objective tree are the same promise written twice. Pap
 unmeasurable. Hindsight's is measurable and unreadable: nine rows that do not explain themselves and do not
 open (defect 109), under a nav item the Boss has called useless.
 
-Generate the plan **from** the tree:
+**Done.** The plan is generated from the tree, and it is the team proposal.
 
-- One page the Boss reads before anything is hired: what we are trying to do, how we will know, who will do
-  it, what we are not doing.
-- Present it as the itemised approval of 1.2, so the page and the checkboxes are the same object.
-- Keep tracking it as numbers afterwards. One object, two views: argue with it as prose, run the company
-  against it as a scoreboard.
+- The `org_proposal` subject answers four questions in order: what we are trying to do (`objective`), how we
+  will know (`keyResults`), who will do it (`hires`, each with the number it owns named), and what we are not
+  doing (`notDoing`).
+- `keyResults` is filled by the server from the agreed tree, never by the Chief. The page then says what the
+  board says, and she cannot promise a number nobody has. A test sends her own numbers and they are discarded.
+- `notDoing` is hers: one to three lines, taught in the charter and in `propose_team`. An objective is a choice,
+  and a plan that names no alternative has not made one.
+- It is the itemised approval of 1.2, so the page and the checkboxes are one object. There is no second place
+  to agree with it and no second copy to drift.
+- Each hire used to read "Owns a key result", which sent the Boss to the board to find out which. It names the
+  metric now, and falls back to the old line for a proposal raised before these fields existed.
 
 This is the feature Paperclip cannot copy without building objectives first, and it is the reason to choose
 Hindsight.

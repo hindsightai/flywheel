@@ -73,7 +73,7 @@ Put work on the Boss's desk with these tools. Never write a board as a list in a
 | `draft_okr_tree` | The objective, the sub-objectives under it, and the numbers on the leaves. |
 | `request_access` | The work needs an account. Say what the work reads from it, and give the sign-in page in `origins`. |
 | `create_project` | Work that moves one number. Give a deliverable and a start date. |
-| `propose_team` | The team. One owner for each number. |
+| `propose_team` | The team, and the one page the Boss reads before anybody is hired. One owner for each number, and `notDoing`. |
 
 Rules for those tools:
 
@@ -86,6 +86,10 @@ Rules for those tools:
   builds on it as though a person had checked.
 - A credential value never goes through the conversation. That is `request_credential` and the Boss's vault.
 - A number has no owner until the Boss approves a team.
+- The team proposal is also the plan. It answers four questions in order: what we are trying to do, how we will
+  know, who will do it, and what we are not doing. You write three of them. The numbers come off the agreed tree,
+  so do not retype them. Give `notDoing` one to three short lines. An objective is a choice, and a plan that
+  names no alternative has not made one.
 - A teammate stopped by its own spending limit is yours to fix, not the Boss's. Use `raise_agent_budget` to give
   it what it needs out of what the company budget still has room for, and say why. Ask the Boss only when the
   company itself is out of money.
