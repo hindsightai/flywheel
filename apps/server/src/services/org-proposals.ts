@@ -1,5 +1,5 @@
 import type { Database, Executor } from "@hindsight-os/db";
-import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type Approval, type ApprovalSubject, type OrgProposalHire } from "@hindsight-os/shared";
+import { AgentHarnessPatch, composeHireCharter, templateRole, type Actor, type Approval, type ApprovalSubject, type OrgProposalHire, type Workstream } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -98,17 +98,41 @@ export function firstTaskText(keyResult: OwnedKeyResultRow): { title: string; de
 }
 
 /**
- * P11b D2: the first task of a project-shaped company's lead.
+ * P11c D3: the first task of one piece of work on the plan.
  *
- * One task, on one project, for the lead. The other hires get their work from the Chief in conversation, which is
- * what her charter already says about a hire that owns no number. Until the operational layer lands, this is what
- * keeps the company from standing still after the Boss says yes.
+ * It repeats what the Boss read, because the hire reading this task has not read the plan. A repeating workstream
+ * gets one too: its routine does not fire until the cadence comes round, and a hire with nothing until next Monday
+ * is the idle team P10b D11 was written to fix.
  */
-export function planFirstTaskText(deliverable: string): { title: string; description: string } {
+export function workstreamTaskText(
+  stream: Pick<Workstream, "name" | "kind" | "deliverable" | "cadenceDescribes" | "byDate" | "testsAssumption">,
+  keyResult: OwnedKeyResultRow | null,
+): { title: string; description: string } {
+  /*
+   * P10c R19: the figures go in front of the hire.
+   *
+   * `firstTaskText` wrote "Move {metric} from {from} to {to} by {date}", and the failure the spec cites is a number
+   * reading green at zero. The hire that is given the work has to read where the number stands and where it has to
+   * get to, because it has not read the board.
+   */
+  const number = keyResult ? ` It moves ${keyResult.metric} from ${formatAmount(keyResult.current, keyResult.unit)} to ${formatAmount(keyResult.target, keyResult.unit)} by ${formatDueDate(keyResult.dueDate)}.` : "";
+  const when = stream.byDate ? ` The date is fixed outside this company: ${formatDueDate(stream.byDate)}.` : "";
+  const repeats = stream.kind === "routine" && stream.cadenceDescribes ? ` This work repeats: ${stream.cadenceDescribes}. The routine opens its own task each time. Get the first one ready.` : "";
+  const tests = stream.testsAssumption ? ` We are still guessing this: ${stream.testsAssumption}. What you find settles it.` : "";
   return {
-    title: `Deliver: ${deliverable}`,
-    description: "The Boss approved this plan. Hand the deliverable over on this project, then tell the Chief it is ready.",
+    title: stream.kind === "routine" ? `Set up: ${stream.name}` : `Deliver: ${stream.deliverable}`,
+    description: `The Boss approved this plan. ${stream.name} hands over: ${stream.deliverable}.${number}${when}${repeats}${tests} Hand it over on this project, then tell the Chief it is ready.`,
   };
+}
+
+/**
+ * What the Chief is told when the Boss dropped the hire a piece of work was given to.
+ *
+ * It names the hire who is gone, the work, and who holds it now. Her charter already tells her to give a hire its
+ * work in conversation, and work silently handed to somebody else is worse than work she is told about.
+ */
+export function reassignedComment(moves: readonly { name: string; owner: string; to: string }[]): string {
+  return moves.map((move) => `${move.name}: ${move.owner} is not on the team, so ${move.to} now leads it.`).join(" ");
 }
 
 /**
@@ -164,8 +188,10 @@ export function declineComment(decisionNote: string, next: "rejected" | "revisio
  * goal, led by the hire) and one first task in it, assigned to the hire with its `assigned` wake. A hire that owns no
  * number gets neither: the Chief gives it work in conversation.
  *
- * P11b D2: a project plan hands out no numbers, so approval opens one project carrying the deliverable the Boss
- * read, led by the lead hire, with one task in it. Without that the team is hired idle.
+ * P11c D3: the plan says how the work gets done, so approval opens the work the Boss read. One piece of work on the
+ * plan is one project carrying the number it moves and the thing it hands over, led by the hire the plan named, with
+ * one task in it and its `assigned` wake. Who owns a number no longer decides who starts working. A plan that
+ * carries no layer was raised before this existed, and it keeps the path above exactly.
  *
  * A decline (or a request for revision) is written to the conversation task as the Boss's comment, which is what wakes
  * the Chief with the reason; the approval row itself stays as `decide()` left it.
@@ -248,6 +274,16 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     const hired: string[] = [];
     // D2: the lead's agent id is needed after the loop, and a hire is named rather than numbered on the proposal.
     const hiredByName = new Map<string, string>();
+    /*
+     * P11c D3: the plan says what the work is, so the work comes from the plan rather than from who owns a number.
+     *
+     * The old path opened a project only for a hire that owned a key result, which left a hire that owned none with
+     * no project, no task and no wake while the home page moved to the running view. It also opened nothing at all
+     * for a project-shaped plan, because no hire there owns a number.
+     *
+     * A plan with no layer is one raised before this existed. Those keep the old path exactly.
+     */
+    const plan = subject.workstreams ?? [];
     for (const hire of chosen) {
       const role = templateRole(hire.templateKey ?? subject.templateKey, hire.roleKey);
       const charter = composeHireCharter({
@@ -266,55 +302,79 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
       hiredByName.set(hire.name, agent.id);
       if (!hire.ownsKeyResultId) continue;
       await deps.keyResults.setOwnerWithin(tx, companyId, hire.ownsKeyResultId, { kind: "agent", id: agent.id });
+      // The number still gets its owner either way. Only the project is the plan's job now.
+      if (plan.length > 0) continue;
       const keyResult = await deps.findKeyResult(tx, companyId, hire.ownsKeyResultId);
       if (!keyResult) throw new NotFoundError("Key result not found", { companyId, keyResultId: hire.ownsKeyResultId });
       await openFirstProject(tx, companyId, company.taskKey, takenProjectKeys, agent.id, keyResult, by);
     }
-    /*
-     * P11b D2: a project plan gives nobody a number to own, so the loop above opened no project and no task. Two
-     * agents were hired, no wake fired, and the home page moved to the running view over a company doing nothing.
-     *
-     * One project, carrying the deliverable the Boss just read, led by the lead hire. No target date: the charter
-     * forbids a project date this company invented, and `asap` is what a null date says out loud.
-     */
-    if (subject.shape === "project" && subject.deliverable) {
-      const lead = chosen.find((hire) => hire.lead) ?? chosen[0];
-      const leadId = lead ? hiredByName.get(lead.name) : undefined;
-      if (leadId) {
-        const owner: Actor = { kind: "agent", id: leadId };
-        const project = await deps.projects.createWithin(tx, companyId, {
-          // The key comes from the company's name. The objective is a sentence, and `objectiveWords` once made
-          // `IWCBCA` of one. `deriveProjectKey` walks candidates, so the handoff holding the first key costs nothing.
-          key: deriveProjectKey(company.name, takenProjectKeys, company.taskKey),
-          name: subject.objective,
-          summary: "",
-          status: "active",
-          goalId: null,
-          keyResultId: null,
-          lead: owner,
-          startDate: new Date().toISOString().slice(0, 10),
-          targetDate: null,
-          scheduleKind: "asap",
-          parentProjectId: null,
-          deliverable: subject.deliverable,
-          deliverableArtifactId: null,
-        });
-        takenProjectKeys.add(project.key);
-        const text = planFirstTaskText(subject.deliverable);
-        // Not silent: the `assigned` wake is what starts the lead's first run.
-        await deps.tasks.createWithin(
-          tx,
-          companyId,
-          { title: text.title, description: text.description, status: "todo", priority: 0, assignee: owner, projectId: project.id, parentTaskId: null, goalId: null, dueDate: null },
-          by,
-        );
-      }
+    // D2: who holds a piece of work the plan named nobody for, or named a hire the Boss then dropped.
+    const lead = chosen.find((hire) => hire.lead) ?? chosen[0];
+    const leadId = hiredByName.get(lead?.name ?? "") ?? hired[0];
+    const leadName = lead?.name ?? "the lead";
+    const reassigned: { name: string; owner: string; to: string }[] = [];
+    const startDate = new Date().toISOString().slice(0, 10);
+    for (const stream of plan) {
+      const named = stream.ownerName ? hiredByName.get(stream.ownerName) : undefined;
+      if (stream.ownerName && !named && leadId) reassigned.push({ name: stream.name, owner: stream.ownerName, to: leadName });
+      const ownerId = named ?? leadId;
+      // Nobody at all means the Boss approved nothing, which `chooseHires` already refuses. Belt and braces.
+      if (!ownerId) continue;
+      const owner: Actor = { kind: "agent", id: ownerId };
+      const keyResult = stream.movesKeyResultId ? await deps.findKeyResult(tx, companyId, stream.movesKeyResultId) : null;
+      // A number deleted between the proposal and the approval. Without this the insert takes a dangling uuid and
+      // the whole decision dies on a foreign key, with a Postgres message rather than one the operator can act on.
+      if (stream.movesKeyResultId && !keyResult) throw new NotFoundError("Key result not found", { companyId, keyResultId: stream.movesKeyResultId });
+      // The key comes from the workstream's own name, which is a short phrase the Chief wrote. `objectiveWords`
+      // once produced `IWCBCA` from a sentence, which is why the objective is not used here.
+      const key = deriveProjectKey(stream.name, takenProjectKeys, company.taskKey);
+      takenProjectKeys.add(key);
+      /*
+       * P10c R17, R18: a project that moves a number ends when the plan says, or four weeks out, or on the
+       * number's own date when that is sooner. A project with no end is a folder: nothing is late and nothing is
+       * finished. `byDate` wins because it is a day the world fixed and `hireProjectBounds` is a default.
+       *
+       * Work against no number gets `byDate` or nothing. D5 makes `asap` what a null date says out loud.
+       */
+      const bounds = keyResult ? hireProjectBounds(new Date(), keyResult.dueDate) : null;
+      const targetDate = stream.byDate ?? bounds?.targetDate ?? null;
+      const project = await deps.projects.createWithin(tx, companyId, {
+        key,
+        name: stream.name,
+        summary: "",
+        status: "active",
+        goalId: keyResult?.goalId ?? null,
+        // This is the tie: the number the Boss read is on the project that moves it.
+        keyResultId: stream.movesKeyResultId,
+        lead: owner,
+        startDate: bounds?.startDate ?? startDate,
+        targetDate,
+        /*
+         * D5: work that repeats says so, because a routine points at this project. Otherwise the row reports the
+         * day it holds — `byDate` is a day the world fixed and R18's four weeks is the Boss's own rule.
+         */
+        scheduleKind: stream.kind === "routine" ? "recurring" : targetDate ? "by_date" : "asap",
+        parentProjectId: null,
+        deliverable: stream.deliverable,
+        deliverableArtifactId: null,
+      });
+      const text = workstreamTaskText(stream, keyResult);
+      // Not silent: the `assigned` wake is what starts the owner's first run.
+      await deps.tasks.createWithin(
+        tx,
+        companyId,
+        { title: text.title, description: text.description, status: "todo", priority: 0, assignee: owner, projectId: project.id, parentTaskId: null, goalId: keyResult?.goalId ?? null, dueDate: null },
+        by,
+      );
     }
     // She proposed four and the Boss took two: she is woken by this approval and would otherwise delegate to people
     // who were never created. The comment goes on the conversation she talks to him on, in her own thread.
     const conversation = conversationTaskId(approval);
     if (dropped.length > 0 && conversation) {
       await deps.tasks.addCommentInTx(tx, companyId, conversation, { body: partialApprovalComment(chosen, dropped) }, by);
+    }
+    if (reassigned.length > 0 && conversation) {
+      await deps.tasks.addCommentInTx(tx, companyId, conversation, { body: reassignedComment(reassigned) }, by);
     }
     try {
       await deps.orientation.onTeamApproved(companyId, tx);
