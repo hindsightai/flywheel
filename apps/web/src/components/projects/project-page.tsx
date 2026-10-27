@@ -106,6 +106,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
                 },
               )
             }
+            onAttach={(artifactId) => update({ deliverableArtifactId: artifactId })}
           />
           <MarkdownField
             id="project-summary-field"

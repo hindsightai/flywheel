@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Paperclip, Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Artifact, Project } from "@hindsight-os/shared";
-import { Badge, Button, Label, Textarea } from "@hindsight-os/ui";
+import { Badge, Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useArtifact } from "@/lib/api/artifacts";
+import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
 import { ProjectStatusBadge } from "@/components/project-status-badge";
+
+const NONE = "none";
 
 /**
  * P11d D4: the project page leads with the promise, the state and the thing.
@@ -21,6 +23,8 @@ import { ProjectStatusBadge } from "@/components/project-status-badge";
  *
  * P11d Task 6: the page owns the mutation, as it already does for the summary, so the card stays free of fetch
  * wiring.
+ *
+ * P11d Task 7: the Boss attaches the thing. He may attach, replace and clear. An agent gets a narrower power.
  */
 export function DeliverableCard({
   project,
@@ -28,6 +32,7 @@ export function DeliverableCard({
   companyId,
   isPending,
   onSave,
+  onAttach,
 }: {
   project: Project;
   slug: string;
@@ -35,10 +40,12 @@ export function DeliverableCard({
   isPending: boolean;
   /** Call `done` when the save succeeded, to leave edit mode. */
   onSave: (next: string, done: () => void) => void;
+  onAttach: (artifactId: string | null) => void;
 }) {
   const t = useTranslations("projects.page.deliverable");
   const tt = useTranslations("task");
   const thing = useArtifact(companyId, project.deliverableArtifactId);
+  const gallery = useArtifacts(companyId, { kinds: [], search: "" });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(project.deliverable);
 
@@ -102,6 +109,24 @@ export function DeliverableCard({
       ) : thing.data ? (
         <Thing artifact={thing.data} slug={slug} />
       ) : null}
+      {/*
+        The trigger reads blank until the gallery arrives, because the value is an id and the label lives on the
+        option. The `Thing` block above already names what is attached, so nothing is hidden while it loads. The
+        goal Select on this same page works the same way.
+      */}
+      <Select value={project.deliverableArtifactId ?? NONE} onValueChange={(value) => onAttach(value === NONE ? null : value)} disabled={isPending}>
+        <SelectTrigger aria-label={t("attach")}>
+          <SelectValue placeholder={t("nothingAttached")} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>{t("nothingAttached")}</SelectItem>
+          {(gallery.data?.items ?? []).map((item) => (
+            <SelectItem key={item.id} value={item.id}>
+              {item.title}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </section>
   );
 }

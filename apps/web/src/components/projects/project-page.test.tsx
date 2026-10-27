@@ -14,6 +14,7 @@ const routes = (overrides: Partial<Project> = {}): MockRoute[] => [
   { path: `${base}/tasks?projectId=${ids.project}`, body: { items: [thirdTask()], nextCursor: null } },
   { path: `${base}/goals`, body: { items: [goal()] } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+  { path: `${base}/artifacts`, body: { items: [artifact()], groups: [], total: 1 } },
   { path: api("/me"), body: me() },
 ];
 
@@ -97,6 +98,42 @@ describe("the deliverable", () => {
     await user.click(within(card).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Deliverable saved"));
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ deliverable: "A live channel and video one" });
+  });
+
+  /**
+   * The id has been writable since P10c and nothing ever set it. This control is the Boss's: he may attach any
+   * deliverable, replace one, and clear it. An agent may only attach, and only once (Task 8).
+   */
+  it("attaches a deliverable from what the company produced, and clears it again", async () => {
+    const user = userEvent.setup();
+    // The patch succeeds and then invalidates, so the project this test serves has to remember the last write.
+    // A static body would hand the card the old id back and the control would never show what the Boss attached.
+    let current = project();
+    const calls = mockFetch([
+      { path: `${base}/projects/${ids.project}`, body: () => current },
+      ...routes(),
+      { path: `${base}/artifacts/${ids.artifact}`, body: artifact() },
+      {
+        method: "PATCH",
+        path: `${base}/projects/${ids.project}`,
+        body: (patch: unknown) => {
+          current = { ...current, ...(patch as Partial<Project>) };
+          return current;
+        },
+      },
+    ]);
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    await screen.findByTestId("project-deliverable");
+    await user.click(screen.getByRole("combobox", { name: "The thing it hands over" }));
+    await user.click(await screen.findByRole("option", { name: "The summary" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Project updated"));
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ deliverableArtifactId: ids.artifact });
+
+    await screen.findByTestId("project-deliverable-artifact");
+    await user.click(screen.getByRole("combobox", { name: "The thing it hands over" }));
+    await user.click(await screen.findByRole("option", { name: "Nothing attached yet" }));
+    await waitFor(() => expect(screen.queryByTestId("project-deliverable-artifact")).toBeNull());
+    expect(calls.filter((call) => call.method === "PATCH").at(-1)?.body).toEqual({ deliverableArtifactId: null });
   });
 
   /** Six hundred characters is a deliverable; the shared schema refuses 601, so the control refuses it too. */
