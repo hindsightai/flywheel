@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, chiefState, comment, ids, orgProposalApproval, projectPlanApproval } from "@/test/fixtures";
+import type { Approval } from "@hindsight-os/shared";
+import { api, chiefState, comment, ids, orgProposalApproval, planStream, planSubject, projectPlanApproval } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TeamBoard } from "./team-board";
@@ -16,7 +17,7 @@ function routes(): MockRoute[] {
   ];
 }
 
-const renderBoard = (onActed?: () => void) => renderWithProviders(<TeamBoard approval={proposal} companyId={ids.company} keyResults={chiefState().draftGoal!.keyResults} onActed={onActed} />);
+const renderBoard = (onActed?: () => void, approval: Approval = proposal) => renderWithProviders(<TeamBoard approval={approval} companyId={ids.company} keyResults={chiefState().draftGoal!.keyResults} onActed={onActed} />);
 const hires = () => within(screen.getByRole("list", { name: "Hires" })).getAllByRole("listitem");
 const posts = (calls: { method: string }[]) => calls.filter((call) => call.method === "POST");
 
@@ -131,6 +132,56 @@ describe("TeamBoard", () => {
     expect(handOver.compareDocumentPosition(screen.getByRole("list", { name: "Hires" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(hires()).toHaveLength(2);
     expect(board).not.toHaveTextContent("Owns");
+  });
+
+  /**
+   * D3: the card the Boss approves from says how the work gets done. It used to say who, and nothing else, so a
+   * board of four numbers sat over a plan with no stated way of reaching any of them.
+   */
+  it("lists the pieces of work with the number each one moves", () => {
+    mockFetch(routes());
+    renderBoard();
+    const plan = screen.getByTestId("team-plan");
+    expect(plan).toHaveTextContent("How we will deliver it");
+    const rows = within(plan).getAllByTestId("team-stream");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Move returning viewers");
+    expect(rows[0]).toHaveTextContent("Hands over The week-one work that moves returning viewers");
+    expect(rows[0]).toHaveTextContent("Moves Returning viewers per video");
+    expect(rows[0]).toHaveTextContent("Led by Mara Quinn");
+    expect(rows[0]).toHaveTextContent("As soon as we can");
+    // The repeating one says how often, in the words the server wrote.
+    expect(rows[1]).toHaveTextContent("Read returning viewers");
+    expect(rows[1]).toHaveTextContent("Repeats: Every Monday at 09:00");
+    // No identifier reaches the page.
+    expect(within(plan).queryByText(/019a0f6e/)).toBeNull();
+  });
+
+  it("says the day the world fixed, and marks a piece of work that is a test", () => {
+    mockFetch(routes());
+    renderBoard(undefined, orgProposalApproval({ subject: { ...planSubject(), workstreams: [{ ...planStream(), byDate: "2027-04-01", testsAssumption: "Weekly posting is what returns a viewer." }] } }));
+    const row = within(screen.getByTestId("team-plan")).getByTestId("team-stream");
+    expect(row).toHaveTextContent("By Apr 1, 2027");
+    expect(row).toHaveTextContent("A test");
+    expect(row).toHaveTextContent("Weekly posting is what returns a viewer.");
+  });
+
+  it("falls back when the live tree no longer carries the number, and when a cadence has no words", () => {
+    mockFetch(routes());
+    renderBoard(undefined, orgProposalApproval({ subject: { ...planSubject(), workstreams: [{ ...planStream(), movesKeyResultId: ids.keyResult3, kind: "routine", cadence: { kind: "interval", everyMinutes: 10080 }, cadenceDescribes: null }] } }));
+    const row = within(screen.getByTestId("team-plan")).getByTestId("team-stream");
+    expect(row).toHaveTextContent("Moves one of the numbers");
+    expect(row).toHaveTextContent("Repeats on a set cadence");
+    expect(row).not.toHaveTextContent("undefined");
+    expect(row).not.toHaveTextContent("null");
+  });
+
+  it("leaves the section out of a plan written before the layer existed", () => {
+    mockFetch(routes());
+    renderBoard(undefined, orgProposalApproval({ subject: { ...planSubject(), workstreams: undefined } }));
+    expect(screen.queryByTestId("team-plan")).toBeNull();
+    // The hires are still there, so an old plan reads exactly as it did.
+    expect(hires()).toHaveLength(4);
   });
 
   it("an initiative's board says nothing about a deliverable", () => {

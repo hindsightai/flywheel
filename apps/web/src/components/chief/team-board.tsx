@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import type { Approval, KeyResult } from "@hindsight-os/shared";
 import { Badge, Button, Card, cn, Input, Label, SectionLabel } from "@hindsight-os/ui";
 import { useApproveProposal, useDeclineProposal } from "@/lib/api/chief";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { Portrait } from "./game/person-portrait";
 import { hashSeed, mk } from "./game/portrait";
 
@@ -57,6 +57,9 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
    * and the agreed tree above this board already says them.
    */
   const deliverable = subject.deliverable ?? null;
+  // D3: how the work gets done. Empty on a plan written before this layer existed, which is how those still read.
+  const streams = subject.workstreams ?? [];
+  const metricOf = (id: string | null) => (id ? keyResults.find((kr) => kr.id === id)?.metric : undefined);
   const isOut = (index: number) => benched.has(hireKey(index));
   const benchedNames = hires.filter((_, index) => isOut(index)).map((hire) => hire.name);
   const onBoardNames = hires.filter((_, index) => !isOut(index)).map((hire) => hire.name);
@@ -102,6 +105,33 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
         <section className="flex flex-col gap-1" data-testid="team-deliverable">
           <h3 className="text-[12px] font-medium leading-[17px] text-muted-foreground">{t("team.handOver")}</h3>
           <p className="text-[13px] leading-[19px] text-foreground">{deliverable}</p>
+        </section>
+      ) : null}
+      {streams.length > 0 ? (
+        <section className="flex flex-col gap-2" data-testid="team-plan">
+          <h3 className="text-[12px] font-medium leading-[17px] text-muted-foreground">{t("team.howWeDeliver")}</h3>
+          <ul className="flex flex-col gap-2">
+            {streams.map((stream, index) => {
+              const metric = metricOf(stream.movesKeyResultId);
+              return (
+                <li key={`${stream.name}-${index}`} data-testid="team-stream" className="flex flex-col gap-1 rounded-lg border border-border bg-background p-3">
+                  <span className="text-[13px] font-semibold leading-[19px] text-foreground">{stream.name}</span>
+                  <span className="text-[12px] leading-[17px] text-muted-foreground">{t("team.handsOver", { deliverable: stream.deliverable })}</span>
+                  <span className="text-[12px] leading-[17px] text-muted-foreground">{metric ? t("team.moves", { metric }) : stream.movesKeyResultId ? t("team.movesOne") : null}</span>
+                  {stream.ownerName ? <span className="text-[12px] leading-[17px] text-muted-foreground">{t("team.ledBy", { name: stream.ownerName })}</span> : null}
+                  <span className="text-[12px] leading-[17px] text-muted-foreground">
+                    {stream.kind === "routine" ? (stream.cadenceDescribes ? t("team.repeats", { cadence: stream.cadenceDescribes }) : t("team.repeatsUnknown")) : stream.byDate ? t("team.by", { date: formatDate(stream.byDate) }) : t("team.asap")}
+                  </span>
+                  {stream.testsAssumption ? (
+                    <div className="flex items-center gap-2">
+                      <Badge variant="neutral">{t("team.aTest")}</Badge>
+                      <span className="text-[12px] leading-[17px] text-muted-foreground">{stream.testsAssumption}</span>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
         </section>
       ) : null}
       <ul aria-label={t("team.hires")} className="grid gap-2 sm:grid-cols-2">

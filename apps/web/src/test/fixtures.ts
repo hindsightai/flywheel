@@ -5,6 +5,7 @@ import type {
   AgentHired,
   AgentTrust,
   Approval,
+  ApprovalSubject,
   Artifact,
   BlockedReason,
   BlockedReasonCode,
@@ -60,6 +61,7 @@ import type {
   TaskSummary,
   TaskThread,
   TasksByStatus,
+  Workstream,
 } from "@hindsight-os/shared";
 import {
   AccessRequest,
@@ -835,6 +837,11 @@ export function draftTreeRoutes(): MockRoute[] {
   ];
 }
 
+/** One piece of work on the plan, bounded, on the first number, led by the lead hire. */
+export function planStream(overrides: Partial<Workstream> = {}): Workstream {
+  return { name: "Move returning viewers", kind: "project", deliverable: "The week-one work that moves returning viewers", cadence: null, cadenceDescribes: null, movesKeyResultId: ids.keyResult1, ownerName: "Mara Quinn", byDate: null, testsAssumptionId: null, testsAssumption: null, ...overrides };
+}
+
 /** The Chief's team proposal as the approvals list carries it: kind `org_proposal`, subject `org_proposal`, four hires, one lead. */
 export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval {
   return approval({
@@ -860,9 +867,16 @@ export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval
         { id: ids.keyResult2, metric: "Average watch-through", current: 0, target: 45, unit: "%" as const, direction: "at_least" as const, dueDate: "2027-04-01" },
       ],
       notDoing: ["No shorts. One long video a week beats five of anything."],
+      // P11c D3: how we will deliver it. One bounded piece of work on the first number, and the weekly reading of it.
+      workstreams: [planStream(), { ...planStream(), name: "Read returning viewers", kind: "routine", deliverable: "A weekly reading of returning viewers", cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, cadenceDescribes: "Every Monday at 09:00" }],
     },
     ...overrides,
   });
+}
+
+/** The `org_proposal` subject of `orgProposalApproval`, so a test can rebuild it with one field changed. */
+export function planSubject(): Extract<ApprovalSubject, { kind: "org_proposal" }> {
+  return orgProposalApproval().subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
 }
 
 /**

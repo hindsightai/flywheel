@@ -3728,7 +3728,17 @@
       "keepLooking": "Keep looking",
       "hired": "Hired",
       "handOver": "What we hand over",
-      "orphanedNumbers": "{names} owned a number. Leave them off and that number has no owner."
+      "orphanedNumbers": "{names} owned a number. Leave them off and that number has no owner.",
+      "howWeDeliver": "How we will deliver it",
+      "handsOver": "Hands over {deliverable}",
+      "moves": "Moves {metric}",
+      "movesOne": "Moves one of the numbers",
+      "ledBy": "Led by {name}",
+      "repeats": "Repeats: {cadence}",
+      "repeatsUnknown": "Repeats on a set cadence",
+      "by": "By {date}",
+      "asap": "As soon as we can",
+      "aTest": "A test"
     },
     "teamNow": {
       "heading": "Your team, right now",
