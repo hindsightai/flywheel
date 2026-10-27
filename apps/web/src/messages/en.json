@@ -133,9 +133,9 @@
     },
     "stepOf": "Step {n} of 3",
     "organization": {
-      "heading": "What is your organization called?",
+      "heading": "What is your company called?",
       "hint": "You can change the name later in Settings.",
-      "name": "Organization name",
+      "name": "Company name",
       "continue": "Continue",
       "creating": "Creating…"
     },
@@ -2177,7 +2177,8 @@
       "lastRun": "Time since its last run"
     },
     "hero": {
-      "assignTask": "Assign task"
+      "assignTask": "Assign task",
+      "defaultModel": "the CLI's default model"
     },
     "sections": {
       "groups": {
@@ -2397,7 +2398,8 @@
       "save": "Save limits",
       "saving": "Saving",
       "saved": "Daily limits saved"
-    }
+    },
+    "defaultModel": "the CLI's default model"
   },
   "org": {
     "title": "Org chart",
@@ -3591,8 +3593,8 @@
     "sending": "Saying it…",
     "starters": {
       "label": "Start with",
-      "linkedin": "Use LinkedIn to advance my career",
-      "youtube": "Create a YouTube channel to make money",
+      "competitor": "Win more deals against our closest competitor",
+      "channel": "Build a video channel that brings us customers",
       "somethingElse": "Something else"
     },
     "tree": {
@@ -3725,8 +3727,8 @@
     },
     "work": {
       "heading": "What is happening now",
-      "running": "{count, plural, one {# task running} other {# tasks running}} right now.",
-      "quiet": "Nothing is running on this just now.",
+      "running": "{count, plural, one {# task on this objective is running} other {# tasks on this objective are running}} right now.",
+      "quiet": "No task on this objective is running just now. The sidebar counts every agent in the company.",
       "state": {
         "running": "Running now",
         "waiting": "Waiting its turn",

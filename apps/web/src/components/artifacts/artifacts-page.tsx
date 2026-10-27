@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FileText, Image as ImageIcon, Images, LayoutGrid, Paperclip, Rows3, Type, Video, X, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ARTIFACT_KINDS, type Artifact, type ArtifactGroup, type ArtifactKind } from "@hindsight-os/shared";
-import { Badge, Button, cn, Identity, IconButton, RelativeTime, SectionLabel, Toolbar } from "@hindsight-os/ui";
+import { Badge, Button, cn, Identity, IconButton, RelativeTime, Toolbar } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifacts, useRemoveArtifact } from "@/lib/api/artifacts";
 import { PageContainer, PageHeader } from "@/components/app-shell";

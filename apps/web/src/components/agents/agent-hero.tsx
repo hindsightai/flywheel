@@ -22,7 +22,7 @@ export function AgentHero({ agent, managerName }: { agent: Agent; managerName: s
   const t = useTranslations("agents.hero");
   const harnesses = useHarnesses(agent.companyId);
   const labels = new Map((harnesses.data?.items ?? []).map((h) => [h.kind, h.label]));
-  const line = harnessLine(agent, labels);
+  const line = harnessLine(agent, labels, t("defaultModel"));
   const [assignOpen, setAssignOpen] = useState(false);
   return (
     <section data-testid="agent-hero" className="flex flex-col gap-4">

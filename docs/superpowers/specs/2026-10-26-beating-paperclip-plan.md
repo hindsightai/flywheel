@@ -228,15 +228,32 @@ Hindsight.
 
 ## Wave 5: orientation, once the above is true
 
-- A "recent" list in the sidebar that survives navigation and carries live badges. Paperclip's is the way back
-  to what you were looking at a minute ago; Hindsight has nothing.
-- Live state in one voice. The Chief page said "Nothing is running on this just now" while the sidebar said
-  "1 running" and the composer said "CHIEF IS SPEAKING".
-- Say the model, not the harness, on the agents page, and let the Boss set it per task as Paperclip does.
-- One word for one thing: the wizard says organization, the switcher says company, the page title says
-  company.
-- Starter examples a buyer recognises. "Use LinkedIn to advance my career" and "Create a YouTube channel to
-  make money" read as a consumer app to anyone evaluating this for a team.
+**Done:**
+
+- **Live state in one voice.** The Chief page said "Nothing is running on this just now" while the sidebar said
+  "1 running". Both were true: the work board counts tasks in the objective's own project, and the sidebar
+  counts live runs across the company. Neither said which, so the Boss could not tell which one lied. Each line
+  now says what it counts.
+- **Say the model, not the harness.** With no model chosen the agents page read "Claude" or "Codex" alone,
+  which he reads as the model, and two agents on different models looked identical. It says the CLI's default
+  model is in use, which is the true answer and is also the thing to fix.
+- **One word for one thing.** The product says company 92 times and the onboarding wizard said organization
+  twice. The wizard says company.
+- **Starter examples a buyer recognises.** "Use LinkedIn to advance my career" and "Create a YouTube channel
+  to make money" are now "Win more deals against our closest competitor" and "Build a video channel that brings
+  us customers". The first is the job the Boss actually gave a company on the walk and takes a custom team; the
+  second is still a channel, so `video_production` keeps a way in. Their message keys were `linkedin` and
+  `youtube`, which named the old copy rather than the idea; they are `competitor` and `channel`.
+
+**Not done, and why:**
+
+- **A "recent" list in the sidebar.** This is a feature, not a label: it needs per-user recent-view state that
+  survives navigation and carries live badges. Nothing in the product records what the Boss looked at. It is the
+  largest item left in this plan and it is the one with the least evidence behind it — one line of a side-by-side
+  note. It should be its own spec.
+- **Let the Boss set the model per task.** Also a feature: a model on the task, threaded through admission into
+  the adapter, and a control for it. The agents page change above makes the current model honest, which is what
+  the defect was about; choosing one per task is new work.
 
 ## Order, and why
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { ThreadItem } from "@hindsight-os/shared";
 import { activity, comment, company, ids, interaction } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";

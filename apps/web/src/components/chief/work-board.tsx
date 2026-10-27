@@ -50,7 +50,14 @@ export function WorkBoard({ companyId, slug, projectId }: WorkBoardProps) {
           <WorkRow key={task.id} task={task} slug={slug} />
         ))}
       </ul>
-      <p className="text-[12px] leading-[17px] text-muted-foreground">{running > 0 ? t("running", { count: running }) : t("quiet")}</p>
+      {/*
+        The line says what it counts. This counts tasks in the objective's own project; the sidebar counts live
+        runs across the whole company. Both were true at once and neither said so, so the page read "Nothing is
+        running on this just now" beside a sidebar reading "1 running" and the Boss had no way to tell which lied.
+      */}
+      <p className="text-[12px] leading-[17px] text-muted-foreground" data-testid="work-board-count">
+        {running > 0 ? t("running", { count: running }) : t("quiet")}
+      </p>
     </Card>
   );
 }

@@ -248,14 +248,14 @@ describe("ChiefHome", () => {
 
   it("renders the thread as the log: the Chief's lines left under her name, the Boss's right under You, activity left out, in order, whole on first load", async () => {
     const thread = greeting();
-    thread.items.push({ type: "comment", comment: comment({ body: "Create a YouTube channel to make money", createdAt: "2026-10-18T10:01:00.000Z" }) });
+    thread.items.push({ type: "comment", comment: comment({ body: "Build a video channel that brings us customers", createdAt: "2026-10-18T10:01:00.000Z" }) });
     mockFetch(routes(chiefState(), thread));
     renderHome();
     const list = await screen.findByRole("list", { name: "Conversation with Chief" });
     const turns = within(list).getAllByRole("article");
     expect(turns.map((turn) => turn.getAttribute("aria-label"))).toEqual(["Chief", "Chief", "Chief", "You"]);
     expect(turns.map((turn) => turn.getAttribute("data-side"))).toEqual(["left", "left", "left", "right"]);
-    expect(turns.map((turn) => turn.querySelector(".say")?.textContent)).toEqual(["Hello. I am your Chief of Staff.", "We will set one objective together.", "What do you want to do?", "Create a YouTube channel to make money"]);
+    expect(turns.map((turn) => turn.querySelector(".say")?.textContent)).toEqual(["Hello. I am your Chief of Staff.", "We will set one objective together.", "What do you want to do?", "Build a video channel that brings us customers"]);
     expect(turns[3]).toHaveClass("boss");
     expect(list.querySelector(".cursor")).toBeNull();
     expect(screen.queryByText(/status/i)).toBeNull();
@@ -266,10 +266,10 @@ describe("ChiefHome", () => {
     renderHome();
     const chips = await screen.findByRole("group", { name: "Start with" });
     expect(chips).toHaveClass("choices");
-    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Use LinkedIn to advance my career", "Create a YouTube channel to make money", "Something else"]);
+    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Win more deals against our closest competitor", "Build a video channel that brings us customers", "Something else"]);
     expect(chips.compareDocumentPosition(screen.getByRole("textbox", { name: "Message Chief" })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    await userEvent.click(within(chips).getByRole("button", { name: "Use LinkedIn to advance my career" }));
-    await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: "Use LinkedIn to advance my career" }));
+    await userEvent.click(within(chips).getByRole("button", { name: "Win more deals against our closest competitor" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: "Win more deals against our closest competitor" }));
     expect(screen.queryByRole("group", { name: "Start with" })).toBeNull();
   });
 

@@ -28,7 +28,12 @@ describe("the work board", () => {
     expect(rows.map((row) => row.getAttribute("data-state"))).toEqual(["running", "stopped"]);
     expect(within(rows[0]!).getByRole("link", { name: "Find out what this takes" })).toHaveAttribute("href", "/c/acme/tasks/NFT-1");
     expect(within(rows[0]!).getByText("Running now")).toBeInTheDocument();
-    expect(within(board).getByText("1 task running right now.")).toBeInTheDocument();
+    /**
+     * The line says what it counts. It counts tasks in the objective's own project; the sidebar counts live runs
+     * across the company. Both were true at once and neither said so, so this page read "Nothing is running on
+     * this just now" beside a sidebar reading "1 running", and the Boss had no way to tell which one lied.
+     */
+    expect(within(board).getByTestId("work-board-count")).toHaveTextContent("1 task on this objective is running right now.");
   });
 
   it("says nothing at all before the handoff has opened a project", async () => {

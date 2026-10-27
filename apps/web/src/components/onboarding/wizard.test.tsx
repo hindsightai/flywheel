@@ -21,8 +21,8 @@ describe("OnboardingWizard", () => {
       { method: "POST", path: onboarding, body: onboardingResult() },
     ]);
     renderWithProviders(<OnboardingWizard />);
-    expect(screen.getByRole("heading", { name: "What is your organization called?" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    expect(screen.getByRole("heading", { name: "What is your company called?" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Company name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" })).toBeInTheDocument();
@@ -53,7 +53,7 @@ describe("OnboardingWizard", () => {
       { path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") },
     ]);
     renderWithProviders(<OnboardingWizard />);
-    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    await user.type(screen.getByLabelText("Company name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Acme Video", slug: "acme-video", taskKey: "ACMEVI" });
@@ -70,7 +70,7 @@ describe("OnboardingWizard", () => {
     ]);
     renderWithProviders(<OnboardingWizard />);
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
-    await user.type(screen.getByLabelText("Organization name"), "Acme Video");
+    await user.type(screen.getByLabelText("Company name"), "Acme Video");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await screen.findByRole("heading", { name: "What should your Chief of Staff run on?" });
@@ -91,7 +91,7 @@ describe("OnboardingWizard", () => {
       { path: /instance\/harnesses/, body: harnessList([harness({ status: "missing", path: null, version: null, account: null }), codexHarness({ status: "missing", path: null, version: null })], null) },
     ]);
     renderWithProviders(<OnboardingWizard />);
-    await user.type(screen.getByLabelText("Organization name"), "Acme");
+    await user.type(screen.getByLabelText("Company name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("No coding agent found. Install one of these, then check again.")).toBeInTheDocument();
     expect(screen.getByText("npm install -g @anthropic-ai/claude-code")).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe("OnboardingWizard", () => {
     const calls = mockFetch([
       companiesRoute(),{ path: /instance\/harnesses/, body: harnessList([harness()], "claude_local") }]);
     renderWithProviders(<OnboardingWizard />);
-    expect(await screen.findByRole("heading", { name: "What is your organization called?" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What is your company called?" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument());
     expect(calls.some((c) => c.url === api("/instance/harnesses"))).toBe(false);
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -136,7 +136,7 @@ describe("OnboardingWizard", () => {
 
     mockFetch([companiesRoute([])]);
     renderWithProviders(<OnboardingWizard />);
-    await screen.findByRole("heading", { name: "What is your organization called?" });
+    await screen.findByRole("heading", { name: "What is your company called?" });
     expect(screen.queryByRole("link", { name: /Back to/ })).toBeNull();
     document.cookie = "hos-last-company=; path=/; max-age=0";
   });

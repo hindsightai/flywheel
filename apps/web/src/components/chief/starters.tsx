@@ -4,8 +4,11 @@ import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
 import styles from "./chief-home.module.css";
 
-/** The spec's two starter objectives, by message key under `chief.starters`. */
-export const STARTERS = ["linkedin", "youtube"] as const;
+/**
+ * The two starter objectives, by message key under `chief.starters`. The keys say what each one is about, not
+ * which site it used to name: they read `linkedin` and `youtube` while the copy was a consumer app's.
+ */
+export const STARTERS = ["competitor", "channel"] as const;
 
 /** Under the composer at the `objective` stage: the game's choice chips — two objectives to start from, or "Something else" to say your own. */
 export function Starters({ onPick, onSomethingElse }: { onPick: (text: string) => void; onSomethingElse: () => void }) {

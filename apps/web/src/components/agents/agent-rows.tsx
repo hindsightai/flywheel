@@ -9,12 +9,18 @@ import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 
-/** "claude_local · claude-opus-5" from the harness and whatever model its config names; the registry's label when it has one. */
-export function harnessLine(agent: Agent, labels: ReadonlyMap<string, string>): string | null {
+/**
+ * What this agent runs on: the model first, then what runs it.
+ *
+ * With no model chosen the line used to read "Claude" or "Codex" alone, which the Boss reads as the model — the
+ * agents page then named a harness where he was looking for a model, and two agents on different models looked
+ * identical. It says the CLI's default is in use instead, which is the true answer and is also the thing to fix.
+ */
+export function harnessLine(agent: Agent, labels: ReadonlyMap<string, string>, defaultModel = "the CLI's default model"): string | null {
   if (!agent.harness) return null;
   const label = labels.get(agent.harness.kind) ?? agent.harness.kind;
   const model = agent.harness.config["model"];
-  return typeof model === "string" && model ? `${model} · ${label}` : label;
+  return typeof model === "string" && model ? `${model} · ${label}` : `${defaultModel} · ${label}`;
 }
 
 /**
@@ -32,7 +38,7 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
     <ul role="list" aria-label={t("title")} className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
       {agents.map((agent) => {
         const manager = agent.reportsToAgentId ? byId.get(agent.reportsToAgentId) : undefined;
-        const line = harnessLine(agent, labels);
+        const line = harnessLine(agent, labels, t("defaultModel"));
         return (
           <li key={agent.id}>
             <Link

@@ -1,6 +1,6 @@
 import { TEAM_TEMPLATES } from "@hindsight-os/shared";
 import type { OrientationPrompt, OrientationPromptKeyResult } from "../services/orientation";
-import { orientationBrief } from "./orientation-brief";
+import { orientationBrief, STARTER_OBJECTIVES } from "./orientation-brief";
 
 const at = (stage: OrientationPrompt["stage"], rest: Partial<OrientationPrompt> = {}): OrientationPrompt => ({
   stage,
@@ -29,7 +29,9 @@ describe("orientationBrief", () => {
   it("teaches the frame and forbids drafting at the objective stage", () => {
     const b = orientationBrief(at("objective"));
     expect(b).toMatch(/Do not write key results yet/);
-    expect(b).toMatch(/Use LinkedIn to advance my career/);
+    // The brief names the same two starters the greeting offers, so she recognises a pick. Named from the
+    // constant rather than retyped: a copy change in one place should not leave the other saying the old words.
+    for (const starter of STARTER_OBJECTIVES) expect(b).toContain(starter);
     // P10b: the four moves she has on the Boss's words, and the one thing she may never do with them.
     expect(b).toMatch(/Take them as they are/);
     expect(b).toMatch(/Scope them/);

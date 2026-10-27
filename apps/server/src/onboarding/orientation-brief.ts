@@ -1,8 +1,16 @@
 import { isTemplateKey, TEAM_TEMPLATES, type OrientationStage } from "@hindsight-os/shared";
 import type { OrientationPrompt } from "../services/orientation";
 
-/** The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick. */
-export const STARTER_OBJECTIVES = ["Use LinkedIn to advance my career", "Create a YouTube channel to make money"] as const;
+/**
+ * The two objectives the greeting offers; the objective stage names them again so the Chief recognises a pick.
+ *
+ * They are examples for the Boss and not the shape of the product. They used to read "Use LinkedIn to advance my
+ * career" and "Create a YouTube channel to make money", which is a consumer app to anybody evaluating this for a
+ * team: the first thing a buyer sees decided what kind of product they thought they were looking at. The first
+ * is the job the Boss actually gave a company on the walk of 2026-10-26, and takes a custom team; the second is
+ * still a channel, so the `video_production` template still has a way in.
+ */
+export const STARTER_OBJECTIVES = ["Win more deals against our closest competitor", "Build a video channel that brings us customers"] as const;
 
 /**
  * Said in these words at `running`; the deliverable clause is adapted when the team came from no template.
