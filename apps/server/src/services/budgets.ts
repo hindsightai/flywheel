@@ -42,13 +42,29 @@ const BUDGET_BLOCKED_CODES: readonly BlockedReasonCode[] = ["budget_hard_stop", 
 /**
  * The tasks one scope answers for. `provider` and a resume read this same rule.
  *
- * They have to agree. `provider` decides which task a scope's open incident speaks for, and a resume decides
- * which task's sentence that scope may clear. A task either side missed keeps a sentence nobody lifts.
+ * They have to agree. `provider` decides which task a scope's open incident speaks for. A resume decides which
+ * task's sentence that scope may clear. A task either side missed keeps a sentence nobody lifts.
  */
 function coversTask(scope: { scopeKind: string; scopeId: string }, task: { projectId: string | null; assigneeKind: string | null; assigneeId: string | null }): boolean {
   if (scope.scopeKind === "company") return true;
   if (scope.scopeKind === "project") return task.projectId !== null && task.projectId === scope.scopeId;
   return task.assigneeKind === "agent" && task.assigneeId === scope.scopeId;
+}
+
+/** Whether this policy counts at all: the operator turned it on and gave it a limit. A zero limit measures nothing. */
+function counts(policy: { isActive: boolean; amountCents: number }): boolean {
+  return policy.isActive && policy.amountCents > 0;
+}
+
+/**
+ * Whether this policy can stop work: it counts, and it stops at its own limit.
+ *
+ * Admission, the resume guard and the pause all ask this. They have to give one answer. Say admission refuses
+ * for a policy the guard reads as harmless. The work then stays stopped with nothing left to raise. Reverse the
+ * disagreement and the resume frees an agent whose every wake is refused.
+ */
+function stops(policy: { isActive: boolean; amountCents: number; hardStopEnabled: boolean }): boolean {
+  return counts(policy) && policy.hardStopEnabled;
 }
 
 /** Spent + held against the limit: `ok`, `warning` past the warn percent, `hard_stop` at or over the limit. */
@@ -93,10 +109,10 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   /**
    * Resuming lifts only a budget pause: an agent the operator paused by hand stays paused.
    *
-   * Four places carry one stop, and a resume that lifts some of them brings the work back in parts. The scope's
-   * own pause, the parked wakes, the policy's open hard incident, and the sentence on every task that incident
-   * covers. `provider` reads the incident, so an incident left open restates `budget_hard_stop` on the next
-   * recompute and the task still says a budget it is now inside stopped it.
+   * Four places carry one stop. A resume that lifts some of them brings the work back in parts. They are the
+   * scope's pause, the parked wakes, the policy's open hard incident, and each covering task's sentence.
+   * `provider` reads the incident. An open incident restates `budget_hard_stop` at the next recompute, so the
+   * task names a budget it is now inside.
    */
   async function resumeScope(row: policies.PolicyRow): Promise<void> {
     if (row.scopeKind === "agent") await deps.agents.resume(row.companyId, row.scopeId, { onlyPauseReason: "budget" });
@@ -118,15 +134,15 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   /**
    * The stop itself, without the question that goes with new spending.
    *
-   * `reconsider` needs this half alone. Asking the question belongs to a booked cost: an incident is one question
-   * the operator answers once, and `budget_incidents_open_unique` is partial on `status = 'open'`, so it stops a
-   * second open row and not a new one after the answer. Opening one here put an answered question back in the
-   * inbox every time the operator edited any budget of the company.
+   * `reconsider` needs this half alone. Asking the question belongs to a booked cost. An incident is one question
+   * the operator answers once, and `budget_incidents_open_unique` is partial on `status = 'open'`. So it stops a
+   * second open row and lets a new one through after the answer. Opening one here put an answered question back
+   * in the inbox whenever the operator edited any of the company's budgets.
    */
   async function applyHardStop(row: policies.PolicyRow, observedCents: number): Promise<void> {
-    // Already paused for this budget: pausing again would cancel runs that are already cancelled, and a cancel is
-    // itself a finish, so the second pass is also what keeps the cascade of finishes from re-entering forever.
-    if (!row.hardStopEnabled || (await pausedForBudget(row))) return;
+    // Already paused for this budget: pausing again would cancel runs that are already cancelled. A cancel is
+    // itself a finish, so this check also keeps the cascade of finishes from re-entering for ever.
+    if (!stops(row) || (await pausedForBudget(row))) return;
     await pauseScope(row);
     deps.log.warn("budget hard stop", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
   }
@@ -137,7 +153,8 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    * rows (Decisions).
    */
   async function evaluate(row: policies.PolicyRow, now: Date): Promise<void> {
-    if (!row.isActive || row.amountCents <= 0) return;
+    // This asks `counts`. A policy the operator set to watch still reports that its limit was passed.
+    if (!counts(row)) return;
     const { window, observedCents, heldCents } = await observe(db, row, now);
     const state = stateOf(row, observedCents, heldCents);
     if (state === "ok") return;
@@ -159,16 +176,28 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   }
 
   /**
-   * Whether another active policy for the same scope still reads hard stop.
+   * The same scope, as `listCovering` and `pausedForBudget` read it.
+   *
+   * Both of those find the company policy by `companyId` alone and ignore its `scopeId`. So two company rows
+   * with different `scopeId` values each stop the same company. `upsert` now refuses to write such a row. This
+   * keeps the rows already stored in agreement with both readers.
+   */
+  function sameScope(a: policies.PolicyRow, b: policies.PolicyRow): boolean {
+    if (a.scopeKind !== b.scopeKind) return false;
+    return a.scopeKind === "company" || a.scopeId === b.scopeId;
+  }
+
+  /**
+   * Whether another policy of the same scope still reads hard stop.
    *
    * `reconsider` decides from one policy row. A scope can hold a day policy in hard stop and a month policy
-   * reading ok. One pass pauses the scope and the next resumes it, so the scope ends active while admission
-   * refuses every one of its wakes. One raise anywhere in the company now reaches that state, so the resume
-   * checks the scope's other policies first.
+   * reading ok. One pass pauses the scope and the next resumes it. The scope then ends active while admission
+   * refuses every one of its wakes. One raise anywhere in the company reaches that state, so the resume checks
+   * the scope's other policies first.
    */
-  async function stillStoppedByAnother(row: policies.PolicyRow, now: Date): Promise<boolean> {
-    for (const other of await policies.listPolicies(db, row.companyId, { scopeKind: row.scopeKind, scopeId: row.scopeId })) {
-      if (other.id === row.id || !other.isActive || other.amountCents <= 0 || !other.hardStopEnabled) continue;
+  async function stillStoppedByAnother(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[]): Promise<boolean> {
+    for (const other of all) {
+      if (other.id === row.id || !sameScope(other, row) || !stops(other)) continue;
       const seen = await observe(db, other, now);
       if (stateOf(other, seen.observedCents, seen.heldCents) === "hard_stop") return true;
     }
@@ -179,11 +208,14 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    * Every policy of the company, after the operator edits any one of them.
    *
    * One run stops two scopes, because every covering policy is evaluated. Lifting both pauses took one raise per
-   * scope. A company with a $25 company cap and two $8 agent caps resumed only the scope the operator had just
-   * raised, and nothing reported the rest.
+   * scope. Take a company with a $25 company cap and two $8 agent caps. Only the raised scope came back.
+   *
+   * The list is read once here and passed down. The operator raises a cap while every scope is paused. That is
+   * the state where each pass needs it.
    */
-  async function reconsiderCompany(companyId: string, now: Date): Promise<void> {
-    for (const policy of await policies.listPolicies(db, companyId, {})) await reconsider(policy, now);
+  async function reconsiderEveryPolicy(companyId: string, now: Date): Promise<void> {
+    const all = await policies.listPolicies(db, companyId, {});
+    for (const policy of all) await reconsider(policy, now, all);
   }
 
   /**
@@ -194,18 +226,18 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    * the Boss raised his company's budget to $2,500 and watched the team stay stopped. The sentence the product
    * shows says "work resumes... when you raise the limit", so raising it has to be what resumes the work.
    */
-  async function reconsider(row: policies.PolicyRow, now: Date): Promise<void> {
-    if (!row.isActive || row.amountCents <= 0 || !row.hardStopEnabled) {
-      // The budget no longer stops anything, so neither does its pause.
-      if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now))) await resumeScope(row);
+  async function reconsider(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[]): Promise<void> {
+    if (!stops(row)) {
+      // This budget stops nothing, so neither does its pause.
+      if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now, all))) await resumeScope(row);
       return;
     }
     const { observedCents, heldCents } = await observe(db, row, now);
     // The stop only. An edit is not new spending, so it asks no new question.
     if (stateOf(row, observedCents, heldCents) === "hard_stop") return await applyHardStop(row, observedCents);
-    if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now))) {
+    if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now, all))) {
       await resumeScope(row);
-      deps.log.info("budget raised; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
+      deps.log.info("budget reconsidered; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
     }
   }
 
@@ -225,8 +257,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     ): Promise<{ code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null> {
       const now = new Date();
       for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
-        if (row.amountCents <= 0) continue;
-        if (!row.hardStopEnabled) continue;
+        if (!stops(row)) continue;
         const { observedCents, heldCents, unpricedEventCount } = await observe(tx, row, now);
         const params = { scope: await scopeName(tx, input.companyId, row.scopeKind, row.scopeId), window: row.windowKind };
         /*
@@ -327,15 +358,25 @@ export function createBudgetService(deps: BudgetServiceDeps) {
         unpricedUsagePolicy: mine?.unpricedUsagePolicy ?? "allow",
         isActive: amountCents > 0,
       });
-      await reconsiderCompany(row.companyId, now);
+      await reconsiderEveryPolicy(row.companyId, now);
       return service.present(row, now);
     },
 
+    /**
+     * One policy per scope and window.
+     *
+     * A company policy carries the company's own id. `listCovering` and `pausedForBudget` find it by `companyId`
+     * alone. So two company rows with different `scopeId` values each stop the same company. Every guard reads
+     * them as two scopes, and which row won depended on the write order.
+     */
     async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (input.scopeKind === "company" && input.scopeId !== companyId) {
+        throw new ValidationError("A company budget's scope is the company itself", { field: "scopeId", companyId });
+      }
       const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
       const now = new Date();
-      await reconsiderCompany(row.companyId, now);
+      await reconsiderEveryPolicy(row.companyId, now);
       return service.present(row, now);
     },
 
@@ -384,10 +425,10 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     /**
      * The one question a budget incident asks, with its two answers.
      *
-     * The raise goes through `reconsiderCompany`, which is the door the budget route uses. This path used to
-     * resume the scope itself, from the policy row it read before the raise, and with no look at the scope's
-     * other caps. It is the operator's main path, through the inbox and through the Chief of Staff, so the agent
-     * came back active while admission refused every one of its wakes under a second cap.
+     * The raise goes through `reconsiderEveryPolicy`, the same door the budget route uses. This path used to
+     * resume the scope itself. It read the policy row before the raise and asked none of the scope's other caps.
+     * The inbox and the Chief of Staff both come here, so this is the operator's main path. The agent came back
+     * active while a second cap refused every one of its wakes.
      */
     async resolveIncident(companyId: string, id: string, input: BudgetIncidentResolve): Promise<BudgetIncident> {
       const row = await incidents.findIncident(db, companyId, id);
@@ -410,7 +451,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
           isActive: true,
         });
         // Every policy, read again after the raise: the row above is the one from before it.
-        await reconsiderCompany(companyId, new Date());
+        await reconsiderEveryPolicy(companyId, new Date());
       }
       const resolved = await incidents.resolveIncident(db, id, input.action);
       return {

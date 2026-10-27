@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, costEvents } from "@hindsight-os/db";
+import type { RunUsage } from "@hindsight-os/shared";
 import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -57,8 +58,8 @@ describe("budgets", () => {
    * One raise brings back every scope the company's numbers now allow.
    *
    * One run stops two scopes, because every covering policy is evaluated. Lifting both pauses took one raise per
-   * scope, and nothing reported which scope was still stopped. A restated ledger shows this plainly: the spend
-   * falls to zero and the pauses stay until the operator raises each scope by hand.
+   * scope. Nothing reported which scope was still stopped. The operator meets this when the spend is restated to
+   * zero: the pauses then stay until each scope is raised by hand.
    */
   it("resumes every scope the company's numbers now allow, from one raise", async () => {
     const company = (await createCompany(ctx)) as { id: string };
@@ -69,8 +70,13 @@ describe("budgets", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBe("budget");
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
 
-    // The money was never spent, so the ledger says so. A subscription run books `included` at zero.
+    // The restatement itself, which has no route: the two runs above were paid for by a subscription.
     await ctx.db.update(costEvents).set({ status: "included", costCents: "0" }).where(eq(costEvents.companyId, company.id));
+    // What the product does with the same run, so the line above states what pricing really books.
+    const onSubscription: RunUsage = { provider: "anthropic", model: "claude-opus-5", inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, billing: "subscription" };
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id, { usage: onSubscription });
+    const restated = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect((restated.policies as { observedCents: number }[]).map((p) => p.observedCents)).toEqual([0, 0]);
 
     // One raise, of one policy.
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 500 });
@@ -81,9 +87,9 @@ describe("budgets", () => {
   /**
    * A resume must leave work stopped when another cap still forbids it.
    *
-   * `reconsider` decides from one policy row, and one raise now reconsiders every policy of the company. An agent
-   * with a day cap in hard stop and a raised month cap would read active, while admission refused every one of
-   * its wakes.
+   * `reconsider` decides from one policy row, and one raise reconsiders every policy of the company. An agent
+   * with a day cap in hard stop and a raised month cap would read active. Admission would then refuse every one
+   * of its wakes.
    */
   it("refuses to resume a scope that another one of its caps still stops", async () => {
     const company = (await createCompany(ctx)) as { id: string };
@@ -100,7 +106,7 @@ describe("budgets", () => {
   });
 
   /**
-   * The inbox's answer is the operator's main door, so it has to hold the same line as the budget route.
+   * The inbox's answer is the operator's main door. It has to hold the same line as the budget route.
    *
    * `resolveIncident` used to resume the scope itself, with no second look at the scope's other caps. The agent
    * read active while admission refused every one of its wakes.
@@ -124,9 +130,9 @@ describe("budgets", () => {
    * An answered question stays answered. Nothing the operator does elsewhere asks it again.
    *
    * Reconsidering every policy opened an incident for every one of them that read hard stop.
-   * `budget_incidents_open_unique` is partial on `status = 'open'`, so it stops a second open row and not a new
-   * one after the operator answered the first. Editing the company budget put the agent's answered question back
-   * in the inbox.
+   * `budget_incidents_open_unique` is partial on `status = 'open'`. So it stops a second open row and lets a
+   * new one through after the operator answered the first. Editing the company budget then put the agent's
+   * answered question back in the inbox.
    */
   it("does not ask an answered budget question again when another policy is edited", async () => {
     const company = (await createCompany(ctx)) as { id: string };
@@ -147,9 +153,9 @@ describe("budgets", () => {
   /**
    * A resume has to reach every place the stop was written, or the work comes back in parts.
    *
-   * The pause, the parked wakes, the open incident and the task's own sentence all say the budget stopped this
-   * work. `resumeScope` lifted the first two. `provider` read the open incident and restated `budget_hard_stop`
-   * on every covering task at the next recompute, so the task still said the budget stopped it.
+   * Four places say the budget stopped this work. The pause, the parked wakes, the open incident, and the
+   * task's own sentence. `resumeScope` lifted the first two. `provider` read the open incident and restated
+   * `budget_hard_stop` on every covering task, so the task still named the budget.
    */
   it("resolves the open incident and clears the task's sentence when the limit is raised", async () => {
     const company = (await createCompany(ctx)) as { id: string };
@@ -163,6 +169,43 @@ describe("budgets", () => {
     const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
     expect((overview.incidents as { thresholdKind: string }[]).filter((i) => i.thresholdKind === "hard")).toHaveLength(0);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+  });
+
+  /**
+   * A cap the operator set to watch must never keep work stopped.
+   *
+   * The resume skips a policy that does not stop at its own limit, because admission skips it too. Without the
+   * skip, a watch-only cap over its amount holds the pause. The scope's own raise cannot lift it.
+   */
+  it("resumes past a sibling cap that watches rather than stops", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id); // books 500 cents
+    // A day cap the operator set to watch, already over its amount. It stops nothing, here or at admission.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "day", amountCents: 100, hardStopEnabled: false });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
+
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 250_000 });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect((overview.incidents as { thresholdKind: string }[]).filter((i) => i.thresholdKind === "hard")).toHaveLength(0);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+  });
+
+  /**
+   * A company cap belongs to the company.
+   *
+   * Two company rows with different `scopeId` both stop the company. Admission and the pause lookup read the
+   * company by `companyId` alone. Each resume guard reads the other row as another scope, so the winner
+   * depends on the write order.
+   */
+  it("refuses a company budget whose scope is not the company", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    expect((await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: agent.id, amountCents: 400 })).status).toBe(400);
+    expect((await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 400 })).status).toBe(200);
   });
 
   it("warns at the warn percent and hard-stops at the limit, pausing the agent for budget", async () => {

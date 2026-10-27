@@ -158,9 +158,9 @@ describe("the acts", () => {
     const after = await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json();
     expect(after.policies[0].amountCents).toBe(660);
     /**
-     * Two runs spent 1000 cents and the raise reaches 660, so the agent is still over its limit and stays
-     * stopped. The resume used to run whatever the new number was: the agent read active while admission refused
-     * every one of its wakes.
+     * Two runs spent 1000 cents and the raise reaches 660. The agent is still over its limit, so it stays
+     * stopped. The resume used to run whatever the new number was. The agent then read active while admission
+     * refused every one of its wakes.
      */
     expect(await agentOf(companyId, writer.id)).toMatchObject({ status: "paused", pauseReason: "budget" });
     expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId, agentId: writer.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
