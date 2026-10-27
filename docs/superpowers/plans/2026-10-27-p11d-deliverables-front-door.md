@@ -7,9 +7,10 @@
 **Architecture:** The deliverable already exists twice in the model. `project.deliverable` is the promise, a sentence
 of up to 600 characters. `project.deliverableArtifactId` is the thing, a foreign key into `artifacts`. Both are on the
 `Project` wire type today and both are writable through `ProjectPatch`. No page puts them together. So this plan adds
-no column, no enum and no field to any existing shared type. It moves one nav entry, changes five strings a person
-reads, and builds one card on the project page that shows the promise, the state and the thing, and lets the Boss
-edit the first and attach the third. The server already serves one artifact at
+no column, no migration, and no field to any existing shared type. Its only `packages/shared` change is one new
+`ApiErrorCode` member in Task 8. It moves one nav entry, changes five strings a person reads, and builds one card on
+the project page that shows the promise, the state and the thing, and lets the Boss edit the first and attach the
+third. The server already serves one artifact at
 `GET /api/v1/companies/{companyId}/artifacts/{id}`. That handler is widened to carry the document preview the gallery
 already carries.
 
@@ -44,11 +45,24 @@ word `artifact`. Only the words a person reads become "Deliverable". The table b
   ```bash
   psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.runs where status in ('running','queued');"
   ```
-  Wait for `0`.
+  Record the number. **Do not wait for `0`. It never comes.** A measured attempt waited 25 minutes and the count
+  rose from 2 to 3: this instance starts a run about every five minutes and a run lasts 3 to 20 minutes. Instead:
+  write every source file your task needs in one pass, so the watcher restarts once rather than once per file.
+  The runtime recovers what it orphans. `apps/server/src/index.ts:87` and `apps/server/src/runtime/recovery.ts:14`
+  reconcile orphaned runs at boot and retry each once, and a measured restart produced three `orphaned` failures
+  and three replacement runs within thirty seconds. Report the count you saw before and after.
 - Web tests are Jest: `cd apps/web && npx jest <path>`. Server tests are Vitest: `cd apps/server && npx vitest run <path> --maxWorkers=2`.
 - **Read the counts, never the exit code alone.** Both runners can report success for a path that matched no file. Every
   verification step below names the suite count and the test count you must see. If you see fewer suites than the step
   names, the path is wrong and nothing ran.
+- **Seven files are also edited by P11e, so this plan never names a fixed test count for them.** The coordinator's
+  rule, 2026-10-27: for a file both plans touch, record the count you observe **before** your change, then assert it
+  grows by exactly N. Whichever plan lands second would be wrong about a fixed number. The shared files are
+  `apps/web/src/components/projects/project-page.tsx` and its test, `apps/web/src/messages/en.json` under
+  `projects.page`, `apps/web/src/test/fixtures.ts`, `apps/server/src/onboarding/assets/chief-charter.md`,
+  `apps/server/src/routes/agent-projects.ts` and its test, `apps/server/src/services/projects.ts`, and
+  `packages/agent-mcp/src/catalog.ts` and its test. File and suite counts are still fixed, because neither plan adds
+  or removes a test file. For every other file this plan names a number, because only this plan edits it.
 - **Never run the whole `apps/server` suite.** It sets `fileParallelism: false` and holds database integration tests, so
   it takes over ten minutes. Run only the one file each task names.
 - Run the token check after any change under `apps/web/src`:
@@ -119,8 +133,8 @@ line to the allowlist. The consequence is that the guard checks nothing about th
 to be in the service. Task 8 puts it there.
 
 **`assertInsideBoundary` is not an ownership check.** `apps/server/src/services/trust.ts:104` returns early when the
-agent has no boundary, and most agents have none. It answers "is this inside the fence the operator drew", which is
-a different question from "is this yours". Use it as well, never instead.
+agent has no boundary, and most agents have none. It answers whether the project is on the list the operator allows
+this agent. That is a different question from whether the agent owns the project. Use both checks.
 
 ## What becomes "Deliverable" and what stays "artifact"
 
@@ -264,9 +278,10 @@ Expected: `Test Suites: 2 failed, 2 total`. Three tests fail: the two you edited
 
 - [ ] **Step 3: Move the entry**
 
-In `apps/web/src/components/nav-items.ts`, replace the `goals` entry and its comment with these three entries, so the
-work group reads `artifacts`, `goals`, `tasks`, `projects`, `routines`. Delete the old `artifacts` line further down
-the list.
+In `apps/web/src/components/nav-items.ts`, replace the `goals` entry and its comment with the five entries below.
+They are the whole work group, in order: `artifacts`, `goals`, `tasks`, `projects`, `routines`. The `tasks`,
+`projects` and `routines` lines are unchanged and are shown so you can see the order. Delete the old `artifacts`
+line further down the list.
 
 ```ts
   /**
@@ -305,10 +320,12 @@ Expected: `Test Suites: 2 passed, 2 total`, and `token lint: ok`.
 ```
 feat(nav): the deliverables lead the work group
 
-The gallery sat fifth of five, behind Objectives, Tasks, Projects and
-Routines, and the word "deliverable" reached one sub-row in the whole web
-app. What the company hands over is what the Boss opens the product to see,
-so it goes first. The objectives keep the second place.
+The gallery sat fifth of five in the work group. It sat behind Objectives,
+Tasks, Projects and Routines. The word "deliverable" reached one sub-row in
+the whole web app.
+
+What the company hands over is what the Boss opens the product to see. So it
+goes first. The objectives keep the second place.
 
 This reverses P10c R34. The route segment is unchanged.
 ```
@@ -383,17 +400,20 @@ never passed one, so that string reaches nobody.
 cd apps/web && npx jest src/components/shell/sidebar.test.tsx src/components/artifacts src/components/instance
 node "$(git rev-parse --show-toplevel)/scripts/check-design-tokens.mjs"
 ```
-Expected: `Test Suites: 3 passed, 3 total` and `token lint: ok`. The gallery suite holds 9 tests and all 9 must pass:
-none of them asserts the page title, the search label or the count, which is why no test there changes.
+Expected: `Test Suites: 3 passed, 3 total` and `token lint: ok`. The gallery suite holds 10 tests and all 10 must
+pass. None of them asserts the page title, the search label or the count, which is why no test there changes.
 
 Then check nothing else in the catalogue still says it:
 ```bash
 grep -rn -i "artifact" apps/web/src/messages/en.json
 ```
-Expected: exactly five lines, every one a key or a comment-free value with no "artifact" in it:
-`"artifacts": "Deliverables"`, `"artifacts": {`, `"title": "Deliverables"`, `"search": "Search deliverables"`,
-`"count": "{count, plural, one {# deliverable} other {# deliverables}}"`. If any line holds the word "artifact" to
-the right of the colon, you missed one.
+Expected: **exactly two lines**, and both are keys:
+```
+46:    "artifacts": "Deliverables",
+2755:  "artifacts": {
+```
+Three of the five values you changed stop matching at all, because "Deliverables", "Search deliverables" and the
+plural count hold no such substring. So two lines is the pass. A third line means a value still holds the word.
 
 - [ ] **Step 5: Commit**
 
@@ -401,11 +421,13 @@ the right of the colon, you missed one.
 ```
 feat(web): the gallery is called Deliverables
 
-The word "artifact" is what the record is called in the data, in the API and
-in the code. It is not what the Boss calls the thing his company made. Five
-values change: the sidebar label, the page title, the search label, the stack
-count and one instance setting. Every key, route, test id and schema keeps the
-word it had.
+"Artifact" is the record's name in the data, in the API and in the code. The
+Boss calls the thing his company made a deliverable. That is the word the
+interface uses.
+
+Five values change: the sidebar label, the page title, the search label, the
+stack count and one instance setting. Every key, route, test id and schema
+keeps the word it had.
 
 The count becomes a plural form, because the old value printed "1 artifacts".
 ```
@@ -514,7 +536,8 @@ asserts a whole artifact object, so nothing else moves.
 cd apps/server && npx vitest run src/routes/artifacts.test.ts --maxWorkers=2
 cd "$(git rev-parse --show-toplevel)" && npx tsc -p apps/server/tsconfig.json --noEmit
 ```
-Expected: `Test Files 1 passed (1)` with 10 tests passing, and no output from `tsc`.
+Expected: `Test Files 1 passed (1)` with 15 tests passing, and no output from `tsc`. That file holds 14 tests today
+and this task adds one. Only this plan edits it, so the number is fixed.
 
 - [ ] **Step 5: Commit**
 
@@ -522,10 +545,12 @@ Expected: `Test Files 1 passed (1)` with 10 tests passing, and no output from `t
 ```
 fix(artifacts): one deliverable read by id carries its opening lines
 
-The gallery joins the document and takes its first 600 characters, so a card
-says what it holds. Reading one artifact by id did neither, so it answered
-with a title and a null preview. The project page shows exactly one
-deliverable, and a title alone is the fault the gallery already fixed.
+The gallery joins the document and takes its first 600 characters. So a card
+says what it holds. Reading one artifact by id did neither. It answered with a
+title and a null preview.
+
+The project page shows exactly one deliverable. A title alone is the fault the
+gallery already fixed once.
 ```
 ```bash
 git add apps/server/src/services/artifacts.ts apps/server/src/routes/artifacts.test.ts
@@ -540,6 +565,12 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 behind it, so the hook takes a nullable id and asks only when there is one.
 
 The new query key sits under `queryKeys.artifactsRoot`, so `useRemoveArtifact` already invalidates it.
+
+**This task has no failing test of its own, and that is deliberate.** Everywhere else in this plan a test comes
+first. A data hook with no caller has nothing to assert that is not a test of react-query, and Task 5 exercises it
+through the page with three real assertions. So this task is a refactor and a hook, checked by `tsc` and by the
+gallery suite staying green. Task 5 is where the red test for it lives. Fold the two into one if you prefer, but do
+not write a mock-only test here to satisfy the pattern.
 
 **Files:**
 - Modify: `apps/web/src/lib/api/keys.ts:128-129`
@@ -603,13 +634,17 @@ The `gallery()` helper still takes `Artifact[]`, so keep the type import.
 ```bash
 cd apps/web && npx jest src/components/artifacts
 ```
-Expected: `Test Suites: 1 passed, 1 total`, `Tests: 9 passed, 9 total`. The shared builder must match the local one
-exactly, so nothing fails here. If something fails, a default value differs and you changed the test's meaning.
+Expected: `Test Suites: 1 passed, 1 total`, `Tests: 10 passed, 10 total`. Only this plan edits that file, so the
+number is fixed.
 
-- [ ] **Step 3: Write the failing test for the hook**
+**Two ids do change, and nothing asserts them.** The local builder used `019a...4f81` for the artifact and
+`019a...4f91` for the run; the shared one uses `ids.artifact` and `ids.run1`. No assertion in that suite reads
+either value: the tests that need a specific id pass it as an override. So the suite stays green on different ids.
+If it does not, read which assertion depends on an id and make that test pass the id it needs.
 
-The hook has no test of its own; Task 5 is where it is exercised through the page. So this step is the key and the
-hook only, and Step 4 proves it compiles.
+- [ ] **Step 3: Add the key and the hook**
+
+No test here, for the reason at the head of this task. Step 4 proves it compiles and Task 5 proves it works.
 
 `apps/web/src/lib/api/keys.ts`, beside the two gallery keys:
 
@@ -652,7 +687,7 @@ shared type, and a type that does not resolve here would mean the export is miss
 feat(web): read one deliverable by id
 
 The gallery hook fetches everything. A project page knows one id and needs
-the artifact behind it, so `useArtifact` takes a nullable id and asks only
+the artifact behind it. So `useArtifact` takes a nullable id and asks only
 when there is one. Its key sits under the gallery root, so removing a
 deliverable already invalidates it.
 
@@ -698,7 +733,12 @@ const routes = (overrides: Partial<Project> = {}): MockRoute[] => [
 ```
 
 Add `import type { Project } from "@hindsight-os/shared";` and `artifact` to the fixtures import. Every existing call
-is `routes()`, so the default argument keeps all three current tests unchanged.
+is `routes()`, so the default argument keeps the current tests unchanged.
+
+**This `routes(overrides)` shape is the agreed one, and P11e uses it too.** The coordinator decided this on
+2026-10-27. P11e's own plan passes a leading override route instead; a `Partial<Project>` argument covers that case
+and every other, so this is the shape both plans write. If P11e lands first and the helper already takes an
+argument, leave it alone and skip to the tests.
 
 ```ts
 /**
@@ -746,11 +786,16 @@ describe("the deliverable", () => {
 
 - [ ] **Step 2: Run them and watch them fail**
 
+**P11e edits this file too, so record the count before you change it.** Run this on a clean tree, before Step 1, and
+write the total down:
+
 ```bash
 cd apps/web && npx jest src/components/projects/project-page.test.tsx
 ```
-Expected: `Tests: 3 failed, 2 passed, 5 total`. The three new tests fail on the missing test id. The two existing
-tests must still pass; if they fail, the `routes` default argument is wrong.
+
+Expected after your three tests are added: the total grows by exactly 3, the 3 new ones fail on the missing test id,
+and every test that was passing before still passes. If a previously passing test fails, the `routes` default
+argument is wrong.
 
 - [ ] **Step 3: Add the copy**
 
@@ -874,9 +919,11 @@ from `tsc`.
 feat(projects): the project page leads with the deliverable
 
 The page was 183 lines and named neither half of the deliverable. The promise
-is `project.deliverable` and the thing is `project.deliverableArtifactId`, and
-both have been on the wire type since P10c. A card now carries the promise,
-the project's state and the thing, above the summary.
+is `project.deliverable`. The thing is `project.deliverableArtifactId`. Both
+have been on the wire type since P10c.
+
+A card now carries the promise, the project's state and the thing, above the
+summary.
 
 Where a half is missing the card says so. An empty box reads as a page that
 has not finished loading.
@@ -937,7 +984,8 @@ The edit, the cancel and the save reuse the `task.edit`, `task.cancel`, `task.sa
 ```bash
 cd apps/web && npx jest src/components/projects/project-page.test.tsx
 ```
-Expected: `Tests: 2 failed, 5 passed, 7 total`.
+Expected: the total grows by exactly 2 over what Task 5 left, both new tests fail, and every other test still
+passes. P11e edits this file too, so the number is never fixed here.
 
 - [ ] **Step 3: Add the toast copy**
 
@@ -1061,17 +1109,18 @@ cd apps/web && npx jest src/components/projects
 node "$(git rev-parse --show-toplevel)/scripts/check-design-tokens.mjs"
 cd apps/web && npx tsc --noEmit
 ```
-Expected: `Test Suites: 2 passed, 2 total`, `Tests: 7 passed` in the project page suite, `token lint: ok`, no `tsc`
-output.
+Expected: `Test Suites: 2 passed, 2 total`, every test in both suites passing, `token lint: ok`, and no `tsc`
+output. The suite count is fixed because neither plan adds a test file. The test total is whatever Step 2 recorded
+plus 2.
 
 `/tmp/p11d-t6.txt`:
 ```
 feat(projects): the Boss writes the deliverable on the project page
 
-`ProjectPatch.deliverable` has been writable since P10c and no page sent it,
-so the Boss made five projects by hand with an empty promise. The card now
-edits it. The control stops at 600 characters, which is what the shared
-schema accepts.
+`ProjectPatch.deliverable` has been writable since P10c and no page sent it.
+So the Boss made five projects by hand with an empty promise. The card now
+edits it. The control stops at 600 characters, which the shared schema
+accepts.
 ```
 ```bash
 git add apps/web/src/components/projects/deliverable-card.tsx apps/web/src/components/projects/project-page.tsx apps/web/src/components/projects/project-page.test.tsx apps/web/src/messages/en.json
@@ -1128,7 +1177,8 @@ Add `${base}/artifacts` to the `routes` helper, because the picker reads the gal
 ```bash
 cd apps/web && npx jest src/components/projects/project-page.test.tsx
 ```
-Expected: `Tests: 1 failed, 7 passed, 8 total`.
+Expected: the total grows by exactly 1 over what Task 6 left, the new test fails, and every other test still
+passes.
 
 - [ ] **Step 3: Add the copy**
 
@@ -1191,17 +1241,18 @@ cd apps/web && npx jest src/components/projects
 node "$(git rev-parse --show-toplevel)/scripts/check-design-tokens.mjs"
 cd apps/web && npx tsc --noEmit
 ```
-Expected: `Test Suites: 2 passed, 2 total`, `Tests: 8 passed` in the project page suite, `token lint: ok`, no `tsc`
-output.
+Expected: `Test Suites: 2 passed, 2 total`, every test in both suites passing, `token lint: ok`, and no `tsc`
+output. Across Tasks 5 to 7 the project page suite gained exactly 6 tests.
 
 `/tmp/p11d-t7.txt`:
 ```
 feat(projects): attach the thing the project hands over
 
 `deliverableArtifactId` has been on the wire type and in the database since
-P10c and nothing ever set it. The agent door creates a project and never
-patches one, so the Boss is the only one who can connect the promise to the
-thing. The card offers what the company produced, and clears the link again.
+P10c. Nothing ever set it. The agent door creates a project and never patches
+one. So only the Boss can connect the promise to the thing.
+
+The card offers what the company produced. It clears the link again too.
 ```
 ```bash
 git add apps/web/src/components/projects/deliverable-card.tsx apps/web/src/components/projects/project-page.tsx apps/web/src/components/projects/project-page.test.tsx apps/web/src/messages/en.json
@@ -1215,6 +1266,11 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 The front door leads with the thing, and nothing can put the thing there. `AgentProjectCreate` has no
 `deliverableArtifactId`, and `/api/v1/agents/me/projects` has only a POST, so no agent route patches a project at
 all. One new route closes that.
+
+**Scope: Tasks 8, 9 and 10 go beyond D4, deliberately.** D4 asks for the rename, the move and the card. The
+coordinator added these three tasks on 2026-10-27 after the review found the gap. The reason is that the front door
+leads with the thing and nothing could put the thing there, so every project would show a promise and an empty space.
+A later reader should treat this as a decided addition and not as scope that crept in.
 
 **Why this is safe for an agent when spending is not.** Read `apps/server/src/auth/agent-surface.ts` first. The
 surface is a default deny: everything under `/api/v1` that the allowlist does not name is the operator's, and the
@@ -1238,9 +1294,10 @@ one click on the page Task 7 built. That is why it belongs on the agent surface 
 - **The company.** `requireDeliverableArtifact(tx, companyId, artifactId)` at `apps/server/src/services/projects.ts:140`
   already answers this, and `companyId` comes from the agent key and never from the body. Reuse it. Do not write a
   second check.
-- **The fence, as well.** `trust.assertInsideBoundary(p, { projectId })` in the route, because a fenced agent must not
-  reach a project outside its fence even when it leads it. It is not a substitute: `trust.ts:104` returns early for an
-  agent with no boundary, which is most of them.
+- **The boundary, as well.** `trust.assertInsideBoundary(p, { projectId })` in the route. An agent under review has a
+  boundary, which is the list of projects and tasks the operator allows it. It must not reach a project outside that
+  list, even one it leads. This is not a substitute for the lead check: `trust.ts:104` returns early for an agent with
+  no boundary, which is most of them.
 
 Also: `repo.findProject` is company-scoped, so another company's project id is simply not found. That is spec section
 5 and it needs no new code.
@@ -1264,6 +1321,8 @@ governance, objectives. Naming which thing of your own satisfies your own projec
 power, and the ownership rule above is what limits it.
 
 **Files:**
+- Modify: `packages/shared/src/api/errors.ts:3`. `ApiErrorCode` gains `not_project_lead`. Read Step 3 first. Without
+  the enum value the response body fails its own contract.
 - Modify: `apps/server/src/services/sentences.ts`
 - Modify: `apps/server/src/services/projects.ts`
 - Modify: `apps/server/src/routes/agent-projects.ts`
@@ -1323,8 +1382,8 @@ describe("attaching the deliverable", () => {
   });
 
   /**
-   * A deliverable that changes under the Boss is worse than one that refuses. He opens the page, finds another
-   * thing, and nothing says why. So the first attach wins and the refusal names what is already there.
+   * The project page leads with the thing. A swap on a later run would show the Boss something he did not choose,
+   * and nothing on the page would say why. So the first attach wins and the refusal names what is already there.
    */
   it("refuses a second, different artifact and names the one already attached", async () => {
     const { company, token } = await aChiefCompany(ctx);
@@ -1392,12 +1451,25 @@ cd apps/server && npx vitest run src/routes/agent-projects.test.ts src/routes/op
 Expected: `Test Files 2 failed (2)`. The six new tests answer 404 because the route does not exist, and the OpenAPI
 list is one path short. Two files is the number; fewer means a path is wrong and nothing ran.
 
-- [ ] **Step 3: Add the refusal sentence**
+- [ ] **Step 3: Add the error code, then the refusal sentence**
 
-`apps/server/src/services/sentences.ts`, inside `sentences`:
+**The code comes first, and skipping it is a silent fault.** `ApiErrorCode` at `packages/shared/src/api/errors.ts:3`
+is a closed `z.enum`, and its own comment says every code a 403 can carry has to be in it. `ForbiddenError` casts
+`details.code as ApiErrorCode` (`apps/server/src/errors.ts:32`), so a throw with an unlisted code compiles, answers
+403, and passes a test that reads `error.code`. What breaks is the contract: the documented 403 schema is wrong, and
+`ApiError.safeParse` at `apps/web/src/lib/api/client.ts:88` refuses the body, so the web app turns the refusal into
+`unexpected_response` and loses the sentence.
+
+`packages/shared/src/api/errors.ts`, beside `outside_boundary`, which is there for the same reason:
+```ts
+  /** P11d D4: 403 from the agent deliverable door. Only the project's lead attaches; a teammate reports its work. */
+  "not_project_lead",
+```
+
+Then `apps/server/src/services/sentences.ts`, inside `sentences`:
 
 ```ts
-  /** The reader is an agent: it needs the rule, not the project's name. The lead attaches; a teammate reports. */
+  /** The reader is an agent, so the sentence gives it the rule. The lead attaches; a teammate reports. */
   notProjectLead: () => "Only the agent that leads this project can attach its deliverable.",
 ```
 
@@ -1412,8 +1484,8 @@ imports, then add the method beside `patch`:
      *
      * The first attach wins. A second attach of the same id answers the same way, because a run can retry and a
      * retry must not fail. A second attach of a different id is refused, and the refusal carries the id already
-     * there: a deliverable that changes under the Boss is worse than one that refuses, and the agent can report
-     * the clash on its task. Only the operator replaces or clears it, on the project page.
+     * there, so the agent reports the clash on its task. The project page leads with the thing, so a swap on a
+     * later run would show the Boss something he did not choose. Only the operator replaces or clears it.
      *
      * Two checks, and both are needed. The lead is who owns the project: `createDerivingKey` makes the opening
      * agent the lead unless it names another. The company scope is `requireDeliverableArtifact`, which already
@@ -1453,6 +1525,13 @@ runs after both, so a refused call never tells a caller whether a stranger's id 
 `apps/server/src/routes/agent-projects.ts`. The body is declared **locally with no `.meta({ id })`**, as
 `HandOverBody` is in `agent-me.ts`, so it does not become an OpenAPI component.
 
+Line 1 of that file imports only `createRoute` and `OpenAPIHono`, so widen it:
+```ts
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+```
+`z` comes from `@hono/zod-openapi` and not from `zod`, because `agent-me.ts` takes it from there and a second Zod
+instance in one route file is the kind of thing that compiles and then fails at runtime.
+
 ```ts
 /** Local and unnamed on purpose: a schema with a `.meta` id becomes a component, and `openapi.test.ts` pins that list. */
 const AttachDeliverableBody = z.object({ artifactId: Id });
@@ -1462,7 +1541,7 @@ const AttachDeliverableBody = z.object({ artifactId: Id });
  *
  * No claim, which matches `hand_over` and `report_key_result`: claims gate kinds of power, and saying which of your
  * own company's things finishes your own project is not one. The lead rule in the service is the limit. The
- * boundary is asked as well, because a fenced agent must not reach a project outside its fence.
+ * boundary is asked as well, so an agent under review cannot reach a project the operator did not list for it.
  */
 const attachDeliverableRoute = createRoute({
   method: "post",
@@ -1490,8 +1569,8 @@ Widen the deps and register the handler:
   app.openapi(attachDeliverableRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { id } = c.req.valid("param");
-    // The fence as well as the lead. `assertInsideBoundary` returns early for an agent with no boundary, so it
-    // answers "inside the fence" and never "yours"; the service answers the second.
+    // The boundary as well as the lead. `assertInsideBoundary` returns early for an agent with no boundary, so it
+    // answers whether the operator listed this project. The service answers whether the agent owns it.
     await deps.trust.assertInsideBoundary(p, { projectId: id });
     return c.json(await deps.projects.attachDeliverable(p.companyId, id, c.req.valid("json").artifactId, { agentId: p.agentId }), 200);
   });
@@ -1508,9 +1587,13 @@ Widening the `Pick` in the deps interface is the whole of the wiring.
 
 ```bash
 cd apps/server && npx vitest run src/routes/agent-projects.test.ts src/routes/openapi.test.ts src/services/projects.test.ts --maxWorkers=2
+cd packages/shared && npx vitest run --maxWorkers=2
 cd "$(git rev-parse --show-toplevel)" && npx tsc -p apps/server/tsconfig.json --noEmit
+cd apps/web && npx tsc --noEmit
 ```
-Expected: `Test Files 3 passed (3)`, and no output from `tsc`. Three files is the number.
+Expected: `Test Files 3 passed (3)` from the server command, every `packages/shared` test passing, and no output from
+either `tsc`. Three files is the number. `apps/web` is typechecked because this task widened a shared enum, and a web
+file that switches on `ApiErrorCode` would have to handle the new member.
 
 - [ ] **Step 7: Commit**
 
@@ -1518,25 +1601,31 @@ Expected: `Test Files 3 passed (3)`, and no output from `tsc`. Three files is th
 ```
 feat(projects): an agent attaches the deliverable of a project it leads
 
-The front door leads with the thing and nothing could put the thing there.
-No agent route patched a project at all, so the promise and the artifact met
+The front door leads with the thing. Nothing could put the thing there: no
+agent route patched a project at all. So the promise and the artifact met
 only when the Boss paired them by hand.
 
-The lead attaches, and only the lead: a teammate reports its work to the
-lead. The artifact must be the company's own, which the existing check
-already answers. The first attach wins. The same id again answers the same
-way, because a retry must not fail. A different id is refused with the id
-already attached, because a deliverable that changes under the Boss is worse
-than one that refuses. Only the operator replaces or clears it.
+The lead attaches. A teammate reports its work to the lead. The artifact has
+to be the company's own, which the existing check already answers.
+
+The first attach wins. The same id again answers the same way, because a run
+can retry. A different id is refused. The refusal carries the id already
+attached, so the agent reports the clash on its task.
+
+The project page leads with the thing. A swap on a later run would show the
+Boss something he did not choose. So only the operator replaces or clears
+it.
 ```
 ```bash
-git add apps/server/src/services/sentences.ts apps/server/src/services/projects.ts apps/server/src/routes/agent-projects.ts apps/server/src/routes/agent-projects.test.ts apps/server/src/routes/openapi.test.ts
+git add packages/shared/src/api/errors.ts apps/server/src/services/sentences.ts apps/server/src/services/projects.ts apps/server/src/routes/agent-projects.ts apps/server/src/routes/agent-projects.test.ts apps/server/src/routes/openapi.test.ts
 git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" commit -F /tmp/p11d-t8.txt
 ```
 
 ---
 
 ## Task 9: the tool a model can see
+
+**Beyond D4, with Tasks 8 and 10. See the scope note at the head of Task 8.**
 
 The route is on the agent surface, and a model reaches a route only through the catalog. `packages/agent-mcp/src/catalog.ts`
 is the whole of what an agent can ask for.
@@ -1609,13 +1698,15 @@ Expected: all tests pass, and no output from `tsc`. If `packages/agent-mcp` has 
 ```
 feat(agent-mcp): attach_deliverable
 
-A model reaches a route only through this catalog, so the route from the last
-commit was unreachable. The tool is separate from `hand_over` on purpose: one
-call that both created and attached would leave the artifact made and the
-attach refused, and nothing would say which half failed.
+A model reaches a route only through this catalog. So the route from the last
+commit was unreachable.
 
-The description carries the two rules a model cannot infer from the schema:
-the lead attaches, and the first attach wins.
+The tool stays separate from `hand_over` on purpose. One call that created and
+then attached could leave the artifact made and the attach refused. Nothing
+would say which half failed.
+
+The description carries two rules a model cannot read off the schema. The lead
+attaches. The first attach wins.
 ```
 ```bash
 git add packages/agent-mcp/src/catalog.ts packages/agent-mcp/src/catalog.test.ts
@@ -1625,6 +1716,8 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 ---
 
 ## Task 10: the instruction that makes it get called
+
+**Beyond D4, with Tasks 8 and 9. See the scope note at the head of Task 8.**
 
 **This task is why the feature works end to end, and the answer to the question is no.** Nothing today tells any
 agent that attaching is part of finishing a project. I read both instruction assets and the run prompt:
@@ -1718,14 +1811,14 @@ Expected: `Test Files 2 passed (2)`, and no `tsc` output.
 ```
 feat(prompt): teach an agent to attach what it hands over
 
-The route and the tool were both unreachable in practice, because no
-instruction named them. Nothing told any agent that attaching is part of
-finishing a project, and `create_project` already says a project is finished
-when its deliverable exists.
+No instruction named the route or the tool, so neither was reachable in
+practice. Nothing told any agent that attaching finishes a project.
+`create_project` already says a project is finished when its deliverable
+exists.
 
-The run prompt teaches it to every agent, after the line that teaches handing
-over. The Chief's charter carries it as a desk row and one rule. The gallery
-needed the same teaching once and the test for that is beside this one.
+The run prompt teaches it to every agent. It goes after the line that teaches
+handing over. The Chief's charter carries it as a desk row and one rule. The
+gallery needed the same teaching once, and that test is beside this one.
 ```
 ```bash
 git add apps/server/src/runtime/prompt.ts apps/server/src/runtime/prompt.test.ts apps/server/src/onboarding/assets/chief-charter.md apps/server/src/onboarding/assets.test.ts
@@ -1759,9 +1852,9 @@ report `Test Files 6 passed (6)`; six is the number, and fewer means a path matc
 grep -rn -i "artifact" apps/web/src/messages/en.json
 grep -rln "artifact" apps/web/src/lib/api apps/web/src/components/artifacts apps/web/src/components/nav-items.ts
 ```
-Expected: five lines from the first command, every one of them a key, and no value holding the word. The second
-command must still list the hook, the gallery components and the nav file, which proves the rename did not reach the
-code.
+Expected: **two lines** from the first command, both of them keys (`nav.artifacts` and the `artifacts` block). The
+second command must still list the hook, the gallery components and the nav file, which proves the rename did not
+reach the code.
 
 - [ ] **Step 3: Read the sidebar and the gallery in the browser**
 
@@ -1822,9 +1915,13 @@ stands against the code as it is on 2026-10-27, and these four points are the se
 
 1. **The state is the status badge, and that is all a project carries today.** D4 asks the page to lead with the
    state. `project.status` is the only state in the web app. `project.pauseReason` is on the wire type, it holds
-   `manual`, `budget` or `supervisor`, and the web app has no copy for any of the three. When P11e lands, the state
-   line is where the schedule kind belongs: `asap`, `by_date` with the day, or `recurring` with the interval. One
-   line, in the card's header row, beside the badge.
+   `manual`, `budget` or `supervisor`, and the web app has no copy for any of the three.
+
+   **The schedule kind goes on this card, beside the status.** The coordinator decided this on 2026-10-27 and it
+   binds both plans. When a project is due is part of its state, and D4 says the card leads with the state. So the
+   card's header row carries the schedule beside the status badge: `asap` as the stated intent, `by_date` with the
+   day, `recurring` with the interval. P11e's own plan puts that row in the context pane, and that placement is
+   superseded. Whichever plan lands second moves it to the card.
 
 2. **A tactical project is where this card matters most.** D1 splits `initiative` from `project`. An initiative is
    measured and OKR-backed, so its page leads with numbers. A tactical project has one deliverable and nothing else,
@@ -1850,9 +1947,10 @@ stands against the code as it is on 2026-10-27, and these four points are the se
 
 - **No new column, no migration, no enum.** Both halves of the deliverable already exist in the database and on the
   wire. If you find yourself writing a migration, you have misread the task.
-- **No change to any shared schema.** `packages/shared` is untouched, which is why no fixture or whole-object
-  assertion in either app moves. The agent door's new body is declared locally in the route file, so it is not an
-  OpenAPI component either.
+- **One change to `packages/shared`, and it is one enum member.** Task 8 adds `not_project_lead` to `ApiErrorCode`
+  in `packages/shared/src/api/errors.ts`. Nothing else in `packages/shared` moves. No existing object type gains a
+  field, which is why no typed fixture and no whole-object assertion in either app changes. The agent door's new
+  request body is declared locally in the route file, so it is not an OpenAPI component either.
 - **No agent detach, and no agent replace.** The first attach wins and only the operator changes it. The reason is
   in Task 8: the project page leads with the thing, so a thing that changes under the Boss with nothing to say why is
   the fault D4 exists to remove.
