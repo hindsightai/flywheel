@@ -267,6 +267,8 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
         deliverableArtifactId: null,
         startDate: null,
         targetDate: null,
+        // D5: nothing outside fixes the day. This project is finished when the Boss has agreed a board.
+        scheduleKind: "asap",
       });
       const research = await deps.tasks.createWithin(tx, p.companyId, chiefOwnTask(chief.id, opened.id, RESEARCH_TASK(objective)), actor);
       // Silent on purpose: without it the second task's `assigned` wake would put her on the drafting before she has

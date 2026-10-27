@@ -192,6 +192,15 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
       // P10c R17, R18, R19: today, four weeks (or the number's own date when that is sooner), and something it hands over.
       startDate: bounds.startDate,
       targetDate: bounds.targetDate,
+      /*
+       * D5 with R18. `hireProjectBounds` always returns a day, so the kind is `by_date`.
+       *
+       * R18 chose that day: four weeks out, or the number's own due date when that is sooner. The charter
+       * tells an agent to date a project only when something outside this company fixed the day, and four
+       * weeks is this company's own bound. R18 is the Boss's rule and it stands, so the kind reports the day
+       * R18 chose. Raise it with him before changing either.
+       */
+      scheduleKind: "by_date",
       parentProjectId: null,
       deliverable: firstProjectDeliverable(keyResult.metric),
       deliverableArtifactId: null,

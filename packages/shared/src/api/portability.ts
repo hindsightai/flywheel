@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
+import { ProjectScheduleKind } from "./projects";
 
 /**
  * A company as a bundle: everything that is the company's own definition, and nothing that is a secret, a
@@ -47,7 +48,7 @@ export const BundleAgent = z
   .meta({ id: "BundleAgent" });
 export const BundleSkill = z.object({ slug: Slug, enabled: z.boolean(), files: z.array(z.object({ path: z.string().min(1).max(200), body: Text })).min(1) }).meta({ id: "BundleSkill" });
 export const BundleGoal = z.object({ slug: Slug, title: Name, description: Text, status: z.string(), parentSlug: Slug.nullable(), ownerSlug: Slug.nullable(), targetDate: z.string().nullable() }).meta({ id: "BundleGoal" });
-export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Name, summary: Text, status: z.string(), goalSlug: Slug.nullable(), leadSlug: Slug.nullable(), startDate: z.string().nullable(), targetDate: z.string().nullable() }).meta({ id: "BundleProject" });
+export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Name, summary: Text, status: z.string(), goalSlug: Slug.nullable(), leadSlug: Slug.nullable(), startDate: z.string().nullable(), targetDate: z.string().nullable(), scheduleKind: ProjectScheduleKind.default("asap") }).meta({ id: "BundleProject" });
 export const BundleTask = z
   .object({
     identifier: z.string(),

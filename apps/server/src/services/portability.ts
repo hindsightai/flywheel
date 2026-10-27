@@ -232,7 +232,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
 
     const projectsList = include.projects ? await deps.projects.list(companyId) : [];
     const projectKey = new Map(projectsList.map((p) => [p.id, p.key]));
-    const projects: Bundle["projects"] = projectsList.map((p) => ({ key: p.key, name: p.name, summary: p.summary, status: p.status, goalSlug: p.goalId ? (goalSlug.get(p.goalId) ?? null) : null, leadSlug: p.lead?.kind === "agent" ? slugOf(p.lead.id) : null, startDate: p.startDate, targetDate: p.targetDate }));
+    const projects: Bundle["projects"] = projectsList.map((p) => ({ key: p.key, name: p.name, summary: p.summary, status: p.status, goalSlug: p.goalId ? (goalSlug.get(p.goalId) ?? null) : null, leadSlug: p.lead?.kind === "agent" ? slugOf(p.lead.id) : null, startDate: p.startDate, targetDate: p.targetDate, scheduleKind: p.scheduleKind }));
 
     const tasks: Bundle["tasks"] = [];
     let comments = 0;
@@ -627,7 +627,12 @@ export function createPortabilityService(deps: PortabilityDeps) {
               result.projects.push({ ref: project.key, id: null, action: "skipped", plannedRef: project.key, reason: p.reason });
               continue;
             }
-            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, goalId: goalRef(project.goalSlug), keyResultId: null, lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate, parentProjectId: null, deliverable: "", deliverableArtifactId: null });
+            /*
+             * A bundle written before this phase carries a target date and no kind, so it parses as `asap`.
+             * A stored date means somebody chose a day, which is `by_date`.
+             */
+            const scheduleKind = project.targetDate ? "by_date" : project.scheduleKind;
+            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, goalId: goalRef(project.goalSlug), keyResultId: null, lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate, scheduleKind, parentProjectId: null, deliverable: "", deliverableArtifactId: null });
             projectIdByKey.set(project.key, made.id);
             result.projects.push({ ref: project.key, id: made.id, action: "created", plannedRef: made.key, reason: p.reason });
           }

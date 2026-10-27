@@ -130,6 +130,8 @@ describe("the org proposal decision (P10a Task 10)", () => {
       expect(daysBetween(project.startDate!, project.targetDate!), kr.metric).toBeLessThanOrEqual(28);
       // R19: the deliverable names the number, so the Boss reads what this project owes him off the row.
       expect(project.deliverable).toBe(`The first reading of ${kr.metric}, and the week-one work that moves it`);
+      // D5: the project holds a day, so the row says which kind of day it is. R18 chose it, and R18 stands.
+      expect(project.scheduleKind, kr.metric).toBe("by_date");
       expect(project.parentProjectId).toBeNull();
     }
   });

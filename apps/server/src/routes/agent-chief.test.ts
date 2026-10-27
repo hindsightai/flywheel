@@ -106,6 +106,8 @@ describe("POST /agents/me/start-decomposition (start_decomposition)", () => {
     // The project is the objective in the Boss's own words — the FIRST thing he said, not the discovery he answered
     // afterwards — hers to lead.
     expect(body.project).toMatchObject({ name: BOSS_OBJECTIVE, status: "active", lead: { kind: "agent", id: chief.id }, goalId: null, keyResultId: null });
+    // D5: the Chief's own breakdown is finished when the Boss has agreed a board. No outside day fixes that.
+    expect(body.project).toMatchObject({ scheduleKind: "asap", targetDate: null });
     expect(body.project.name).not.toContain("Trail running");
     /**
      * The key comes from the company's name, not the project's. A project is named after what the Boss said, which
