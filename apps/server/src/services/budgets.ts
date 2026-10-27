@@ -148,6 +148,21 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   }
 
   /**
+   * The warning goes when the number that raised it goes.
+   *
+   * A warning stops nothing, so it blocks no resume and `resumeScope` leaves it alone. That is right. It is wrong
+   * that it outlives its own condition: the Boss restated 103 events to a subscription price of zero, and two
+   * companies kept a warning about money they had not spent. The row is dismissed rather than resolved, because
+   * the operator answered nothing.
+   */
+  async function withdrawWarnings(row: policies.PolicyRow): Promise<void> {
+    const withdrawn = await incidents.withdrawOpenWarnIncidentsForPolicy(db, row.id);
+    if (withdrawn.length > 0) {
+      deps.log.info("budget warning withdrawn; the spend no longer passes the warn percent", { companyId: row.companyId, policyId: row.id, withdrawn: withdrawn.length });
+    }
+  }
+
+  /**
    * After every booked cost, and only once that cost has committed: open the warn or hard incident, and pause on a
    * hard stop. Never called inside a finish transaction — `pauseScope` cancels the agent's other runs, which locks run
    * rows (Decisions).
@@ -263,14 +278,19 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    * shows says "work resumes... when you raise the limit", so raising it has to be what resumes the work.
    */
   async function reconsider(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[], holdsWork: boolean): Promise<void> {
+    // Read for every policy, including one that stops nothing: a policy set to watch still opens warnings, and
+    // `stateOf` is the one reader of `warnPercent`. That costs two queries per policy on a pass over a company.
+    const { observedCents, heldCents } = await observe(db, row, now);
+    const state = stateOf(row, observedCents, heldCents);
+    // `ok` is the state under the warn percent, and a policy of zero reads `ok`, so turning a budget off goes here too.
+    if (state === "ok") await withdrawWarnings(row);
     if (!stops(row)) {
       // This budget stops nothing, so neither does anything it stopped.
       await liftStop(row, now, all, holdsWork);
       return;
     }
-    const { observedCents, heldCents } = await observe(db, row, now);
     // The stop only. An edit is not new spending, so it asks no new question.
-    if (stateOf(row, observedCents, heldCents) === "hard_stop") return await applyHardStop(row, observedCents);
+    if (state === "hard_stop") return await applyHardStop(row, observedCents);
     if (await liftStop(row, now, all, holdsWork)) {
       deps.log.info("budget reconsidered; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
     }
@@ -469,6 +489,14 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       const row = await incidents.findIncident(db, companyId, id);
       if (!row) throw new NotFoundError("Budget incident not found", { incidentId: id });
       if (row.status !== "open") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      // Each answer belongs to one kind. A warning pauses nothing, so there is no pause to keep. A hard stop
+      // pauses the scope, so the operator answers it. The card and the inbox offer the right pair for each kind.
+      if (input.action === "keep_paused" && row.thresholdKind !== "hard") {
+        throw new ValidationError("A warning pauses nothing, so there is no pause to keep", { field: "action", thresholdKind: row.thresholdKind });
+      }
+      if (input.action === "dismiss_warning" && row.thresholdKind !== "warn") {
+        throw new ValidationError("A hard stop pauses the scope, so it needs an answer about the pause", { field: "action", thresholdKind: row.thresholdKind });
+      }
       const policy = await policies.findPolicy(db, companyId, row.policyId);
       if (!policy) throw new NotFoundError("Budget policy not found", { policyId: row.policyId });
       if (input.action === "raise_budget_and_resume") {

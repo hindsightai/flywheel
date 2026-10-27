@@ -39,11 +39,11 @@ export type InboxItem = z.infer<typeof InboxItem>;
 
 /** The one or two verbs a decision row offers. The web maps each to a button and one request. */
 /** `request_revision` sends an approval back to whoever asked, with the operator's words, instead of killing it. */
-export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "raise_budget", "publish", "keep_hidden", "connect", "allow_web"]);
+export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "dismiss_warning", "raise_budget", "publish", "keep_hidden", "connect", "allow_web"]);
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "promotion", "tool_approval", "secret_proposal", "access_request"]);
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "budget_warning", "promotion", "tool_approval", "secret_proposal", "access_request"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(3) };

@@ -103,6 +103,24 @@ describe("the ask in full, and the dismiss", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/dismiss"))).toBe(true));
   });
 
+  /** A warning stops nothing, so the row says so and offers no answer about a pause. */
+  it("asks a budget warning as a warning: the raise, and leaving the budget alone", async () => {
+    withDecision(
+      inboxDecision({
+        kind: "budget_incident",
+        sentence: "budget_warning",
+        params: { scope: "Acme", window: "month" },
+        actions: ["raise_budget", "dismiss_warning"],
+        incident: budgetIncident({ thresholdKind: "warn", amountLimitCents: 2500, amountObservedCents: 2157, suggestedAmountCents: 2700 }),
+      }),
+    );
+    renderWithProviders(<InboxPage />, { company: co });
+    expect(await screen.findByText("Acme passed the warning point of its budget for the month. The work carries on.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep paused" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Raise the limit to $27.00" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Leave the budget as it is" })).toBeInTheDocument();
+  });
+
   /** A budget incident is not a task: a × there would be a button that does nothing. */
   it("offers no × on a decision that is not about a task", async () => {
     withDecision(inboxDecision({ kind: "budget_incident", sentence: "budget_incident", params: { scope: "Acme", window: "month" }, actions: ["keep_paused", "raise_budget"], incident: budgetIncident() }));

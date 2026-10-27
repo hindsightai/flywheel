@@ -152,12 +152,15 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
   }
 
   for (const incident of (await deps.budgets.overview(companyId)).incidents) {
+    // A warning stops nothing, so it is asked as a warning: raise the limit, or leave the budget as it is. The
+    // row read "has spent its budget and is paused" and offered "Keep paused" for a scope that was running.
+    const warning = incident.thresholdKind === "warn";
     decisions.push({
       kind: "budget_incident",
-      sentence: "budget_incident",
+      sentence: warning ? "budget_warning" : "budget_incident",
       params: { scope: incident.scopeName, window: incident.windowKind },
       since: incident.createdAt,
-      actions: ["keep_paused", "raise_budget"],
+      actions: warning ? ["raise_budget", "dismiss_warning"] : ["keep_paused", "raise_budget"],
       incident,
     });
   }

@@ -78,6 +78,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
     // Opens the box; the request is sent by the Send back button under it, because the words are the whole point.
     if (decision.kind === "approval" && action === "request_revision") return setChanges("");
     if (decision.kind === "budget_incident" && action === "keep_paused") return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "keep_paused" } });
+    // A warning paused nothing, so its second answer leaves the budget as it is and the warning stops asking.
+    if (decision.kind === "budget_incident" && action === "dismiss_warning") return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "dismiss_warning" } });
     if (decision.kind === "budget_incident" && action === "raise_budget")
       return resolveIncident.mutate({ incidentId: decision.incident.id, body: { action: "raise_budget_and_resume", amountCents: decision.incident.suggestedAmountCents } });
     if (decision.kind === "promotion") return decidePromotion.mutate({ id: decision.promotion.id, kind: decision.promotion.kind, action: action === "publish" ? "publish" : "keep_hidden" });
@@ -271,9 +273,10 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
               disabled={pending || (action === "request_revision" && changes !== null) || (action === "approve" && selection !== null && chosenCount === 0)}
               onClick={() => run(action)}
             >
-              {/* The budget card names the amount on its raise button; the inbox says the same words for the same request. */}
+              {/* The budget card names the amount on its raise button; the inbox says the same words for the same request.
+                  A warning resumes nothing, so its raise button says only what it does. */}
               {decision.kind === "budget_incident" && action === "raise_budget"
-                ? tb("raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) })
+                ? tb(decision.incident.thresholdKind === "warn" ? "raiseLimitTo" : "raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) })
                 : action === "approve" && approvedHires
                   ? t("action.approveChecked", { count: chosenCount })
                   : t(`action.${action}`)}

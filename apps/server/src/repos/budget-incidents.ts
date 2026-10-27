@@ -73,9 +73,37 @@ export async function resolveOpenHardIncidentsForPolicy(db: Executor, policyId: 
     .returning();
 }
 
-/** The operator answered the one question; the row is the record of which answer. */
-export async function resolveIncident(db: Executor, id: string, resolution: "keep_paused" | "raise_budget_and_resume"): Promise<IncidentRow> {
-  const [row] = await db.update(budgetIncidents).set({ status: "resolved", resolution, resolvedAt: new Date() }).where(eq(budgetIncidents.id, id)).returning();
+/**
+ * One policy's open warn incidents, withdrawn because the spend no longer passes the warn percent.
+ *
+ * A warning is a question nobody has to answer, so `resolution` stays null and the status is `dismissed`: the
+ * record says the question ended without an answer. `resolved` is the operator's own word, and the two
+ * `resolution` values both name a choice the operator made. The spend fell on its own here.
+ *
+ * Narrowed by policy and not by window: a warning from an earlier window counts the same, and the current
+ * window's number is the one the policy now reads.
+ */
+export async function withdrawOpenWarnIncidentsForPolicy(db: Executor, policyId: string): Promise<IncidentRow[]> {
+  return db
+    .update(budgetIncidents)
+    .set({ status: "dismissed", resolution: null, resolvedAt: new Date() })
+    .where(and(eq(budgetIncidents.policyId, policyId), eq(budgetIncidents.status, "open"), eq(budgetIncidents.thresholdKind, "warn")))
+    .returning();
+}
+
+/**
+ * The operator answered the one question; the row is the record of which answer.
+ *
+ * A dismissed warning carries no resolution. The operator decided nothing about the budget, and the two
+ * `resolution` values name decisions: keep the pause, or raise the limit.
+ */
+export async function resolveIncident(db: Executor, id: string, action: "keep_paused" | "dismiss_warning" | "raise_budget_and_resume"): Promise<IncidentRow> {
+  const answer = action === "dismiss_warning" ? { status: "dismissed" as const, resolution: null } : { status: "resolved" as const, resolution: action };
+  const [row] = await db
+    .update(budgetIncidents)
+    .set({ ...answer, resolvedAt: new Date() })
+    .where(eq(budgetIncidents.id, id))
+    .returning();
   if (!row) throw new Error("update of budget_incidents returned no row");
   return row;
 }

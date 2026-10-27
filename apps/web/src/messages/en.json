@@ -314,6 +314,7 @@
       "confirmation": "{agent} needs a yes or no: {title}",
       "suggested_tasks": "{agent} suggested some follow-up tasks: {title}.",
       "budget_incident": "{scope} has spent its budget for the {window} and is paused.",
+      "budget_warning": "{scope} passed the warning point of its budget for the {window}. The work carries on.",
       "promotion": "{agent} wrote something while under review: {title}.",
       "tool_approval": "{agent} wants to run {tool} on {connection}.",
       "secret_proposal": "{agent} needs a credential: {key}.",
@@ -328,6 +329,7 @@
       "request_revision": "Request changes",
       "answer": "Answer",
       "keep_paused": "Keep paused",
+      "dismiss_warning": "Leave the budget as it is",
       "raise_budget": "Raise the budget",
       "publish": "Publish",
       "keep_hidden": "Keep hidden",
@@ -1428,7 +1430,9 @@
     "nearLimit": "Near the limit",
     "paused": "Paused",
     "keepPaused": "Keep paused",
+    "dismissWarning": "Leave the budget as it is",
     "raiseTo": "Raise to {amount} and resume",
+    "raiseLimitTo": "Raise the limit to {amount}",
     "amounts": "Limit {limit} · spent {observed}"
   },
   "costs": {

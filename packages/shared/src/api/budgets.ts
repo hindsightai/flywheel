@@ -87,8 +87,20 @@ export const BudgetIncident = z
   .meta({ id: "BudgetIncident" });
 export type BudgetIncident = z.infer<typeof BudgetIncident>;
 
+/**
+ * The answers an incident takes, and each one belongs to a kind of incident.
+ *
+ * `keep_paused` answers a hard stop, which is the only kind that pauses anything. `dismiss_warning` answers a
+ * warning: the operator reads it, leaves the budget as it is, and the warning stops asking. A warning offered
+ * "Keep paused" for a scope that was running, so the operator could answer a question about a pause that did
+ * not exist.
+ */
 export const BudgetIncidentResolve = z
-  .discriminatedUnion("action", [z.object({ action: z.literal("keep_paused") }), z.object({ action: z.literal("raise_budget_and_resume"), amountCents: Cents.min(1) })])
+  .discriminatedUnion("action", [
+    z.object({ action: z.literal("keep_paused") }),
+    z.object({ action: z.literal("dismiss_warning") }),
+    z.object({ action: z.literal("raise_budget_and_resume"), amountCents: Cents.min(1) }),
+  ])
   .meta({ id: "BudgetIncidentResolve" });
 export type BudgetIncidentResolve = z.infer<typeof BudgetIncidentResolve>;
 

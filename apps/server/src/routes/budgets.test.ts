@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, costEvents } from "@hindsight-os/db";
+import { agentWakeupRequests, budgetIncidents, costEvents } from "@hindsight-os/db";
 import type { RunUsage } from "@hindsight-os/shared";
 import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -297,6 +297,51 @@ describe("budgets", () => {
     expect(overview.pausedAgentCount).toBe(1);
     const paused = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json();
     expect(paused).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
+  /**
+   * A warning must not outlive the number that raised it.
+   *
+   * `resumeScope` closes hard incidents only, which is right: a warning stops nothing, so it blocks no resume.
+   * Nothing closed a warning when the spend fell back under the warn point. The Boss restated 103 events to a
+   * subscription price of zero, and two companies kept a warning about money they had not spent.
+   */
+  it("withdraws an open warning when the spend no longer passes the warn percent", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 600, warnPercent: 50 });
+    // One run of 500 cents: over 50% of 600, under the limit.
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const warned = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect(warned.incidents).toHaveLength(1);
+    expect(warned.incidents[0]).toMatchObject({ thresholdKind: "warn", status: "open" });
+
+    // The limit goes up, so 500 cents is under the warn point of 2,500. The warning has no subject left.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 5000, warnPercent: 50 });
+    const after = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect(after.policies[0]).toMatchObject({ state: "ok", observedCents: 500 });
+    expect(after.incidents).toEqual([]);
+    // The operator decided nothing, so the row carries no resolution.
+    const rows = await ctx.db.select().from(budgetIncidents).where(eq(budgetIncidents.companyId, company.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ thresholdKind: "warn", status: "dismissed", resolution: null });
+  });
+
+  /** Each answer belongs to one kind of incident: a warning has no pause to keep, and a hard stop is not waved away. */
+  it("refuses the paused answer on a warning and the dismissal on a hard stop", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 600, warnPercent: 50 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const warn = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string }[]).find((i) => i.thresholdKind === "warn")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${warn.id}/resolve`, { action: "keep_paused" })).status).toBe(400);
+
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+    const hard = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string }[]).find((i) => i.thresholdKind === "hard")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${hard.id}/resolve`, { action: "dismiss_warning" })).status).toBe(400);
+    // The warning itself is dismissed, and the agent stays paused for the hard stop.
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${warn.id}/resolve`, { action: "dismiss_warning" })).status).toBe(200);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
   });
 
   /**
