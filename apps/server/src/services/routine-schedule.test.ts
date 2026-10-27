@@ -175,6 +175,44 @@ describe("saying what a schedule means", () => {
     expect(describeSchedule({ kind: "interval", everyMinutes: 60 })).toBe("Every hour");
     expect(describeSchedule({ kind: "interval", everyMinutes: 180 })).toBe("Every 3 hours");
     expect(describeSchedule({ kind: "interval", everyMinutes: 1440 })).toBe("Every day");
-    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1-5", timeZone: "America/New_York" })).toBe("0 9 * * 1-5 (America/New_York)");
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1-5", timeZone: "America/New_York" })).toBe("Every Monday, Tuesday, Wednesday, Thursday and Friday at 09:00 (America/New_York)");
+  });
+});
+
+/**
+ * P11c D3: the cadence goes on the plan the Boss approves, so it has to read as a sentence. It used to answer the
+ * expression back with the zone in brackets, which is the cron the function says nobody should have to read.
+ */
+describe("describeSchedule: a cron cadence in words", () => {
+  it("says a weekly time", () => {
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" })).toBe("Every Monday at 09:00");
+    expect(describeSchedule({ kind: "cron", expression: "30 17 * * 5", timeZone: "UTC" })).toBe("Every Friday at 17:30");
+  });
+
+  it("says a daily time", () => {
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * *", timeZone: "UTC" })).toBe("Every day at 09:00");
+    expect(describeSchedule({ kind: "cron", expression: "5 0 * * *", timeZone: "UTC" })).toBe("Every day at 00:05");
+  });
+
+  it("names a zone that is not UTC, because nine in the morning is somewhere", () => {
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1", timeZone: "America/New_York" })).toBe("Every Monday at 09:00 (America/New_York)");
+  });
+
+  it("names several weekdays", () => {
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1,3,5", timeZone: "UTC" })).toBe("Every Monday, Wednesday and Friday at 09:00");
+    expect(describeSchedule({ kind: "cron", expression: "0 9 * * 1-5", timeZone: "UTC" })).toBe("Every Monday, Tuesday, Wednesday, Thursday and Friday at 09:00");
+  });
+
+  it("answers the expression back for a shape it has no sentence for", () => {
+    // A day of the month, a step, or several hours. Writing a sentence for every cron is a second parser.
+    expect(describeSchedule({ kind: "cron", expression: "0 9 1 * *", timeZone: "UTC" })).toBe("0 9 1 * * (UTC)");
+    expect(describeSchedule({ kind: "cron", expression: "0 */4 * * *", timeZone: "UTC" })).toBe("0 */4 * * * (UTC)");
+  });
+
+  it("leaves every interval cadence exactly as it was", () => {
+    expect(describeSchedule({ kind: "interval", everyMinutes: 1 })).toBe("Every minute");
+    expect(describeSchedule({ kind: "interval", everyMinutes: 60 })).toBe("Every hour");
+    expect(describeSchedule({ kind: "interval", everyMinutes: 1440 })).toBe("Every day");
+    expect(describeSchedule({ kind: "interval", everyMinutes: 10080 })).toBe("Every 7 days");
   });
 });

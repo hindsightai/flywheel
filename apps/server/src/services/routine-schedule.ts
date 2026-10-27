@@ -273,6 +273,50 @@ export function nextDueAt(schedule: RoutineSchedule, from: Date): Date | null {
   return nextCronTime(parseCron(schedule.expression), from, schedule.timeZone);
 }
 
+/** Day 0 is Sunday, which is how `parseField` stores the field: it maps 7 onto 0. */
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+/**
+ * "Monday", "Monday and Tuesday", "Monday, Wednesday and Friday".
+ *
+ * Written out rather than taken from `Intl.ListFormat`, which puts a comma before the "and" in `en` and leaves it
+ * out in `en-GB`. Picking a locale to get the punctuation is a trick the next reader has to decode, and the words
+ * here are English the product writes itself, not text it localises.
+ */
+function listOf(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]!}`;
+}
+
+/** A single value, or null when the field matches more than one thing. `*` on minute or hour has no time to say. */
+const only = (field: ReadonlySet<number>): number | null => (field.size === 1 ? [...field][0]! : null);
+const pad = (value: number): string => String(value).padStart(2, "0");
+
+/**
+ * P11c D3: the two cron shapes this product actually writes, as a sentence.
+ *
+ * `m h * * d` is a weekly time and `m h * * *` is a daily one, and between them they cover every cadence a plan
+ * has asked for. Anything else answers the expression back: a sentence for every cron is a second parser, and a
+ * wrong sentence about when work runs is worse than an expression the reader can look up.
+ */
+function describeCron(schedule: CronSchedule): string | null {
+  // `describeSchedule` has never thrown, and it is called while rendering a list. One stored expression this
+  // parser refuses must not take the whole list down, so a refusal reads as "no sentence" and falls back.
+  let fields: CronFields;
+  try {
+    fields = parseCron(schedule.expression);
+  } catch {
+    return null;
+  }
+  if (fields.dayOfMonthRestricted) return null;
+  const minute = only(fields.minute);
+  const hour = only(fields.hour);
+  if (minute === null || hour === null) return null;
+  if (fields.month.size !== 12) return null;
+  const days = fields.dayOfWeekRestricted ? listOf([...fields.dayOfWeek].sort((a, b) => a - b).map((day) => WEEKDAY_NAMES[day]!)) : "day";
+  return `Every ${days} at ${pad(hour)}:${pad(minute)}`;
+}
+
 /** A sentence for the UI: what this schedule means, in words, without asking anybody to read cron. */
 export function describeSchedule(schedule: RoutineSchedule): string {
   if (schedule.kind === "interval") {
@@ -287,5 +331,8 @@ export function describeSchedule(schedule: RoutineSchedule): string {
     }
     return `Every ${schedule.everyMinutes} minutes`;
   }
-  return `${schedule.expression} (${schedule.timeZone})`;
+  const words = describeCron(schedule);
+  if (words === null) return `${schedule.expression} (${schedule.timeZone})`;
+  // Nine in the morning is somewhere. UTC is the default and saying it on every row is noise.
+  return schedule.timeZone === "UTC" ? words : `${words} (${schedule.timeZone})`;
 }
