@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests } from "@hindsight-os/db";
+import { agentWakeupRequests, costEvents } from "@hindsight-os/db";
 import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -51,6 +51,52 @@ describe("budgets", () => {
     await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
     await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 450 });
     expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
+  });
+
+  /**
+   * One raise brings back every scope the company's numbers now allow.
+   *
+   * One run stops two scopes, because every covering policy is evaluated. Lifting both pauses took one raise per
+   * scope, and nothing reported which scope was still stopped. A restated ledger shows this plainly: the spend
+   * falls to zero and the pauses stay until the operator raises each scope by hand.
+   */
+  it("resumes every scope the company's numbers now allow, from one raise", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 400 });
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBe("budget");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
+
+    // The money was never spent, so the ledger says so. A subscription run books `included` at zero.
+    await ctx.db.update(costEvents).set({ status: "included", costCents: "0" }).where(eq(costEvents.companyId, company.id));
+
+    // One raise, of one policy.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 500 });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBeNull();
+  });
+
+  /**
+   * A resume must leave work stopped when another cap still forbids it.
+   *
+   * `reconsider` decides from one policy row, and one raise now reconsiders every policy of the company. An agent
+   * with a day cap in hard stop and a raised month cap would read active, while admission refused every one of
+   * its wakes.
+   */
+  it("refuses to resume a scope that another one of its caps still stops", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "day", amountCents: 400 });
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).pauseReason).toBe("budget");
+
+    // The month cap goes up. The day cap still stops this agent, so the pause stays.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 250_000 });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
   });
 
   it("warns at the warn percent and hard-stops at the limit, pausing the agent for budget", async () => {

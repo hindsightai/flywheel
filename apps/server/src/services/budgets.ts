@@ -116,6 +116,34 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   }
 
   /**
+   * Whether another active policy for the same scope still reads hard stop.
+   *
+   * `reconsider` decides from one policy row. A scope can hold a day policy in hard stop and a month policy
+   * reading ok. One pass pauses the scope and the next resumes it, so the scope ends active while admission
+   * refuses every one of its wakes. One raise anywhere in the company now reaches that state, so the resume
+   * checks the scope's other policies first.
+   */
+  async function stillStoppedByAnother(row: policies.PolicyRow, now: Date): Promise<boolean> {
+    for (const other of await policies.listPolicies(db, row.companyId, { scopeKind: row.scopeKind, scopeId: row.scopeId })) {
+      if (other.id === row.id || !other.isActive || other.amountCents <= 0 || !other.hardStopEnabled) continue;
+      const seen = await observe(db, other, now);
+      if (stateOf(other, seen.observedCents, seen.heldCents) === "hard_stop") return true;
+    }
+    return false;
+  }
+
+  /**
+   * Every policy of the company, after the operator edits any one of them.
+   *
+   * One run stops two scopes, because every covering policy is evaluated. Lifting both pauses took one raise per
+   * scope. A company with a $25 company cap and two $8 agent caps resumed only the scope the operator had just
+   * raised, and nothing reported the rest.
+   */
+  async function reconsiderCompany(companyId: string, now: Date): Promise<void> {
+    for (const policy of await policies.listPolicies(db, companyId, {})) await reconsider(policy, now);
+  }
+
+  /**
    * The limit changed, so the stop is re-decided now.
    *
    * Raising a limit used to change a number and nothing else. The scope stayed paused, the blockers kept their
@@ -126,12 +154,12 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   async function reconsider(row: policies.PolicyRow, now: Date): Promise<void> {
     if (!row.isActive || row.amountCents <= 0 || !row.hardStopEnabled) {
       // The budget no longer stops anything, so neither does its pause.
-      if (await pausedForBudget(row)) await resumeScope(row);
+      if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now))) await resumeScope(row);
       return;
     }
     const { observedCents, heldCents } = await observe(db, row, now);
     if (stateOf(row, observedCents, heldCents) === "hard_stop") return await evaluate(row, now);
-    if (await pausedForBudget(row)) {
+    if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now))) {
       await resumeScope(row);
       deps.log.info("budget raised; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
     }
@@ -255,7 +283,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
         unpricedUsagePolicy: mine?.unpricedUsagePolicy ?? "allow",
         isActive: amountCents > 0,
       });
-      await reconsider(row, now);
+      await reconsiderCompany(row.companyId, now);
       return service.present(row, now);
     },
 
@@ -263,7 +291,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
       const now = new Date();
-      await reconsider(row, now);
+      await reconsiderCompany(row.companyId, now);
       return service.present(row, now);
     },
 
