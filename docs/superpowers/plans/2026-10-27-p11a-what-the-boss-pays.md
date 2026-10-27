@@ -29,7 +29,7 @@
   Never add a `Co-Authored-By` trailer of any kind.
 - Writing style for every comment, test name and commit message: Simplified Technical English at about 80%. Sentences under twenty words. Active voice. No em dashes. No "X, not Y". No metaphor.
 
-## Three things that will catch you out
+## Four things that will catch you out
 
 **`billing` must be optional on `RunUsage`.** `cacheWriteTokens` uses `.default(0)`, which makes it *required* in the inferred output type, and that is why every one of the eleven `RunUsage` literals in the repository names it. Declaring `billing` the same way breaks every one of them, including the annotated fixture at `apps/server/src/test/fixtures.ts:104` and the whole-object `toEqual` assertions at `claude-local/parse.test.ts:15` and `codex-local/parse.test.ts:14`. Declare it `.nullable().optional()` and none of that happens.
 
@@ -58,6 +58,24 @@ The lesson is not the one the gotcha above teaches. A hand-written migration wit
 it silently breaks is the snapshot after it. `scripts/check-migrations.mjs` does not catch either fault. So use the
 generator, and when `generate` reports "No schema changes, nothing to migrate" against an unedited `schema.ts`,
 that is the proof the chain is honest.
+
+**A generated journal entry is stamped with the real clock, and the real clock is behind this journal.** This also
+already happened, in Task 2. The journal's `when` values are synthetic and spaced exactly 86400000 ms apart from
+idx 57 onward, and they run ahead of the real date. Entry 61 holds `1793316048131`, which reads as 2026-10-29,
+while the real clock is 2026-10-26.
+
+The migrator at `drizzle-orm/pg-core/dialect.js:62` applies a migration only when the journal's `when` is greater
+than the newest `created_at` in `drizzle.__drizzle_migrations`:
+
+```js
+if (!lastDbMigration || Number(lastDbMigration.created_at) < migration.folderMillis) {
+```
+
+So a freshly generated entry is older than the last applied one, `pnpm db:migrate` reports "migrations applied",
+and it silently skips the new migration. The label query then returns the old set, with nothing to say why.
+
+After you generate, set the new entry's `when` to the previous entry's `when` plus 86400000. Keep the repository's
+spacing. `scripts/check-migrations.mjs` does not catch this.
 
 ## File structure
 
