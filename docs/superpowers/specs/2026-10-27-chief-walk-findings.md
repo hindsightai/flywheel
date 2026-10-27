@@ -19,6 +19,13 @@ researches trending agent-memory topics and publishes technically credible conte
   that says what the hire does; it now asks for a job title a real company would put on a team page, and puts
   the work in the mission.
 
+- **The desk put its own board last.** She wrote "I put four hires on your desk" and the accounts card, the work
+  board and seven findings stood between that sentence and the team. The step's board goes first now; a step with
+  no decision of its own keeps the accounts first.
+- **The board card did not fit the card.** A stop and an assignee shared one row in a 260px column and the stop
+  could not shrink, so the agent's name ran out past the card onto the column behind. They each get a line, and
+  where the busy agent is the card's own assignee the chip stops repeating the name.
+
 ## What worked
 
 - **A question with options is a control.** She asked twice with `ask_user_questions`: four options, a free-text
@@ -34,6 +41,14 @@ researches trending agent-memory topics and publishes technically credible conte
 - The wizard says company. The starters read as a team's objectives. Command and Enter sends. "1 running" in the
   sidebar and "Chief is speaking" agree.
 
+- **The team she proposed.** Head of Developer Content, Agent Memory Research Analyst, Developer Relations
+  Engineer, Developer Audience Manager. Every one is a title a company would put on a team page.
+- **The project key.** `HDC` from the company's name. Before the fix this objective would have keyed off the
+  Boss's own sentence.
+- **Approving a scope.** Benching one hire gave "3 people on the board. 1 benched: approving starts without
+  them.", the amber "Developer Audience Manager owned a number. Leave them off and that number has no owner.",
+  and a button reading "Hire the 3 on the board". Approving hired all four and started them in one step.
+
 ## Still wrong
 
 - **The stepper does not move.** It read "1 of 5 · Objective" while she was two questions and a research run
@@ -47,5 +62,12 @@ researches trending agent-memory topics and publishes technically credible conte
   more question, then I start work." Each run asks one, which is the rule; the promise is what is wrong.
 - **Nothing says what she is doing while she does it.** Run events name every tool call and the page shows none
   of them. The portrait holds a 270px column through a multi-minute wait.
+- **A project per key result gives key soup.** `AMTRME`, `SPPTPB`, `PPMNFR`, `PPHB` — each is the initials of a
+  metric sentence ("Agent memory topics ranked by measured engagement"). The objective project's key is fixed;
+  the hire projects still key off the metric they move. The board reads as five unrelated companies.
+- **Two prefixes in one company.** Her conversation is `HINDSI-1` (the company task key) and the work is
+  `HDC-1`, `AMTRME-4`. Paperclip has one.
+- **Duplicate access requests.** The accounts card went from "3 waiting on you" to "5", with Umami asked for
+  twice.
 - **The model is knowable and unsaid.** The run's own `system/init` event carries `claude-opus-5[1m]`. Her name
   tag says "runs on Claude Code" and the agents page says "the CLI's default model".
