@@ -208,7 +208,8 @@ export function createRunService(deps: RunServiceDeps) {
           executionControlDeadlineAt: null,
           ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         }))!;
-        await record(tx, updated, "run_finished", { status: input.status, outcome: input.outcome, failureCode: input.failureCode, costCents: input.costCents });
+        // `billing`, because the reported cents are an API list price and a subscription run is not charged them.
+        await record(tx, updated, "run_finished", { status: input.status, outcome: input.outcome, failureCode: input.failureCode, costCents: input.costCents, billing: input.usage?.billing ?? null });
         // The ledger books this run's cost and settles its reservations on this very transaction, so a crash between
         // the two is impossible and the `run:<id>` key makes a replay a no-op.
         for (const listener of finishedListeners) await listener(updated, tx);

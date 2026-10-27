@@ -55,6 +55,22 @@ describe("activity line", () => {
     }
   });
 
+  /**
+   * The operator pays for the CLIs with a subscription, so the cost an adapter reports is an API list price nobody
+   * is charged. The ledger books such a run as `included` at zero. The Overview tile and the task rail already say
+   * the plan covered it; the feed printed the list price for the same run, one card below a $0.00 month.
+   */
+  it("says the plan covered a subscription run and never prints its list price", () => {
+    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "needs_followup", costCents: 41, billing: "subscription" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText(String(phrases.costIncluded), { exact: false })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("$");
+  });
+
+  it("prints the money for a run the provider's API billed", () => {
+    renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "advanced", costCents: 41, billing: "api" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(document.body.textContent).toContain("$0.41");
+  });
+
   it("names the one thing each governance and tool kind carries, and never a secret's value", () => {
     const cases: [string, Record<string, unknown>, string][] = [
       ["approval_requested", { title: "Spend $200 on ads" }, "Spend $200 on ads"],

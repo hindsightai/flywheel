@@ -31,6 +31,21 @@ describe("run records", () => {
     expect(thread.items.filter((i: { type: string }) => i.type === "activity").map((i: { activity: { kind: string } }) => i.activity.kind)).toEqual(["created", "run_started", "status_changed", "run_finished"]);
   });
 
+  /**
+   * A subscription has already paid for the run, so the cents the CLI reports are a list price nobody is charged.
+   * The activity carries the billing, because the feed reads the activity and nothing else.
+   */
+  it("records how a finished run was paid for", async () => {
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const runs = ctx.runtime.runs;
+    const run = await runs.create(null, { companyId, agentId, taskId: task.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await runs.start(run.id);
+    await runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake", provider: "fake", billing: "subscription" }, costCents: 41, summary: "done", outcome: "needs_followup", effects: null, failureCode: null, failureMessage: null, result: {} });
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
+    const finished = thread.items.find((i: { type: string; activity?: { kind: string } }) => i.type === "activity" && i.activity?.kind === "run_finished");
+    expect(finished.activity.data).toMatchObject({ billing: "subscription", costCents: 41 });
+  });
+
   it("refuses illegal transitions", async () => {
     const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
     await ctx.runtime.runs.start(run.id);
