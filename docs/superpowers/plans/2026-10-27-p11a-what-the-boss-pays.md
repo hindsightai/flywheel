@@ -131,9 +131,13 @@ export const CostStatus = z.enum(["reported", "estimated", "unpriced", "included
     billing: z.enum(["subscription", "api"]).nullable().optional(),
 ```
 
-`packages/shared/src/pricing/price.ts`:
+`packages/shared/src/pricing/price.ts`. Alias the wire enum here. Do not repeat the four values: this file and
+`api/costs.ts` both held the list by hand, and widening one did not force the other. A review caught it.
 ```ts
-export type CostStatusValue = "reported" | "estimated" | "unpriced" | "included";
+import type { CostStatus } from "../api/costs";
+
+/** The wire enum in `api/costs` holds the one list of statuses. An alias of it cannot diverge from it. */
+export type CostStatusValue = CostStatus;
 
 export interface UsageToPrice {
   // ...existing fields...
