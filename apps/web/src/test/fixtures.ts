@@ -865,12 +865,44 @@ export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval
   });
 }
 
+/**
+ * P11b D2: the same approval for a tactical project. A project has no key results, so the plan says the one thing
+ * it hands over instead.
+ */
+export function projectPlanApproval(overrides: Partial<Approval> = {}): Approval {
+  return approval({
+    id: ids.approval3,
+    kind: "org_proposal",
+    title: "A team of 2 for the competitor battlecards",
+    rationale: "The team to deliver the battlecards",
+    requestedBy: { kind: "agent", id: ids.ceo },
+    subject: {
+      kind: "org_proposal",
+      objective: "Hand sales a battlecard for every named competitor",
+      budgetCents: 20000,
+      templateKey: null,
+      shape: "project",
+      deliverable: "A battlecard for each of the three named competitors",
+      hires: [
+        { name: "Dana Reyes", title: "Competitive Researcher", templateKey: null, roleKey: "researcher", lead: true, mission: "Reads every public page the three competitors publish.", ownsKeyResultId: null },
+        { name: "Omar Said", title: "Sales Writer", templateKey: null, roleKey: "writer", lead: false, mission: "Turns the research into one card a seller can read in a minute.", ownsKeyResultId: null },
+      ],
+      keyResults: [],
+      notDoing: ["No pricing teardown. Sales asked for positioning."],
+    },
+    ...overrides,
+  });
+}
+
 /** The home page's one read (P10a): the Chief at the `okr` stage with a drafted board and no proposal yet. */
 export function chiefState(overrides: Partial<ChiefState> = {}): ChiefState {
   return {
     chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
     conversationTaskId: ids.task1,
     stage: "okr",
+    // D1: the Chief picked the ongoing shape, and said why in one sentence.
+    shape: "initiative",
+    shapeBecause: "The Boss wants the channel to keep growing, so the work does not end.",
     draftGoal: goalDetail({ status: "draft", description: DRAFT_DECISION, keyResults: [keyResult(), keyResult({ id: ids.keyResult2, position: 1, metric: "Average watch-through", unit: "%", target: 55 })] }),
     proposal: null,
     liveRunId: null,

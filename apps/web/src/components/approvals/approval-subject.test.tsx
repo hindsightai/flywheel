@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import type { Approval } from "@hindsight-os/shared";
 import { ApprovalSubject } from "./approval-subject";
-import { approval, orgProposalApproval } from "@/test/fixtures";
+import { approval, orgProposalApproval, projectPlanApproval } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 
 describe("ApprovalSubject", () => {
@@ -154,6 +154,28 @@ describe("ApprovalSubject", () => {
     expect(screen.queryByTestId("org-proposal-not-doing")).toBeNull();
     // The hire still says it owns one, because it does; it just cannot say which.
     expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
+  });
+
+  /**
+   * D2: the Boss approves the plan from the Inbox too. A project's plan has no key results, so "How we will know"
+   * is gone, and what replaces it is the thing he is being handed.
+   */
+  it("reads a project plan: what we hand over, who does it, what we are not doing", () => {
+    renderWithProviders(<ApprovalSubject approval={projectPlanApproval()} />);
+    expect(screen.getByText("What we hand over")).toBeInTheDocument();
+    expect(screen.getByText("A battlecard for each of the three named competitors")).toBeInTheDocument();
+    expect(screen.getByText("Who will do it")).toBeInTheDocument();
+    expect(screen.getByText("What we are not doing")).toBeInTheDocument();
+    expect(screen.queryByTestId("org-proposal-numbers")).toBeNull();
+    // Nobody owns a number, so no hire claims one and no warning says a number lost its owner.
+    expect(screen.queryByText("Owns a key result")).toBeNull();
+  });
+
+  /** An initiative's card does not change. */
+  it("still reads an initiative's numbers and says nothing about a deliverable", () => {
+    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
+    expect(screen.getByTestId("org-proposal-numbers")).toBeInTheDocument();
+    expect(screen.queryByText("What we hand over")).toBeNull();
   });
 
   it("says plainly when a team proposal carries no budget", () => {

@@ -185,6 +185,17 @@ export function ApprovalSubject({
             <p className="text-[12px] text-muted-foreground">{subject.budgetCents > 0 ? t("orgProposal.budget", { amount: formatMoney(subject.budgetCents) }) : t("orgProposal.noBudget")}</p>
           </div>
 
+          {/*
+            D2: what we hand over. A project has no key results, so the thing it delivers is the answer to "how we
+            will know". An initiative carries no deliverable, and this section stays away.
+          */}
+          {subject.deliverable ? (
+            <section className="flex flex-col gap-1" data-testid="org-proposal-deliverable">
+              <h4 className="text-[12px] font-medium text-muted-foreground">{t("orgProposal.whatWeHandOver")}</h4>
+              <p className="text-[12px] leading-[17px] text-foreground">{subject.deliverable}</p>
+            </section>
+          ) : null}
+
           {/* How we will know. Read off the agreed tree by the server, so the page cannot promise a number the board does not have. */}
           {subject.keyResults.length > 0 ? (
             <section className="flex flex-col gap-1" data-testid="org-proposal-numbers">
