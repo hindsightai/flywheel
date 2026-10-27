@@ -1007,7 +1007,7 @@ export function taskCost(overrides: Partial<TaskCost> = {}): TaskCost {
 }
 
 export function costRow(overrides: Partial<CostBreakdownRow> = {}): CostBreakdownRow {
-  return { key: ids.writer, label: "Wren Ito", costCents: 1000, eventCount: 7, unpricedEventCount: 0, inputTokens: 1200, cachedInputTokens: 300, outputTokens: 500, runCount: 7, ...overrides };
+  return { key: ids.writer, label: "Wren Ito", costCents: 1000, eventCount: 7, unpricedEventCount: 0, includedEventCount: 0, inputTokens: 1200, cachedInputTokens: 300, outputTokens: 500, runCount: 7, ...overrides };
 }
 
 export function costBreakdown(overrides: Partial<CostBreakdown> = {}): CostBreakdown {

@@ -11,6 +11,9 @@ import { formatMoney } from "@/lib/format";
  *
  * A row whose usage could not be priced reads "Not priced", never "$0.00": a subscription-backed login really does
  * report no cost, and showing that as nothing spent would be a lie the operator would budget against.
+ *
+ * A row the operator's plan paid for keeps "$0.00", because zero is what it cost, and says so under the name.
+ * The unpriced line wins when a row has both, the way the summary above the table orders them.
  */
 export function CostBreakdownTable({ rows }: { rows: CostBreakdownRow[] }) {
   const t = useTranslations("costs");
@@ -35,7 +38,11 @@ export function CostBreakdownTable({ rows }: { rows: CostBreakdownRow[] }) {
               <TableRow key={row.key ?? row.label}>
                 <TableCell className="text-[13px]">
                   <span className="text-foreground">{row.label || t("unattributed")}</span>
-                  {priced > 0 && row.unpricedEventCount > 0 ? <span className="block text-[12px] text-muted-foreground">{t("partlyUnpriced")}</span> : null}
+                  {priced > 0 && row.unpricedEventCount > 0 ? (
+                    <span className="block text-[12px] text-muted-foreground">{t("partlyUnpriced")}</span>
+                  ) : row.eventCount > 0 && row.includedEventCount === row.eventCount ? (
+                    <span className="block text-[12px] text-muted-foreground">{t("included")}</span>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-right text-[13px] tabular-nums">{row.runCount}</TableCell>
                 <TableCell className="text-right text-[13px] tabular-nums">{formatCompact(row.inputTokens + row.cachedInputTokens + row.outputTokens)}</TableCell>

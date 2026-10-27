@@ -1438,6 +1438,7 @@
     "runs": "Runs this month",
     "tokens": "Tokens this month",
     "unpriced": "Some usage could not be priced.",
+    "includedRuns": "{count, plural, one {# run included in your plan} other {# runs included in your plan}}",
     "groupBy": "Group by",
     "by": {
       "agent": "Agent",
@@ -1455,6 +1456,7 @@
     },
     "notPriced": "Not priced",
     "partlyUnpriced": "Some of this could not be priced",
+    "included": "Included in your plan",
     "unattributed": "Not attributed",
     "empty": "Nothing has been spent yet",
     "emptyHint": "Once an agent runs, what it cost shows up here."

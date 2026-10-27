@@ -60,8 +60,18 @@ export function CostsPage({ embedded = false }: { embedded?: boolean | undefined
             <StatTile label={t("tokens")} value={tokens} icon={<Sigma />} iconBadgeClassName="bg-neutral/10 text-muted-foreground" />
           </div>
 
-          {/* Usage a provider reports no price for is said out loud rather than counted as zero inside the total above. */}
-          {data.unpricedEventCount > 0 ? <p className="text-[13px] leading-[19px] text-muted-foreground">{t("unpriced")}</p> : null}
+          {/*
+            Usage a provider reports no price for is said out loud rather than counted as zero inside the total above.
+
+            A zero says why it is zero. The operator pays one subscription price, so a run on it adds nothing to the
+            figure, and "$0.00" beside 1.7M tokens reads as a broken tile. The unpriced warning still comes first,
+            the way the Overview tile orders them: a figure that leaves runs out is the more urgent fact.
+          */}
+          {data.unpricedEventCount > 0 ? (
+            <p className="text-[13px] leading-[19px] text-muted-foreground">{t("unpriced")}</p>
+          ) : data.includedEventCount > 0 ? (
+            <p className="text-[13px] leading-[19px] text-muted-foreground">{t("includedRuns", { count: data.includedEventCount })}</p>
+          ) : null}
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">

@@ -73,8 +73,9 @@ export const CostSummary = z
   .meta({ id: "CostSummary" });
 export type CostSummary = z.infer<typeof CostSummary>;
 
+/** `includedEventCount` is this row's share of the plan: the table says so beside a row that cost nothing. */
 export const CostBreakdownRow = z
-  .object({ key: z.string().nullable(), label: z.string(), costCents: Cents, eventCount: z.number().int(), unpricedEventCount: z.number().int(), inputTokens: Tokens, cachedInputTokens: Tokens, outputTokens: Tokens, runCount: z.number().int() })
+  .object({ key: z.string().nullable(), label: z.string(), costCents: Cents, eventCount: z.number().int(), unpricedEventCount: z.number().int(), includedEventCount: z.number().int(), inputTokens: Tokens, cachedInputTokens: Tokens, outputTokens: Tokens, runCount: z.number().int() })
   .meta({ id: "CostBreakdownRow" });
 export type CostBreakdownRow = z.infer<typeof CostBreakdownRow>;
 

@@ -92,7 +92,7 @@ describe("costs", () => {
     expect(summary).toMatchObject({ costCents: 600, eventCount: 2, estimatedEventCount: 2, unpricedEventCount: 0, runCount: 2 });
 
     const byAgent = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=agent`)).json()).rows as { label: string; costCents: number }[];
-    expect(byAgent).toEqual([{ label: "Writer", key: one.id, costCents: 500, eventCount: 1, unpricedEventCount: 0, inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0, runCount: 1 }, expect.objectContaining({ label: "Intern", costCents: 100 })]);
+    expect(byAgent).toEqual([{ label: "Writer", key: one.id, costCents: 500, eventCount: 1, unpricedEventCount: 0, includedEventCount: 0, inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0, runCount: 1 }, expect.objectContaining({ label: "Intern", costCents: 100 })]);
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=model`)).json()).rows as { label: string }[]).map((r) => r.label)).toEqual(["claude-opus-5", "claude-haiku-4-5"]);
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=provider`)).json()).rows as { label: string }[]).map((r) => r.label)).toEqual(["anthropic"]);
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=project`)).json()).rows as { label: string; costCents: number }[])).toEqual(
@@ -115,7 +115,7 @@ describe("costs", () => {
     expect((await ok.json()).costCents).toBe(500);
     // The by-person breakdown has a named row, not an unattributed one (inventory A2's by-user column).
     const byUser = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/breakdown?by=user`)).json()).rows as { key: string | null; label: string; costCents: number }[];
-    expect(byUser).toEqual([{ key: ctx.operator.id, label: ctx.operator.displayName, costCents: 500, eventCount: 1, unpricedEventCount: 0, inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0, runCount: 0 }]);
+    expect(byUser).toEqual([{ key: ctx.operator.id, label: ctx.operator.displayName, costCents: 500, eventCount: 1, unpricedEventCount: 0, includedEventCount: 0, inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0, runCount: 0 }]);
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/cost-events`, { agentId: agent.id, provider: "anthropic", model: "claude-opus-5", idempotencyKey: "manual-1" })).status).toBe(409);
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/cost-events`, { provider: "anthropic", model: "claude-opus-5", idempotencyKey: "run:abc" })).status).toBe(400);
   });

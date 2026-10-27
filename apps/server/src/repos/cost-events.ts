@@ -135,6 +135,7 @@ export async function breakdownCostEvents(db: Executor, companyId: string, by: C
     costCents: cents(row.costCents),
     eventCount: row.eventCount,
     unpricedEventCount: row.unpricedEventCount,
+    includedEventCount: row.includedEventCount,
     inputTokens: row.inputTokens,
     cachedInputTokens: row.cachedInputTokens,
     outputTokens: row.outputTokens,

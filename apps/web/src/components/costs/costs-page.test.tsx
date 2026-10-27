@@ -62,6 +62,32 @@ describe("CostsPage", () => {
     expect(screen.queryByText("Some usage could not be priced.")).not.toBeInTheDocument();
   });
 
+  it("says a plan paid for the runs that cost zero, and keeps the unpriced warning first", async () => {
+    const chief = costRow({ key: "chief", label: "Chief", costCents: 0, eventCount: 3, includedEventCount: 3, runCount: 3, inputTokens: 1_600_000, cachedInputTokens: 0, outputTokens: 0 });
+    const included = costSummary({ costCents: 0, eventCount: 3, estimatedEventCount: 0, includedEventCount: 3, runCount: 3 });
+    mockFetch(routes(included, costBreakdown({ rows: [chief] })));
+    const { unmount } = open();
+
+    expect(await screen.findByText("3 runs included in your plan")).toBeInTheDocument();
+    const row = within(await screen.findByRole("table")).getByRole("row", { name: /Chief/ });
+    expect(within(row).getByText("Included in your plan")).toBeInTheDocument();
+    expect(within(row).getByText("$0.00")).toBeInTheDocument();
+
+    // A figure that leaves runs out is the more urgent fact, so the unpriced warning replaces the included line.
+    unmount();
+    mockFetch(routes(costSummary({ ...included, unpricedEventCount: 2, eventCount: 5 }), costBreakdown({ rows: [chief] })));
+    const second = open();
+    expect(await screen.findByText("Some usage could not be priced.")).toBeInTheDocument();
+    expect(screen.queryByText("3 runs included in your plan")).not.toBeInTheDocument();
+
+    // Nothing included, nothing said.
+    second.unmount();
+    mockFetch(routes());
+    open();
+    await screen.findByRole("table");
+    expect(screen.queryByText(/included in your plan/i)).not.toBeInTheDocument();
+  });
+
   it("shows a skeleton while loading, the error state when the API is down, and the empty state before anything is spent", async () => {
     pendingFetch();
     const first = open();
